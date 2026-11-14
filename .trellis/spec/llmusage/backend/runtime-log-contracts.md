@@ -100,7 +100,9 @@ fields, NDJSON file output, and JSON-mode stdout.
 | --- | --- |
 | Warning after `LockAcquired` | Warning starts on a separate complete line |
 | Warning while bars are active | Suspend, write, and restore without joining lines |
-| Plain or forced-line output | No ANSI; complete progress and warning lines |
+| Redirected stderr, `NO_COLOR`, or `LLMUSAGE_NO_COLOR` | No ANSI; complete progress and warning lines |
+| Terminal stderr, ANSI-enabled writer, no color-disable variable | Yellow WARN/警告 tag, red ERROR/错误 tag; reset before body |
+| `LLMUSAGE_PROGRESS` forces line progress on a terminal | Plain progress rendering; console level tags retain terminal color policy |
 | Early failure or guard unwind | Restore the previous stderr destination |
 | JSON-events command with a legacy warning | Every stdout line remains valid NDJSON |
 

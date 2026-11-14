@@ -1,7 +1,7 @@
 use std::{
     ffi::OsStr,
     fs::{File, OpenOptions},
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, IsTerminal, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock,
@@ -278,12 +278,19 @@ pub fn init_cli_stderr_logging(language: Language) -> Result<()> {
     init_stderr_logging_with_language(Some(language))
 }
 
+fn stderr_ansi_enabled() -> bool {
+    std::io::stderr().is_terminal()
+        && std::env::var_os("NO_COLOR").is_none()
+        && std::env::var_os("LLMUSAGE_NO_COLOR").is_none()
+}
+
 fn init_stderr_logging_with_language(language: Option<Language>) -> Result<()> {
     let console_filter =
         EnvFilter::try_from_env("RUST_LOG").unwrap_or_else(|_| EnvFilter::new(DEFAULT_FILE_LEVEL));
     let stderr_layer = fmt::layer()
         .with_writer(StderrLogWriter::default)
         .event_format(ConsoleFormat { language })
+        .with_ansi(stderr_ansi_enabled())
         .with_filter(console_filter);
     let _ = tracing_subscriber::registry().with(stderr_layer).try_init();
     Ok(())
@@ -303,6 +310,7 @@ fn init_logging_with_language(paths: &AppPaths, language: Option<Language>) -> R
     let stderr_layer = fmt::layer()
         .with_writer(StderrLogWriter::default)
         .event_format(ConsoleFormat { language })
+        .with_ansi(stderr_ansi_enabled())
         .with_filter(console_filter);
 
     if let Some(file_filter) = file_filter() {
@@ -374,17 +382,26 @@ where
                 .get("message")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
-            writeln!(
-                writer,
-                "{}",
-                copy::project(
-                    language,
-                    level.as_str(),
-                    message.as_deref(),
-                    &Value::Object(fields.0),
-                    *level == tracing::Level::DEBUG || *level == tracing::Level::TRACE
-                )
-            )
+            let line = copy::project(
+                language,
+                level.as_str(),
+                message.as_deref(),
+                &Value::Object(fields.0),
+                *level == tracing::Level::DEBUG || *level == tracing::Level::TRACE,
+            );
+            let color = match *level {
+                tracing::Level::WARN => Some(33),
+                tracing::Level::ERROR => Some(31),
+                _ => None,
+            };
+            if writer.has_ansi_escapes()
+                && let Some(color) = color
+                && let Some((tag, body)) = line.split_once(']')
+            {
+                writeln!(writer, "\u{1b}[{color}m{tag}]\u{1b}[0m{body}")
+            } else {
+                writeln!(writer, "{line}")
+            }
         } else {
             fmt::format()
                 .with_target(false)
@@ -761,6 +778,108 @@ mod tests {
         }
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
+        }
+    }
+
+    #[test]
+    fn cli_console_colors_only_warning_and_error_tags_and_keeps_file_events_plain() {
+        for language in [Language::English, Language::Chinese] {
+            let mut plain_console = None;
+            let mut original_fields = None;
+            for ansi in [false, true] {
+                let console = Capture::default();
+                let console_writer = console.clone();
+                let file = Capture::default();
+                let file_writer = file.clone();
+                let subscriber = tracing_subscriber::registry()
+                    .with(
+                        fmt::layer()
+                            .event_format(ConsoleFormat {
+                                language: Some(language),
+                            })
+                            .with_ansi(ansi)
+                            .with_writer(move || console_writer.clone()),
+                    )
+                    .with(
+                        fmt::layer()
+                            .json()
+                            .with_current_span(false)
+                            .with_span_list(false)
+                            .with_writer(move || file_writer.clone()),
+                    );
+                tracing::subscriber::with_default(subscriber, || {
+                    tracing::warn!(
+                        event_code = "sync.engine.05",
+                        sources = "grok",
+                        "skipped legacy token accounting sources"
+                    );
+                    tracing::error!(
+                        event_code = "commands.mod.03",
+                        command = "sync",
+                        error = "test SQL failure",
+                        "run failed"
+                    );
+                    tracing::info!(event_code = "sync.engine.02", "run finished");
+                });
+
+                let console = String::from_utf8(console.0.lock().unwrap().clone()).unwrap();
+                let lines: Vec<_> = console.lines().collect();
+                assert_eq!(lines.len(), 3, "{console:?}");
+                for (line, tag, color) in [
+                    (lines[0], language.select("WARN", "警告"), 33),
+                    (lines[1], language.select("ERROR", "错误"), 31),
+                ] {
+                    let prefix = if ansi {
+                        format!("\u{1b}[{color}m[{tag}]\u{1b}[0m ")
+                    } else {
+                        format!("[{tag}] ")
+                    };
+                    let body = line
+                        .strip_prefix(&prefix)
+                        .unwrap_or_else(|| panic!("expected {prefix:?} prefix in {line:?}"));
+                    assert!(!body.contains('\u{1b}'), "body was styled: {line:?}");
+                }
+                assert!(lines[0].contains(language.select("sources=grok", "来源=grok")));
+                assert!(lines[1].contains(language.select("command=sync", "命令=sync")));
+                assert!(lines[1].contains("test SQL failure"));
+                assert!(lines[2].starts_with(language.select("[INFO] ", "[信息] ")));
+                assert!(!lines[2].contains('\u{1b}'));
+                assert!(console.ends_with('\n'));
+                let unstyled = console
+                    .replace("\u{1b}[33m", "")
+                    .replace("\u{1b}[31m", "")
+                    .replace("\u{1b}[0m", "");
+                if ansi {
+                    assert_eq!(Some(&unstyled), plain_console.as_ref());
+                } else {
+                    assert!(!console.contains('\u{1b}'));
+                    plain_console = Some(console);
+                }
+
+                let file = String::from_utf8(file.0.lock().unwrap().clone()).unwrap();
+                assert!(!file.contains('\u{1b}'));
+                let documents: Vec<Value> = file
+                    .lines()
+                    .map(|line| serde_json::from_str(line).unwrap())
+                    .collect();
+                let fields: Vec<_> = documents
+                    .iter()
+                    .map(|entry| entry["fields"].clone())
+                    .collect();
+                assert_eq!(documents[0]["level"], "WARN");
+                assert_eq!(documents[1]["level"], "ERROR");
+                assert_eq!(
+                    fields[0]["message"],
+                    "skipped legacy token accounting sources"
+                );
+                assert_eq!(fields[1]["message"], "run failed");
+                assert_eq!(fields[1]["error"], "test SQL failure");
+                if ansi {
+                    assert_eq!(Some(&fields), original_fields.as_ref());
+                } else {
+                    original_fields = Some(fields);
+                }
+            }
         }
     }
 
