@@ -1,6 +1,6 @@
 # CLI 参考
 
-本页说明版本 `2.0.1` 的 CLI。顶层 help 使用紧凑表格；根命令、嵌套命令的帮助和参数诊断均跟随已保存的界面语言。
+本页说明版本 `2.1.0` 的 CLI。顶层 help 使用紧凑表格；根命令、嵌套命令的帮助和参数诊断均跟随已保存的界面语言。
 
 ## 顶层 help
 
@@ -8,10 +8,11 @@
 llmusage help
 llmusage --help
 llmusage -h
+llmusage --help --zh
 llmusage help --zh
 ```
 
-`llmusage help`、`llmusage --help`、`llmusage -h` 跟随已保存的语言。子命令帮助使用 `llmusage help <COMMAND>` 或 `llmusage <COMMAND> --help`。`llmusage help --zh` 仅让本次帮助使用中文，不保存偏好。
+`llmusage help`、`llmusage --help`、`llmusage -h` 跟随已保存的语言。子命令帮助使用 `llmusage help <COMMAND>` 或 `llmusage <COMMAND> --help`。在任意帮助调用中加上 `--zh`（如 `--help --zh`、`-h --zh`、`help --zh` 或 `<COMMAND> --help --zh`）仅让本次帮助临时使用中文，不保存偏好。
 
 ## 界面语言
 
@@ -69,6 +70,8 @@ Usage: llmusage [OPTIONS] [COMMAND]
 | `RUST_LOG=...` | 继续控制控制台 stderr 日志 |
 
 文件日志不会写入报表 stdout，也不会改变 `sync --json-events` stdout。分片在进程运行期间达到 10 MiB 即轮转，总量最多保留 30 MiB、7 个文件和 7 天；`logs` 与 `diagnostics` 状态会包含保留文件/字节数、队列丢弃事件数和维护失败数。
+
+stderr 为终端时，实时控制台中的 WARN／警告标签显示黄色，ERROR／错误标签显示红色。设置 `NO_COLOR` 或 `LLMUSAGE_NO_COLOR` 可禁色；重定向 stderr 和 NDJSON 文件不含 ANSI 转义码。`LLMUSAGE_PROGRESS` 独立控制进度渲染方式，不影响标签颜色。
 
 人读控制台消息和受支持的 `logs` 回放根据稳定消息元数据跟随 `lang`。已保存的消息、字段、级别、过滤规则和历史记录不会被改写。未知或第三方详情会保留可辨识的原文。
 
@@ -179,6 +182,8 @@ llmusage sync --rebuild --allow-lossy-rebuild
 `--source`、`--recent-days` 与 `--parallelism` 和 `POST /api/jobs`、公开 `JobRegistry` API 共用同一校验契约。非法值分别返回稳定错误码 `unknown_source`、`invalid_recent_days` 或 `invalid_parallelism`。
 
 先导入本地来源，再拉取已注册的 SSH 远端。单台不可达主机会被跳过并告警；本地 sync 成功时进程退出码仍为成功。未联系成功的远端不会被扫成 `missing`，也不会阻断 `--rebuild`。`--json-events` 还会发出 `remote_host_started`、`remote_host_finished` 和 `remote_host_skipped`。
+
+OpenCode 同时支持旧版 `message`／`session` 表和 v2 的 `session_message`／`session_v2`。v2 导入已完成的 assistant 消息，包括 `model.id`、token 各通道和消息内工具调用；未完成消息在完成后仍可导入。重复同步不会重复写入消息或工具事实，`--recent-days` 不推进持久游标。未初始化的 SQLite 库会明确报告并保留历史，未知或残缺结构仍明确失败。
 
 扫描来源前，bootstrap 可能升级未固定的内置定价目录并重算历史事件价格。普通 sync 会检测所选的旧版 token-accounting 来源，保留该来源已有数据，跳过该来源本轮写入，并提示修复入口是 `llmusage sync --rebuild --source <source>`。只有 stdin、stdout、stderr 都是终端，且没有 `--json-events`、`--rebuild` 或 `--recent-days` 时，才能确认接受 `antigravity` 或 `antigravity_ide` 的丢失并在本轮重建；其他旧记账来源保持跳过。Claude Code、Codex、Grok Build、Kimi Code、Oh My Pi（OMP）都按「普通同步 / 显式重建」区分。
 

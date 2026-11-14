@@ -1,6 +1,6 @@
 # CLI reference
 
-This page describes the CLI for version `2.0.1`. Top-level help uses a compact table; root and nested help and argument diagnostics follow the saved interface language.
+This page describes the CLI for version `2.1.0`. Top-level help uses a compact table; root and nested help and argument diagnostics follow the saved interface language.
 
 ## Top-level help
 
@@ -8,10 +8,11 @@ This page describes the CLI for version `2.0.1`. Top-level help uses a compact t
 llmusage help
 llmusage --help
 llmusage -h
+llmusage --help --zh
 llmusage help --zh
 ```
 
-`llmusage help`, `llmusage --help`, and `llmusage -h` follow the saved language. Use `llmusage help <COMMAND>` or `llmusage <COMMAND> --help` for command-specific help. `llmusage help --zh` forces Chinese for that invocation without saving a preference.
+`llmusage help`, `llmusage --help`, and `llmusage -h` follow the saved language. Use `llmusage help <COMMAND>` or `llmusage <COMMAND> --help` for command-specific help. Adding `--zh` to any help invocation (`--help --zh`, `-h --zh`, `help --zh`, or `<COMMAND> --help --zh`) forces Chinese for that invocation without saving a preference.
 
 ## Interface language
 
@@ -71,6 +72,8 @@ Usage: llmusage [OPTIONS] [COMMAND]
 File logging does not write to report stdout and does not change `sync --json-events` stdout. Shards rotate at 10 MiB while the process is running and retain at most 30 MiB, seven files, and seven days. `logs` and `diagnostics` status include retained size/count plus dropped-event and maintenance-failure counters.
 
 Human console messages and supported `logs` replay follow `lang`, using stable message metadata. Stored messages, fields, levels, filters, and historical records are not rewritten. Unknown or third-party details remain identifiable as original detail.
+
+Live console WARN tags are yellow and ERROR tags red when stderr is a terminal. `NO_COLOR` or `LLMUSAGE_NO_COLOR` disables styling. Redirected stderr and NDJSON files contain no ANSI escapes. `LLMUSAGE_PROGRESS` selects the progress renderer independently of console tag colors.
 
 ## Report commands
 
@@ -179,6 +182,8 @@ llmusage sync --rebuild --allow-lossy-rebuild
 `--source`, `--recent-days`, and `--parallelism` use the same validation contract as `POST /api/jobs` and the public `JobRegistry` API. Invalid values fail with stable codes: `unknown_source`, `invalid_recent_days`, or `invalid_parallelism`.
 
 Imports local sources, then pulls registered SSH remotes. One unreachable remote is skipped with a warning; the process exit code stays success if local sync succeeded. Uncontacted remotes are not swept to `missing` and do not block `--rebuild`. `--json-events` also emits `remote_host_started`, `remote_host_finished`, and `remote_host_skipped`.
+
+OpenCode supports the legacy `message`/`session` tables and v2 `session_message`/`session_v2`. V2 imports completed assistant messages, including `model.id`, token channels, and inline tools; unfinished messages remain eligible after completion. Repeated sync deduplicates message and tool facts. `--recent-days` does not advance the persistent cursor. An uninitialized SQLite database is reported without clearing imported history; unknown or incomplete schemas still fail explicitly.
 
 Before source scanning, bootstrap may upgrade an unpinned embedded pricing catalog and reprice historical events. Ordinary sync detects selected legacy token-accounting sources, keeps that source's existing data, skips that source's writes for the round, and warns that repair is `llmusage sync --rebuild --source <source>`. When stdin, stdout, and stderr are all terminals, with no `--json-events`, `--rebuild`, or `--recent-days`, users can explicitly accept loss for `antigravity` or `antigravity_ide` to rebuild that product in the same run; all other legacy sources remain skipped. Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP) must use this ordinary-sync vs explicit-rebuild split.
 

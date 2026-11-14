@@ -6,7 +6,7 @@
 
 本地优先的 AI CLI 用量分析工具。`llmusage` 会被动读取本机 Codex、Claude Code、OpenCode、Kimi Code、Pi、Oh My Pi、Grok Build、ZCode、Antigravity CLI/IDE 和 DeepSeek Harness 的本地记录，并写入本地 SQLite；随后提供命令行报表、终端 Dashboard、浏览器 Dashboard 和离线 HTML 导出，默认不上传本地用量。`dash` 的 Usage 页会用本机已有 CLI 凭证读取订阅额度。
 
-> 当前 crate 版本：`2.0.1`。
+> 当前 crate 版本：`2.1.0`。
 
 ![llmusage 本地 Web Dashboard 概览](./docs/public/screenshots/web-dashboard-overview.png)
 
@@ -40,7 +40,7 @@ llmusage update dev
 经过稳定发布验证的版本。`--check` / `-c` 会联网解析官方 refs 并打印计划，
 但绝不启动 Cargo。
 
-CLI 默认使用英语。用 `llmusage lang zh`（或 `zh-CN`）保存简体中文，用 `llmusage lang en` 切回英语；无需先运行 `init`。帮助、参数错误、人读结果、控制台日志与新启动的 `dash`/`tui` 都跟随此设置。`llmusage help --zh` 仅让本次帮助使用中文。详见[界面语言参考](./docs/zh/reference/cli.md#界面语言)。
+CLI 默认使用英语。用 `llmusage lang zh`（或 `zh-CN`）保存简体中文，用 `llmusage lang en` 切回英语；无需先运行 `init`。帮助、参数错误、人读结果、控制台日志与新启动的 `dash`/`tui` 都跟随此设置。任意帮助命令加上 `--zh`（如 `llmusage --help --zh`、`llmusage -h --zh`、`llmusage help --zh`、`llmusage <COMMAND> --help --zh`）可仅让本次帮助临时使用中文。详见[界面语言参考](./docs/zh/reference/cli.md#界面语言)。
 
 默认运行时目录是 `~/.llmusage/`，优先级为 `--home <PATH>` > `LLMUSAGE_HOME` > 默认目录。语言偏好保存在该根目录的 `cli-settings.json`，不同 profile 互不影响。`clean` 使用显式 `--home` 或默认目录，忽略 `LLMUSAGE_HOME`。
 结构化运行日志只写本地 NDJSON 分片：`~/.llmusage/logs/llmusage.ndjson.*`。文件日志可用 `LLMUSAGE_LOG=off|error|warn|info|debug|trace` 控制（默认 `warn`）；`RUST_LOG` 继续只控制控制台 stderr 日志。分片在进程运行期间达到 10 MiB 即轮转，总量最多保留 30 MiB、7 个文件和 7 天。
@@ -62,6 +62,8 @@ llmusage serve
 4. `serve` 会保留已有用量和 token-accounting 警告，然后默认在 `127.0.0.1` 启动浏览器 Dashboard。它不会隐式 rebuild。只有明确需要远程访问时才使用 `serve --public`：它会暴露不带认证和 TLS 的聚合 Dashboard，但 project label、日志、诊断、job 状态和所有写路由仍只允许本地访问。
 
 内置定价目录升级后的第一次 sync 会在扫描来源前重算历史事件价格。stderr 会显示目录版本、已处理/总事件数、汇总桶对账和完成状态；`sync --json-events` 会在纯 NDJSON stdout 中提供同一套定价生命周期。
+
+OpenCode 同步同时支持旧版 SQLite 表和 v2 的 `session_message` 记录，导入已完成的 assistant 用量与消息内工具调用；本轮尚未完成的消息会在后续同步中导入。终端中的 WARN 标签为黄色、ERROR 为红色；设置 `NO_COLOR` 或 `LLMUSAGE_NO_COLOR` 可禁色，重定向输出和结构化日志文件不含 ANSI 样式。
 
 ## 支持的本地来源
 
@@ -97,6 +99,7 @@ llmusage session --project my-repo
 llmusage blocks --active
 llmusage source-status
 llmusage remote add devbox user@devbox
+llmusage --help --zh
 llmusage help --zh
 llmusage dash
 llmusage codex-tracer

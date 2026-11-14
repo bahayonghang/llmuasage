@@ -6,7 +6,7 @@
 
 Local-first usage analytics for AI coding CLIs. `llmusage` passively reads local Codex, Claude Code, OpenCode, Kimi Code, Pi, Oh My Pi, Grok Build, ZCode, Antigravity CLI and IDE, and DeepSeek Harness artifacts into SQLite, then renders reports, terminal and browser dashboards, and offline HTML exports without upload. The `dash` Usage tab also reads already-present CLI credentials and requests provider quota APIs.
 
-> Current crate version: `2.0.1`.
+> Current crate version: `2.1.0`.
 
 ![llmusage web dashboard overview](./docs/public/screenshots/web-dashboard-overview.png)
 
@@ -42,7 +42,7 @@ follows the mutable `dev` branch and is not a verified stable release.
 `--check` / `-c` contacts the official repository to resolve refs and prints the
 plan, but never starts Cargo.
 
-The CLI defaults to English. Save Simplified Chinese with `llmusage lang zh` (or `zh-CN`), or switch back with `llmusage lang en`; this works before `init`. Help, argument errors, human results, console logs, and new `dash`/`tui` sessions follow that setting. `llmusage help --zh` selects Chinese for that help invocation only. See the [language reference](./docs/reference/cli.md#interface-language).
+The CLI defaults to English. Save Simplified Chinese with `llmusage lang zh` (or `zh-CN`), or switch back with `llmusage lang en`; this works before `init`. Help, argument errors, human results, console logs, and new `dash`/`tui` sessions follow that setting. Add `--zh` to any help invocation (`llmusage --help --zh`, `llmusage -h --zh`, `llmusage help --zh`, or `llmusage <COMMAND> --help --zh`) to select Chinese for that help invocation only. See the [language reference](./docs/reference/cli.md#interface-language).
 
 The runtime lives under `~/.llmusage/` by default, with precedence `--home <PATH>` > `LLMUSAGE_HOME` > default. Language preferences are saved in that root's `cli-settings.json`, so profiles are independent. `clean` uses explicit `--home` or the default root and ignores `LLMUSAGE_HOME`.
 Structured runtime logs are local-only NDJSON shards at `~/.llmusage/logs/llmusage.ndjson.*`. Control file logging with `LLMUSAGE_LOG=off|error|warn|info|debug|trace` (default: `warn`); `RUST_LOG` continues to control console stderr logging. Shards rotate at 10 MiB while the process is running and retain at most 30 MiB, seven files, and seven days.
@@ -64,6 +64,8 @@ What this does:
 4. `serve` keeps existing usage plus any token-accounting warning and starts the dashboard on `127.0.0.1` by default. It does not implicit-rebuild. Use `serve --public` only when you intentionally need remote access: it exposes an unauthenticated, non-TLS aggregate dashboard, but keeps project labels, logs, diagnostics, job state, and all write routes local-only.
 
 On the first sync after an embedded pricing catalog upgrade, `sync` reprices historical events before scanning sources. Stderr reports the catalog versions, processed/total events, bucket reconciliation, and completion. `sync --json-events` exposes the same pricing lifecycle as NDJSON-only stdout.
+
+OpenCode sync supports both the legacy SQLite tables and OpenCode v2 `session_message` records. It imports completed assistant usage and inline tools; a later sync picks up messages that finish after the current run. Console WARN tags are yellow and ERROR tags red on a terminal. Set `NO_COLOR` or `LLMUSAGE_NO_COLOR` to disable these colors; redirected output and structured log files contain no ANSI styling.
 
 ## Supported local sources
 
@@ -99,6 +101,7 @@ llmusage session --project my-repo
 llmusage blocks --active
 llmusage source-status
 llmusage remote add devbox user@devbox
+llmusage --help --zh
 llmusage help --zh
 llmusage dash
 llmusage codex-tracer
