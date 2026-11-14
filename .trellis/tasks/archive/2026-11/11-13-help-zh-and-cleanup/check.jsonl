@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/llmusage/backend/index.md", "reason": "Verify backend checks and clippy/test gates"}
+{"file": ".trellis/spec/llmusage/backend/cli-language-contracts.md", "reason": "Verify CLI help language contracts"}
