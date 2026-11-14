@@ -35,9 +35,41 @@ struct OpencodeRow {
     id: String,
     session_id: Option<String>,
     time_created: i64,
+    visible_at: i64,
     role: Option<String>,
     project_worktree: Option<String>,
     data: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpencodeSchema {
+    Legacy,
+    V2,
+}
+
+fn source_schema(connection: &Connection) -> Result<Option<OpencodeSchema>> {
+    let mut statement = connection.prepare(
+        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*'",
+    )?;
+    let tables = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let contains = |required: &[&str]| {
+        required
+            .iter()
+            .all(|name| tables.iter().any(|table| table == name))
+    };
+    if contains(&["message", "session", "project"]) {
+        Ok(Some(OpencodeSchema::Legacy))
+    } else if contains(&["session_message", "session_v2", "project"]) {
+        Ok(Some(OpencodeSchema::V2))
+    } else if tables.is_empty() {
+        Ok(None)
+    } else {
+        anyhow::bail!(
+            "unsupported OpenCode SQLite schema: expected message/session/project or session_message/session_v2/project"
+        )
+    }
 }
 
 #[derive(Debug)]
@@ -137,9 +169,14 @@ async fn sync_opencode(
             return Ok(stats);
         }
     };
+    let Some(schema) = source_schema(&connection)? else {
+        stats.last_error =
+            Some("OpenCode SQLite DB is not initialized (no application tables)".to_string());
+        return Ok(stats);
+    };
     let path_hash = hash_string(&db_path.to_string_lossy());
     let mut parse_issues = ParseIssues::default();
-    if !opencode_cursor_anchor_exists(&connection, &cursor)? {
+    if !opencode_cursor_anchor_exists(&connection, &cursor, schema)? {
         info!(
             event_code = "parsers.opencode.02",
             last_time_created = cursor.last_time_created,
@@ -167,22 +204,23 @@ async fn sync_opencode(
     let mut page_last_time = recent_cutoff_ms
         .map(|cutoff| cutoff.max(cursor.last_time_created))
         .unwrap_or(cursor.last_time_created);
-    let mut page_last_id = if page_last_time == cursor.last_time_created {
-        cursor
-            .last_processed_ids
-            .iter()
-            .max()
-            .cloned()
-            .unwrap_or_default()
-    } else {
-        String::new()
-    };
+    let mut page_last_id =
+        if schema == OpencodeSchema::Legacy && page_last_time == cursor.last_time_created {
+            cursor
+                .last_processed_ids
+                .iter()
+                .max()
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
 
     loop {
         if cancel.is_cancelled() {
             break;
         }
-        let rows = load_opencode_page(&connection, page_last_time, &page_last_id)?;
+        let rows = load_opencode_page(&connection, schema, page_last_time, &page_last_id)?;
         if rows.is_empty() {
             break;
         }
@@ -190,27 +228,32 @@ async fn sync_opencode(
         let mut page_events = Vec::new();
         let mut page_turns = Vec::new();
         let mut page_raw = Vec::new();
+        let mut page_tool_calls = Vec::new();
         for row in rows {
-            page_last_time = row.time_created;
+            page_last_time = row.visible_at;
             page_last_id = row.id.clone();
-            scanned_bytes += row.data.len() as u64;
-            seen_rows += 1;
 
-            if row.time_created < cursor.last_time_created {
+            if row.visible_at < cursor.last_time_created {
                 continue;
             }
-            if row.time_created == cursor.last_time_created
+            if row.visible_at == cursor.last_time_created
                 && cursor.last_processed_ids.contains(&row.id)
             {
                 continue;
             }
+            scanned_bytes += row.data.len() as u64;
+            seen_rows += 1;
 
-            if row.time_created > latest_time {
-                latest_time = row.time_created;
+            if row.visible_at > latest_time {
+                latest_time = row.visible_at;
                 latest_ids.clear();
             }
-            if row.time_created == latest_time {
+            if row.visible_at == latest_time {
                 latest_ids.push(row.id.clone());
+            }
+
+            if schema == OpencodeSchema::V2 {
+                page_tool_calls.extend(inline_tool_calls(&row));
             }
 
             // 序列化 OpenCode SQLite row 为 JSON（D11 / F1.5）。仅在 raw archive
@@ -235,11 +278,12 @@ async fn sync_opencode(
         }
 
         normalized_events_seen += page_events.len();
-        if !page_events.is_empty() {
+        if !page_events.is_empty() || !page_tool_calls.is_empty() {
             let commit = writer.commit_shard(SyncShard {
                 events: page_events,
                 raw_records: page_raw,
                 turns: page_turns,
+                tool_calls: page_tool_calls,
                 opencode_cursor: snapshot_opencode_cursor(
                     recent_cutoff,
                     &mut cursor,
@@ -265,7 +309,8 @@ async fn sync_opencode(
 
     // part 工具事实使用独立 rowid 高水位。封闭上界避免本轮持续追赶活跃 DB，
     // 页级 commit 保持内存有界；part 表缺失时优雅降级为空。
-    if !cancel.is_cancelled()
+    if schema == OpencodeSchema::Legacy
+        && !cancel.is_cancelled()
         && let Some(upper_rowid) = opencode_part_upper_rowid(&connection)?
     {
         let mut page_rowid = cursor.last_part_rowid;
@@ -394,18 +439,21 @@ fn snapshot_opencode_cursor(
 
 fn load_opencode_page(
     connection: &Connection,
+    schema: OpencodeSchema,
     last_time_created: i64,
     last_id: &str,
 ) -> Result<Vec<OpencodeRow>> {
-    let mut statement = connection.prepare(
-        r#"
+    let sql = match schema {
+        OpencodeSchema::Legacy => {
+            r#"
         SELECT
             m.id,
             m.session_id,
             m.time_created,
             json_extract(m.data, '$.role') AS role,
             p.worktree,
-            m.data
+            m.data,
+            m.time_created AS visible_at
         FROM message m
         LEFT JOIN session s ON s.id = m.session_id
         LEFT JOIN project p ON p.id = s.project_id
@@ -413,8 +461,29 @@ fn load_opencode_page(
            OR (m.time_created = ?1 AND m.id > ?2)
         ORDER BY m.time_created ASC, m.id ASC
         LIMIT ?3
-        "#,
-    )?;
+        "#
+        }
+        // Completion is the visibility boundary: streaming rows can update their
+        // token counters without changing time_created. Never finalize those rows.
+        OpencodeSchema::V2 => {
+            r#"
+        WITH completed_messages AS (
+            SELECT id, session_id, type, time_created, data,
+                   json_extract(data, '$.time.completed') AS visible_at
+            FROM session_message
+            WHERE type = 'assistant' AND json_type(data, '$.time.completed') = 'integer'
+        )
+        SELECT m.id, m.session_id, m.time_created, m.type, p.worktree, m.data, m.visible_at
+        FROM completed_messages m
+        LEFT JOIN session_v2 s ON s.id = m.session_id
+        LEFT JOIN project p ON p.id = s.project_id
+        WHERE m.visible_at > ?1 OR (m.visible_at = ?1 AND m.id > ?2)
+        ORDER BY m.visible_at ASC, m.id ASC
+        LIMIT ?3
+        "#
+        }
+    };
+    let mut statement = connection.prepare(sql)?;
     let rows = statement.query_map(
         params![last_time_created, last_id, OPENCODE_PAGE_SIZE],
         |row| {
@@ -422,6 +491,7 @@ fn load_opencode_page(
                 id: row.get(0)?,
                 session_id: row.get(1)?,
                 time_created: row.get::<_, Option<i64>>(2)?.unwrap_or_default(),
+                visible_at: row.get::<_, Option<i64>>(6)?.unwrap_or_default(),
                 role: row.get(3)?,
                 project_worktree: row.get(4)?,
                 data: row.get(5)?,
@@ -434,13 +504,21 @@ fn load_opencode_page(
 fn opencode_cursor_anchor_exists(
     connection: &Connection,
     cursor: &crate::store::OpencodeCursor,
+    schema: OpencodeSchema,
 ) -> Result<bool> {
     if cursor.last_time_created == 0 || cursor.last_processed_ids.is_empty() {
         return Ok(true);
     }
 
-    let mut statement = connection
-        .prepare("SELECT EXISTS(SELECT 1 FROM message WHERE time_created = ?1 AND id = ?2)")?;
+    let sql = match schema {
+        OpencodeSchema::Legacy => {
+            "SELECT EXISTS(SELECT 1 FROM message WHERE time_created = ?1 AND id = ?2)"
+        }
+        OpencodeSchema::V2 => {
+            "SELECT EXISTS(SELECT 1 FROM session_message WHERE type = 'assistant' AND json_extract(data, '$.time.completed') = ?1 AND id = ?2)"
+        }
+    };
+    let mut statement = connection.prepare(sql)?;
     for id in &cursor.last_processed_ids {
         let exists = statement.query_row(params![cursor.last_time_created, id], |row| {
             row.get::<_, bool>(0)
@@ -525,6 +603,12 @@ fn row_to_event(row: &OpencodeRow, resolver: &mut ProjectResolver) -> Result<Opt
                 .get("modelID")
                 .and_then(Value::as_str)
                 .or_else(|| value.get("modelId").and_then(Value::as_str))
+                .or_else(|| {
+                    value
+                        .get("model")
+                        .and_then(|model| model.get("id"))
+                        .and_then(Value::as_str)
+                })
                 .or_else(|| value.get("model").and_then(Value::as_str)),
         ),
         event_at,
@@ -721,11 +805,64 @@ fn part_to_tool_call(part: &Value, time_created: i64, rowid: i64) -> Option<Usag
     })
 }
 
+fn inline_tool_calls(row: &OpencodeRow) -> Vec<UsageToolCall> {
+    let Ok(value) = serde_json::from_str::<Value>(&row.data) else {
+        return Vec::new();
+    };
+    value
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(index, part)| {
+            if part.get("type").and_then(Value::as_str) != Some("tool") {
+                return None;
+            }
+            let adapted = serde_json::json!({
+                "type": "tool", "tool": part.get("name"), "id": part.get("id"),
+                "messageID": row.id, "sessionID": row.session_id, "state": part.get("state")
+            });
+            let created = part
+                .get("time")
+                .and_then(|time| time.get("created"))
+                .and_then(Value::as_i64)
+                .unwrap_or(row.time_created);
+            part_to_tool_call(&adapted, created, index as i64)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{load_opencode_page, normalize_opencode_tokens, open_source_db};
+    use super::{
+        OpencodeSchema, load_opencode_page, normalize_opencode_tokens, open_source_db,
+        source_schema,
+    };
     use rusqlite::Connection;
     use serde_json::json;
+
+    #[test]
+    fn schema_preflight_distinguishes_empty_and_partial_sources() -> anyhow::Result<()> {
+        let connection = Connection::open_in_memory()?;
+        assert_eq!(source_schema(&connection)?, None);
+        connection.execute_batch("CREATE TABLE sqlitebackup(id TEXT);")?;
+        assert!(source_schema(&connection).is_err());
+        connection.execute_batch("DROP TABLE sqlitebackup;")?;
+        connection.execute_batch("CREATE TABLE message(id TEXT);")?;
+        assert!(source_schema(&connection).is_err());
+        connection.execute_batch("CREATE TABLE session(id TEXT);")?;
+        assert!(source_schema(&connection).is_err());
+        connection.execute_batch("CREATE TABLE project(id TEXT);")?;
+        assert_eq!(source_schema(&connection)?, Some(OpencodeSchema::Legacy));
+        connection.execute_batch(
+            "DROP TABLE message; DROP TABLE session; CREATE TABLE session_message(id TEXT);",
+        )?;
+        assert!(source_schema(&connection).is_err());
+        connection.execute_batch("CREATE TABLE session_v2(id TEXT);")?;
+        assert_eq!(source_schema(&connection)?, Some(OpencodeSchema::V2));
+        Ok(())
+    }
 
     #[test]
     fn open_source_db_is_read_only_with_busy_timeout() -> anyhow::Result<()> {
@@ -767,7 +904,7 @@ mod tests {
             "#,
         )?;
 
-        let rows = load_opencode_page(&connection, 150, "")?;
+        let rows = load_opencode_page(&connection, OpencodeSchema::Legacy, 150, "")?;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, "recent");
         Ok(())

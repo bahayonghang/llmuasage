@@ -105,7 +105,8 @@ impl FileCursor {
 pub struct OpencodeCursor {
     /// Persisted DB identity fingerprint used to detect replacement/rotation.
     pub inode: u64,
-    /// Highest `time_created` value fully processed so far.
+    /// Highest processed message visibility time: legacy `time_created` or
+    /// v2 JSON `time.completed` (epoch milliseconds).
     pub last_time_created: i64,
     /// Message ids already consumed at the high-water timestamp.
     pub last_processed_ids: Vec<String>,

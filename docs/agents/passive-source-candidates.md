@@ -2,6 +2,8 @@
 
 This is the first-batch candidate table for future passive readers. It is intentionally conservative: no parser is approved until the onboarding gate has real samples and token semantics.
 
+OpenCode v2 compatibility evidence (2026-11-14, installed CLI 2.3.0): user-generated sessions provide `session_message.type=assistant`, JSON `model.id`, completed timestamps and the existing token-channel shape. Tools are embedded in `content`; `session_part` was empty in the accepted sample. The adapter imports finalized message usage and inline tools, preserves the existing OpenCode token-accounting rules, and uses completion time for resumable visibility. Fixtures replace ids, models, times and token values and omit conversation/tool output text; raw archive remains opt-in. Session cached aggregates are not imported. Interrupted/in-progress coverage is a synthetic lifecycle regression derived from the mutable message shape, rather than a captured interrupted conversation.
+
 | Candidate | Artifact family | Token semantics | Sample status | Privacy risk | Cursor idea | Decision |
 | --- | --- | --- | --- | --- | --- | --- |
 | Cursor | Local SQLite / editor usage artifacts | Unverified | No accepted llmusage fixture | May include project/session metadata | DB row id or timestamp if schema proves stable | Blocked: needs real sanitized samples |

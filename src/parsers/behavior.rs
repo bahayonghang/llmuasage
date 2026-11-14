@@ -246,6 +246,7 @@ pub(crate) fn opencode_tool_evidence(part: &Value) -> Option<BehaviorToolEvidenc
         // Skill name lives in state.input.name; fall back to the literal tool.
         let skill_name = input
             .and_then(|input| input.get("name"))
+            .or_else(|| input.and_then(|input| input.get("id")))
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|value| !value.is_empty())
@@ -295,6 +296,7 @@ fn is_opencode_builtin(tool: &str) -> bool {
         "edit",
         "multiedit",
         "bash",
+        "shell",
         "glob",
         "grep",
         "list",

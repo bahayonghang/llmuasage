@@ -1,5 +1,71 @@
 # llmusage Source Sync Contracts
 
+## Scenario: OpenCode legacy and v2 SQLite visibility
+
+### 1. Scope / Trigger
+
+Apply when changing OpenCode schema selection, message paging, anchors, raw
+records, inline tool facts, or the existing `OpencodeCursor` fields.
+
+### 2. Signatures
+
+- Legacy tables: `message`, `session`, `project`; optional `part`.
+- V2 tables: `session_message`, `session_v2`, `project`; usage is JSON in
+  assistant messages, tools are `content` entries rather than `session_part`.
+- `OpencodeCursor.last_time_created` retains its wire/storage name but means
+  legacy creation time or v2 completion visibility time (epoch milliseconds).
+
+### 3. Contracts
+
+Validate application tables after read-only open and before anchors or writes.
+Select page and anchor SQL from the same schema. V2 only exposes assistant
+messages with integer `data.time.completed`; use that timestamp for paging and
+recent-window filtering, while preserving original table creation time in raw
+archive. Read `model.id` and reuse current token normalization and stable
+`opencode:<message-id>` keys. Session cached aggregates are not usage events.
+
+Resume v2 scans from the whole high-water timestamp, then skip persisted ids;
+starting at max saved id loses later completions with a lower id in that ms.
+Within a run, page by visibility time/id. An incompatible anchor resets the
+scan watermark without deleting imported history. Recent windows do not save
+cursors. Inline tools use stable tool ids and parent message/session association,
+reuse safe evidence, and commit with the message shard. `executed=false` does
+not negate an observed completed call. Do not scan v2 `session_part` without
+verified payload evidence or count both representations.
+
+### 4. Validation & Error Matrix
+
+| Condition | Required result |
+| --- | --- |
+| Readable SQLite with no application tables | Explicit source error, history/cursor retained, healthy sources continue |
+| Unknown/incomplete schema | Explicit failure; failed-run recording remains covered |
+| V2 streaming message lacks completion | No immutable partial usage; later completion remains eligible |
+| Same completion timestamp, later lower message id | Imported on next sync, then deduplicated |
+| Legacy DB replaced by v2 | Schema-specific anchor recovery, old usage retained |
+| `--recent-days` | Completion-window import, persistent cursor unchanged |
+
+### 5. Good/Base/Bad Cases
+
+Good: completed v2 messages normalize model/token/tool facts once. Base: legacy
+schema keeps its existing creation-watermark and optional-part behavior. Bad:
+assuming SQLite open validates tables, replacing only the paging table name,
+or importing session cached totals beside message usage.
+
+### 6. Tests Required
+
+`tests/sync/sources/opencode.rs` covers v2 model/token/tool/raw mapping,
+streaming-to-complete and same-ms lower ids, legacy transition with retained
+history, recent/full recovery, more than one page at equal completion times,
+and empty-schema history/cursor preservation with healthy-source progress.
+Keep legacy high-water/part/replacement/atomic-cursor/read-only/corrupt-db and
+unknown-schema failed-job coverage.
+
+### 7. Wrong vs Correct
+
+Wrong: query `message` after any successful SQLite open, or persist v2 partial
+token counts using creation time. Correct: select verified application schema
+first, then expose only finalized v2 messages by completion visibility time.
+
 ## Scenario: Private Human Feedback Without Data Translation
 
 ### 1. Scope / Trigger

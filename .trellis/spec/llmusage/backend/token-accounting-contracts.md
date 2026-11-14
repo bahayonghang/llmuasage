@@ -82,6 +82,11 @@ is the compatibility baseline when reference implementations disagree.
   prefixes persisted keys with `{host_id}:` (existing rows use `local:`).
   The same artifact imported from two registered hosts is two events.
 - OpenCode uses `max(valid tokens.total, input + cache write + cache read + output)`.
+- OpenCode v2 `session_message` uses that same accounting contract. Role comes
+  from the table `type`, model from JSON `model.id`, and only completed assistant
+  messages produce finalized usage. Do not add `session_v2` cached aggregates or
+  reasoning a second time; schema compatibility does not change the accounting
+  version. See the OpenCode visibility scenario in `source-sync-contracts.md`.
 - Kimi Code maps `inputOther`, `inputCacheRead`, `inputCacheCreation`, and
   `output` once each; it has no upstream total or reasoning channel, so its
   total is their saturating sum. Only explicit turn-scoped usage records count.

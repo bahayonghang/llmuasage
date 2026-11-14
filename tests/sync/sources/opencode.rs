@@ -1,5 +1,388 @@
 use super::super::*;
 
+fn seed_opencode_v2(
+    fixture: &Fixture,
+    id: &str,
+    created: i64,
+    data: &serde_json::Value,
+) -> Result<()> {
+    let conn = Connection::open(fixture.opencode_home.join("opencode.db"))?;
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS project(id TEXT PRIMARY KEY, worktree TEXT);
+         CREATE TABLE IF NOT EXISTS session_v2(id TEXT PRIMARY KEY, project_id TEXT);
+         CREATE TABLE IF NOT EXISTS session_message(
+            id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER,
+            time_created INTEGER, time_updated INTEGER, data TEXT
+         );
+         INSERT OR IGNORE INTO project VALUES ('project-v2', NULL);
+         INSERT OR IGNORE INTO session_v2 VALUES ('session-v2', 'project-v2');",
+    )?;
+    conn.execute(
+        "INSERT OR REPLACE INTO session_message VALUES (?1, 'session-v2', 'assistant', 1, ?2, ?2, ?3)",
+        rusqlite::params![id, created, data.to_string()],
+    )?;
+    Ok(())
+}
+
+fn opencode_v2_message(created: i64, completed: Option<i64>, input: i64) -> serde_json::Value {
+    let mut data = serde_json::json!({
+        "model": {"id": "fixture-model", "providerID": "fixture-provider"},
+        "time": {"created": created},
+        "tokens": {"input": input, "output": 30, "reasoning": 7,
+                   "cache": {"read": 20, "write": 40}},
+        "content": []
+    });
+    if let Some(completed) = completed {
+        data["time"]["completed"] = completed.into();
+    }
+    data
+}
+
+#[tokio::test]
+async fn opencode_v2_imports_completed_usage_model_inline_tools_and_raw_archive() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let created = 1776823200000;
+    let completed = created + 500;
+    let mut data = opencode_v2_message(created, Some(completed), 100);
+    data["content"] = serde_json::json!([
+        {"type": "tool", "id": "tool-shell", "name": "shell", "executed": false,
+         "state": {"status": "completed", "input": {"command": "private-command"}},
+         "time": {"created": created + 10, "completed": created + 20}},
+        {"type": "tool", "id": "tool-skill", "name": "skill", "executed": false,
+         "state": {"status": "completed", "input": {"id": "fixture-skill"}},
+         "time": {"created": created + 30, "completed": created + 40}}
+    ]);
+    seed_opencode_v2(&fixture, "msg-v2", created, &data)?;
+    let source_before = fs::read(fixture.opencode_home.join("opencode.db"))?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap_with(llmusage::store::BootstrapOptions::default().with_raw_archive(true))?;
+    let options = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Opencode),
+        ..Default::default()
+    };
+    let first = commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_eq!(first.total_inserted, 1);
+    let conn = store.open_connection()?;
+    let row = conn.query_row(
+        "SELECT model, input_tokens, output_tokens, reasoning_output_tokens,
+                cache_read_tokens, cache_creation_tokens, total_tokens, event_at
+         FROM usage_event WHERE event_key = 'local:opencode:msg-v2'",
+        [],
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, i64>(5)?,
+                row.get::<_, i64>(6)?,
+                row.get::<_, String>(7)?,
+            ))
+        },
+    )?;
+    assert_eq!(row.0, "fixture-model");
+    assert_eq!(
+        (row.1, row.2, row.3, row.4, row.5, row.6),
+        (100, 30, 7, 20, 40, 190)
+    );
+    assert_eq!(
+        chrono::DateTime::parse_from_rfc3339(&row.7)?.timestamp_millis(),
+        completed
+    );
+    let tools = conn.prepare(
+        "SELECT tool_name, tool_kind, event_key, session_id, safe_preview FROM usage_tool_call ORDER BY tool_name",
+    )?.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?,
+        row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, Option<String>>(4)?)))?
+      .collect::<rusqlite::Result<Vec<_>>>()?;
+    assert_eq!(tools.len(), 2);
+    assert_eq!((&*tools[0].0, &*tools[0].1), ("fixture-skill", "skill"));
+    assert_eq!((&*tools[1].0, &*tools[1].1), ("shell", "bash"));
+    for tool in tools {
+        assert_eq!(tool.2, "local:opencode:msg-v2");
+        assert_eq!(tool.3, "session-v2");
+        assert_eq!(tool.4, None);
+    }
+    let raw: String =
+        conn.query_row("SELECT raw_json FROM usage_event_raw", [], |row| row.get(0))?;
+    let raw: serde_json::Value = serde_json::from_str(&raw)?;
+    assert_eq!(raw["time_created"], created);
+    assert_eq!(raw["data"]["time"]["completed"], completed);
+    let cursor = store.cursors().load_opencode_cursor("local")?;
+    assert_eq!(cursor.last_time_created, completed);
+    let second = commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_eq!(second.total_seen, 0);
+    assert_eq!(second.total_inserted, 0);
+    assert_eq!(usage_tool_call_count(&app.paths.db_path)?, 2);
+    assert_eq!(
+        fs::read(fixture.opencode_home.join("opencode.db"))?,
+        source_before
+    );
+    fixture.restore_env();
+    Ok(())
+}
+
+#[tokio::test]
+async fn opencode_v2_defers_streaming_usage_and_recovers_lower_id_at_completion_boundary()
+-> Result<()> {
+    let fixture = Fixture::new()?;
+    let created = 1776823200000;
+    seed_opencode_v2(
+        &fixture,
+        "msg-a",
+        created,
+        &opencode_v2_message(created, None, 1),
+    )?;
+    seed_opencode_v2(
+        &fixture,
+        "msg-z",
+        created + 100,
+        &opencode_v2_message(created + 100, Some(created + 500), 2),
+    )?;
+    seed_opencode_v2(
+        &fixture,
+        "user-row",
+        created,
+        &opencode_v2_message(created, Some(created + 500), 999),
+    )?;
+    Connection::open(fixture.opencode_home.join("opencode.db"))?.execute(
+        "UPDATE session_message SET type = 'user' WHERE id = 'user-row'",
+        [],
+    )?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let options = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Opencode),
+        ..Default::default()
+    };
+    let first = commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_eq!(first.total_inserted, 1);
+    assert_eq!(
+        source_token_totals(&app.paths.db_path, SourceKind::Opencode)?,
+        vec![92]
+    );
+    seed_opencode_v2(
+        &fixture,
+        "msg-a",
+        created,
+        &opencode_v2_message(created, Some(created + 500), 100),
+    )?;
+    let second = commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_eq!(second.total_inserted, 1);
+    assert_eq!(
+        source_token_totals(&app.paths.db_path, SourceKind::Opencode)?,
+        vec![190, 92]
+    );
+    let cursor = store.cursors().load_opencode_cursor("local")?;
+    assert_eq!(cursor.last_processed_ids.len(), 2);
+    let third = commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_eq!(third.total_seen, 0);
+    assert_eq!(third.sources[0].changed_files, 0);
+    fixture.restore_env();
+    Ok(())
+}
+
+#[tokio::test]
+async fn opencode_v2_replaces_legacy_cursor_without_deleting_history() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let created = 1776823200000;
+    fixture.seed_opencode("legacy-message", created, 11)?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let options = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Opencode),
+        ..Default::default()
+    };
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    Connection::open(fixture.opencode_home.join("opencode.db"))?
+        .execute_batch("DROP TABLE message; DROP TABLE session;")?;
+    seed_opencode_v2(
+        &fixture,
+        "v2-message",
+        created - 1000,
+        &opencode_v2_message(created - 1000, Some(created - 500), 100),
+    )?;
+    let upgraded = commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_eq!(upgraded.total_inserted, 1);
+    assert_eq!(
+        source_token_totals(&app.paths.db_path, SourceKind::Opencode)?,
+        vec![190, 11]
+    );
+    assert_eq!(
+        store
+            .cursors()
+            .load_opencode_cursor("local")?
+            .last_time_created,
+        created - 500
+    );
+    fixture.restore_env();
+    Ok(())
+}
+
+#[tokio::test]
+async fn opencode_v2_recent_window_uses_completion_and_preserves_cursor() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let now = chrono::Utc::now().timestamp_millis();
+    let old = now - chrono::Duration::days(90).num_milliseconds();
+    let recent = now - chrono::Duration::days(1).num_milliseconds();
+    seed_opencode_v2(
+        &fixture,
+        "old",
+        old,
+        &opencode_v2_message(old, Some(old + 100), 11),
+    )?;
+    seed_opencode_v2(
+        &fixture,
+        "recent",
+        old,
+        &opencode_v2_message(old, Some(recent), 22),
+    )?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let bounded = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Opencode),
+        recent_days: Some(30),
+        ..Default::default()
+    };
+    let first = commands::sync::run_once_with_options(&app, &store, 0, &bounded, None).await?;
+    assert_eq!(first.total_inserted, 1);
+    assert_eq!(
+        source_token_totals(&app.paths.db_path, SourceKind::Opencode)?,
+        vec![112]
+    );
+    assert_eq!(
+        store
+            .cursors()
+            .load_opencode_cursor("local")?
+            .last_time_created,
+        0
+    );
+    let full = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Opencode),
+        ..Default::default()
+    };
+    let second = commands::sync::run_once_with_options(&app, &store, 0, &full, None).await?;
+    assert_eq!(second.total_inserted, 1);
+    assert_eq!(
+        source_token_totals(&app.paths.db_path, SourceKind::Opencode)?,
+        vec![101, 112]
+    );
+    assert_eq!(
+        store
+            .cursors()
+            .load_opencode_cursor("local")?
+            .last_time_created,
+        recent
+    );
+    let raw_count: i64 =
+        store
+            .open_connection()?
+            .query_row("SELECT COUNT(*) FROM usage_event_raw", [], |row| row.get(0))?;
+    assert_eq!(raw_count, 0);
+    fixture.restore_env();
+    Ok(())
+}
+
+#[tokio::test]
+async fn opencode_v2_pages_equal_completion_times_without_duplicates() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let created = 1776823200000;
+    let data = opencode_v2_message(created, Some(created + 500), 1);
+    seed_opencode_v2(&fixture, "msg-0000", created, &data)?;
+    let mut conn = Connection::open(fixture.opencode_home.join("opencode.db"))?;
+    let tx = conn.transaction()?;
+    for i in 1..1002 {
+        tx.execute(
+            "INSERT INTO session_message VALUES (?1, 'session-v2', 'assistant', ?2, ?3, ?3, ?4)",
+            rusqlite::params![format!("msg-{i:04}"), i, created, data.to_string()],
+        )?;
+    }
+    tx.commit()?;
+    drop(conn);
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let options = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Opencode),
+        ..Default::default()
+    };
+    let observed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let hook_count = std::sync::Arc::clone(&observed);
+    let _guard = llmusage::store::set_after_commit_shard_hook(move |store, shard| {
+        if shard.source == SourceKind::Opencode && !shard.events.is_empty() {
+            let committed = shard
+                .opencode_cursor
+                .as_deref()
+                .expect("event and cursor share a shard");
+            let loaded = store
+                .cursors()
+                .load_opencode_cursor("local")
+                .expect("committed cursor");
+            assert_eq!(loaded.last_time_created, committed.last_time_created);
+            assert_eq!(loaded.last_processed_ids, committed.last_processed_ids);
+            hook_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+    let first = commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_eq!(first.total_inserted, 1002);
+    assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 2);
+    let second = commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_eq!(second.total_seen, 0);
+    assert_eq!(usage_event_count(&app.paths.db_path)?, 1002);
+    fixture.restore_env();
+    Ok(())
+}
+
+#[tokio::test]
+async fn opencode_empty_db_keeps_history_cursor_and_healthy_source_sync() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_opencode("history", 1776823200000, 11)?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let options = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Opencode),
+        ..Default::default()
+    };
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    let before = serde_json::to_value(store.cursors().load_opencode_cursor("local")?)?;
+    let path = fixture.opencode_home.join("opencode.db");
+    fs::remove_file(&path)?;
+    drop(Connection::open(&path)?);
+    fixture.seed_claude("healthy.jsonl", 22, "2026-04-22T02:00:00Z")?;
+    let result =
+        commands::sync::run_once_with_options(&app, &store, 0, &Default::default(), None).await?;
+    let stats = result
+        .sources
+        .iter()
+        .find(|s| s.source == SourceKind::Opencode)
+        .unwrap();
+    assert!(!stats.absent);
+    assert_eq!(
+        stats.last_error.as_deref(),
+        Some("OpenCode SQLite DB is not initialized (no application tables)")
+    );
+    assert_eq!(result.total_inserted, 1);
+    assert_eq!(
+        source_token_totals(&app.paths.db_path, SourceKind::Claude)?,
+        vec![22]
+    );
+    assert_eq!(
+        source_token_totals(&app.paths.db_path, SourceKind::Opencode)?,
+        vec![11]
+    );
+    assert_eq!(
+        serde_json::to_value(store.cursors().load_opencode_cursor("local")?)?,
+        before
+    );
+    fixture.restore_env();
+    Ok(())
+}
+
 #[test]
 fn opencode_high_water_handles_same_timestamp_ids() -> Result<()> {
     /*
