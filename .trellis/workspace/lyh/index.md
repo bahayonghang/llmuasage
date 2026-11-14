@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 83
+- **Total Sessions**: 84
 - **Last Active**: 2026-11-14
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~504 | Active |
+| `journal-2.md` | ~541 | Active |
 | `journal-1.md` | ~2011 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 84 | 2026-11-14 | serve Windows Ctrl+C 修复与原生验收 | `1dbaf925a5f392ef97174aeef7e5337e8f7af1ad` | `dev` |
 | 83 | 2026-11-14 | 修复帮助中文、OpenCode v2 缺表与日志着色 | `5a034f7ffe98b67f2d948f973f868492fb6377a1`, `b6544e7817b47b66ccc33291d7a7b6606ceae606`, `e1d511c62db791918ad8c35ee3306ea262f68107`, `6f91c2607473a5691491227205f76e32d6a427b2`, `b33383421d3213f0b76583c642a41312798c95c4` | `dev` |
 | 82 | 2026-10-26 | 将 Cindy 纳入用量统计 | `00d06b3`, `6e08782` | `dev` |
 | 81 | 2026-10-22 | sync 汇总改为近 7 天按日期×来源聚合 | `ea9e998`, `1cca90d`, `b41f187` | `dev` |

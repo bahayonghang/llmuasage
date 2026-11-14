@@ -502,3 +502,40 @@ sync 默认汇总改为从数据库读取最近 7 天（本地时间）用量，
 ### Next Steps
 
 - 未推送、未安装、未发布。
+
+
+## Session 84: serve Windows Ctrl+C 修复与原生验收
+<!-- trellis-session: v=2 fp=6f714addce6a2caa -->
+
+**Date**: 2026-11-14
+**Task**: serve Windows Ctrl+C 修复与原生验收
+**Branch**: `dev`
+
+### Summary
+
+修复 Windows 浏览器启动器共享控制台导致 Ctrl+C 失效的路径，完成原生回归、键盘退出验收与独立检查；已提交并归档。
+
+### Main Changes
+
+- Windows 浏览器启动器使用 CREATE_NO_WINDOW 隔离控制台；同步更新双语文档和 Web server spec。
+- 任务已归档至 .trellis/tasks/archive/2026-11/11-14-serve-ctrl-c-shutdown；归档自动提交遇到未跟踪旧目录 pathspec 后，使用仅包含归档目录的手动提交完成收尾。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1dbaf925a5f392ef97174aeef7e5337e8f7af1ad` | fix(看板): 🐛 隔离 Windows 浏览器启动控制台 |
+
+### Testing
+
+- [OK] 原生控制台回归先红后绿；默认浏览器路径经 PTY 键盘 Ctrl+C 退出，HTTP 200、run-log success、端口复用均验证通过。
+- [OK] just ci 退出 0：Root Rust 1347 通过、19 忽略；Dashboard JS 66、Desktop Vitest 65、Node 4、Rust 33，通过文档构建。
+- [OK] 完整 gate 后追加的 test-only 启动失败子用例经 focused native、fmt、clippy 验证通过；告警后继续运行分支仅源码复核。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 已安装 CLI 未替换，未推送远端；具体污染原控制台的外部子进程未捕获，codex-tracer 同类启动器留待后续。
