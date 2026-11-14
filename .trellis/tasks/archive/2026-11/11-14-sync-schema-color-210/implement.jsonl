@@ -1,0 +1,10 @@
+{"file":".trellis/tasks/11-14-sync-schema-color-210/prd.md","reason":"approved scope and observable acceptance criteria"}
+{"file":".trellis/tasks/11-14-sync-schema-color-210/design.md","reason":"schema preflight, console presentation and version boundaries"}
+{"file":".trellis/tasks/11-14-sync-schema-color-210/implement.md","reason":"ordered regression-first work and verification"}
+{"file":".trellis/spec/llmusage/backend/source-sync-contracts.md","reason":"source degradation, cursor preservation and driver behavior"}
+{"file":".trellis/spec/llmusage/backend/token-accounting-contracts.md","reason":"preserve historical accounting and no implicit rebuild"}
+{"file":".trellis/spec/llmusage/backend/runtime-log-contracts.md","reason":"console sink and clean NDJSON boundary"}
+{"file":".trellis/spec/llmusage/backend/cli-language-contracts.md","reason":"paired human diagnostics and neutral machine payloads"}
+{"file":".trellis/spec/llmusage/backend/ci-toolchain-contracts.md","reason":"locked verification and version synchronization"}
+{"file":"docs/agents/passive-parser-onboarding.md","reason":"no speculative parser for unverified schema/token semantics"}
+{"file":".trellis/tasks/11-14-sync-schema-color-210/research/v2-sample-evidence.md","reason":"user-supplied real v2 metadata and sanitized token/tool shape; supersedes initial empty-table deferral"}
