@@ -69,13 +69,19 @@ fn help_version_parser_and_noninteractive_lang_never_create_root() -> Result<()>
     let temp = TempDir::new()?;
     for args in [
         vec!["--help"],
+        vec!["--help", "--zh"],
+        vec!["--zh", "--help"],
+        vec!["-h", "--zh"],
         vec!["help"],
         vec!["help", "--zh"],
+        vec!["--zh", "help"],
         vec!["help", "daily"],
+        vec!["daily", "--help", "--zh"],
         vec!["remote", "help", "add"],
         vec!["help", "remote", "handshake"],
         vec!["codex", "daily", "--help"],
         vec!["--version"],
+        vec!["--zh"],
         vec!["--unknown"],
         vec!["daily", "--since", "no"],
         vec!["remote", "add"],
@@ -84,7 +90,11 @@ fn help_version_parser_and_noninteractive_lang_never_create_root() -> Result<()>
         let root = temp.path().join("absent");
         let output = invoke(&root, &args)?;
         assert!(!root.exists(), "{args:?}: {output:?}");
-        if args.contains(&"--unknown") || args.contains(&"no") || args == ["remote", "add"] {
+        if args.contains(&"--unknown")
+            || args.contains(&"no")
+            || args == ["remote", "add"]
+            || args == ["--zh"]
+        {
             assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
         } else {
             assert!(output.status.success(), "{args:?}: {output:?}");
@@ -245,19 +255,32 @@ fn forced_chinese_help_localizes_preference_repairs_without_writing() -> Result<
         (r#"{"language":"ja"}"#, "语言必须是 en 或 zh"),
     ] {
         fs::write(&settings, document)?;
-        let output = invoke(temp.path(), &["help", "--zh"])?;
-        assert!(output.status.success(), "{output:?}");
-        assert!(stdout(&output).contains("常用命令："));
-        let warning = stderr(&output);
-        assert_eq!(
-            warning.matches("无法读取 CLI 语言设置").count(),
-            1,
-            "{warning}"
-        );
-        assert!(warning.contains(expected), "{warning}");
-        assert!(!warning.contains("Using English"), "{warning}");
-        assert_eq!(fs::read_to_string(&settings)?, document);
-        assert_eq!(fs::read_dir(temp.path())?.count(), 1);
+        for help_args in [
+            ["help", "--zh"].as_slice(),
+            ["--help", "--zh"].as_slice(),
+            ["--zh", "--help"].as_slice(),
+            ["-h", "--zh"].as_slice(),
+        ] {
+            let output = invoke(temp.path(), help_args)?;
+            assert!(output.status.success(), "{help_args:?}: {output:?}");
+            assert!(
+                stdout(&output).contains("常用命令："),
+                "{help_args:?}: {output:?}"
+            );
+            let warning = stderr(&output);
+            assert_eq!(
+                warning.matches("无法读取 CLI 语言设置").count(),
+                1,
+                "{help_args:?}: {warning}"
+            );
+            assert!(warning.contains(expected), "{help_args:?}: {warning}");
+            assert!(
+                !warning.contains("Using English"),
+                "{help_args:?}: {warning}"
+            );
+            assert_eq!(fs::read_to_string(&settings)?, document);
+            assert_eq!(fs::read_dir(temp.path())?.count(), 1);
+        }
     }
     Ok(())
 }
@@ -780,4 +803,48 @@ fn sync_failure_finishes_run_log_through_process_adapter() -> Result<()> {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(runs[0].status, "failed", "{output:?}: {runs:?}");
     Ok(())
+}
+
+#[test]
+fn selector_recognizes_chinese_help_across_help_routes_only() {
+    let command = entrypoint::schema();
+    for args in [
+        &["llmusage", "--help", "--zh"][..],
+        &["llmusage", "--zh", "--help"][..],
+        &["llmusage", "-h", "--zh"][..],
+        &["llmusage", "--zh", "-h"][..],
+        &["llmusage", "help", "--zh"][..],
+        &["llmusage", "--zh", "help"][..],
+        &["llmusage", "daily", "--help", "--zh"][..],
+        &["llmusage", "help", "daily", "--zh"][..],
+    ] {
+        let os_args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        let selection = entrypoint::select(&command, &os_args);
+        assert!(selection.help, "{args:?}");
+        assert!(selection.chinese_help, "{args:?}");
+    }
+
+    for args in [
+        &["llmusage", "--zh"][..],
+        &["llmusage", "daily", "--zh"][..],
+        &["llmusage", "help", "--", "--zh"][..],
+        &["llmusage", "daily", "--home=--zh", "--help"][..],
+    ] {
+        let os_args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        let selection = entrypoint::select(&command, &os_args);
+        assert!(!selection.chinese_help, "{args:?}");
+    }
+
+    let args = ["llmusage", "daily", "--home=--zh", "--help"].map(OsString::from);
+    let selection = entrypoint::select(&command, &args);
+    assert!(selection.help);
+    assert_eq!(selection.home, Some(std::path::PathBuf::from("--zh")));
+    assert_eq!(
+        command
+            .clone()
+            .try_get_matches_from(args)
+            .unwrap_err()
+            .kind(),
+        clap::error::ErrorKind::DisplayHelp
+    );
 }

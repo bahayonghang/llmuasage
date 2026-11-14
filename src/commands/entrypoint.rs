@@ -18,7 +18,7 @@ pub struct StartupSelection {
     pub path: Vec<String>,
     pub help: bool,
     pub chinese_help: bool,
-    chinese_help_index: Option<usize>,
+    chinese_help_indices: Vec<usize>,
 }
 
 pub fn schema() -> Command {
@@ -35,6 +35,7 @@ pub fn select(command: &Command, args: &[OsString]) -> StartupSelection {
     let mut first_home = None;
     let mut home_depth = None;
     let mut ambiguous_home = false;
+    let mut zh_indices = Vec::new();
     let mut index = 1;
     while index < args.len() {
         let token = &args[index];
@@ -42,9 +43,8 @@ pub fn select(command: &Command, args: &[OsString]) -> StartupSelection {
             break;
         }
         let value = token.to_str().unwrap_or("");
-        if help_route && value == "--zh" {
-            selection.chinese_help = true;
-            selection.chinese_help_index.get_or_insert(index);
+        if value == "--zh" {
+            zh_indices.push(index);
             index += 1;
             continue;
         }
@@ -136,6 +136,10 @@ pub fn select(command: &Command, args: &[OsString]) -> StartupSelection {
         }
         index += 1 + usize::from(consumed_value);
     }
+    if selection.help && !zh_indices.is_empty() {
+        selection.chinese_help = true;
+        selection.chinese_help_indices = zh_indices;
+    }
     selection
 }
 
@@ -187,8 +191,8 @@ pub async fn run_args(args: Vec<OsString>) -> Result<()> {
             );
         }
         let mut parse_args = args;
-        // Compatibility flag belongs only to the real `help` route, never an option value.
-        if let Some(index) = selection.chinese_help_index {
+        // One-shot Chinese override applies only when a real help route is selected.
+        for index in selection.chinese_help_indices.into_iter().rev() {
             parse_args.remove(index);
         }
         let mut parser = command.clone();

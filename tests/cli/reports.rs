@@ -954,9 +954,13 @@ fn report_help_and_legacy_help_still_parse() -> Result<()> {
         vec!["--help"],
         vec!["-h"],
         vec!["help"],
+        vec!["--help", "--zh"],
+        vec!["--zh", "--help"],
+        vec!["-h", "--zh"],
         vec!["help", "--zh"],
         vec!["help", "daily"],
         vec!["daily", "--help"],
+        vec!["daily", "--help", "--zh"],
         vec!["monthly", "--help"],
         vec!["session", "--help"],
         vec!["blocks", "--help"],
@@ -978,20 +982,66 @@ fn report_help_and_legacy_help_still_parse() -> Result<()> {
         assert!(stdout.contains("┌"), "{args:?}: {stdout}");
         assert!(stdout.contains("│ Command"), "{args:?}: {stdout}");
         assert!(stdout.contains("│ Option"), "{args:?}: {stdout}");
-        assert!(stdout.contains("Report options:"), "{args:?}: {stdout}");
-        assert!(stdout.contains("│ Goal"), "{args:?}: {stdout}");
-        assert!(stdout.contains("llmusage help --zh"), "{args:?}: {stdout}");
+        assert!(stdout.contains("--zh"), "{args:?}: {stdout}");
+        assert!(
+            stdout.contains("llmusage --help --zh"),
+            "{args:?}: {stdout}"
+        );
+        assert!(!stdout.contains("Report options:"), "{args:?}: {stdout}");
+        assert!(!stdout.contains("Examples:"), "{args:?}: {stdout}");
         assert!(!stdout.contains("| --- |"), "{args:?}: {stdout}");
     }
 
-    let zh_help = fixture.output(&["help", "--zh"])?;
-    let zh_help_stdout = String::from_utf8(zh_help.stdout)?;
-    assert!(zh_help_stdout.contains("┌"));
-    assert!(zh_help_stdout.contains("│ 命令"));
-    assert!(zh_help_stdout.contains("全局参数"));
-    assert!(zh_help_stdout.contains("报表参数"));
-    assert!(zh_help_stdout.contains("示例"));
-    assert!(zh_help_stdout.contains("llmusage help daily"));
+    for args in [
+        ["help", "--zh"].as_slice(),
+        ["--help", "--zh"].as_slice(),
+        ["--zh", "--help"].as_slice(),
+        ["-h", "--zh"].as_slice(),
+    ] {
+        let zh_help = fixture.output(args)?;
+        let zh_help_stdout = String::from_utf8(zh_help.stdout)?;
+        assert!(zh_help_stdout.contains("┌"), "{args:?}: {zh_help_stdout}");
+        assert!(
+            zh_help_stdout.contains("│ 命令"),
+            "{args:?}: {zh_help_stdout}"
+        );
+        assert!(
+            zh_help_stdout.contains("全局参数"),
+            "{args:?}: {zh_help_stdout}"
+        );
+        assert!(
+            zh_help_stdout.contains("--zh"),
+            "{args:?}: {zh_help_stdout}"
+        );
+        assert!(
+            !zh_help_stdout.contains("报表参数"),
+            "{args:?}: {zh_help_stdout}"
+        );
+        assert!(
+            !zh_help_stdout.contains("示例"),
+            "{args:?}: {zh_help_stdout}"
+        );
+    }
+
+    let daily_help = fixture.output(&["daily", "--help"])?;
+    let daily_help_stdout = String::from_utf8(daily_help.stdout)?;
+    assert!(
+        daily_help_stdout.contains("Options:\n"),
+        "{daily_help_stdout}"
+    );
+    assert!(
+        !daily_help_stdout.contains("[default: false]"),
+        "{daily_help_stdout}"
+    );
+    assert!(
+        !daily_help_stdout.contains("--locale"),
+        "{daily_help_stdout}"
+    );
+
+    let daily_zh_help = fixture.output(&["daily", "--help", "--zh"])?;
+    let daily_zh_stdout = String::from_utf8(daily_zh_help.stdout)?;
+    assert!(daily_zh_stdout.contains("选项：\n"), "{daily_zh_stdout}");
+    assert!(!daily_zh_stdout.contains("--locale"), "{daily_zh_stdout}");
 
     let fresh_home = fixture.home.join("fresh-help-home");
     fs::create_dir_all(&fresh_home)?;

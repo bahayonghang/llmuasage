@@ -33,16 +33,17 @@ pub fn command_help(root: &clap::Command, path: &[String], language: Language) -
     for arg in command.get_positionals() {
         output.push_str(&format!(" {}", argument_syntax(arg)));
     }
-    if command.get_subcommands().next().is_some() {
+    let subcommands: Vec<_> = command
+        .get_subcommands()
+        .filter(|child| !child.is_hide_set() && child.get_name() != "help")
+        .collect();
+    if !subcommands.is_empty() {
         output.push_str(" <COMMAND>");
     }
     output.push('\n');
-    if command.get_subcommands().next().is_some() {
+    if !subcommands.is_empty() {
         output.push_str(language.select("\nCommands:\n", "\n子命令：\n"));
-        for child in command
-            .get_subcommands()
-            .filter(|child| !child.is_hide_set())
-        {
+        for child in subcommands {
             let mut child_path = path.to_vec();
             child_path.push(child.get_name().to_owned());
             output.push_str(&format!(
@@ -52,40 +53,52 @@ pub fn command_help(root: &clap::Command, path: &[String], language: Language) -
             ));
         }
     }
-    output.push_str(language.select("\nArguments and options:\n", "\n参数与选项：\n"));
+    let has_visible_positional = command.get_positionals().any(|arg| !arg.is_hide_set());
+    output.push_str(if has_visible_positional {
+        language.select("\nArguments and options:\n", "\n参数与选项：\n")
+    } else {
+        language.select("\nOptions:\n", "\n选项：\n")
+    });
     for arg in command.get_arguments().filter(|arg| !arg.is_hide_set()) {
-        let description = argument_description(path, arg, language).unwrap_or_default();
+        let description = argument_description(path, arg, language)
+            .map(|text| {
+                text.lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
         output.push_str(&format!("  {}\n      {description}", argument_syntax(arg)));
         if arg.is_required_set() {
             output.push_str(language.select(" [required]", " [必需]"));
         }
-        let defaults: Vec<_> = arg
-            .get_default_values()
-            .iter()
-            .map(|value| value.to_string_lossy())
-            .collect();
-        if !defaults.is_empty() {
-            output.push_str(&format!(
-                " [{}: {}]",
-                language.select("default", "默认值"),
-                defaults.join(", ")
-            ));
-        }
-        if let Some(values) = arg.get_value_parser().possible_values() {
-            let values: Vec<_> = values
-                .filter(|value| !value.is_hide_set())
-                .map(|value| value.get_name().to_owned())
+        if arg.get_action().takes_values() {
+            let defaults: Vec<_> = arg
+                .get_default_values()
+                .iter()
+                .map(|value| value.to_string_lossy())
                 .collect();
-            if !values.is_empty() {
+            if !defaults.is_empty() {
                 output.push_str(&format!(
                     " [{}: {}]",
-                    language.select("possible values", "可选值"),
-                    values.join(", ")
+                    language.select("default", "默认值"),
+                    defaults.join(", ")
                 ));
             }
-        }
-        if let Some(constraint) = constraint(arg.get_id().as_str(), language) {
-            output.push_str(&format!("\n      {constraint}"));
+            if let Some(values) = arg.get_value_parser().possible_values() {
+                let values: Vec<_> = values
+                    .filter(|value| !value.is_hide_set())
+                    .map(|value| value.get_name().to_owned())
+                    .collect();
+                if !values.is_empty() {
+                    output.push_str(&format!(
+                        " [{}: {}]",
+                        language.select("possible values", "可选值"),
+                        values.join(", ")
+                    ));
+                }
+            }
         }
         output.push('\n');
     }
@@ -247,7 +260,7 @@ pub fn argument_description(
     let id = arg.get_id().as_str();
     let zh = match id {
         "home" => "覆盖 LLMUSAGE_HOME 与默认 ~/.llmusage 运行时根目录。",
-        "help" => "显示帮助。",
+        "help" => "显示帮助（可加 --zh 临时显示中文）。",
         "version" => "输出版本。",
         "language" => "界面语言：en、zh；zh-CN 规范化为 zh。",
         "since" if path.first().map(String::as_str) == Some("sync") => {
@@ -319,6 +332,8 @@ pub fn argument_description(
                 "Reserved report locale parameter; does not select CLI/TUI language.".to_owned()
             } else if id == "language" {
                 "UI language: en or zh; zh-CN is normalized to zh.".to_owned()
+            } else if id == "help" {
+                "Show help (add --zh for Chinese).".to_owned()
             } else {
                 arg.get_help().map(ToString::to_string).unwrap_or_else(|| {
                     match id {
@@ -422,7 +437,7 @@ fn top_level_help_with_width(language: HelpLanguage, width: usize) -> String {
                 usage_title: "Usage:",
                 usage_lines: &[
                     "llmusage [OPTIONS] [COMMAND]",
-                    "llmusage help [--zh]",
+                    "llmusage --help --zh",
                     "llmusage help <COMMAND>",
                 ],
                 common_title: "Common commands:",
@@ -435,16 +450,6 @@ fn top_level_help_with_width(language: HelpLanguage, width: usize) -> String {
                     headers: ["Option", "Meaning"],
                     rows: ENGLISH_GLOBAL_OPTIONS,
                 },
-                report_title: "Report options:",
-                report: TableSpec {
-                    headers: ["Option", "Meaning"],
-                    rows: ENGLISH_REPORT_OPTIONS,
-                },
-                examples_title: "Examples:",
-                examples: TableSpec {
-                    headers: ["Goal", "Command"],
-                    rows: ENGLISH_EXAMPLES,
-                },
             },
             width,
         ),
@@ -454,7 +459,7 @@ fn top_level_help_with_width(language: HelpLanguage, width: usize) -> String {
                 usage_title: "用法：",
                 usage_lines: &[
                     "llmusage [OPTIONS] [COMMAND]",
-                    "llmusage help [--zh]",
+                    "llmusage --help --zh",
                     "llmusage help <COMMAND>",
                 ],
                 common_title: "常用命令：",
@@ -466,16 +471,6 @@ fn top_level_help_with_width(language: HelpLanguage, width: usize) -> String {
                 global: TableSpec {
                     headers: ["参数", "含义"],
                     rows: CHINESE_GLOBAL_OPTIONS,
-                },
-                report_title: "报表参数：",
-                report: TableSpec {
-                    headers: ["参数", "含义"],
-                    rows: CHINESE_REPORT_OPTIONS,
-                },
-                examples_title: "示例：",
-                examples: TableSpec {
-                    headers: ["目标", "命令"],
-                    rows: CHINESE_EXAMPLES,
                 },
             },
             width,
@@ -499,7 +494,12 @@ where
     match args.as_slice() {
         [flag] if flag == "--help" || flag == "-h" => Some(HelpLanguage::English),
         [command] if command == "help" => Some(HelpLanguage::English),
-        [command, flag] if command == "help" && flag == "--zh" => Some(HelpLanguage::Chinese),
+        [a, b]
+            if (matches!(a.as_str(), "--help" | "-h" | "help") && b == "--zh")
+                || (a == "--zh" && matches!(b.as_str(), "--help" | "-h" | "help")) =>
+        {
+            Some(HelpLanguage::Chinese)
+        }
         _ => None,
     }
 }
@@ -512,10 +512,6 @@ struct HelpContent<'a> {
     common: TableSpec<'a>,
     global_title: &'a str,
     global: TableSpec<'a>,
-    report_title: &'a str,
-    report: TableSpec<'a>,
-    examples_title: &'a str,
-    examples: TableSpec<'a>,
 }
 
 fn render_help(content: HelpContent<'_>, terminal_width: usize) -> String {
@@ -530,13 +526,6 @@ fn render_help(content: HelpContent<'_>, terminal_width: usize) -> String {
     push_line(&mut out, "");
     render_section(&mut out, content.common_title, content.common, table_width);
     render_section(&mut out, content.global_title, content.global, table_width);
-    render_section(&mut out, content.report_title, content.report, table_width);
-    render_section(
-        &mut out,
-        content.examples_title,
-        content.examples,
-        table_width,
-    );
     out
 }
 
@@ -667,22 +656,20 @@ fn push_str(out: &mut String, value: &str) {
 
 const ENGLISH_COMMANDS: &[(&str, &str)] = &[
     (
-        "lang [en|zh]",
-        "Choose English or simplified Chinese for CLI and TUI.",
+        "init",
+        "Create the local runtime and bootstrap the usage database.",
     ),
-    ("codex-tracer", "Start the detailed Codex usage tracker."),
+    (
+        "sync",
+        "Passively import local usage artifacts and pull registered SSH remotes.",
+    ),
     (
         "llmusage / daily",
-        "Show daily token and estimated-cost usage; defaults to the last 7 days.",
-    ),
-    ("monthly", "Group token and estimated-cost usage by month."),
-    (
-        "weekly",
-        "Group token and estimated-cost usage by Monday week start.",
+        "Show daily token and estimated-cost usage; defaults to last 7 days.",
     ),
     (
-        "session",
-        "Group usage by source session, optionally filtered by project or session id.",
+        "weekly / monthly / session",
+        "Group token and estimated-cost usage by week, month, or session.",
     ),
     (
         "blocks",
@@ -696,43 +683,6 @@ const ENGLISH_COMMANDS: &[(&str, &str)] = &[
         "statusline",
         "Print a single statusline-friendly usage summary.",
     ),
-    (
-        "init",
-        "Create the local runtime and bootstrap the usage database.",
-    ),
-    (
-        "sync",
-        "Passively import local usage artifacts, then pull registered SSH remotes.",
-    ),
-    (
-        "remote",
-        "Register, list, remove, or import SSH remote hosts.",
-    ),
-    ("status", "Print database, source, and recent-run status."),
-    (
-        "source-status",
-        "Print parser-backed source and monitor-only platform status.",
-    ),
-    (
-        "diagnostics",
-        "Emit diagnostics JSON or forget an intentionally ignored source file.",
-    ),
-    (
-        "doctor",
-        "Run health checks and optionally refresh pricing from a local file.",
-    ),
-    (
-        "catalog",
-        "Apply, inspect, or reset the local pricing catalog overlay.",
-    ),
-    (
-        "logs",
-        "Query local structured runtime logs and recent run records.",
-    ),
-    (
-        "clean",
-        "Show runtime disk usage; --yes deletes expired database copies.",
-    ),
     ("dash", "Open the interactive terminal dashboard."),
     (
         "serve",
@@ -740,12 +690,29 @@ const ENGLISH_COMMANDS: &[(&str, &str)] = &[
     ),
     ("export html", "Write an offline dashboard bundle."),
     (
-        "update [main|dev]",
-        "Preview or install the latest official stable/development branch.",
+        "status / source-status",
+        "Print database, recent-run, parser-backed source, and platform status.",
     ),
     (
-        "uninstall",
-        "Clean up legacy hooks/plugins; --purge also removes the runtime root.",
+        "catalog / doctor",
+        "Manage pricing overlays, run health checks, or refresh local pricing.",
+    ),
+    (
+        "remote",
+        "Register, list, remove, or import SSH remote hosts.",
+    ),
+    (
+        "diagnostics / logs / clean",
+        "Emit diagnostics, query logs, check runtime disk use, or delete expired copies.",
+    ),
+    ("codex-tracer", "Start the detailed Codex usage tracker."),
+    (
+        "lang [en|zh]",
+        "Choose English or Simplified Chinese for CLI and TUI.",
+    ),
+    (
+        "update [main|dev] / uninstall",
+        "Update to latest stable/dev release or clean up legacy hooks/plugins.",
     ),
 ];
 
@@ -755,106 +722,29 @@ const ENGLISH_GLOBAL_OPTIONS: &[(&str, &str)] = &[
         "Override LLMUSAGE_HOME and the default ~/.llmusage runtime root.",
     ),
     (
+        "--zh",
+        "Render help output in Simplified Chinese without saving preference.",
+    ),
+    (
         "-h, --help",
-        "Show this top-level table. Use `help <COMMAND>` for command-specific help.",
+        "Show this help or `help <COMMAND>` for command options.",
     ),
     ("-V, --version", "Print version."),
 ];
 
-const ENGLISH_REPORT_OPTIONS: &[(&str, &str)] = &[
-    (
-        "--since <YYYY-MM-DD|YYYYMMDD>",
-        "Inclusive report start date. Alias: -s.",
-    ),
-    (
-        "--until <YYYY-MM-DD|YYYYMMDD>",
-        "Inclusive report end date. Alias: -u.",
-    ),
-    (
-        "--json",
-        "Emit stable JSON for supported report commands. Alias: -j.",
-    ),
-    (
-        "--breakdown",
-        "Include per-model breakdown rows or payloads where supported. Alias: -b.",
-    ),
-    ("--order asc|desc", "Sort report rows by period/activity."),
-    (
-        "--timezone <TZ>",
-        "Report timezone: UTC, local (current fixed offset), or a fixed offset like +08:00. Alias: -z.",
-    ),
-    (
-        "--locale <LOCALE>",
-        "Reserved report locale parameter; use lang for CLI/TUI language. Alias: -l.",
-    ),
-    ("--compact", "Use a narrower table layout."),
-    (
-        "--no-cost",
-        "Hide cost columns and cost fields from report output.",
-    ),
-    (
-        "--source <SOURCE>",
-        "Restrict reports or sync to codex, claude, opencode, antigravity, antigravity_ide, kimi_code, pi, omp, cindy, grok, zcode, or deepseek_harness.",
-    ),
-    (
-        "--host <LABEL>",
-        "Restrict reports to one registered host label.",
-    ),
-    (
-        "-A, --by-agent",
-        "Add per-source rows to unified report JSON; text already includes Agent rows.",
-    ),
-    (
-        "--sections <SECTION,...>",
-        "Include daily, weekly, monthly, or session sections in one report.",
-    ),
-    (
-        "--all",
-        "Show full daily history instead of the default last 7 days.",
-    ),
-    ("-i, --instances", "Group daily rows by project/instance."),
-    (
-        "-p, --project <PROJECT>",
-        "Filter by project label, hash, or reference.",
-    ),
-];
-
-const ENGLISH_EXAMPLES: &[(&str, &str)] = &[
-    ("Initialize and sync", "llmusage init && llmusage sync"),
-    ("Default daily report", "llmusage"),
-    (
-        "Date-limited Codex report",
-        "llmusage daily --source codex --since 20260501 --until 20260518",
-    ),
-    (
-        "JSON monthly breakdown",
-        "llmusage monthly --json --breakdown",
-    ),
-    ("Weekly report", "llmusage weekly --by-agent --json"),
-    ("Focused Codex report", "llmusage codex daily --no-cost"),
-    ("Active burn-rate block", "llmusage blocks --active"),
-    ("Browser dashboard", "llmusage serve"),
-    ("Inspect pricing catalog", "llmusage catalog status --json"),
-    (
-        "Offline export",
-        "llmusage export html --out ./llmusage-report",
-    ),
-    ("Chinese top-level help", "llmusage help --zh"),
-    ("Command-specific help", "llmusage help daily"),
-];
-
 const CHINESE_COMMANDS: &[(&str, &str)] = &[
-    ("lang [en|zh]", "选择 CLI 和 TUI 的英语或简体中文。"),
-    ("codex-tracer", "启动 Codex 详细用量跟踪器。"),
+    ("init", "创建本地运行时并引导用量数据库。"),
+    (
+        "sync",
+        "被动导入本地用量记录，并拉取已注册的 SSH 远端主机。",
+    ),
     (
         "llmusage / daily",
         "显示 daily token 与估算成本；默认最近 7 天。",
     ),
-    ("monthly", "按月汇总 token 与估算成本。"),
-    ("weekly", "按周一周起始日期汇总 token 与估算成本。"),
     (
-        "session",
-        "按来源 session 汇总，可按项目或 session id 过滤。",
+        "weekly / monthly / session",
+        "按周、月或 session 汇总 token 与估算成本。",
     ),
     ("blocks", "显示 5 小时用量窗口和 burn-rate 预测。"),
     (
@@ -862,32 +752,27 @@ const CHINESE_COMMANDS: &[(&str, &str)] = &[
         "显示单一来源的聚焦 daily、weekly、monthly 或 session 报表。",
     ),
     ("statusline", "输出一行适合 statusline 的用量摘要。"),
-    ("init", "创建本地运行时并引导用量数据库。"),
-    (
-        "sync",
-        "被动导入本地用量记录，然后拉取已注册的 SSH 远端主机。",
-    ),
-    ("remote", "注册、列出、移除或导入 SSH 远端主机。"),
-    ("status", "输出数据库、来源与最近运行状态。"),
-    ("source-status", "输出解析器支持的来源与仅监控平台状态。"),
-    ("diagnostics", "输出诊断 JSON，或显式忽略某个来源文件。"),
-    ("doctor", "运行健康检查，也可从本地文件刷新价格。"),
-    ("catalog", "应用、查看或重置本地价格目录覆盖。"),
-    ("logs", "查询本地结构化运行日志与最近命令记录。"),
-    (
-        "clean",
-        "以表格总览运行时占用；--yes 才删除过期数据库副本。",
-    ),
     ("dash", "打开交互式终端 Dashboard。"),
     ("serve", "启动浏览器 Dashboard；默认绑定 127.0.0.1。"),
     ("export html", "写入离线 Dashboard bundle。"),
     (
-        "update [main|dev]",
-        "预览或安装官方稳定/开发分支的最新版本。",
+        "status / source-status",
+        "输出数据库、最近运行、解析器来源与平台状态。",
     ),
     (
-        "uninstall",
-        "清理遗留 hook/plugin；--purge 还会删除运行时根目录。",
+        "catalog / doctor",
+        "管理本地价格目录覆盖、运行健康检查或刷新本地价格。",
+    ),
+    ("remote", "注册、列出、移除或导入 SSH 远端主机。"),
+    (
+        "diagnostics / logs / clean",
+        "输出诊断、查询运行日志、检查磁盘占用或清理过期副本。",
+    ),
+    ("codex-tracer", "启动 Codex 详细用量跟踪器。"),
+    ("lang [en|zh]", "选择 CLI 和 TUI 的英语或简体中文。"),
+    (
+        "update [main|dev] / uninstall",
+        "更新稳定/开发版，或清理遗留 hook/plugin 与运行时。",
     ),
 ];
 
@@ -896,82 +781,24 @@ const CHINESE_GLOBAL_OPTIONS: &[(&str, &str)] = &[
         "--home <PATH>",
         "覆盖 LLMUSAGE_HOME 与默认 ~/.llmusage 运行时根目录。",
     ),
+    ("--zh", "仅对本次 help 临时输出简体中文，不保存语言偏好。"),
     (
         "-h, --help",
-        "显示这个顶层表格；子命令 help 用 `help <COMMAND>`。",
+        "显示本帮助，或用 `<COMMAND> --help` 查看子命令参数。",
     ),
     ("-V, --version", "输出版本。"),
 ];
 
-const CHINESE_REPORT_OPTIONS: &[(&str, &str)] = &[
-    (
-        "--since <YYYY-MM-DD|YYYYMMDD>",
-        "报表包含式开始日期；别名：-s。",
-    ),
-    (
-        "--until <YYYY-MM-DD|YYYYMMDD>",
-        "报表包含式结束日期；别名：-u。",
-    ),
-    ("--json", "支持的报表命令输出稳定 JSON；别名：-j。"),
-    (
-        "--breakdown",
-        "在支持处包含按模型拆分的行或 payload；别名：-b。",
-    ),
-    ("--order asc|desc", "按周期/活动排序报表行。"),
-    (
-        "--timezone <TZ>",
-        "报表时区：UTC、local（当前固定偏移）或 +08:00 这类固定偏移；别名：-z。",
-    ),
-    (
-        "--locale <LOCALE>",
-        "保留的报表 locale 参数；界面语言使用 lang 设置；别名：-l。",
-    ),
-    ("--compact", "使用更窄的表格布局。"),
-    ("--no-cost", "从报表输出隐藏成本列和成本字段。"),
-    (
-        "--source <SOURCE>",
-        "报表或同步限制到 codex、claude、opencode、antigravity、antigravity_ide、kimi_code、pi、omp、cindy、grok、zcode 或 deepseek_harness。",
-    ),
-    ("--host <LABEL>", "报表限制到一个已注册主机 label。"),
-    (
-        "-A, --by-agent",
-        "统一报表 JSON 增加按来源行；文本已默认包含 Agent 行。",
-    ),
-    (
-        "--sections <SECTION,...>",
-        "在一份报表中组合 daily、weekly、monthly 或 session 段。",
-    ),
-    ("--all", "daily 显示完整历史，而不是默认最近 7 天。"),
-    ("-i, --instances", "daily 按项目/实例分组。"),
-    (
-        "-p, --project <PROJECT>",
-        "按项目 label、hash 或 reference 过滤。",
-    ),
-];
-
-const CHINESE_EXAMPLES: &[(&str, &str)] = &[
-    ("初始化并同步", "llmusage init && llmusage sync"),
-    ("默认 daily 报表", "llmusage"),
-    (
-        "指定日期的 Codex 报表",
-        "llmusage daily --source codex --since 20260501 --until 20260518",
-    ),
-    ("JSON 月报拆分", "llmusage monthly --json --breakdown"),
-    ("周报 JSON", "llmusage weekly --by-agent --json"),
-    ("聚焦 Codex 报表", "llmusage codex daily --no-cost"),
-    ("当前 burn-rate 窗口", "llmusage blocks --active"),
-    ("浏览器 Dashboard", "llmusage serve"),
-    ("查看价格目录", "llmusage catalog status --json"),
-    ("离线导出", "llmusage export html --out ./llmusage-report"),
-    ("设置英语界面", "llmusage lang en"),
-    ("子命令 help", "llmusage help daily"),
-];
-
 #[cfg(test)]
 mod tests {
+    use clap::CommandFactory;
+
     use super::{
-        HelpLanguage, display_width, is_top_level_help_request, top_level_help_with_width,
+        HelpLanguage, command_help, display_width, is_top_level_help_request,
+        top_level_help_with_width,
     };
+    use crate::commands::Cli;
+    use crate::common::i18n::Language;
 
     #[test]
     fn detects_only_top_level_help_requests() {
@@ -987,12 +814,23 @@ mod tests {
             is_top_level_help_request(["help"]),
             Some(HelpLanguage::English)
         );
-        assert_eq!(
-            is_top_level_help_request(["help", "--zh"]),
-            Some(HelpLanguage::Chinese)
-        );
+        for args in [
+            ["help", "--zh"],
+            ["--zh", "help"],
+            ["--help", "--zh"],
+            ["--zh", "--help"],
+            ["-h", "--zh"],
+            ["--zh", "-h"],
+        ] {
+            assert_eq!(
+                is_top_level_help_request(args),
+                Some(HelpLanguage::Chinese),
+                "{args:?}"
+            );
+        }
         assert_eq!(is_top_level_help_request(["help", "daily"]), None);
         assert_eq!(is_top_level_help_request(["daily", "--help"]), None);
+        assert_eq!(is_top_level_help_request(["--zh"]), None);
     }
 
     #[test]
@@ -1006,8 +844,10 @@ mod tests {
         assert!(help.contains("catalog"));
         assert!(help.contains("claude"));
         assert!(help.contains("antigravity"));
-        assert!(help.contains("Report options:"));
-        assert!(help.contains("llmusage help --zh"));
+        assert!(help.contains("--zh"));
+        assert!(help.contains("llmusage --help --zh"));
+        assert!(!help.contains("Report options:"));
+        assert!(!help.contains("Examples:"));
         assert!(!help.contains("| --- |"));
         assert!(help.lines().all(|line| display_width(line) <= 80));
     }
@@ -1022,9 +862,40 @@ mod tests {
         assert!(zh.contains("catalog"));
         assert!(zh.contains("claude"));
         assert!(zh.contains("antigravity"));
-        assert!(zh.contains("报表参数"));
-        assert!(zh.contains("示例"));
+        assert!(zh.contains("--zh"));
+        assert!(!zh.contains("报表参数"));
+        assert!(!zh.contains("示例"));
         assert!(!zh.contains("| --- |"));
         assert!(zh.lines().all(|line| display_width(line) <= 70));
+    }
+
+    #[test]
+    fn subcommand_help_omits_boolean_noise_duplicate_constraints_and_hidden_locale() {
+        let cmd = Cli::command();
+        let daily = cmd.find_subcommand("daily").expect("daily subcommand");
+        let en = command_help(daily, &["daily".to_owned()], Language::English);
+        let zh = command_help(daily, &["daily".to_owned()], Language::Chinese);
+
+        for rendered in [&en, &zh] {
+            assert!(!rendered.contains("--locale"), "{rendered}");
+            assert!(!rendered.contains("[default: false]"), "{rendered}");
+            assert!(!rendered.contains("[默认值: false]"), "{rendered}");
+            assert!(
+                !rendered.contains("[possible values: true, false]"),
+                "{rendered}"
+            );
+            assert!(!rendered.contains("[可选值: true, false]"), "{rendered}");
+        }
+        assert!(en.contains("Options:\n"), "{en}");
+        assert!(!en.contains("Arguments and options:\n"), "{en}");
+        assert!(zh.contains("选项：\n"), "{zh}");
+        assert!(!zh.contains("参数与选项：\n"), "{zh}");
+        assert!(!en.contains("Supported formats:"), "{en}");
+        assert!(!zh.contains("支持格式："), "{zh}");
+
+        let remote = cmd.find_subcommand("remote").expect("remote subcommand");
+        let remote_en = command_help(remote, &["remote".to_owned()], Language::English);
+        assert!(remote_en.contains("Commands:\n"), "{remote_en}");
+        assert!(!remote_en.contains("  help "), "{remote_en}");
     }
 }

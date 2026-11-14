@@ -47,7 +47,10 @@ final output and returns `ExitCode` normally so guards unwind.
   deepest global home wins; same-depth rejected repetition uses the first
   complete home only for choosing diagnostic language. Built-in `help` treats
   its remaining tokens as command-path positionals; option-shaped tokens there
-  are not home overrides. `help --zh` forces that help output only.
+  are not home overrides. Any valid help route combined with `--zh`
+  (`--help --zh`, `-h --zh`, `help --zh`, `<COMMAND> --help --zh`, etc.) forces
+  that help output to Chinese only without writing preferences; standalone
+  `--zh` without a help route remains rejected by Clap.
 - Preference reads never create root/logs/DB or acquire settings/worker locks.
   Missing settings use English. Invalid/unreadable settings use English and
   return a typed diagnostic; the caller renders it once in the selected
@@ -117,7 +120,7 @@ final output and returns `ExitCode` normally so guards unwind.
 | --- | --- |
 | Missing settings, Chinese system locale | English; no files created by reads |
 | `lang zh-CN`, then new invocation | Stored zh; Chinese help/text scope |
-| Corrupt settings + `help --zh` | Chinese help/repair reason once; bytes unchanged |
+| Corrupt settings + `--help --zh` / `help --zh` | Chinese help/repair reason once; bytes unchanged |
 | Non-TTY `lang` | Zero stdin reads; no write |
 | Worker lock occupied | Language inspection/save remains independent |
 | Settings replacement denied | Nonzero result; no success message; old bytes complete |

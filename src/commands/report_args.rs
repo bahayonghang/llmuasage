@@ -56,7 +56,7 @@ pub struct ReportCommonArgs {
     pub timezone: String,
 
     /// Lightweight locale selector for titles/number formatting.
-    #[arg(short = 'l', long, default_value = "en-US", value_parser = parse_locale)]
+    #[arg(short = 'l', long, hide = true, default_value = "en-US", value_parser = parse_locale)]
     pub locale: String,
 
     /// Use a narrower table layout.
