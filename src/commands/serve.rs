@@ -320,9 +320,21 @@ impl BrowserLaunchPlan {
     fn command(&self) -> Command {
         let mut command = Command::new(self.program);
         command.args(&self.args);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            // Null stdio alone does not prevent a launcher from changing CONIN$.
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
         command
     }
 }
+
+#[cfg(all(test, windows))]
+#[path = "serve/windows_tests.rs"]
+mod windows_tests;
 
 #[cfg(test)]
 mod tests {

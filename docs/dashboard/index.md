@@ -8,6 +8,8 @@ llmusage serve
 
 By default it probes local ports starting at `37421`, binds to `127.0.0.1`, prints the URL, and tries to open the default browser.
 
+Press Ctrl+C in the serving terminal to stop the server and release its port. On Windows, the browser launcher runs in a separate hidden console so it cannot change that terminal's input mode. Use `llmusage serve --no-open` to skip automatic browser launching and open the printed URL yourself. Ctrl+D does not stop the server: `serve` does not read stdin.
+
 Before binding a port, `serve` checks parser-backed sources for legacy token
 accounting. Safe sources are rebuilt one at a time in registry order. Sources
 with missing-file rebuild risk are left unchanged and reported as warnings, so

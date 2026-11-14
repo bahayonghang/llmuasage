@@ -61,6 +61,8 @@ llmusage serve
 3. `llmusage` 显示默认 daily 报表：所选时区下最近 7 个自然日。
 4. `serve` 会保留已有用量和 token-accounting 警告，然后默认在 `127.0.0.1` 启动浏览器 Dashboard。它不会隐式 rebuild。只有明确需要远程访问时才使用 `serve --public`：它会暴露不带认证和 TLS 的聚合 Dashboard，但 project label、日志、诊断、job 状态和所有写路由仍只允许本地访问。
 
+按 Ctrl+C 停止 `serve`。使用 `serve --no-open` 可自行打开终端打印的 URL。Ctrl+D 不会停止服务，因为 `serve` 不读取 stdin。
+
 内置定价目录升级后的第一次 sync 会在扫描来源前重算历史事件价格。stderr 会显示目录版本、已处理/总事件数、汇总桶对账和完成状态；`sync --json-events` 会在纯 NDJSON stdout 中提供同一套定价生命周期。
 
 OpenCode 同步同时支持旧版 SQLite 表和 v2 的 `session_message` 记录，导入已完成的 assistant 用量与消息内工具调用；本轮尚未完成的消息会在后续同步中导入。终端中的 WARN 标签为黄色、ERROR 为红色；设置 `NO_COLOR` 或 `LLMUSAGE_NO_COLOR` 可禁色，重定向输出和结构化日志文件不含 ANSI 样式。

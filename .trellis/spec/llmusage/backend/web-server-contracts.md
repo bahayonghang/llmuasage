@@ -42,6 +42,12 @@ web::bind_server(store, preferred_port, bind_ip, write_exposure) -> Result<Bound
   the full local dashboard.
 - The CLI owns and supervises `BoundWebServer` until Ctrl+C. An early server return, task error,
   or panic fails the `serve` command; graceful shutdown has a finite deadline.
+- On Windows, `BrowserLaunchPlan::command` creates the browser launcher with
+  `CREATE_NO_WINDOW` (`0x08000000`). Redirecting standard handles alone still lets a child
+  open shared `CONIN$` and disable `ENABLE_PROCESSED_INPUT`, preventing keyboard Ctrl+C
+  from becoming a control event. Isolate the launcher instead of resetting caller-owned
+  terminal modes. The child may change its own hidden console, never the serving console.
+- `serve` waits for Ctrl+C, not stdin EOF; Ctrl+D is not a shutdown command.
 - The `serve` run-log record spans the full listener session. Clean shutdown records success,
   bind/server failures record failed, and a later serve invocation recovers stale running records.
 - Live and snapshot shells install an inline `claim -> ready` bootstrap watchdog before the module
@@ -57,6 +63,7 @@ web::bind_server(store, preferred_port, bind_ip, write_exposure) -> Result<Bound
 | `--no-open` | Do not invoke a browser launcher |
 | SSH environment | Do not invoke a browser launcher or log its expected failure; print an access hint |
 | Non-SSH launcher failure | Warn but keep the server running |
+| Windows launcher changes its console input mode | Parent input mode remains unchanged; keyboard Ctrl+C still stops serve |
 | Public listener viewed locally | Open/use loopback URL, never `http://0.0.0.0:<port>` |
 | Explicit port occupied | Return an error containing the attempted address and bind reason; never panic |
 | Server task exits early | Propagate the terminal result and finish the tracked run as failed |
@@ -75,6 +82,14 @@ web::bind_server(store, preferred_port, bind_ip, write_exposure) -> Result<Bound
 
 - CLI parsing asserts default values plus `--public` and `--no-open`.
 - Browser-policy tests cover local, `--no-open`, `SSH_CONNECTION`, and `SSH_TTY` paths.
+- A Windows native subprocess fixture changes console input mode through the actual launcher
+  command builder. Its unisolated positive control must alter the parent mode; the isolated
+  launcher must leave that mode unchanged on both success and an intentional nonzero exit.
+  Require completion markers to prove both host and child fixtures ran. Run red before the
+  fix and green after. Use a private console so tests never mutate the user's terminal.
+- Native shutdown acceptance checks keyboard Ctrl+C through a private terminal, HTTP availability
+  before interruption, successful run-log completion and port reuse afterwards.
+  `GenerateConsoleCtrlEvent` bypasses keyboard processing and is only a signal-delivery control.
 - URL tests assert a public listener still uses the loopback browser URL and a remote-host
   placeholder for instructions.
 - Web tests bind port `0` to `0.0.0.0`, assert the returned address, and fetch `/` through

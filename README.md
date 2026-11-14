@@ -63,6 +63,8 @@ What this does:
 3. `llmusage` shows the default daily report for the last 7 calendar days.
 4. `serve` keeps existing usage plus any token-accounting warning and starts the dashboard on `127.0.0.1` by default. It does not implicit-rebuild. Use `serve --public` only when you intentionally need remote access: it exposes an unauthenticated, non-TLS aggregate dashboard, but keeps project labels, logs, diagnostics, job state, and all write routes local-only.
 
+Stop `serve` with Ctrl+C. Use `serve --no-open` to open the printed URL yourself. Ctrl+D does not stop the server; `serve` does not read stdin.
+
 On the first sync after an embedded pricing catalog upgrade, `sync` reprices historical events before scanning sources. Stderr reports the catalog versions, processed/total events, bucket reconciliation, and completion. `sync --json-events` exposes the same pricing lifecycle as NDJSON-only stdout.
 
 OpenCode sync supports both the legacy SQLite tables and OpenCode v2 `session_message` records. It imports completed assistant usage and inline tools; a later sync picks up messages that finish after the current run. Console WARN tags are yellow and ERROR tags red on a terminal. Set `NO_COLOR` or `LLMUSAGE_NO_COLOR` to disable these colors; redirected output and structured log files contain no ANSI styling.
