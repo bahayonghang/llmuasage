@@ -462,3 +462,43 @@ sync 默认汇总改为从数据库读取最近 7 天（本地时间）用量，
 ### Status
 
 [OK] **Completed**
+
+
+## Session 83: 修复帮助中文、OpenCode v2 缺表与日志着色
+<!-- trellis-session: v=2 fp=0e9ebc31b4f1c7fc -->
+
+**Date**: 2026-11-14
+**Task**: 修复帮助中文、OpenCode v2 缺表与日志着色
+**Branch**: `dev`
+
+### Summary
+
+拆成五次工作提交：贯通 --help --zh 并精简帮助，兼容 OpenCode v2 且保留历史，终端 WARN/ERROR 着色，版本统一为 2.1.0，并更新双语说明。随后归档两个已完成任务。
+
+### Main Changes
+
+- 任意帮助路由可临时加 --zh，并去掉重复的帮助段落。
+- OpenCode v2 导入已完成 assistant 用量；空库降级，未知 schema 仍失败。
+- 终端 WARN/ERROR 标签着色；重定向和禁色保持纯文本。CLI 与 desktop 版本统一为 2.1.0。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5a034f7ffe98b67f2d948f973f868492fb6377a1` | feat(终端): ✨ 贯通 --help --zh 并精简帮助 |
+| `b6544e7817b47b66ccc33291d7a7b6606ceae606` | fix(同步): 🐛 兼容 OpenCode v2 并保留历史 |
+| `e1d511c62db791918ad8c35ee3306ea262f68107` | feat(日志): ✨ 为终端 WARN/ERROR 标签着色 |
+| `6f91c2607473a5691491227205f76e32d6a427b2` | chore(版本): 🔧 统一产品版本为 2.1.0 |
+| `b33383421d3213f0b76583c642a41312798c95c4` | docs(文档): 📝 更新帮助、同步与 2.1.0 说明 |
+
+### Testing
+
+- [OK] 任务验收记录为 just ci exit 0、sync 163 passed、原生终端着色已核对。本次归档会话未重跑测试。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 未推送、未安装、未发布。
