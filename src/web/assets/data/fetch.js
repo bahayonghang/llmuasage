@@ -60,6 +60,7 @@ function normalizedRequestKey(path) {
 }
 
 async function loadLiveJson(path, options = {}) {
+  if (options.signal?.aborted) throw options.signal.reason;
   const key = normalizedRequestKey(path);
   const cacheable = options.cache !== false;
   if (cacheable) {
@@ -71,9 +72,8 @@ async function loadLiveJson(path, options = {}) {
     }
   }
 
-  if (liveInflight.has(key)) {
-    return liveInflight.get(key).promise;
-  }
+  const inflight = liveInflight.get(key);
+  if (inflight && !inflight.controller.signal.aborted) return inflight.promise;
 
   const epoch = liveCacheEpoch;
   const controller = new AbortController();
@@ -85,7 +85,7 @@ async function loadLiveJson(path, options = {}) {
   }
   const request = loadJson(path, { signal: controller.signal })
     .then((payload) => {
-      if (cacheable && epoch === liveCacheEpoch) {
+      if (cacheable && !controller.signal.aborted && epoch === liveCacheEpoch) {
         liveCache.set(key, { payload, receivedAt: Date.now() });
         while (liveCache.size > LIVE_CACHE_MAX_ENTRIES) {
           liveCache.delete(liveCache.keys().next().value);

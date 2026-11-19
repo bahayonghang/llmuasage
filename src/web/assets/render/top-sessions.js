@@ -7,6 +7,7 @@ import {
   formatUsd,
 } from '../data.js';
 import { sourceDisplayName } from '../data/source-catalog.js';
+import { isDegradedSectionPayload } from '../load-state.js';
 
 const SORTS = new Set(['tokens', 'duration', 'cost']);
 let requestGeneration = 0;
@@ -115,15 +116,19 @@ export async function changeTopSessionsSort(next, state, load = fetchTopSessions
   state.topSessionsError = null;
   const request = ++requestGeneration;
   const dashboardGeneration = state.reloadGeneration;
+  state.onSessionSortChange?.(state);
   renderTopSessions({ panels: { top_sessions: panelPayloadFromState(state) } }, state);
 
   try {
-    const payload = await load(state, {
+    const requestOptions = {
       sort: next,
       cache: false,
       signal: state.rangeReloadController?.signal,
-    });
+    };
+    const fetch = () => load(state, requestOptions);
+    const payload = await (state.enqueueSecondary ? state.enqueueSecondary(fetch, true) : fetch());
     if (request !== requestGeneration || dashboardGeneration !== state.reloadGeneration) return;
+    if (isDegradedSectionPayload(payload)) throw new Error(payload.support.reason);
     state.rawData = { ...state.rawData, top_sessions: payload };
     state.topSessionsAppliedSort = next;
   } catch (error) {
@@ -136,6 +141,7 @@ export async function changeTopSessionsSort(next, state, load = fetchTopSessions
     if (request !== requestGeneration) return;
     state.topSessionsLoading = false;
     if (dashboardGeneration !== state.reloadGeneration) return;
+    state.onSessionSortChange?.(state);
     renderTopSessions({ panels: { top_sessions: panelPayloadFromState(state) } }, state);
   }
 }
@@ -149,7 +155,9 @@ export function renderTopSessions(context, state = {}) {
   const support = Array.isArray(payload) ? null : payload.support;
   const sort = currentSort(state);
   const displaySort = appliedSort(state);
-  const globalRefreshing = support?.level === 'loading' || Boolean(state.secondaryRefreshing);
+  const pendingSection = state.mode === 'live' && (state.loadState?.phase === 'core_pending'
+    || !state.loadState?.settledSections.includes('top_sessions'));
+  const globalRefreshing = support?.level === 'loading' || (state.loadState ? pendingSection : Boolean(state.secondaryRefreshing));
   const busy = globalRefreshing || Boolean(state.topSessionsLoading);
   const controls = ['tokens', 'duration', 'cost']
     .map((key) => {

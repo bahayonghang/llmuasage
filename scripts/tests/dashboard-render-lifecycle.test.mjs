@@ -999,7 +999,9 @@ test('session ranking keeps canonical ids internal and fences sort refreshes', a
     event_count: 2,
   };
   const rangeReloadController = new AbortController();
+  const sortLoadingChanges = [];
   const state = {
+    onSessionSortChange: (current) => sortLoadingChanges.push(current.topSessionsLoading),
     topSessionsSort: 'tokens',
     reloadGeneration: 7,
     rangeReloadController,
@@ -1040,6 +1042,14 @@ test('session ranking keeps canonical ids internal and fences sort refreshes', a
   assert.equal(state.topSessionsAppliedSort, 'duration');
   assert.equal(state.rawData.top_sessions, durationPayload);
   assert.match(root.innerHTML, /top-session-value">20m</);
+  assert.deepEqual(sortLoadingChanges, [true, false]);
+
+  await topSessions.changeTopSessionsSort('cost', state, async () => ({
+    support: { level: 'degraded', reason: 'query timed out' }, rows: [],
+  }));
+  assert.equal(state.topSessionsSort, 'duration');
+  assert.equal(state.rawData.top_sessions, durationPayload);
+  assert.match(root.innerHTML, /已保留上一次结果/);
 
   await topSessions.changeTopSessionsSort('cost', state, async () => { throw new Error('offline'); });
   assert.equal(state.topSessionsSort, 'duration');

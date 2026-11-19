@@ -403,7 +403,7 @@ export function renderDashboardLoadInstrument(loadState) {
   const degraded = new Set(loadState.degradedSections || []);
   const settled = new Set(loadState.settledSections || []);
   const segments = Array.from({ length: loadState.secondaryTotal }, (_, index) => {
-    const section = ['activity', 'tools', 'optimize', 'explorer', 'compare'][index];
+    const section = loadState.plannedSections?.[index];
     const stateKey = degraded.has(section)
       ? 'shell.load.segmentDegraded'
       : (settled.has(section) ? 'shell.load.segmentReady' : 'shell.load.segmentPending');

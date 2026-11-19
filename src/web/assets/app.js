@@ -12,6 +12,8 @@ import {
 import { panelFingerprint, stableSerialize } from './data/render-key.js';
 import {
   SECONDARY_SECTIONS,
+  createSecondaryQueue,
+  secondaryPlan,
   armDashboardCoreDeadline,
   classifyDashboardError,
   createDashboardLoadState,
@@ -42,7 +44,7 @@ import { renderTrendsDaily } from './render/trends-daily.js';
 import { renderTopSessions } from './render/top-sessions.js';
 import { HOME_PANELS, renderOverviewNotice, renderPanelFailure } from './render/overview.js';
 import { renderHourOfWeek } from './render/hour-of-week.js';
-import { refreshLogsViewer, setupLogsViewer } from './render/logs-viewer.js';
+import { loadInitialLogs, resetLogsViewer, setupLogsViewer } from './render/logs-viewer.js';
 import { downloadAnalyticsCsv } from './csv-export.js';
 import { applyDomI18n, bindI18nDomSync } from './i18n.js';
 import { initTheme, toggleTheme } from './theme.js';
@@ -112,6 +114,7 @@ async function main() {
     secondaryRefreshing: false,
     loadState: createDashboardLoadState(0),
     rawData: null,
+    onSessionSortChange: updateExportButton,
     expanded: {
       models: false,
       projects: false,
@@ -274,6 +277,7 @@ function renderDashboard(rawData) {
   renderBehaviorSections(rawData);
   renderExplorerPanel(rawData);
   renderOverviewNotice(rawData, dashboardState);
+  updateExportButton(dashboardState);
 }
 
 function renderPrimaryDashboard(rawData) {
@@ -327,11 +331,23 @@ const SECONDARY_SECTION_RENDERERS = {
   hour_of_week: renderHourOfWeek,
 };
 
-function secondaryPanelOptions(rawData) {
-  return {
-    locale: getLocale(),
-    extra: { refreshing: Boolean(rawData?._meta?.secondary_refreshing) },
-  };
+function secondaryPanelOptions(rawData, section) {
+  const state = dashboardState;
+  const extra = { refreshing: Boolean(rawData?._meta?.secondary_refreshing) };
+  if (HOME_PANELS[section]) {
+    extra.range = state?.rangePreset;
+    extra.since = state?.filters?.since;
+    extra.until = state?.filters?.until;
+    extra.timezone = state?.filters?.timezone;
+  }
+  if (section === 'top_sessions') {
+    extra.pending = state?.loadState?.phase === 'core_pending' || state?.loadState?.settledSections?.includes(section) === false;
+    extra.sort = state?.topSessionsSort;
+    extra.appliedSort = state?.topSessionsAppliedSort;
+    extra.loading = Boolean(state?.topSessionsLoading);
+    extra.error = state?.topSessionsError;
+  }
+  return { locale: getLocale(), extra };
 }
 
 function renderSectionBody(section, renderer, rawData) {
@@ -343,10 +359,9 @@ function renderSectionBody(section, renderer, rawData) {
 }
 
 function renderBehaviorSections(rawData) {
-  const options = secondaryPanelOptions(rawData);
   for (const [section, renderer] of Object.entries(SECONDARY_SECTION_RENDERERS)) {
     // 先算指纹、脏才 buildContext：数据未变时整条链零派生、零 DOM 写入
-    renderPanel(section, panelFingerprint(section, rawData, options), () => renderSectionBody(section, renderer, rawData));
+    renderPanel(section, panelFingerprint(section, rawData, secondaryPanelOptions(rawData, section)), () => renderSectionBody(section, renderer, rawData));
   }
 }
 
@@ -444,13 +459,18 @@ async function loadDashboardProgressive(state, options = {}) {
   state.rangeReloadController?.abort();
   const controller = new AbortController();
   state.rangeReloadController = controller;
+  state.enqueueSecondary = createSecondaryQueue(SECONDARY_LOAD_CONCURRENCY, controller.signal);
+  state.topSessionsLoading = false;
+  state.topSessionsError = null;
   const previous = options.retainPrevious ? state.rawData : null;
+  const previousLoad = state.loadState;
   state.secondaryRefreshing = Boolean(previous) && !options.silent;
   state.loadState = reduceDashboardLoadState(state.loadState, {
     type: 'retry',
     generation,
     startedAtMs: Date.now(),
   });
+  updateExportButton(state);
   if (!options.silent) {
     renderOverviewNotice(state.rawData, state);
     renderCurrentLoadState(state);
@@ -468,6 +488,8 @@ async function loadDashboardProgressive(state, options = {}) {
     const core = await loadInteractiveCore(state, generation, controller, { silent: Boolean(options.silent) });
     if (generation !== state.reloadGeneration || controller.signal.aborted) return state.rawData;
 
+    const target = window.location.hash || document.querySelector('aside nav a.active')?.dataset.target || '';
+    const sections = core?.access?.mode === 'public_read_only' ? [] : secondaryPlan(state, target);
     const lastRun = core?.sync_command_center?.last_run;
     const previousJob = state.activeJobSnapshot;
     if (isTerminalJob(previousJob) && (core?.sync_command_center?.safety?.worker_lock === 'busy'
@@ -475,17 +497,18 @@ async function loadDashboardProgressive(state, options = {}) {
       state.activeJobSnapshot = null;
       state.activeJobId = null;
     }
-    state.loadState = reduceDashboardLoadState(state.loadState, { type: 'core_succeeded', generation });
+    state.loadState = reduceDashboardLoadState(state.loadState, { type: 'core_succeeded', generation, sections });
     state.rawData = mergeCoreSnapshot(previous, core, { secondaryRefreshing: state.secondaryRefreshing });
     if (core?.access?.mode === 'public_read_only') {
       state.secondaryRefreshing = false;
-      state.loadState = { ...state.loadState, phase: 'complete', secondaryTotal: 0 };
+      syncExplorerControls(state);
+      resetLogsViewer(state);
       syncUrlFromState(state);
       renderDashboard(state.rawData);
       updateSyncButton(state);
       return state.rawData;
     }
-    refreshLogsViewer(state);
+    resetLogsViewer(state);
     for (const section of SECONDARY_SECTIONS) {
       // Once the new core is visible, its overview must not show old range totals.
       if (!previous || (!options.silent && HOME_PANELS[section])) {
@@ -510,7 +533,8 @@ async function loadDashboardProgressive(state, options = {}) {
       message: error?.message,
     });
     if (options.silent) {
-      state.loadState = { ...state.loadState, phase: 'complete' };
+      state.loadState = { ...previousLoad, generation };
+      updateExportButton(state);
       throw error;
     }
     renderBootstrapError(error, state);
@@ -519,12 +543,17 @@ async function loadDashboardProgressive(state, options = {}) {
 }
 
 async function settleSecondarySections(state, generation, controller, options = {}) {
-  const loaders = loadDashboardSecondarySections(state, { signal: controller.signal });
-  await runSecondaryLoaders(loaders, (section, payload, error) => {
+  const available = loadDashboardSecondarySections(state, { signal: controller.signal });
+  available.logs = () => loadInitialLogs(state);
+  const loaders = Object.fromEntries(state.loadState.plannedSections.map((key) => [key, available[key]]));
+  const explorerVersion = state.explorerVersion || 0;
+  await runLoadersWithConcurrency(loaders, SECONDARY_LOAD_CONCURRENCY, (section, payload, error) => {
     if (generation !== state.reloadGeneration || controller.signal.aborted) return;
     const sectionPayload = error ? secondaryFailurePayload(section, error) : payload;
     const degraded = isDegradedSectionPayload(sectionPayload);
-    state.rawData = { ...state.rawData, [section]: sectionPayload };
+    if (section !== 'logs' && (section !== 'explorer' || explorerVersion === (state.explorerVersion || 0))) {
+      state.rawData = { ...state.rawData, [section]: sectionPayload };
+    }
     state.loadState = reduceDashboardLoadState(state.loadState, {
       type: 'secondary_settled',
       generation,
@@ -534,7 +563,8 @@ async function settleSecondarySections(state, generation, controller, options = 
     renderSecondarySection(section, state.rawData);
     if (HOME_PANELS[section]) renderOverviewNotice(state.rawData, state);
     if (!options.silent) renderCurrentLoadState(state);
-  });
+    updateExportButton(state);
+  }, state.enqueueSecondary);
   if (generation !== state.reloadGeneration || controller.signal.aborted) return;
   state.secondaryRefreshing = false;
   state.rawData = {
@@ -576,15 +606,11 @@ function renderSecondarySection(section, rawData) {
   }
   const renderer = SECONDARY_SECTION_RENDERERS[section];
   if (!renderer) return;
-  renderPanel(section, panelFingerprint(section, rawData, secondaryPanelOptions(rawData)), () => renderSectionBody(section, renderer, rawData));
+  renderPanel(section, panelFingerprint(section, rawData, secondaryPanelOptions(rawData, section)), () => renderSectionBody(section, renderer, rawData));
 }
 
 function isAbortError(error) {
   return error?.name === 'AbortError';
-}
-
-function runSecondaryLoaders(loaders, onResult) {
-  return runLoadersWithConcurrency(loaders, SECONDARY_LOAD_CONCURRENCY, onResult);
 }
 
 function refreshSyncCommandCenter(state = dashboardState) {
@@ -775,6 +801,7 @@ function renderBootstrapError(error, state = dashboardState) {
   if (labels) {
     labels.innerHTML = '';
   }
+  updateExportButton(state);
   renderDashboardLoadInstrument(state?.loadState);
 }
 
@@ -785,9 +812,10 @@ async function retryHomePanel(state, section) {
   state.rawData = { ...state.rawData, [section]: secondaryLoadingPayload(section) };
   renderSecondarySection(section, state.rawData);
   renderOverviewNotice(state.rawData, state);
+  updateExportButton(state);
   let payload;
   try {
-    payload = await load();
+    payload = await state.enqueueSecondary(load, true);
   } catch (error) {
     payload = secondaryFailurePayload(section, error);
   }
@@ -799,6 +827,7 @@ async function retryHomePanel(state, section) {
   }
   renderSecondarySection(section, state.rawData);
   renderOverviewNotice(state.rawData, state);
+  updateExportButton(state);
   if (state.loadState.phase === 'secondary_loading') renderCurrentLoadState(state);
 }
 
@@ -1251,8 +1280,7 @@ function setupRangePresetControls(state) {
       if (sameStableFilters(previousFilters, filters)) {
         await reloadDashboardFastRange(state);
       } else {
-        clearLiveRequestCache();
-        await reloadDashboard(state);
+        await reloadDashboard(state, { invalidate: true });
       }
       syncFilterControls(state);
     } catch (error) {
@@ -1276,14 +1304,17 @@ function syncUrlFromState(state) {
   window.history.replaceState(null, '', next);
 }
 
-export async function reloadDashboard(state) {
-  if (state.reloadPromise) {
+export async function reloadDashboard(state, options = {}) {
+  const key = buildFilterQuery(state);
+  if (state.reloadPromise && state.reloadKey === key && !state.rangeReloadController?.signal?.aborted) {
     return state.reloadPromise;
   }
   state.rangeReloadController?.abort();
   state.rangeReloadController = null;
+  if (options.invalidate) clearLiveRequestCache();
 
-  state.reloadPromise = state.mode === 'snapshot'
+  state.reloadKey = key;
+  const pending = state.mode === 'snapshot'
     ? loadDashboardData(state).then((snapshot) => {
       state.rawData = snapshot;
       renderDashboard(snapshot);
@@ -1291,10 +1322,11 @@ export async function reloadDashboard(state) {
     })
     : loadDashboardProgressive(state);
 
+  state.reloadPromise = pending;
   try {
-    return await state.reloadPromise;
+    return await pending;
   } finally {
-    state.reloadPromise = null;
+    if (state.reloadPromise === pending) state.reloadPromise = null;
   }
 }
 
@@ -1302,6 +1334,7 @@ async function reloadDashboardFastRange(state, options = {}) {
   if (state.mode === 'snapshot') {
     return reloadDashboard(state);
   }
+  state.reloadPromise = null;
   return loadDashboardProgressive(state, {
     retainPrevious: Boolean(state.rawData),
     silent: Boolean(options.silent),
@@ -1336,7 +1369,8 @@ function scheduleAutoRefresh(state) {
     return;
   }
   state.autoRefreshTimer = window.setInterval(() => {
-    if (document.hidden || state.activeJobSnapshot?.status === 'running') {
+    if (document.hidden || state.activeJobSnapshot?.status === 'running' || state.topSessionsLoading
+      || ['core_pending', 'secondary_loading'].includes(state.loadState?.phase)) {
       return;
     }
     void refreshDashboardInPlace(state);
@@ -1409,8 +1443,7 @@ function setupFilterControls(state) {
         state.trendWindow = DEFAULT_TREND_WINDOW;
       }
       closeDatePicker();
-      clearLiveRequestCache();
-      await reloadDashboard(state);
+      await reloadDashboard(state, { invalidate: true });
     } catch (error) {
       logger.error('筛选加载失败', error);
       renderBootstrapError(error);
@@ -1423,8 +1456,7 @@ function setupFilterControls(state) {
       state.rangePreset = DEFAULT_RANGE_PRESET;
       state.trendWindow = DEFAULT_TREND_WINDOW;
       closeDatePicker();
-      clearLiveRequestCache();
-      await reloadDashboard(state);
+      await reloadDashboard(state, { invalidate: true });
       syncFilterControls(state);
     } catch (error) {
       logger.error('筛选重置失败', error);
@@ -1443,7 +1475,7 @@ function setupFilterControls(state) {
 function syncExplorerControls(state) {
   if (!state) return;
   const explorer = { ...DEFAULT_EXPLORER, ...(state.explorer || {}) };
-  const snapshotMode = state.mode === 'snapshot';
+  const snapshotMode = state.mode === 'snapshot' || state.rawData?.access?.mode === 'public_read_only';
   const values = {
     metric: explorer.metric,
     groupBy: explorer.groupBy,
@@ -1472,7 +1504,7 @@ function syncExplorerControls(state) {
     .forEach((el) => {
       el.disabled = snapshotMode;
       if (snapshotMode) {
-        el.setAttribute('title', getShellCopy('shell.explorer.snapshotDisabled'));
+        el.setAttribute('title', state.mode === 'snapshot' ? getShellCopy('shell.explorer.snapshotDisabled') : UI_COPY.hero.unavailable);
       } else {
         el.removeAttribute('title');
       }
@@ -1496,20 +1528,22 @@ function currentExplorerInputs() {
 }
 
 async function reloadExplorer(state) {
-  if (state.mode === 'snapshot') return state.rawData?.explorer;
+  if (!state.rawData || state.mode === 'snapshot' || state.rawData.access?.mode === 'public_read_only') return;
+  const generation = state.reloadGeneration;
+  const version = state.explorerVersion = (state.explorerVersion || 0) + 1;
+  const query = { ...state };
+  const signal = state.rangeReloadController?.signal;
+  let explorer;
   try {
-    const explorer = await loadExplorer(state);
-    state.rawData = { ...(state.rawData || {}), explorer };
-    syncUrlFromState(state);
-    renderExplorerPanel(state.rawData);
-    return explorer;
+    explorer = await state.enqueueSecondary(() => loadExplorer(query, { signal }), true);
   } catch (error) {
-    logger.error('Explorer 加载失败', error);
-    const explorer = degradedExplorerPayload(error);
-    state.rawData = { ...(state.rawData || {}), explorer };
-    renderExplorerPanel(state.rawData);
-    return explorer;
+    if (isAbortError(error)) return;
+    explorer = degradedExplorerPayload(error);
   }
+  if (generation !== state.reloadGeneration || version !== state.explorerVersion) return;
+  state.rawData = { ...state.rawData, explorer };
+  syncUrlFromState(state);
+  renderExplorerPanel(state.rawData);
 }
 
 function setupExplorerControls(state) {
@@ -1662,8 +1696,7 @@ function setupTrendSegments(state) {
       if (sameStableFilters(previousFilters, state.filters)) {
         await reloadDashboardFastRange(state);
       } else {
-        clearLiveRequestCache();
-        await reloadDashboard(state);
+        await reloadDashboard(state, { invalidate: true });
       }
       syncFilterControls(state);
     } catch (error) {
@@ -1684,27 +1717,43 @@ function setupTrendSegments(state) {
  * 3) 通过 Blob + 临时 anchor 触发下载，文件名带日期
  * 4) 按钮短暂置为「已导出」，给用户一个完成反馈
  */
+const CSV_SECTIONS = ['home_overview', 'trends_daily', 'top_sessions'];
+
+function exportStatus(state) {
+  if (state?.loadState?.phase === 'error') return 'exportLoadFailed';
+  if (!state?.rawData || state.loadState?.phase === 'core_pending') return 'exportWaiting';
+  if (state.mode === 'snapshot' || state.rawData.access?.mode === 'public_read_only') return null;
+  if (CSV_SECTIONS.some((key) => isDegradedSectionPayload(state.rawData[key]))) return 'exportUnavailable';
+  if (state.topSessionsLoading || CSV_SECTIONS.some((key) => !state.loadState.settledSections.includes(key)
+    || state.rawData[key]?.support?.level === 'loading')) return 'exportWaiting';
+  return null;
+}
+
+function updateExportButton(state) {
+  const button = document.getElementById('btn-export');
+  if (!button) return;
+  const status = exportStatus(state);
+  if (button.disabled !== Boolean(status)) button.disabled = Boolean(status);
+  const title = status ? UI_COPY.actions[status] : '';
+  if (button.title !== title) button.title = title;
+  const label = button.querySelector('span');
+  const text = status ? UI_COPY.actions[status] : state.exportDone ? UI_COPY.actions.exportDone : getShellCopy('shell.btn.export');
+  if (label && label.textContent !== text) label.textContent = text;
+}
+
 function setupExport(state) {
-  const btn = document.getElementById('btn-export');
-  if (!btn) return;
-
-  btn.addEventListener('click', () => {
-    // 4.1 数据未就绪时静默拒绝，避免导出空对象
-    if (!state.rawData) {
-      logger.warn('数据尚未加载，无法导出');
-      return;
-    }
-
+  const button = document.getElementById('btn-export');
+  if (!button) return;
+  updateExportButton(state);
+  button.addEventListener('click', () => {
+    if (exportStatus(state)) return;
     downloadAnalyticsCsv(state.rawData, getLocale());
-    logger.info('完成本地 CSV 导出');
-
-    // 4.4 临时反馈，避免用户怀疑没生效
-    const original = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = `<span>${escapeHtml(UI_COPY.actions.exportDone)}</span>`;
-    setTimeout(() => {
-      btn.innerHTML = original;
-      btn.disabled = false;
+    state.exportDone = true;
+    updateExportButton(state);
+    window.clearTimeout(state.exportFeedbackTimer);
+    state.exportFeedbackTimer = window.setTimeout(() => {
+      state.exportDone = false;
+      updateExportButton(state);
     }, 1200);
   });
 }

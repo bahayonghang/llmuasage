@@ -1,3 +1,4 @@
+import { isSingleDayRange } from '../load-state.js';
 import { UI_COPY } from '../copy.js';
 import { escapeHtml, formatDateTime } from '../data.js';
 import { latestEvent } from './hero.js';
@@ -42,7 +43,7 @@ export function renderOverviewNotice(raw, state) {
   const publicView = raw?.access?.mode === 'public_read_only';
   const snapshot = state.mode === 'snapshot';
   const coreReady = ['secondary_loading', 'complete'].includes(state.loadState?.phase);
-  const singleDay = state.rangePreset === '1d' || Boolean(state.filters?.since && state.filters.since === state.filters.until);
+  const singleDay = isSingleDayRange(state);
   const settled = new Set(state.loadState?.settledSections || []);
   const empty = coreReady && raw?.overview?.total_events === 0 && !Object.keys(HOME_PANELS).some((section) => {
     if (!snapshot && !settled.has(section)) return false;

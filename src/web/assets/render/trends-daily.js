@@ -1,3 +1,5 @@
+import { isSingleDayRange as isOneDay } from '../load-state.js';
+export { isOneDay };
 import { UI_COPY } from '../copy.js';
 import {
   escapeHtml,
@@ -22,11 +24,6 @@ export function niceScale(value) {
   const normalized = max / power;
   const nice = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
   return nice * power;
-}
-
-export function isOneDay(state) {
-  return state?.rangePreset === '1d'
-    || (state?.filters?.since && state.filters.since === state.filters.until);
 }
 
 function normalizedToken(value) {

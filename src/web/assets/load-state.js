@@ -1,4 +1,21 @@
-export const SECONDARY_SECTIONS = Object.freeze(['activity', 'tools', 'optimize', 'explorer', 'compare', 'home_overview', 'heatmap', 'trends_daily', 'top_sessions', 'hour_of_week']);
+export const SECONDARY_SECTIONS = Object.freeze([
+  'home_overview', 'heatmap', 'hour_of_week', 'top_sessions', 'trends_daily',
+  'activity', 'tools', 'optimize', 'explorer', 'compare',
+]);
+
+export function isSingleDayRange(state) {
+  return state?.rangePreset === '1d' || Boolean(state?.filters?.since && state.filters.since === state.filters.until);
+}
+
+export function secondaryPlan(state, target = '') {
+  const id = target.replace(/^#/, '').replaceAll('-', '_');
+  const anchor = id === 'calendar_heatmap' ? 'heatmap' : id === 'summary_cards' ? 'home_overview' : id;
+  const priority = anchor === 'behavior' ? ['activity', 'tools', 'optimize', 'compare']
+    : anchor === 'logs' || anchor === 'logs_viewer' ? ['logs']
+    : SECONDARY_SECTIONS.filter((key) => anchor === key || anchor.startsWith(key + '_'));
+  return [...new Set([...priority, ...SECONDARY_SECTIONS])].filter((key) => key !== 'heatmap' || !isSingleDayRange(state));
+}
+
 export const CORE_SLOW_MS = 2000;
 export const CORE_TIMEOUT_MS = 6000;
 
@@ -11,24 +28,47 @@ export function armDashboardCoreDeadline({ setTimer, clearTimer, onSlow, onTimeo
   };
 }
 
-export async function runLoadersWithConcurrency(loaders, concurrency, onResult) {
-  const entries = Object.entries(loaders);
-  let nextIndex = 0;
-  const worker = async () => {
-    while (nextIndex < entries.length) {
-      const [section, load] = entries[nextIndex++];
-      let payload = null;
-      let loadError = null;
-      try {
-        payload = await load();
-      } catch (error) {
-        loadError = error;
-      }
-      await onResult(section, payload, loadError);
+// Manual retries and sort changes share the two background request slots.
+export function createSecondaryQueue(concurrency, signal) {
+  const pending = [];
+  const capacity = Math.max(1, concurrency);
+  let active = 0;
+  function pump() {
+    while (pending.length && active < capacity) {
+      const entry = pending.shift();
+      active++;
+      Promise.resolve().then(() => {
+        if (signal?.aborted) throw signal.reason;
+        return entry.load();
+      }).then(entry.resolve, entry.reject).finally(() => {
+        active--;
+        pump();
+      });
     }
-  };
-  const workerCount = Math.min(Math.max(1, concurrency), entries.length);
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  }
+  signal?.addEventListener('abort', () => {
+    for (const entry of pending.splice(0)) entry.reject(signal.reason);
+  }, { once: true });
+  return (load, priority = false) => new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(signal.reason); return; }
+    const entry = { load, resolve, reject };
+    if (priority) pending.unshift(entry);
+    else pending.push(entry);
+    pump();
+  });
+}
+
+export async function runLoadersWithConcurrency(loaders, concurrency, onResult, enqueue = createSecondaryQueue(concurrency)) {
+  await Promise.all(Object.entries(loaders).map(async ([section, load]) => {
+    let payload = null;
+    let error = null;
+    try {
+      payload = await enqueue(load);
+    } catch (failure) {
+      error = failure;
+    }
+    await onResult(section, payload, error);
+  }));
 }
 
 export function createDashboardLoadState(generation = 0, startedAtMs = Date.now()) {
@@ -37,7 +77,8 @@ export function createDashboardLoadState(generation = 0, startedAtMs = Date.now(
     startedAtMs,
     slow: false,
     generation,
-    secondaryTotal: SECONDARY_SECTIONS.length,
+    plannedSections: [],
+    secondaryTotal: 0,
     secondarySettled: 0,
     secondaryDegraded: 0,
     settledSections: [],
@@ -56,16 +97,20 @@ export function reduceDashboardLoadState(state, event) {
   switch (event?.type) {
     case 'slow':
       return state.phase === 'core_pending' ? { ...state, slow: true } : state;
-    case 'core_succeeded':
+    case 'core_succeeded': {
+      const plannedSections = event.sections ?? SECONDARY_SECTIONS;
       return {
         ...state,
-        phase: 'secondary_loading',
+        plannedSections,
+        secondaryTotal: plannedSections.length,
+        phase: plannedSections.length ? 'secondary_loading' : 'complete',
         slow: false,
         errorKind: null,
         errorMessage: null,
       };
+    }
     case 'secondary_settled': {
-      if (state.phase !== 'secondary_loading' || !SECONDARY_SECTIONS.includes(event.section)) return state;
+      if (state.phase !== 'secondary_loading' || !state.plannedSections.includes(event.section)) return state;
       if (state.settledSections.includes(event.section)) return state;
       const settledSections = [...state.settledSections, event.section];
       const secondarySettled = settledSections.length;

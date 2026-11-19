@@ -95,6 +95,23 @@ test('live dashboard request lifecycle', async (t) => {
     assert.deepEqual(await first, await second);
   });
 
+  await t.test('a replacement for an aborted same-key request cannot reuse or cache its late result', async () => {
+    dashboardFetch.clearLiveRequestCache();
+    const completions = [];
+    globalThis.fetch = () => new Promise((resolve) => completions.push(resolve));
+    const state = { mode: 'live', rangePreset: '7d', filters: {} };
+    const previousController = new AbortController();
+    const previous = dashboardFetch.loadSection(state, 'models', '/api/models', { signal: previousController.signal });
+    previousController.abort();
+    const current = dashboardFetch.loadSection(state, 'models', '/api/models');
+    assert.equal(completions.length, 2);
+    completions[1](response(['current']));
+    assert.deepEqual(await current, ['current']);
+    completions[0](response(['stale']));
+    await previous;
+    assert.deepEqual(await dashboardFetch.loadSection(state, 'models', '/api/models'), ['current']);
+  });
+
   await t.test('propagates AbortSignal and cache invalidation aborts in-flight work', async () => {
     dashboardFetch.clearLiveRequestCache();
     let aborts = 0;

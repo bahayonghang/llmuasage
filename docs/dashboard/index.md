@@ -201,6 +201,10 @@ Core `/api/dashboard` data should remain responsive even when Activity categorie
 
 ## CSV export and static export
 
+On the local dashboard, CSV export becomes available when the current summary,
+daily trends and session ranking are ready. If one of these panels fails, retry
+it and then export. Other panels can continue loading in the background.
+
 The live dashboard exports the currently loaded summary, daily trends, projects,
 models, sources, and sessions as a UTF-8 BOM CSV. The visual removal of technical
 session IDs does not change the existing machine-readable session field in CSV.

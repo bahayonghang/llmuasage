@@ -61,17 +61,28 @@ TimeWindow::query_filter(&QueryFilter)
 - A range click updates selected/loading state before its first `await`, aborts
   the previous generation, and accepts results only when both generation and
   stable filters still match.
-- Secondary `activity`, `tools`, `optimize`, `explorer`, and `compare` requests
-  run independently with concurrency `2`. They may update only their own
-  section and must retain stale/loading metadata until all current-generation
-  sections settle.
+- Loopback Overview starts the compact summary and visible home widgets before
+  behavior analysis. A deep link prioritizes its target. The 1d preset and
+  explicit equal-day bounds skip the hidden calendar. The normal plan contains
+  nine or ten requests; a Logs destination adds its own first page.
+- Background sections, local retries, and interactive session sorting share
+  two request slots. A superseded generation aborts its queued and active
+  work. Late replies cannot overwrite current data or a newer manual sort.
 - Live bootstrap requests `scope=interactive` with legacy fan-out disabled. A failed core request
   issues no overview/trends/models endpoint fallback; full and legacy APIs remain available to
   explicit compatibility callers, and static snapshots still load their complete payload.
 - Core loading renders before its first await, becomes slow after 2 seconds, and aborts at 6
   seconds. Retry creates a new generation/controller, so stale responses cannot replace it.
-- After core paint, the five secondary sections expose exact settled `0..5` progress. Fulfilled and
-  degraded results both settle once; complete or error states stop loading motion.
+- After core paint, progress counts the actual planned sections. Each fulfilled
+  or degraded section settles once and updates its own panel. A retry of a
+  failed section does not increment the total. Public mode has zero private
+  requests and completes after its aggregate core arrives.
+- Live CSV becomes available when the current summary, daily trends, and top
+  sessions have arrived successfully. Unrelated analysis can still be loading.
+  Manual session sorting pauses export until the selected ranking arrives. A
+  failed sort restores the previous ranking and its exportable rows.
+  Pending panels, failed panels, and a failed core have distinct export labels. Static export reads
+  the available snapshot; public CSV contains only public aggregate metrics.
 - Live response caching keeps normalized request keys for 10 seconds, is
   capped at 32 entries, and aborts in-flight requests during invalidation.
 - Server-side dashboard work remains on `spawn_blocking`, holds one of four

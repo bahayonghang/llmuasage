@@ -73,7 +73,7 @@ const UI_COPY_ZH = Object.freeze({
     }),
   }),
   actions: Object.freeze({
-    exportDone: '已导出',
+    exportDone: '已导出', exportWaiting: '正在准备 CSV…', exportUnavailable: '请重试失败面板后导出', exportLoadFailed: '看板加载失败，无法导出',
   }),
   readyWidgets: Object.freeze({
     summary: Object.freeze({
@@ -368,7 +368,7 @@ const UI_COPY_EN = Object.freeze({
     }),
   }),
   actions: Object.freeze({
-    exportDone: 'Exported',
+    exportDone: 'Exported', exportWaiting: 'Preparing CSV…', exportUnavailable: 'Retry failed panels to export', exportLoadFailed: 'Dashboard failed to load. CSV unavailable.',
   }),
   readyWidgets: Object.freeze({
     summary: Object.freeze({

@@ -23,3 +23,15 @@ test('analytics CSV emits BOM, localized multi-section headers, and untrusted la
   assert.match(zh, /'@x/);
   assert.ok(zh.split('\r\n\r\n').length >= 6);
 });
+
+
+test('public CSV uses disclosed core totals and omits unavailable private sections', () => {
+  const csv = buildAnalyticsCsv({
+    access: { mode: 'public_read_only' },
+    overview: { total_events: 27, total: { total_tokens: 42 }, total_cost_usd: 3, cache_efficiency: .5 },
+    models: [], sources: [],
+  }, 'en');
+  assert.match(csv, /Requests,27/);
+  assert.match(csv, /Token usage,42/);
+  assert.doesNotMatch(csv, /Highest-usage sessions|Daily token usage|Projects/);
+});

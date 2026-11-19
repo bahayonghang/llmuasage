@@ -4196,7 +4196,7 @@ mod tests {
         assert!(app_js.contains("loadDashboardInteractiveSnapshot(state, {"));
         assert!(app_js.contains("legacyFallback: false"));
         assert!(app_js.contains("const SECONDARY_LOAD_CONCURRENCY = 2"));
-        assert!(app_js.contains("runSecondaryLoaders(loaders"));
+        assert!(app_js.contains("runLoadersWithConcurrency(loaders"));
         assert!(app_js.contains("renderDashboard(state.rawData)"));
         assert!(app_js.contains("sameStableFilters(previousFilters"));
         assert!(app_js.contains("clearLiveRequestCache()"));

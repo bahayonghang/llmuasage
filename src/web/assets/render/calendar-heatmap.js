@@ -1,3 +1,4 @@
+import { isSingleDayRange } from '../load-state.js';
 import { UI_COPY } from '../copy.js';
 import { escapeHtml, formatNumber } from '../data.js';
 import { heatmapLevels } from '../data/derive.js';
@@ -13,11 +14,6 @@ let previousRange = null;
 
 function activeMetricValue(row) {
   return metric === 'events' ? Number(row?.event_count || 0) : Number(row?.total_tokens || 0);
-}
-
-function isSingleDayRange(state) {
-  return state?.rangePreset === '1d'
-    || Boolean(state?.filters?.since && state.filters.since === state.filters.until);
 }
 
 function setDateInputs(since, until) {

@@ -3,6 +3,8 @@ import test from 'node:test';
 
 import {
   SECONDARY_SECTIONS,
+  createSecondaryQueue,
+  secondaryPlan,
   armDashboardCoreDeadline,
   classifyDashboardError,
   createDashboardLoadState,
@@ -66,7 +68,7 @@ test('dashboard load reducer tracks slow core and exact secondary progress', () 
   assert.equal(duplicate, state, 'a section settles at most once');
 });
 
-test('eight secondary loaders use concurrency two and all settle after one rejects', async () => {
+test('all secondary loaders use concurrency two and all settle after one rejects', async () => {
   let active = 0;
   let maxActive = 0;
   const seen = [];
@@ -87,7 +89,7 @@ test('eight secondary loaders use concurrency two and all settle after one rejec
   assert.equal(seen.find((entry) => entry.section === 'tools').error.message, 'tools failed');
 });
 
-test('ready-widget sections settle last and reject stale generations independently', () => {
+test('each ready widget can be the last response and rejects stale generations independently', () => {
   const readySections = ['home_overview', 'heatmap', 'trends_daily'];
   assert.equal(SECONDARY_SECTIONS.length, 10);
   for (const target of readySections) {
@@ -197,9 +199,54 @@ test('duplicate reload reuses the active promise without aborting its controller
   const app = await import(`../../src/web/assets/app.js?reload-race=${Date.now()}`);
   let aborts = 0;
   const state = {
+    reloadKey: (await import('../../src/web/assets/data/fetch.js')).buildFilterQuery({}),
     reloadPromise: Promise.resolve('existing'),
     rangeReloadController: { abort() { aborts += 1; } },
   };
   assert.equal(await app.reloadDashboard(state), 'existing');
   assert.equal(aborts, 0);
+});
+
+
+test('requested destination and calendar visibility determine the exact live plan', () => {
+  const multi = { rangePreset: 'all' };
+  assert.deepEqual(secondaryPlan(multi).slice(0, 5), ['home_overview', 'heatmap', 'hour_of_week', 'top_sessions', 'trends_daily']);
+  for (const state of [{ rangePreset: '1d' }, { filters: { since: '2026-01-01', until: '2026-01-01' } }]) {
+    const plan = secondaryPlan(state);
+    assert.equal(plan.length, 9);
+    assert.equal(plan[0], 'home_overview');
+    assert.ok(!plan.includes('heatmap'));
+    let progress = reduceDashboardLoadState(createDashboardLoadState(1), { type: 'core_succeeded', sections: plan });
+    assert.equal(reduceDashboardLoadState(progress, { type: 'secondary_settled', section: 'heatmap' }), progress);
+    for (const section of plan) progress = reduceDashboardLoadState(progress, { type: 'secondary_settled', section });
+    assert.equal(progress.secondaryTotal, 9);
+    assert.equal(progress.phase, 'complete');
+  }
+  assert.equal(secondaryPlan(multi, '#constructor')[0], 'home_overview');
+  assert.equal(secondaryPlan(multi, '#explorer')[0], 'explorer');
+  assert.equal(secondaryPlan(multi, '#tools-table')[0], 'tools');
+  assert.equal(secondaryPlan(multi, '#calendar-heatmap')[0], 'heatmap');
+  assert.deepEqual(secondaryPlan(multi, '#behavior').slice(0, 2), ['activity', 'tools']);
+  const logs = secondaryPlan(multi, '#logs');
+  assert.equal(logs.length, 11);
+  assert.equal(logs[0], 'logs');
+  const readonly = reduceDashboardLoadState(createDashboardLoadState(1), { type: 'core_succeeded', sections: [] });
+  assert.equal(readonly.phase, 'complete');
+  assert.equal(readonly.secondaryTotal, 0);
+});
+
+test('manual requests share free slots and cancellation never starts queued work', async () => {
+  const controller = new AbortController();
+  const enqueue = createSecondaryQueue(1, controller.signal);
+  const started = [];
+  let release;
+  const active = enqueue(() => new Promise((resolve) => { started.push('first'); release = resolve; }));
+  const waiting = enqueue(() => started.push('background'));
+  const urgent = enqueue(() => { started.push('retry'); controller.abort(); }, true);
+  await Promise.resolve();
+  assert.deepEqual(started, ['first']);
+  const rejection = assert.rejects(waiting, { name: 'AbortError' });
+  release();
+  await Promise.all([active, urgent, rejection]);
+  assert.deepEqual(started, ['first','retry']);
 });

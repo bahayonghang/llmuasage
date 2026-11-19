@@ -41,6 +41,8 @@ const PANEL_DATA_KEYS = Object.freeze({
   explorer: Object.freeze(['explorer']),
   home_overview: Object.freeze(['home_overview']),
   heatmap: Object.freeze(['heatmap']),
+  hour_of_week: Object.freeze(['hour_of_week']),
+  top_sessions: Object.freeze(['top_sessions']),
   trends_daily: Object.freeze(['trends_daily']),
 });
 
