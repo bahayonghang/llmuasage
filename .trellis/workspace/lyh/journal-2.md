@@ -539,3 +539,38 @@ sync 默认汇总改为从数据库读取最近 7 天（本地时间）用量，
 ### Next Steps
 
 - 已安装 CLI 未替换，未推送远端；具体污染原控制台的外部子进程未捕获，codex-tracer 同类启动器留待后续。
+
+
+## Session 85: serve 概览与首屏性能优化
+<!-- trellis-session: v=2 fp=5add34856a17dbc6 -->
+
+**Date**: 2026-11-19
+**Task**: serve 概览与首屏性能优化
+**Branch**: `dev`
+
+### Summary
+
+按顺序实施和复核 A–E，通过 R1–R5 父任务验收。全历史概览首页就绪中位数从 1892.8 降至 386.4 ms。完整报告与脱敏样本在 .trellis/tasks/archive/2026-11/11-19-serve-overview-optimization/result.md。
+
+### Main Changes
+
+- 来源证据、成功同步与用量时间、空范围恢复、报表日期边界、首屏调度和 SQL 热点已落地。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `70c5c61` | fix(看板): 🐛 修正报表日期边界并提供本机来源摘要 |
+| `2c3f007` | feat(看板): ✨ 展示来源证据与同步时间并支持空范围恢复 |
+| `74e1be7` | perf(看板): ⚡ 优先加载首页并按实际请求显示进度 |
+| `aeec9a4` | perf(查询): ⚡ 优化工具成本分摊与全历史概览 |
+| `d8c5c21` | test(看板): ✅ 核对同步完成后的缓存失效和刷新顺序 |
+| `ebbf457` | chore(任务): 🗂️ 归档 serve 概览优化与验收记录 |
+
+### Testing
+
+- [OK] Windows 真实 serve 与 Chrome 交互对照；独立 dashboard JS、query、API 及完整 just ci 通过。
+
+### Status
+
+[OK] **Completed**
