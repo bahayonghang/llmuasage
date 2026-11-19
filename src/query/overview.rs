@@ -47,11 +47,13 @@ fn query_lifetime_bucket_overview(
             COALESCE(SUM(event_count), 0),
             COALESCE(SUM(cost_with_cache_usd), 0.0),
             COUNT(DISTINCT source),
-            COUNT(*)
-        FROM usage_bucket_30m
+            {bucket_count}
+        FROM {bucket_rows}
         {}
         "#,
-        sql_filter.where_sql()
+        sql_filter.where_sql(),
+        bucket_count = sql_filter.bucket_count_expr(),
+        bucket_rows = sql_filter.bucket_rows(),
     );
     let mut stmt = conn.prepare(&sql)?;
     Ok(
@@ -84,10 +86,11 @@ fn query_recent_bucket_overview(
             COALESCE(SUM(reasoning_output_tokens), 0),
             COALESCE(SUM(total_tokens), 0),
             COALESCE(SUM(event_count), 0)
-        FROM usage_bucket_30m
+        FROM {bucket_rows}
         {}
         "#,
-        sql_filter.where_sql()
+        sql_filter.where_sql(),
+        bucket_rows = sql_filter.bucket_rows(),
     );
     let mut stmt = conn.prepare(&sql)?;
     Ok(
@@ -325,12 +328,7 @@ impl Dashboard {
         let (last_24h, last_24h_events) =
             query_recent_bucket_overview(&self.conn, filter, &cutoff)?;
         let cache_efficiency = lifetime.tokens.cache_efficiency();
-        // `hook-run` is retained as a historical run_log label for old databases.
-        let last_sync_at = scalar_optional_string(
-            &self.conn,
-            "SELECT MAX(finished_at) FROM run_log WHERE command IN ('sync', 'hook-run') AND status = 'success'",
-            [],
-        )?;
+        let last_sync_at = home_overview::last_completed_usage_run(&self.conn)?;
         let last_export_at = scalar_optional_string(
             &self.conn,
             "SELECT MAX(finished_at) FROM run_log WHERE command = 'export html' AND status = 'success'",
@@ -372,7 +370,7 @@ impl Dashboard {
             );
         }
         let label_expr = match window {
-            "day" | "hourly" => "hour_start".to_string(),
+            "day" | "hourly" => sql_filter.stored_bucket_time().to_string(),
             "week" | "month" => filter.local_date_expr("hour_start"),
             _ => filter.local_month_expr("hour_start"),
         };
@@ -380,12 +378,13 @@ impl Dashboard {
             r#"
             SELECT {label_expr} AS label,
                    COALESCE(SUM(total_tokens), 0) AS total_tokens
-            FROM usage_bucket_30m
+            FROM {bucket_rows}
             {}
             GROUP BY label
             ORDER BY label ASC
             "#,
-            sql_filter.where_sql()
+            sql_filter.where_sql(),
+            bucket_rows = sql_filter.bucket_rows(),
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {
@@ -417,12 +416,13 @@ impl Dashboard {
                 COALESCE(SUM(total_tokens), 0),
                 COALESCE(SUM(event_count), 0),
                 COALESCE(SUM(cost_with_cache_usd), 0.0)
-            FROM usage_bucket_30m
+            FROM {bucket_rows}
             {}
             GROUP BY local_date
             ORDER BY local_date ASC
             "#,
-            sql_filter.where_sql()
+            sql_filter.where_sql(),
+            bucket_rows = sql_filter.bucket_rows(),
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {
@@ -457,12 +457,13 @@ impl Dashboard {
                 {local_date} AS local_date,
                 model,
                 COALESCE(SUM(total_tokens), 0)
-            FROM usage_bucket_30m
+            FROM {bucket_rows}
             {}
             GROUP BY local_date, model
             ORDER BY local_date ASC, model ASC
             "#,
-            sql_filter.where_sql()
+            sql_filter.where_sql(),
+            bucket_rows = sql_filter.bucket_rows(),
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {
@@ -491,12 +492,13 @@ impl Dashboard {
                 COALESCE(SUM(event_count), 0),
                 COALESCE(SUM(cost_with_cache_usd), 0.0),
                 GROUP_CONCAT(DISTINCT source)
-            FROM usage_bucket_30m
+            FROM {bucket_rows}
             {}
             GROUP BY local_hour
             ORDER BY local_hour ASC
             "#,
-            sql_filter.where_sql()
+            sql_filter.where_sql(),
+            bucket_rows = sql_filter.bucket_rows(),
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {
@@ -537,12 +539,13 @@ impl Dashboard {
                 COALESCE(SUM(total_tokens), 0),
                 COALESCE(SUM(event_count), 0),
                 COALESCE(SUM(cost_with_cache_usd), 0.0)
-            FROM usage_bucket_30m
+            FROM {bucket_rows}
             {}
             GROUP BY local_month
             ORDER BY local_month ASC
             "#,
-            sql_filter.where_sql()
+            sql_filter.where_sql(),
+            bucket_rows = sql_filter.bucket_rows(),
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {
@@ -583,12 +586,13 @@ impl Dashboard {
                 COALESCE(SUM(output_tokens), 0),
                 COALESCE(SUM(total_tokens), 0),
                 COALESCE(SUM(cost_with_cache_usd), 0.0)
-            FROM usage_bucket_30m
+            FROM {bucket_rows}
             {}
             GROUP BY model, source
             ORDER BY SUM(cost_with_cache_usd) DESC, model ASC, source ASC
             "#,
-            sql_filter.where_sql()
+            sql_filter.where_sql(),
+            bucket_rows = sql_filter.bucket_rows(),
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {

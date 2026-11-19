@@ -1906,12 +1906,13 @@ fn load_buckets_filtered(
             SUM(total_tokens),
             SUM(cost_with_cache_usd),
             COALESCE(pricing_status, 'unpriced') AS pricing_status
-        FROM usage_bucket_30m
+        FROM {bucket_rows}
         {}
         GROUP BY host_id, source, model, local_date, COALESCE(pricing_status, 'unpriced')
         ORDER BY local_date ASC, host_id ASC, source ASC, model ASC, pricing_status ASC
         "#,
-        sql_filter.where_sql()
+        sql_filter.where_sql(),
+        bucket_rows = sql_filter.bucket_rows(),
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {
@@ -1960,7 +1961,7 @@ fn load_project_buckets_filtered(
             SUM(total_tokens),
             SUM(cost_with_cache_usd),
             COALESCE(pricing_status, 'unpriced') AS pricing_status
-        FROM usage_bucket_30m
+        FROM {bucket_rows}
         {}
         GROUP BY
             host_id,
@@ -1973,7 +1974,8 @@ fn load_project_buckets_filtered(
             COALESCE(pricing_status, 'unpriced')
         ORDER BY local_date ASC, host_id ASC, project_hash ASC, source ASC, model ASC, pricing_status ASC
         "#,
-        sql_filter.where_sql()
+        sql_filter.where_sql(),
+        bucket_rows = sql_filter.bucket_rows(),
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {
@@ -2015,10 +2017,11 @@ fn resolve_project_hashes(
         FROM project_dim
         UNION
         SELECT project_hash, project_label, project_ref
-        FROM usage_bucket_30m
+        FROM {bucket_rows}
         {}
         "#,
-        sql_filter.where_sql()
+        sql_filter.where_sql(),
+        bucket_rows = sql_filter.bucket_rows(),
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {

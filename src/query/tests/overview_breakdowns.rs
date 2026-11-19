@@ -1,4 +1,103 @@
 #[test]
+fn local_midnight_fact_and_bucket_aggregates_match() -> Result<()> {
+    for (zone, first_second, last_second, next_second, bucket_aligned) in [
+        (
+            chrono_tz::America::New_York,
+            "2026-11-01T04:00:00",
+            "2026-11-02T04:59:59",
+            "2026-11-02T05:00:00",
+            true,
+        ),
+        (
+            chrono_tz::Asia::Kathmandu,
+            "2026-10-31T18:15:00",
+            "2026-11-01T18:14:59",
+            "2026-11-01T18:15:00",
+            false,
+        ),
+    ] {
+        let fixture = Fixture::new()?;
+        for (index, (stamp, tokens)) in [
+            (format!("{first_second}Z"), 1),
+            (format!("{first_second}+00:00"), 2),
+            (format!("{first_second}.329Z"), 4),
+            (format!("{last_second}Z"), 0),
+            (format!("{last_second}.329+00:00"), 8),
+            (format!("{next_second}.329Z"), 16),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let bucket =
+                crate::util::bucket_start(chrono::DateTime::parse_from_rfc3339(&stamp)?.to_utc());
+            fixture.seed_event(SeedEvent {
+                event_key: &index.to_string(),
+                event_at: &stamp,
+                hour_start: Some(&bucket),
+                total_tokens: tokens,
+                ..Default::default()
+            })?;
+        }
+        let day = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
+        let filter = QueryFilter {
+            since: Some(day),
+            until: Some(day),
+            timezone: ReportTimezone::Iana(zone),
+            ..Default::default()
+        };
+        let dash = Dashboard::open(fixture.store())?;
+        let counts = dash.home_overview_compact(&filter)?.summary;
+        assert_eq!((counts.total_requests, counts.total_tokens), (5, 15));
+        let overview = dash.overview(&filter)?;
+        assert_eq!(
+            (
+                overview.total_events,
+                overview.total.total_tokens,
+                overview.bucket_count
+            ),
+            (5, 15, 2)
+        );
+        let sources = dash.source_breakdown(&filter)?;
+        assert_eq!((sources[0].event_count, sources[0].total_tokens), (5, 15));
+        assert_eq!(
+            sources[0].last_event_at,
+            Some(format!("{last_second}.329+00:00"))
+        );
+        let cells = dash.heatmap(&filter, 1)?;
+        assert_eq!((cells[0].event_count, cells[0].total_tokens), (5, 15));
+        assert_eq!(dash.trends_daily(&filter)?[0].total_tokens, 15);
+        assert_eq!(
+            dash.hour_of_week(&filter)?
+                .iter()
+                .map(|c| c.total_tokens)
+                .sum::<i64>(),
+            15
+        );
+        let clauses = filter.bucket_filter(None);
+        let plan = super::explain_query_plan(
+            dash.connection(),
+            &format!(
+                "SELECT SUM(total_tokens) FROM {} {}",
+                clauses.bucket_rows(),
+                clauses.where_sql()
+            ),
+            rusqlite::params_from_iter(clauses.params()),
+        )?;
+        let column = if bucket_aligned {
+            "hour_start"
+        } else {
+            "event_at"
+        };
+        assert!(
+            plan.iter().any(|line| line.contains("SEARCH")
+                && line.contains(&format!("{column}>? AND {column}<?"))),
+            "{plan:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn overview_filter_by_source_excludes_others() -> Result<()> {
     let fixture = Fixture::new()?;
     fixture.seed_dashboard(12)?;
@@ -126,7 +225,7 @@ fn source_and_host_last_event_at_use_one_grouped_query() -> Result<()> {
             .collect::<Vec<_>>()
             .join(" ")
             .to_ascii_lowercase();
-        let is_event_max = compact.contains("max(event_at)")
+        let is_event_max = compact.contains("max(")
             && compact.contains("from usage_event")
             && !compact.contains("explain");
         if is_event_max && compact.contains("group by") {

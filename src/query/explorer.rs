@@ -441,8 +441,9 @@ fn capability_scope(
 fn filtered_bucket_count(conn: &Connection, query: &ExplorerQuery) -> Result<i64> {
     let filter = query.filter.bucket_filter(Some("b"));
     let sql = format!(
-        "SELECT COALESCE(SUM(b.event_count), 0) FROM usage_bucket_30m b{}",
-        filter.where_sql()
+        "SELECT COALESCE(SUM(b.event_count), 0) FROM {bucket_rows} b{}",
+        filter.where_sql(),
+        bucket_rows = filter.bucket_rows(),
     );
     Ok(
         conn.query_row(&sql, params_from_iter(filter.params().iter()), |row| {
@@ -602,7 +603,7 @@ fn load_bucket_rows(
             {key_expr} AS group_key,
             {label_expr} AS group_label,
             {value_expr} AS metric_value
-        FROM usage_bucket_30m b
+        FROM {bucket_rows} b
         {where_sql}
         GROUP BY group_key, group_label
         ORDER BY metric_value DESC, group_label ASC
@@ -610,7 +611,8 @@ fn load_bucket_rows(
         key_expr = spec.key_expr,
         label_expr = spec.label_expr,
         value_expr = value_expr,
-        where_sql = filter.where_sql()
+        where_sql = filter.where_sql(),
+        bucket_rows = filter.bucket_rows(),
     );
     let grand_total = query_group_grand_total(conn, &grouped_sql, &filter)?;
     let limited_sql = format!("{grouped_sql} LIMIT {top_n}");
@@ -630,7 +632,7 @@ fn load_bucket_series(conn: &Connection, query: &ExplorerQuery) -> Result<Vec<Se
             {key_expr} AS group_key,
             {label_expr} AS group_label,
             {value_expr} AS metric_value
-        FROM usage_bucket_30m b
+        FROM {bucket_rows} b
         {where_sql}
         GROUP BY bucket_key, group_key, group_label
         ORDER BY bucket_key ASC, metric_value DESC, group_label ASC
@@ -639,7 +641,8 @@ fn load_bucket_series(conn: &Connection, query: &ExplorerQuery) -> Result<Vec<Se
         key_expr = spec.key_expr,
         label_expr = spec.label_expr,
         value_expr = value_expr,
-        where_sql = filter.where_sql()
+        where_sql = filter.where_sql(),
+        bucket_rows = filter.bucket_rows(),
     );
     query_series_values(conn, &sql, &filter)
 }

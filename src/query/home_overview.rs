@@ -391,11 +391,11 @@ fn collect_query_plan_evidence(
     Ok(evidence)
 }
 
-fn last_completed_usage_run(conn: &Connection) -> Result<Option<String>> {
+pub(super) fn last_completed_usage_run(conn: &Connection) -> Result<Option<String>> {
     // `hook-run` is retained as a historical run_log label for old databases.
     Ok(conn.query_row(
-        "SELECT MAX(finished_at) FROM run_log WHERE command IN ('sync', 'hook-run') AND status = 'success'",
-        [],
+        "SELECT MAX(finished_at) FROM run_log WHERE command IN (?1, ?2, ?3) AND status = 'success'",
+        crate::store::USAGE_IMPORT_COMMANDS,
         |row| row.get(0),
     )?)
 }
@@ -403,8 +403,8 @@ fn last_completed_usage_run(conn: &Connection) -> Result<Option<String>> {
 fn has_successful_usage_run(conn: &Connection) -> Result<bool> {
     // `hook-run` is retained as a historical run_log label for old databases.
     Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM run_log WHERE command IN ('sync', 'hook-run') AND status = 'success')",
-        [],
+        "SELECT EXISTS(SELECT 1 FROM run_log WHERE command IN (?1, ?2, ?3) AND status = 'success')",
+        crate::store::USAGE_IMPORT_COMMANDS,
         |row| row.get::<_, i64>(0).map(|value| value != 0),
     )?)
 }

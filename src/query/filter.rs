@@ -1,4 +1,4 @@
-use chrono::{DateTime, FixedOffset, NaiveDate, Offset, SecondsFormat, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, Offset, Utc};
 use chrono_tz::Tz;
 use rusqlite::types::Value;
 
@@ -59,7 +59,17 @@ impl Default for QueryFilter {
 
 impl QueryFilter {
     pub(crate) fn bucket_filter(&self, alias: Option<&str>) -> SqlFilter {
-        self.sql_filter(alias, "hour_start")
+        let mut filter = self.sql_filter(alias, "hour_start");
+        // A 30-minute UTC bucket can straddle local midnight (e.g. Kathmandu).
+        // The projection uses exact event instants for both selection and grouping.
+        let zone = self.timezone.resolved();
+        let today = zone.date_at(Utc::now());
+        let start = self.since.unwrap_or(today);
+        let end = self.until.and_then(|date| date.succ_opt()).unwrap_or(today);
+        filter.exact_bucket_events = [start, end]
+            .into_iter()
+            .any(|date| zone.local_date_start_utc(date).timestamp().rem_euclid(1800) != 0);
+        filter
     }
 
     pub(crate) fn event_filter(&self, alias: Option<&str>) -> SqlFilter {
@@ -148,8 +158,7 @@ impl QueryFilter {
         if let Some(since) = self.since {
             filter.push(
                 format!("{} >= ?", column(alias, time_column)),
-                self.local_date_start_utc(since)
-                    .to_rfc3339_opts(SecondsFormat::Secs, true),
+                self.utc_boundary_prefix(since),
             );
         }
         if let Some(until) = self.until
@@ -157,12 +166,19 @@ impl QueryFilter {
         {
             filter.push(
                 format!("{} < ?", column(alias, time_column)),
-                self.local_date_start_utc(exclusive)
-                    .to_rfc3339_opts(SecondsFormat::Secs, true),
+                self.utc_boundary_prefix(exclusive),
             );
         }
 
         filter
+    }
+
+    // The whole-second prefix sorts before every spelling of that UTC second
+    // (Z, +00:00, and fractional seconds). Keep the indexed column bare.
+    fn utc_boundary_prefix(&self, date: NaiveDate) -> String {
+        self.local_date_start_utc(date)
+            .format("%Y-%m-%dT%H:%M:%S")
+            .to_string()
     }
 
     /// UTC instant at which `date` begins in the filter's timezone.
@@ -195,11 +211,41 @@ impl ReportTimezone {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SqlFilter {
+    exact_bucket_events: bool,
     clauses: Vec<String>,
     params: Vec<Value>,
 }
 
 impl SqlFilter {
+    pub(crate) fn bucket_rows(&self) -> &'static str {
+        if self.exact_bucket_events {
+            // SQLite flattens this projection, preserving range scans on event_at.
+            "(SELECT event_at AS hour_start, hour_start AS stored_hour_start, 1 AS event_count,
+                     host_id, source, provider_label, model, project_hash, project_label, project_ref,
+                     input_tokens, cache_creation_tokens, cache_read_tokens, output_tokens,
+                     reasoning_output_tokens, total_tokens, cost_with_cache_usd, cost_without_cache_usd,
+                     pricing_status, pricing_source, pricing_rate FROM usage_event)"
+        } else {
+            "usage_bucket_30m"
+        }
+    }
+
+    pub(crate) fn bucket_count_expr(&self) -> &'static str {
+        if self.exact_bucket_events {
+            "COUNT(DISTINCT json_array(host_id, source, provider_label, model, stored_hour_start, COALESCE(project_hash,'')))"
+        } else {
+            "COUNT(*)"
+        }
+    }
+
+    pub(crate) fn stored_bucket_time(&self) -> &'static str {
+        if self.exact_bucket_events {
+            "stored_hour_start"
+        } else {
+            "hour_start"
+        }
+    }
+
     pub(crate) fn push(&mut self, clause: impl Into<String>, value: impl Into<String>) {
         self.clauses.push(clause.into());
         self.params.push(Value::Text(value.into()));
@@ -282,8 +328,8 @@ mod tests {
         assert_eq!(
             sql_filter.params(),
             &[
-                Value::Text("2026-03-08T08:00:00Z".to_string()),
-                Value::Text("2026-03-09T08:00:00Z".to_string())
+                Value::Text("2026-03-08T08:00:00".to_string()),
+                Value::Text("2026-03-09T08:00:00".to_string())
             ]
         );
     }
@@ -331,7 +377,7 @@ mod tests {
             .earliest()
             .expect("the fixture's local midnight exists")
             .with_timezone(&Utc);
-        utc.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+        utc.format("%Y-%m-%dT%H:%M:%S").to_string()
     }
 
     #[test]
@@ -339,13 +385,13 @@ mod tests {
         for (date, expected_start, expected_end) in [
             (
                 NaiveDate::from_ymd_opt(2026, 3, 8).unwrap(),
-                "2026-03-08T06:00:00Z",
-                "2026-03-09T05:00:00Z",
+                "2026-03-08T06:00:00",
+                "2026-03-09T05:00:00",
             ),
             (
                 NaiveDate::from_ymd_opt(2026, 11, 1).unwrap(),
-                "2026-11-01T05:00:00Z",
-                "2026-11-02T06:00:00Z",
+                "2026-11-01T05:00:00",
+                "2026-11-02T06:00:00",
             ),
         ] {
             let filter = QueryFilter {
@@ -431,7 +477,7 @@ mod tests {
         assert_eq!(sql_filter.where_sql(), " WHERE event_at >= ?");
         assert_eq!(
             sql_filter.params(),
-            &[Value::Text("2026-01-01T00:00:00Z".to_string())]
+            &[Value::Text("2026-01-01T00:00:00".to_string())]
         );
     }
 }

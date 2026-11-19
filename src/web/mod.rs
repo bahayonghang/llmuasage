@@ -107,24 +107,21 @@ const LOOPBACK_ONLY_READ_ROUTE_INVENTORY: &[&str] = &[
 mod assets;
 mod brand;
 mod shell;
+mod source_summary;
+use source_summary::SourceEvidence;
 
-/// Request-boundary cache for the `Dashboard::diagnostics()` payload.
-///
-/// Lives in `WebState` (the web request boundary) — never in the query
-/// layer, which keeps cold-read semantics for `home_overview` and direct
-/// `Dashboard::diagnostics()` callers. A single entry is shared by
-/// `/api/diagnostics` and every dashboard scope; the tokio mutex provides
-/// single-flight recomputation so a TTL expiry triggers exactly one cold
-/// pass even under concurrent requests.
-struct DiagnosticsCache {
+/// Request-boundary cache for information independent of the current range.
+/// Diagnostics and local source evidence have separate entries. Sync completion
+/// invalidates both; concurrent readers share one refresh per entry.
+struct DashboardCache<T> {
     ttl: Duration,
-    entry: std::sync::RwLock<Option<DiagnosticsCacheEntry>>,
+    entry: std::sync::RwLock<Option<CacheEntry<T>>>,
     compute: tokio::sync::Mutex<()>,
     generation: AtomicU64,
 }
 
-struct DiagnosticsCacheEntry {
-    payload: DiagnosticsPayload,
+struct CacheEntry<T> {
+    payload: T,
     computed_at: Instant,
 }
 
@@ -238,7 +235,7 @@ struct WebDiagnosticsPayload {
     dashboard_queries: DashboardQuerySnapshot,
 }
 
-impl DiagnosticsCache {
+impl<T: Clone> DashboardCache<T> {
     fn new(ttl: Duration) -> Self {
         Self {
             ttl,
@@ -248,7 +245,7 @@ impl DiagnosticsCache {
         }
     }
 
-    fn get_fresh(&self) -> Option<DiagnosticsPayload> {
+    fn get_fresh(&self) -> Option<T> {
         let guard = self.entry.read().ok()?;
         let entry = guard.as_ref()?;
         (entry.computed_at.elapsed() < self.ttl).then(|| entry.payload.clone())
@@ -258,12 +255,12 @@ impl DiagnosticsCache {
         self.generation.load(Ordering::Acquire)
     }
 
-    fn store_if_generation(&self, payload: DiagnosticsPayload, expected_generation: u64) -> bool {
+    fn store_if_generation(&self, payload: T, expected_generation: u64) -> bool {
         if let Ok(mut guard) = self.entry.write() {
             if self.generation.load(Ordering::Acquire) != expected_generation {
                 return false;
             }
-            *guard = Some(DiagnosticsCacheEntry {
+            *guard = Some(CacheEntry {
                 payload,
                 computed_at: Instant::now(),
             });
@@ -286,7 +283,8 @@ pub struct WebState {
     pub jobs: JobRegistry,
     #[doc(hidden)]
     pub dashboard_query_semaphore: Arc<Semaphore>,
-    diagnostics_cache: Arc<DiagnosticsCache>,
+    diagnostics_cache: Arc<DashboardCache<DiagnosticsPayload>>,
+    source_cache: Arc<DashboardCache<Vec<SourceEvidence>>>,
     dashboard_query_supervisor: Arc<DashboardQuerySupervisor>,
     listener_port: u16,
 }
@@ -306,12 +304,17 @@ impl WebState {
         permits: usize,
         diagnostics_cache_ttl: Duration,
     ) -> Self {
-        let diagnostics_cache = Arc::new(DiagnosticsCache::new(diagnostics_cache_ttl));
+        let diagnostics_cache = Arc::new(DashboardCache::new(diagnostics_cache_ttl));
+        let source_cache = Arc::new(DashboardCache::new(diagnostics_cache_ttl));
         jobs.register_terminal_hook({
             let cache = Arc::downgrade(&diagnostics_cache);
+            let sources = Arc::downgrade(&source_cache);
             move || {
                 if let Some(cache) = cache.upgrade() {
                     cache.invalidate();
+                }
+                if let Some(sources) = sources.upgrade() {
+                    sources.invalidate();
                 }
             }
         });
@@ -320,6 +323,7 @@ impl WebState {
             jobs,
             dashboard_query_semaphore: Arc::new(Semaphore::new(permits.max(1))),
             diagnostics_cache,
+            source_cache,
             dashboard_query_supervisor: Arc::new(DashboardQuerySupervisor::new()),
             listener_port: 0,
         }
@@ -1587,23 +1591,32 @@ where
 /// the result. Sync job terminal states invalidate the entry through the
 /// `JobRegistry` hook registered in `WebState`.
 async fn load_diagnostics_cached(state: &WebState) -> LlmusageResult<DiagnosticsPayload> {
-    if let Some(payload) = state.diagnostics_cache.get_fresh() {
+    load_cached(
+        state,
+        &state.diagnostics_cache,
+        "diagnostics",
+        Dashboard::diagnostics,
+    )
+    .await
+}
+
+async fn load_cached<T: Clone + Send + Sync + 'static>(
+    state: &WebState,
+    cache: &DashboardCache<T>,
+    section: &'static str,
+    loader: fn(&Dashboard) -> LlmusageResult<T>,
+) -> LlmusageResult<T> {
+    if let Some(payload) = cache.get_fresh() {
         return Ok(payload);
     }
-    let _compute = state.diagnostics_cache.compute.lock().await;
+    let _compute = cache.compute.lock().await;
     loop {
-        if let Some(payload) = state.diagnostics_cache.get_fresh() {
+        if let Some(payload) = cache.get_fresh() {
             return Ok(payload);
         }
-        let generation = state.diagnostics_cache.generation();
-        let payload = load_via_dashboard(state.clone(), "diagnostics", |dashboard| {
-            dashboard.diagnostics()
-        })
-        .await?;
-        if state
-            .diagnostics_cache
-            .store_if_generation(payload.clone(), generation)
-        {
+        let generation = cache.generation();
+        let payload = load_via_dashboard(state.clone(), section, loader).await?;
+        if cache.store_if_generation(payload.clone(), generation) {
             return Ok(payload);
         }
         // A sync job reached a terminal state while the cold read was in
@@ -1806,11 +1819,22 @@ async fn load_dashboard_snapshot_resilient(
 ) -> LlmusageResult<serde_json::Value> {
     if scope == DashboardScope::Interactive {
         let diagnostics = load_diagnostics_cached(&state).await?;
+        let sources = load_cached(
+            &state,
+            &state.source_cache,
+            "source-summary",
+            source_summary::load,
+        )
+        .await?;
+        let bounds = json!({ "since": filter.since, "until": filter.until });
         let interactive = load_via_dashboard(state, "dashboard:interactive", move |dashboard| {
             dashboard.interactive_snapshot_with_diagnostics(&filter, &window, &diagnostics)
         })
         .await?;
-        return Ok(json!(interactive));
+        let mut payload = json!(interactive);
+        payload["source_summary"] = json!(sources);
+        payload["resolved_range"] = bounds;
+        return Ok(payload);
     }
 
     let diagnostics = load_diagnostics_cached(&state).await?;
@@ -1985,7 +2009,7 @@ fn dashboard_filter_from_params(params: &HashMap<String, String>) -> QueryFilter
             .get("range")
             .or_else(|| params.get("window"))
             .map(String::as_str);
-        apply_window_filter(range, &mut filter);
+        apply_window_filter(range, &mut filter, chrono::Utc::now());
     }
 
     filter
@@ -2135,11 +2159,15 @@ fn parse_fixed_offset(raw: &str) -> Option<FixedOffset> {
     }
 }
 
-fn apply_window_filter(window: Option<&str>, filter: &mut QueryFilter) {
+fn apply_window_filter(
+    window: Option<&str>,
+    filter: &mut QueryFilter,
+    now: chrono::DateTime<chrono::Utc>,
+) {
     let Some(window) = window.map(str::trim).filter(|value| !value.is_empty()) else {
         return;
     };
-    let today = chrono::Local::now().date_naive();
+    let today = filter.timezone.date_at(now);
     match window {
         "today" => {
             filter.since = Some(today);
@@ -2261,13 +2289,90 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     use super::{
-        DiagnosticsCache, LOOPBACK_ONLY_READ_ROUTE_INVENTORY, PUBLIC_READ_ROUTE_INVENTORY,
+        DashboardCache, LOOPBACK_ONLY_READ_ROUTE_INVENTORY, PUBLIC_READ_ROUTE_INVENTORY,
         WEB_API_TIMEOUT, WEB_BEHAVIOR_API_TIMEOUT, WEB_READ_BUSY_TIMEOUT, WebState, WriteExposure,
         api_json, api_sessions, asset_manifest, bind_server, live_index_html, load_behavior_api,
         load_diagnostics_cached, load_via_dashboard, load_via_dashboard_with_timeout,
         public_dashboard_filter_from_params, query_timezone, serve, serve_on, server_task_result,
         snapshot_index_html,
     };
+
+    #[test]
+    fn range_preset_uses_the_reports_local_date() {
+        let now = "2026-11-01T00:30:00Z".parse().unwrap();
+        for (timezone, start, end) in [
+            (chrono_tz::America::New_York, "2026-10-30", "2026-10-31"),
+            (chrono_tz::Asia::Tokyo, "2026-10-31", "2026-11-01"),
+        ] {
+            let mut filter = crate::query::QueryFilter {
+                timezone: crate::query::ReportTimezone::Iana(timezone),
+                ..Default::default()
+            };
+            super::apply_window_filter(Some("1d"), &mut filter, now);
+            assert_eq!(filter.since, Some(start.parse().unwrap()));
+            assert_eq!(filter.until, Some(end.parse().unwrap()));
+        }
+    }
+
+    #[tokio::test]
+    async fn interactive_history_and_successful_sync_survive_empty_range_and_later_failure()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.seed_event(SeedEvent {
+            event_key: "zero-history",
+            source: "pi",
+            event_at: "2026-03-08T05:00:00.329Z",
+            total_tokens: 0,
+            ..Default::default()
+        })?;
+        let conn = fixture.store().open_connection()?;
+        conn.execute_batch(
+            "UPDATE usage_event SET host_id='remote-only' WHERE source='pi';
+            INSERT INTO run_log(command,status,started_at,finished_at) VALUES
+            ('sync --rebuild','success','2026-03-01T05:00:00Z','2026-03-01T05:00:01Z'),
+            ('sync','failed','2026-03-02T05:00:00Z','2026-03-02T05:01:00Z');",
+        )?;
+        let state = WebState::new(fixture.store().clone());
+        let payload = super::load_dashboard_snapshot_resilient(
+            state.clone(),
+            crate::query::QueryFilter {
+                since: Some("2026-11-01".parse()?),
+                ..Default::default()
+            },
+            super::DashboardScope::Interactive,
+            "day".into(),
+        )
+        .await?;
+        assert_eq!(payload["sources"], json!([]));
+        assert_eq!(payload["resolved_range"]["since"], "2026-11-01");
+        let source = payload["source_summary"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["source"] == "pi")
+            .unwrap();
+        assert_eq!(source["last_event_at"], "2026-03-08T05:00:00.329Z");
+        assert_eq!(payload["overview"]["last_sync_at"], "2026-03-01T05:00:01Z");
+        let full_home = crate::query::Dashboard::open(fixture.store())?
+            .home_overview(&crate::query::QueryFilter::default())?;
+        assert_eq!(full_home.last_updated, "2026-03-01T05:00:01Z");
+        assert!(full_home.bootstrap.is_warm);
+        fixture.seed_event(SeedEvent {
+            event_key: "new-import",
+            source: "pi",
+            event_at: "2026-11-02T06:00:00Z",
+            ..Default::default()
+        })?;
+        let next_range = super::load_dashboard_snapshot_resilient(
+            state,
+            crate::query::QueryFilter::default(),
+            super::DashboardScope::Interactive,
+            "all".into(),
+        )
+        .await?;
+        assert_eq!(next_range["source_summary"], payload["source_summary"]);
+        Ok(())
+    }
 
     fn make_store() -> anyhow::Result<(TempDir, Store)> {
         let temp = TempDir::new()?;
@@ -2593,6 +2698,8 @@ mod tests {
         assert_eq!(payload["health"], json!({"available": false}));
 
         let forbidden_keys = [
+            "source_summary",
+            "local_evidence",
             "archive_root",
             "config_path",
             "backup_path",
@@ -4855,7 +4962,7 @@ mod tests {
         let fixture = Fixture::new()?;
         fixture.seed_stress_dashboard(2, 0, 0)?;
         let payload = crate::query::Dashboard::open(fixture.store())?.diagnostics()?;
-        let cache = DiagnosticsCache::new(Duration::from_secs(60));
+        let cache = DashboardCache::new(Duration::from_secs(60));
 
         let stale_generation = cache.generation();
         cache.invalidate();
@@ -4932,6 +5039,14 @@ mod tests {
         load_diagnostics_cached(&state).await?;
         load_diagnostics_cached(&state).await?;
         assert_eq!(diagnostics_stat_calls(), 50, "second load is a TTL hit");
+        super::load_cached(
+            &state,
+            &state.source_cache,
+            "source-summary",
+            super::source_summary::load,
+        )
+        .await?;
+        assert!(state.source_cache.get_fresh().is_some());
 
         let (job_id, _rx) = state.jobs.start(
             &state.store,
@@ -4966,6 +5081,7 @@ mod tests {
         // The hook fires synchronously right after the terminal state is set;
         // a short settle keeps this assertion race-free.
         tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(state.source_cache.get_fresh().is_none());
 
         load_diagnostics_cached(&state).await?;
         assert_eq!(

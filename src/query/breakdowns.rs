@@ -149,14 +149,15 @@ impl Dashboard {
                     ELSE '{PRICING_MIXED}'
                 END,
                 GROUP_CONCAT(DISTINCT source)
-            FROM usage_bucket_30m
+            FROM {bucket_rows}
             {}
             GROUP BY model
             ORDER BY
                 SUM(total_tokens) DESC,
                 model ASC
             "#,
-            sql_filter.where_sql()
+            sql_filter.where_sql(),
+            bucket_rows = sql_filter.bucket_rows(),
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {
@@ -278,6 +279,11 @@ impl Dashboard {
         Ok(reports::load_blocks_report(&self.conn, &filter, &options)?.blocks)
     }
 
+    /// Global history includes remote imports and events with zero tokens.
+    pub(crate) fn source_last_events(&self) -> Result<HashMap<String, Option<String>>> {
+        last_event_at_by_group(&self.conn, &QueryFilter::default(), "source")
+    }
+
     /// Loads total token usage grouped by source plus each source's freshest event time.
     pub fn source_breakdown(&self, filter: &QueryFilter) -> Result<Vec<SourceBreakdown>> {
         let bucket_filter = filter.bucket_filter(None);
@@ -287,12 +293,13 @@ impl Dashboard {
                 source,
                 SUM(total_tokens) AS total_tokens,
                 SUM(event_count) AS event_count
-            FROM usage_bucket_30m
+            FROM {bucket_rows}
             {}
             GROUP BY source
             ORDER BY total_tokens DESC, source ASC
             "#,
-            bucket_filter.where_sql()
+            bucket_filter.where_sql(),
+            bucket_rows = bucket_filter.bucket_rows(),
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(bucket_filter.params().iter()), |row| {
@@ -324,13 +331,14 @@ impl Dashboard {
                 COALESCE(NULLIF(h.label, ''), b.host_id) AS label,
                 SUM(b.total_tokens) AS total_tokens,
                 SUM(b.event_count) AS event_count
-            FROM usage_bucket_30m b
+            FROM {bucket_rows} b
             LEFT JOIN host h ON h.host_id = b.host_id
             {}
             GROUP BY b.host_id
             ORDER BY total_tokens DESC, label ASC, b.host_id ASC
             "#,
-            bucket_filter.where_sql()
+            bucket_filter.where_sql(),
+            bucket_rows = bucket_filter.bucket_rows(),
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(bucket_filter.params().iter()), |row| {
@@ -366,14 +374,15 @@ impl Dashboard {
                 SUM(total_tokens),
                 SUM(event_count),
                 SUM(cost_with_cache_usd)
-            FROM usage_bucket_30m
+            FROM {bucket_rows}
             {}
             GROUP BY project_hash
             ORDER BY
                 SUM(total_tokens) DESC,
                 MAX(project_label) ASC
             "#,
-            sql_filter.where_sql()
+            sql_filter.where_sql(),
+            bucket_rows = sql_filter.bucket_rows(),
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {
@@ -411,7 +420,7 @@ impl Dashboard {
                 SUM(total_tokens),
                 SUM(cost_with_cache_usd),
                 SUM(event_count)
-            FROM usage_bucket_30m
+            FROM {bucket_rows}
             {}
             GROUP BY source, model
             ORDER BY
@@ -419,7 +428,8 @@ impl Dashboard {
                 source ASC,
                 model ASC
             "#,
-            sql_filter.where_sql()
+            sql_filter.where_sql(),
+            bucket_rows = sql_filter.bucket_rows(),
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {
@@ -450,7 +460,9 @@ fn last_event_at_by_group(
     let sql = format!(
         r#"
         /* last_event_at_grouped */
-        SELECT {group_column}, MAX(event_at)
+        -- SQLite's single MAX selects the original event_at from the winning row.
+        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.
+        SELECT {group_column}, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))
         FROM usage_event
         {}
         GROUP BY {group_column}

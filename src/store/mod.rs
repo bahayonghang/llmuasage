@@ -49,6 +49,7 @@ pub use pricing_catalog::{
     CatalogApplyResult, CatalogLayerStatus, CatalogResetResult, PricingCatalogStatus,
 };
 pub use run_log::RunLog;
+pub(crate) use run_log::USAGE_IMPORT_COMMANDS;
 #[doc(hidden)]
 pub use schema::{RebuildResetFailpointGuard, set_rebuild_reset_failpoint};
 pub use schema::{TOKEN_ACCOUNTING_VERSION, expected_token_accounting_version};

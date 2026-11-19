@@ -39,6 +39,16 @@ TimeWindow::query_filter(&QueryFilter)
 - The interactive response contains exactly one selected `trends` series plus
   `overview`, `models`, `sources`, `hosts`, `projects`, `costs`,
   `sync_command_center`, `diagnostics`, and `health`.
+- Loopback interactive also returns `resolved_range: {since, until}` and
+  `source_summary: [{source, last_event_at, local_evidence}]`. The dates are
+  nullable. History includes remote imports and zero-token events. Local
+  evidence is `installed` for a recognized launcher, `detected` for a known
+  data root, or null. A row requires history or local evidence. The full,
+  core, public and static payloads omit this machine-specific summary.
+- The source summary is shared across filters with a 30-second single-flight
+  cache. A terminal sync invalidates it and fences an in-flight fill.
+  Current-filter badges use `sources[].event_count`. The last successful usage
+  import includes `sync`, `sync --rebuild` and historical `hook-run` rows.
 - `hosts` is an additive per-host breakdown (`host_id`, `label`,
   `total_tokens`, `last_event_at`, `event_count`). It does not replace
   `sources`. Full and core snapshots include the same field.
@@ -98,9 +108,10 @@ TimeWindow::query_filter(&QueryFilter)
 - Explorer uses `usage_bucket_30m` only for source/model/project groupings with
   attributed cost, calls, or total-token metrics and no session/tool/is-tool/
   token-type filters. Other shapes keep event, turn, or attribution strategies.
-- Source totals come from `usage_bucket_30m`. `SourceBreakdown.last_event_at`
-  remains the exact filtered `MAX(usage_event.event_at)` and must be queried per
-  returned source so `(source, event_at)` can be used.
+- Source totals use the half-hour buckets when their boundaries align with
+  the reporting date. Each source's latest timestamp comes from the exact
+  filtered event instants. Compare mixed UTC spellings chronologically and
+  return the stored timestamp from the winning event.
 - Debug timing fields are `query_id`, `section`, `semaphore_wait_ms`, `query_ms`,
   and `cancelled`; API serialization adds `endpoint`, `serialization_ms`, and
   `payload_bytes`. A timed-out blocking task emits `Dashboard query orphan
@@ -619,6 +630,14 @@ buildFilterQuery(state, options) -> query string
   already supplies a value. Static snapshots do not require a live timezone.
 - IANA date bounds, labels, heatmaps, and daily groupings use the historical
   offset for each instant, including daylight-saving transitions.
+- Resolve presets from today's date in the requested timezone. The existing
+  `1d` spans yesterday through today. Compare the indexed UTC time column
+  against a whole-second prefix with inclusive start and exclusive next-day
+  start. For example, `2026-11-12T05:00:00` admits both the exact second
+  and its fractional values with the supported UTC suffixes.
+- If local midnight falls inside a UTC half-hour bucket, use the indexed
+  event timestamps for selection and local grouping. Preserve bucket identity
+  where the public result counts buckets.
 - `Local` first resolves the system IANA timezone through `iana_time_zone`
   and `chrono_tz`. When either resolution step fails, use the current fixed
   local offset. A successful IANA resolution uses the offset for the queried
@@ -640,6 +659,9 @@ buildFilterQuery(state, options) -> query string
 | System IANA timezone resolves | `Local` applies historical DST boundaries |
 | System IANA resolution fails | `Local` uses the current fixed-offset fallback |
 | Browser cannot resolve a timezone | Omit the automatic parameter |
+| 329 ms after the starting midnight | Count the event on the selected day |
+| 329 ms after the exclusive upper midnight | Exclude it from the preceding day |
+| Kathmandu midnight at 18:15 UTC | Compact summary, core sources and daily heatmaps agree with the raw events |
 
 ### 5. Good/Base/Bad Cases
 
@@ -661,6 +683,10 @@ buildFilterQuery(state, options) -> query string
 - Local-zone tests follow the actual system IANA resolution or the documented
   fixed-offset fallback. Do not change the process timezone during tests.
 - Node request tests prove automatic IANA propagation and explicit override.
+- Compare seconds, fractional seconds, `Z` and `+00:00` against raw UTC
+  instants at both bounds. Exercise open bounds, browser/host dates on
+  different days, and the New York DST transitions. Check SQLite range
+  index selection for both half-hour buckets and Kathmandu event reads.
 - Run `just ci` before completion.
 
 ### 7. Wrong vs Correct

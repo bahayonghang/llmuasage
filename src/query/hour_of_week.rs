@@ -23,12 +23,13 @@ pub(crate) fn load(dashboard: &Dashboard, filter: &QueryFilter) -> Result<Vec<Ho
     let sql = format!(
         r#"
         SELECT b.hour_start, COALESCE(SUM(b.total_tokens), 0), COALESCE(SUM(b.event_count), 0)
-        FROM usage_bucket_30m b
+        FROM {bucket_rows} b
         {}
         GROUP BY b.hour_start
         ORDER BY b.hour_start ASC
         "#,
-        sql_filter.where_sql()
+        sql_filter.where_sql(),
+        bucket_rows = sql_filter.bucket_rows(),
     );
     let mut stmt = dashboard.conn.prepare(&sql)?;
     let buckets = stmt

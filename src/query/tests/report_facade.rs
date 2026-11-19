@@ -68,8 +68,8 @@ fn dashboard_and_daily_report_share_dst_date_bounds() -> Result<()> {
     assert_eq!(
         query.bucket_filter(None).params(),
         &[
-            rusqlite::types::Value::Text("2026-03-08T05:00:00Z".to_string()),
-            rusqlite::types::Value::Text("2026-03-09T04:00:00Z".to_string()),
+            rusqlite::types::Value::Text("2026-03-08T05:00:00".to_string()),
+            rusqlite::types::Value::Text("2026-03-09T04:00:00".to_string()),
         ]
     );
 

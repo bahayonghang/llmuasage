@@ -12,13 +12,14 @@ fn compare_model_candidates(
             COALESCE(SUM(b.event_count), 0) AS calls,
             COALESCE(SUM(b.total_tokens), 0) AS total_tokens,
             COALESCE(SUM(b.cost_with_cache_usd), 0.0) AS estimated_cost_usd
-        FROM usage_bucket_30m b
+        FROM {bucket_rows} b
         {}
         GROUP BY b.model
         ORDER BY estimated_cost_usd DESC, total_tokens DESC, calls DESC, b.model ASC
         LIMIT 25
         "#,
-        bucket_filter.where_sql()
+        bucket_filter.where_sql(),
+        bucket_rows = bucket_filter.bucket_rows(),
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(bucket_filter.params().iter()), |row| {
@@ -558,11 +559,12 @@ impl Dashboard {
                 COALESCE(SUM(b.input_tokens), 0),
                 COALESCE(SUM(b.cache_creation_tokens), 0),
                 COALESCE(SUM(b.cache_read_tokens), 0)
-            FROM usage_bucket_30m b
+            FROM {bucket_rows} b
             {}
             GROUP BY b.model
             "#,
-            bucket_filter.where_sql()
+            bucket_filter.where_sql(),
+            bucket_rows = bucket_filter.bucket_rows(),
         );
         let mut bucket_stmt = self.conn.prepare(&bucket_sql)?;
         let bucket_rows =
@@ -670,10 +672,11 @@ impl Dashboard {
                 COALESCE(SUM(b.input_tokens), 0),
                 COALESCE(SUM(b.cache_creation_tokens), 0),
                 COALESCE(SUM(b.cache_read_tokens), 0)
-            FROM usage_bucket_30m b
+            FROM {bucket_rows} b
             {}
             "#,
-            bucket_filter.where_sql()
+            bucket_filter.where_sql(),
+            bucket_rows = bucket_filter.bucket_rows(),
         );
         let (calls, total_tokens, cost, input, cache_creation, cache_read): (
             i64,
