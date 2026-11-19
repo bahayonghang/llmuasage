@@ -1,0 +1,810 @@
+{
+  "7d/act-base": {
+    "median_ms": 22.13,
+    "ms": [
+      22.89,
+      22.13,
+      16.45,
+      16.39,
+      22.29
+    ],
+    "plan": [
+      "SEARCH t USING INDEX idx_usage_turn_started_at (started_at>? AND started_at<?)",
+      "SEARCH e USING INDEX sqlite_autoindex_usage_event_1 (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* activity_breakdown */ SELECT t.category, COUNT(*) AS turns, COALESCE(SUM(t.has_edits), 0) AS edit_turns, COALESCE(SUM(t.one_shot), 0) AS one_shot_turns, COALESCE(SUM(t.retries), 0) AS retries, COALESCE(SUM(t.call_count), 0) AS call_count, COALESCE(SUM(t.total_tokens), 0) AS total_tokens, COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS estimated_cost_usd FROM usage_turn t LEFT JOIN usage_event e ON e.event_key = substr(t.turn_key, 6) WHERE t.started_at >= '2026-11-13T05:00:00' AND t.started_at < '2026-11-20T05:00:00' GROUP BY t.category ORDER BY estimated_cost_usd DESC, total_tokens DESC, turns DESC, t.category ASC"
+  },
+  "7d/act-cover": {
+    "median_ms": 23.75,
+    "ms": [
+      22.4,
+      20.94,
+      23.88,
+      24.92,
+      23.75
+    ],
+    "plan": [
+      "SCAN t USING INDEX idx_usage_turn_category_started",
+      "SEARCH e USING COVERING INDEX idx_usage_event_activity_cost (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* activity_breakdown */ SELECT t.category, COUNT(*) AS turns, COALESCE(SUM(t.has_edits), 0) AS edit_turns, COALESCE(SUM(t.one_shot), 0) AS one_shot_turns, COALESCE(SUM(t.retries), 0) AS retries, COALESCE(SUM(t.call_count), 0) AS call_count, COALESCE(SUM(t.total_tokens), 0) AS total_tokens, COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS estimated_cost_usd FROM usage_turn t LEFT JOIN usage_event e INDEXED BY idx_usage_event_activity_cost ON e.event_key = substr(t.turn_key, 6) WHERE t.started_at >= '2026-11-13T05:00:00' AND t.started_at < '2026-11-20T05:00:00' GROUP BY t.category ORDER BY estimated_cost_usd DESC, total_tokens DESC, turns DESC, t.category ASC"
+  },
+  "7d/platform-base": {
+    "median_ms": 1.58,
+    "ms": [
+      1.76,
+      1.55,
+      1.58,
+      1.86,
+      1.44
+    ],
+    "plan": [
+      "SEARCH usage_event USING COVERING INDEX idx_usage_event_home_compact_cover (event_at>? AND event_at<?)",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)"
+    ],
+    "sql": "/* home_overview_by_platform */ SELECT source, COUNT(DISTINCT COALESCE(NULLIF(session_id, ''), NULLIF(source_path_hash, ''), event_key)) AS sessions, COUNT(*) AS requests, COALESCE(SUM(total_tokens), 0) AS tokens FROM usage_event WHERE event_at >= '2026-11-13T05:00:00' AND event_at < '2026-11-20T05:00:00' GROUP BY source"
+  },
+  "7d/platform-cover": {
+    "median_ms": 1.39,
+    "ms": [
+      1.31,
+      1.39,
+      1.54,
+      1.32,
+      1.49
+    ],
+    "plan": [
+      "SEARCH usage_event USING COVERING INDEX idx_usage_event_home_compact_cover (event_at>? AND event_at<?)",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)"
+    ],
+    "sql": "/* home_overview_by_platform */ SELECT source, COUNT(DISTINCT COALESCE(NULLIF(session_id, ''), NULLIF(source_path_hash, ''), event_key)) AS sessions, COUNT(*) AS requests, COALESCE(SUM(total_tokens), 0) AS tokens FROM usage_event INDEXED BY idx_usage_event_home_compact_cover WHERE event_at >= '2026-11-13T05:00:00' AND event_at < '2026-11-20T05:00:00' GROUP BY source"
+  },
+  "7d/tool-base": {
+    "median_ms": 71.65,
+    "ms": [
+      68.7,
+      71.65,
+      79.3,
+      79.56,
+      68.53
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "CO-ROUTINE event_tool_counts",
+      "SEARCH tc USING INDEX idx_usage_tool_call_occurred_at (occurred_at>? AND occurred_at<?)",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "SCAN ec",
+      "SEARCH e USING INDEX sqlite_autoindex_usage_event_1 (event_key=?)",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?)",
+      "UNION ALL",
+      "SEARCH e USING INDEX idx_usage_event_event_at (event_at>? AND event_at<?)",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?) LEFT-JOIN",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* tool_attribution */ WITH filtered_events AS ( SELECT e.event_key, e.event_at, e.session_id, COALESCE(e.cost_with_cache_usd, 0.0) AS cost_with_cache_usd FROM usage_event e WHERE e.event_at >= '2026-11-13T05:00:00' AND e.event_at < '2026-11-20T05:00:00' ), filtered_tools AS ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc WHERE tc.occurred_at >= '2026-11-13T05:00:00' AND tc.occurred_at < '2026-11-20T05:00:00' ), event_tool_counts AS ( SELECT tc.event_key, COUNT(*) AS tool_count FROM filtered_tools tc WHERE tc.event_key IS NOT NULL GROUP BY tc.event_key ), attributed_rows AS ( SELECT tc.tool_kind AS tool_kind, tc.tool_name AS tool_name, tc.mcp_server AS mcp_server, COALESCE(tc.turn_key, 'turn:' || tc.event_key) AS turn_key, COALESCE(tc.session_id, e.session_id) AS session_id, tc.occurred_at AS occurred_at, 1 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) / ec.tool_count AS estimated_cost_usd FROM filtered_tools tc JOIN usage_event e ON e.event_key = tc.event_key JOIN event_tool_counts ec ON ec.event_key = tc.event_key UNION ALL SELECT '(non-tool)' AS tool_kind, '(non-tool)' AS tool_name, NULL AS mcp_server, 'turn:' || e.event_key AS turn_key, e.session_id AS session_id, e.event_at AS occurred_at, 0 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) AS estimated_cost_usd FROM filtered_events e LEFT JOIN filtered_tools tc ON tc.event_key = e.event_key WHERE tc.tool_call_key IS NULL ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "7d/tool-mat": {
+    "median_ms": 40.96,
+    "ms": [
+      40.41,
+      41.77,
+      43.93,
+      40.96,
+      40.33
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "MATERIALIZE filtered_tools",
+      "SEARCH tc USING INDEX idx_usage_tool_call_occurred_at (occurred_at>? AND occurred_at<?)",
+      "MATERIALIZE event_tool_counts",
+      "SCAN tc",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "SCAN ec",
+      "SEARCH e USING INDEX sqlite_autoindex_usage_event_1 (event_key=?)",
+      "SEARCH tc USING AUTOMATIC COVERING INDEX (event_key=?)",
+      "UNION ALL",
+      "SEARCH e USING INDEX idx_usage_event_event_at (event_at>? AND event_at<?)",
+      "SEARCH tc USING AUTOMATIC COVERING INDEX (event_key=?) LEFT-JOIN",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* tool_attribution */ WITH filtered_events AS ( SELECT e.event_key, e.event_at, e.session_id, COALESCE(e.cost_with_cache_usd, 0.0) AS cost_with_cache_usd FROM usage_event e WHERE e.event_at >= '2026-11-13T05:00:00' AND e.event_at < '2026-11-20T05:00:00' ), filtered_tools AS MATERIALIZED ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc WHERE tc.occurred_at >= '2026-11-13T05:00:00' AND tc.occurred_at < '2026-11-20T05:00:00' ), event_tool_counts AS ( SELECT tc.event_key, COUNT(*) AS tool_count FROM filtered_tools tc WHERE tc.event_key IS NOT NULL GROUP BY tc.event_key ), attributed_rows AS ( SELECT tc.tool_kind AS tool_kind, tc.tool_name AS tool_name, tc.mcp_server AS mcp_server, COALESCE(tc.turn_key, 'turn:' || tc.event_key) AS turn_key, COALESCE(tc.session_id, e.session_id) AS session_id, tc.occurred_at AS occurred_at, 1 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) / ec.tool_count AS estimated_cost_usd FROM filtered_tools tc JOIN usage_event e ON e.event_key = tc.event_key JOIN event_tool_counts ec ON ec.event_key = tc.event_key UNION ALL SELECT '(non-tool)' AS tool_kind, '(non-tool)' AS tool_name, NULL AS mcp_server, 'turn:' || e.event_key AS turn_key, e.session_id AS session_id, e.event_at AS occurred_at, 0 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) AS estimated_cost_usd FROM filtered_events e LEFT JOIN filtered_tools tc ON tc.event_key = e.event_key WHERE tc.tool_call_key IS NULL ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "7d/tool-anti": {
+    "median_ms": 48.59,
+    "ms": [
+      48.59,
+      54.21,
+      50.43,
+      45.52,
+      47.95
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "MATERIALIZE event_tool_counts",
+      "SEARCH tc USING INDEX idx_usage_tool_call_occurred_at (occurred_at>? AND occurred_at<?)",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "SCAN ec",
+      "SEARCH e USING INDEX sqlite_autoindex_usage_event_1 (event_key=?)",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?)",
+      "UNION ALL",
+      "SEARCH e USING INDEX idx_usage_event_event_at (event_at>? AND event_at<?)",
+      "CORRELATED SCALAR SUBQUERY 5",
+      "SEARCH ec USING AUTOMATIC COVERING INDEX (event_key=?)",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* tool_attribution */ WITH filtered_events AS ( SELECT e.event_key, e.event_at, e.session_id, COALESCE(e.cost_with_cache_usd, 0.0) AS cost_with_cache_usd FROM usage_event e WHERE e.event_at >= '2026-11-13T05:00:00' AND e.event_at < '2026-11-20T05:00:00' ), filtered_tools AS ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc WHERE tc.occurred_at >= '2026-11-13T05:00:00' AND tc.occurred_at < '2026-11-20T05:00:00' ), event_tool_counts AS ( SELECT tc.event_key, COUNT(*) AS tool_count FROM filtered_tools tc WHERE tc.event_key IS NOT NULL GROUP BY tc.event_key ), attributed_rows AS ( SELECT tc.tool_kind AS tool_kind, tc.tool_name AS tool_name, tc.mcp_server AS mcp_server, COALESCE(tc.turn_key, 'turn:' || tc.event_key) AS turn_key, COALESCE(tc.session_id, e.session_id) AS session_id, tc.occurred_at AS occurred_at, 1 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) / ec.tool_count AS estimated_cost_usd FROM filtered_tools tc JOIN usage_event e ON e.event_key = tc.event_key JOIN event_tool_counts ec ON ec.event_key = tc.event_key UNION ALL SELECT '(non-tool)' AS tool_kind, '(non-tool)' AS tool_name, NULL AS mcp_server, 'turn:' || e.event_key AS turn_key, e.session_id AS session_id, e.event_at AS occurred_at, 0 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) AS estimated_cost_usd FROM filtered_events e WHERE NOT EXISTS (SELECT 1 FROM event_tool_counts ec WHERE ec.event_key=e.event_key) ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "all/act-base": {
+    "median_ms": 494.55,
+    "ms": [
+      491.29,
+      494.55,
+      484.38,
+      517.89,
+      536.77
+    ],
+    "plan": [
+      "SCAN t USING INDEX idx_usage_turn_category_started",
+      "SEARCH e USING INDEX sqlite_autoindex_usage_event_1 (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* activity_breakdown */ SELECT t.category, COUNT(*) AS turns, COALESCE(SUM(t.has_edits), 0) AS edit_turns, COALESCE(SUM(t.one_shot), 0) AS one_shot_turns, COALESCE(SUM(t.retries), 0) AS retries, COALESCE(SUM(t.call_count), 0) AS call_count, COALESCE(SUM(t.total_tokens), 0) AS total_tokens, COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS estimated_cost_usd FROM usage_turn t LEFT JOIN usage_event e ON e.event_key = substr(t.turn_key, 6) GROUP BY t.category ORDER BY estimated_cost_usd DESC, total_tokens DESC, turns DESC, t.category ASC"
+  },
+  "all/act-cover": {
+    "median_ms": 360.81,
+    "ms": [
+      335.98,
+      324.48,
+      360.81,
+      368.35,
+      391.1
+    ],
+    "plan": [
+      "SCAN t USING INDEX idx_usage_turn_category_started",
+      "SEARCH e USING COVERING INDEX idx_usage_event_activity_cost (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* activity_breakdown */ SELECT t.category, COUNT(*) AS turns, COALESCE(SUM(t.has_edits), 0) AS edit_turns, COALESCE(SUM(t.one_shot), 0) AS one_shot_turns, COALESCE(SUM(t.retries), 0) AS retries, COALESCE(SUM(t.call_count), 0) AS call_count, COALESCE(SUM(t.total_tokens), 0) AS total_tokens, COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS estimated_cost_usd FROM usage_turn t LEFT JOIN usage_event e INDEXED BY idx_usage_event_activity_cost ON e.event_key = substr(t.turn_key, 6) GROUP BY t.category ORDER BY estimated_cost_usd DESC, total_tokens DESC, turns DESC, t.category ASC"
+  },
+  "all/act-sequential": {
+    "median_ms": 203.98,
+    "ms": [
+      208.43,
+      203.98,
+      216.79,
+      168.11,
+      184.62
+    ],
+    "plan": [
+      "SCAN t",
+      "SEARCH e USING COVERING INDEX idx_usage_event_activity_cost (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* activity_breakdown */ SELECT t.category, COUNT(*) AS turns, COALESCE(SUM(t.has_edits), 0) AS edit_turns, COALESCE(SUM(t.one_shot), 0) AS one_shot_turns, COALESCE(SUM(t.retries), 0) AS retries, COALESCE(SUM(t.call_count), 0) AS call_count, COALESCE(SUM(t.total_tokens), 0) AS total_tokens, COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS estimated_cost_usd FROM usage_turn t NOT INDEXED LEFT JOIN usage_event e INDEXED BY idx_usage_event_activity_cost ON e.event_key = substr(t.turn_key, 6) GROUP BY t.category ORDER BY estimated_cost_usd DESC, total_tokens DESC, turns DESC, t.category ASC"
+  },
+  "all/platform-base": {
+    "median_ms": 133.18,
+    "ms": [
+      133.18,
+      130.34,
+      135.22,
+      146.68,
+      124.72
+    ],
+    "plan": [
+      "SCAN usage_event USING INDEX idx_usage_event_source_path_hash",
+      "USE TEMP B-TREE FOR count(DISTINCT)"
+    ],
+    "sql": "/* home_overview_by_platform */ SELECT source, COUNT(DISTINCT COALESCE(NULLIF(session_id, ''), NULLIF(source_path_hash, ''), event_key)) AS sessions, COUNT(*) AS requests, COALESCE(SUM(total_tokens), 0) AS tokens FROM usage_event GROUP BY source"
+  },
+  "all/platform-cover": {
+    "median_ms": 48.56,
+    "ms": [
+      48.56,
+      52.71,
+      47.69,
+      47.67,
+      50.91
+    ],
+    "plan": [
+      "SCAN usage_event USING COVERING INDEX idx_usage_event_home_compact_cover",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)"
+    ],
+    "sql": "/* home_overview_by_platform */ SELECT source, COUNT(DISTINCT COALESCE(NULLIF(session_id, ''), NULLIF(source_path_hash, ''), event_key)) AS sessions, COUNT(*) AS requests, COALESCE(SUM(total_tokens), 0) AS tokens FROM usage_event INDEXED BY idx_usage_event_home_compact_cover GROUP BY source"
+  },
+  "all/tool-base": {
+    "median_ms": 1222.09,
+    "ms": [
+      1175.54,
+      1182.58,
+      1296.89,
+      1222.09,
+      1365.76
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "CO-ROUTINE event_tool_counts",
+      "SEARCH tc USING COVERING INDEX idx_usage_tool_call_event_key (event_key>?)",
+      "SCAN ec",
+      "SEARCH e USING INDEX sqlite_autoindex_usage_event_1 (event_key=?)",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?)",
+      "UNION ALL",
+      "SCAN e",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?) LEFT-JOIN",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* tool_attribution */ WITH filtered_events AS ( SELECT e.event_key, e.event_at, e.session_id, COALESCE(e.cost_with_cache_usd, 0.0) AS cost_with_cache_usd FROM usage_event e ), filtered_tools AS ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc ), event_tool_counts AS ( SELECT tc.event_key, COUNT(*) AS tool_count FROM filtered_tools tc WHERE tc.event_key IS NOT NULL GROUP BY tc.event_key ), attributed_rows AS ( SELECT tc.tool_kind AS tool_kind, tc.tool_name AS tool_name, tc.mcp_server AS mcp_server, COALESCE(tc.turn_key, 'turn:' || tc.event_key) AS turn_key, COALESCE(tc.session_id, e.session_id) AS session_id, tc.occurred_at AS occurred_at, 1 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) / ec.tool_count AS estimated_cost_usd FROM filtered_tools tc JOIN usage_event e ON e.event_key = tc.event_key JOIN event_tool_counts ec ON ec.event_key = tc.event_key UNION ALL SELECT '(non-tool)' AS tool_kind, '(non-tool)' AS tool_name, NULL AS mcp_server, 'turn:' || e.event_key AS turn_key, e.session_id AS session_id, e.event_at AS occurred_at, 0 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) AS estimated_cost_usd FROM filtered_events e LEFT JOIN filtered_tools tc ON tc.event_key = e.event_key WHERE tc.tool_call_key IS NULL ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "all/tool-mat": {
+    "median_ms": 1027.23,
+    "ms": [
+      1027.23,
+      1023.24,
+      1048.03,
+      1006.89,
+      1034.93
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "MATERIALIZE filtered_tools",
+      "SCAN tc",
+      "MATERIALIZE event_tool_counts",
+      "SCAN tc",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "SCAN ec",
+      "SEARCH tc USING AUTOMATIC COVERING INDEX (event_key=?)",
+      "SEARCH e USING INDEX sqlite_autoindex_usage_event_1 (event_key=?)",
+      "UNION ALL",
+      "SCAN e",
+      "SEARCH tc USING AUTOMATIC COVERING INDEX (event_key=?) LEFT-JOIN",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* tool_attribution */ WITH filtered_events AS ( SELECT e.event_key, e.event_at, e.session_id, COALESCE(e.cost_with_cache_usd, 0.0) AS cost_with_cache_usd FROM usage_event e ), filtered_tools AS MATERIALIZED ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc ), event_tool_counts AS ( SELECT tc.event_key, COUNT(*) AS tool_count FROM filtered_tools tc WHERE tc.event_key IS NOT NULL GROUP BY tc.event_key ), attributed_rows AS ( SELECT tc.tool_kind AS tool_kind, tc.tool_name AS tool_name, tc.mcp_server AS mcp_server, COALESCE(tc.turn_key, 'turn:' || tc.event_key) AS turn_key, COALESCE(tc.session_id, e.session_id) AS session_id, tc.occurred_at AS occurred_at, 1 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) / ec.tool_count AS estimated_cost_usd FROM filtered_tools tc JOIN usage_event e ON e.event_key = tc.event_key JOIN event_tool_counts ec ON ec.event_key = tc.event_key UNION ALL SELECT '(non-tool)' AS tool_kind, '(non-tool)' AS tool_name, NULL AS mcp_server, 'turn:' || e.event_key AS turn_key, e.session_id AS session_id, e.event_at AS occurred_at, 0 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) AS estimated_cost_usd FROM filtered_events e LEFT JOIN filtered_tools tc ON tc.event_key = e.event_key WHERE tc.tool_call_key IS NULL ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "all/tool-anti": {
+    "median_ms": 1142.65,
+    "ms": [
+      1154.07,
+      1150.56,
+      1102.07,
+      1136.11,
+      1142.65
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "MATERIALIZE event_tool_counts",
+      "SEARCH tc USING COVERING INDEX idx_usage_tool_call_event_key (event_key>?)",
+      "SCAN ec",
+      "SEARCH e USING INDEX sqlite_autoindex_usage_event_1 (event_key=?)",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?)",
+      "UNION ALL",
+      "SCAN e",
+      "CORRELATED SCALAR SUBQUERY 5",
+      "SEARCH ec USING AUTOMATIC COVERING INDEX (event_key=?)",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* tool_attribution */ WITH filtered_events AS ( SELECT e.event_key, e.event_at, e.session_id, COALESCE(e.cost_with_cache_usd, 0.0) AS cost_with_cache_usd FROM usage_event e ), filtered_tools AS ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc ), event_tool_counts AS ( SELECT tc.event_key, COUNT(*) AS tool_count FROM filtered_tools tc WHERE tc.event_key IS NOT NULL GROUP BY tc.event_key ), attributed_rows AS ( SELECT tc.tool_kind AS tool_kind, tc.tool_name AS tool_name, tc.mcp_server AS mcp_server, COALESCE(tc.turn_key, 'turn:' || tc.event_key) AS turn_key, COALESCE(tc.session_id, e.session_id) AS session_id, tc.occurred_at AS occurred_at, 1 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) / ec.tool_count AS estimated_cost_usd FROM filtered_tools tc JOIN usage_event e ON e.event_key = tc.event_key JOIN event_tool_counts ec ON ec.event_key = tc.event_key UNION ALL SELECT '(non-tool)' AS tool_kind, '(non-tool)' AS tool_name, NULL AS mcp_server, 'turn:' || e.event_key AS turn_key, e.session_id AS session_id, e.event_at AS occurred_at, 0 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) AS estimated_cost_usd FROM filtered_events e WHERE NOT EXISTS (SELECT 1 FROM event_tool_counts ec WHERE ec.event_key=e.event_key) ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "all/tool-mat-dual": {
+    "median_ms": 919.44,
+    "ms": [
+      992.63,
+      825.59,
+      923.95,
+      874.62,
+      919.44
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "MATERIALIZE filtered_tools",
+      "SCAN tc",
+      "MATERIALIZE event_tool_counts",
+      "SCAN tc",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "SCAN ec",
+      "SEARCH tc USING AUTOMATIC COVERING INDEX (event_key=?)",
+      "SEARCH e USING INDEX sqlite_autoindex_usage_event_1 (event_key=?)",
+      "UNION ALL",
+      "SCAN e",
+      "CORRELATED SCALAR SUBQUERY 5",
+      "SEARCH ec USING AUTOMATIC COVERING INDEX (event_key=?)",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* tool_attribution */ WITH filtered_events AS ( SELECT e.event_key, e.event_at, e.session_id, COALESCE(e.cost_with_cache_usd, 0.0) AS cost_with_cache_usd FROM usage_event e ), filtered_tools AS MATERIALIZED ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc ), event_tool_counts AS ( SELECT tc.event_key, COUNT(*) AS tool_count FROM filtered_tools tc WHERE tc.event_key IS NOT NULL GROUP BY tc.event_key ), attributed_rows AS ( SELECT tc.tool_kind AS tool_kind, tc.tool_name AS tool_name, tc.mcp_server AS mcp_server, COALESCE(tc.turn_key, 'turn:' || tc.event_key) AS turn_key, COALESCE(tc.session_id, e.session_id) AS session_id, tc.occurred_at AS occurred_at, 1 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) / ec.tool_count AS estimated_cost_usd FROM filtered_tools tc JOIN usage_event e ON e.event_key = tc.event_key JOIN event_tool_counts ec ON ec.event_key = tc.event_key UNION ALL SELECT '(non-tool)' AS tool_kind, '(non-tool)' AS tool_name, NULL AS mcp_server, 'turn:' || e.event_key AS turn_key, e.session_id AS session_id, e.event_at AS occurred_at, 0 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) AS estimated_cost_usd FROM filtered_events e WHERE NOT EXISTS (SELECT 1 FROM event_tool_counts ec WHERE ec.event_key=e.event_key) ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "all/tool-one": {
+    "median_ms": 571.03,
+    "ms": [
+      654.29,
+      608.57,
+      571.03,
+      548.46,
+      446.26
+    ],
+    "plan": [
+      "MATERIALIZE event_tool_counts",
+      "SEARCH tc USING COVERING INDEX idx_usage_tool_call_event_key (event_key>?)",
+      "SCAN e",
+      "SEARCH ec USING AUTOMATIC COVERING INDEX (event_key=?) LEFT-JOIN",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* tool_attribution */ WITH filtered_events AS ( SELECT e.event_key, e.event_at, e.session_id, COALESCE(e.cost_with_cache_usd, 0.0) AS cost_with_cache_usd FROM usage_event e ), filtered_tools AS ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc ), event_tool_counts AS ( SELECT tc.event_key, COUNT(*) AS tool_count FROM filtered_tools tc WHERE tc.event_key IS NOT NULL GROUP BY tc.event_key ), attributed_rows AS ( SELECT COALESCE(tc.tool_kind,'(non-tool)') AS tool_kind, COALESCE(tc.tool_name,'(non-tool)') AS tool_name,tc.mcp_server, COALESCE(tc.turn_key,'turn:'||e.event_key) AS turn_key, COALESCE(tc.session_id,e.session_id) AS session_id, COALESCE(tc.occurred_at,e.event_at) AS occurred_at, CASE WHEN tc.event_key IS NULL THEN 0 ELSE 1 END AS call_count, e.cost_with_cache_usd / COALESCE(ec.tool_count,1) AS estimated_cost_usd FROM filtered_events e LEFT JOIN event_tool_counts ec ON ec.event_key=e.event_key LEFT JOIN filtered_tools tc ON tc.event_key=e.event_key ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "all/tool-one-mat": {
+    "median_ms": 572.8,
+    "ms": [
+      585.94,
+      465.08,
+      572.8,
+      575.42,
+      493.12
+    ],
+    "plan": [
+      "MATERIALIZE event_tool_counts",
+      "MATERIALIZE filtered_tools",
+      "SCAN tc",
+      "SCAN tc",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "SCAN e",
+      "SEARCH ec USING AUTOMATIC COVERING INDEX (event_key=?) LEFT-JOIN",
+      "SEARCH tc USING AUTOMATIC COVERING INDEX (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* tool_attribution */ WITH filtered_events AS ( SELECT e.event_key, e.event_at, e.session_id, COALESCE(e.cost_with_cache_usd, 0.0) AS cost_with_cache_usd FROM usage_event e ), filtered_tools AS MATERIALIZED ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc ), event_tool_counts AS ( SELECT tc.event_key, COUNT(*) AS tool_count FROM filtered_tools tc WHERE tc.event_key IS NOT NULL GROUP BY tc.event_key ), attributed_rows AS ( SELECT COALESCE(tc.tool_kind,'(non-tool)') AS tool_kind, COALESCE(tc.tool_name,'(non-tool)') AS tool_name,tc.mcp_server, COALESCE(tc.turn_key,'turn:'||e.event_key) AS turn_key, COALESCE(tc.session_id,e.session_id) AS session_id, COALESCE(tc.occurred_at,e.event_at) AS occurred_at, CASE WHEN tc.event_key IS NULL THEN 0 ELSE 1 END AS call_count, e.cost_with_cache_usd / COALESCE(ec.tool_count,1) AS estimated_cost_usd FROM filtered_events e LEFT JOIN event_tool_counts ec ON ec.event_key=e.event_key LEFT JOIN filtered_tools tc ON tc.event_key=e.event_key ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "all/tool-evmat": {
+    "median_ms": 841.07,
+    "ms": [
+      758.49,
+      905.7,
+      798.71,
+      859.05,
+      841.07
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "MATERIALIZE filtered_events",
+      "SCAN e",
+      "MATERIALIZE event_tool_counts",
+      "SEARCH tc USING COVERING INDEX idx_usage_tool_call_event_key (event_key>?)",
+      "SCAN ec",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?)",
+      "SEARCH e USING AUTOMATIC COVERING INDEX (event_key=?)",
+      "UNION ALL",
+      "SCAN e",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?) LEFT-JOIN",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* tool_attribution */ WITH filtered_events AS MATERIALIZED ( SELECT e.event_key, e.event_at, e.session_id, COALESCE(e.cost_with_cache_usd, 0.0) AS cost_with_cache_usd FROM usage_event e ), filtered_tools AS ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc ), event_tool_counts AS ( SELECT tc.event_key, COUNT(*) AS tool_count FROM filtered_tools tc WHERE tc.event_key IS NOT NULL GROUP BY tc.event_key ), attributed_rows AS ( SELECT tc.tool_kind AS tool_kind, tc.tool_name AS tool_name, tc.mcp_server AS mcp_server, COALESCE(tc.turn_key, 'turn:' || tc.event_key) AS turn_key, COALESCE(tc.session_id, e.session_id) AS session_id, tc.occurred_at AS occurred_at, 1 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) / ec.tool_count AS estimated_cost_usd FROM filtered_tools tc JOIN filtered_events e ON e.event_key = tc.event_key JOIN event_tool_counts ec ON ec.event_key = tc.event_key UNION ALL SELECT '(non-tool)' AS tool_kind, '(non-tool)' AS tool_name, NULL AS mcp_server, 'turn:' || e.event_key AS turn_key, e.session_id AS session_id, e.event_at AS occurred_at, 0 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) AS estimated_cost_usd FROM filtered_events e LEFT JOIN filtered_tools tc ON tc.event_key = e.event_key WHERE tc.tool_call_key IS NULL ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "all/tool-anti-evmat": {
+    "median_ms": 784.89,
+    "ms": [
+      766.65,
+      784.89,
+      773.08,
+      818.29,
+      810.38
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "MATERIALIZE filtered_events",
+      "SCAN e",
+      "MATERIALIZE event_tool_counts",
+      "SEARCH tc USING COVERING INDEX idx_usage_tool_call_event_key (event_key>?)",
+      "SCAN ec",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?)",
+      "SEARCH e USING AUTOMATIC COVERING INDEX (event_key=?)",
+      "UNION ALL",
+      "SCAN e",
+      "CORRELATED SCALAR SUBQUERY 5",
+      "SEARCH ec USING AUTOMATIC COVERING INDEX (event_key=?)",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* tool_attribution */ WITH filtered_events AS MATERIALIZED ( SELECT e.event_key, e.event_at, e.session_id, COALESCE(e.cost_with_cache_usd, 0.0) AS cost_with_cache_usd FROM usage_event e ), filtered_tools AS ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc ), event_tool_counts AS ( SELECT tc.event_key, COUNT(*) AS tool_count FROM filtered_tools tc WHERE tc.event_key IS NOT NULL GROUP BY tc.event_key ), attributed_rows AS ( SELECT tc.tool_kind AS tool_kind, tc.tool_name AS tool_name, tc.mcp_server AS mcp_server, COALESCE(tc.turn_key, 'turn:' || tc.event_key) AS turn_key, COALESCE(tc.session_id, e.session_id) AS session_id, tc.occurred_at AS occurred_at, 1 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) / ec.tool_count AS estimated_cost_usd FROM filtered_tools tc JOIN filtered_events e ON e.event_key = tc.event_key JOIN event_tool_counts ec ON ec.event_key = tc.event_key UNION ALL SELECT '(non-tool)' AS tool_kind, '(non-tool)' AS tool_name, NULL AS mcp_server, 'turn:' || e.event_key AS turn_key, e.session_id AS session_id, e.event_at AS occurred_at, 0 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) AS estimated_cost_usd FROM filtered_events e WHERE NOT EXISTS (SELECT 1 FROM event_tool_counts ec WHERE ec.event_key=e.event_key) ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "7d/tool-window": {
+    "median_ms": 50.23,
+    "ms": [
+      50.68,
+      60.76,
+      50.23,
+      45.1,
+      47.27
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "CO-ROUTINE (subquery-6)",
+      "SEARCH e USING INTEGER PRIMARY KEY (rowid=?)",
+      "LIST SUBQUERY 3",
+      "MERGE (UNION)",
+      "LEFT",
+      "SEARCH e USING COVERING INDEX idx_usage_event_event_at (event_at>? AND event_at<?)",
+      "USE TEMP B-TREE FOR ORDER BY",
+      "RIGHT",
+      "SEARCH tc USING INDEX idx_usage_tool_call_occurred_at (occurred_at>? AND occurred_at<?)",
+      "SEARCH e USING COVERING INDEX sqlite_autoindex_usage_event_1 (event_key=?)",
+      "USE TEMP B-TREE FOR ORDER BY",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?) LEFT-JOIN",
+      "SCAN (subquery-6)",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "WITH filtered_tools AS ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc WHERE tc.occurred_at >= '2026-11-13T05:00:00' AND tc.occurred_at < '2026-11-20T05:00:00' ), attributed_rows AS ( SELECT COALESCE(tc.tool_kind,'(non-tool)') AS tool_kind, COALESCE(tc.tool_name,'(non-tool)') AS tool_name,tc.mcp_server, COALESCE(tc.turn_key,'turn:'||e.event_key) AS turn_key, COALESCE(tc.session_id,e.session_id) AS session_id, COALESCE(tc.occurred_at,e.event_at) AS occurred_at, (tc.event_key IS NOT NULL) AS call_count, COALESCE(e.cost_with_cache_usd,0.0) / COUNT(*) OVER(PARTITION BY e.rowid) AS estimated_cost_usd FROM usage_event e LEFT JOIN filtered_tools tc ON tc.event_key=e.event_key WHERE e.rowid IN (SELECT e.rowid FROM usage_event e WHERE e.event_at >= '2026-11-13T05:00:00' AND e.event_at < '2026-11-20T05:00:00' UNION SELECT e.rowid FROM filtered_tools tc JOIN usage_event e ON e.event_key=tc.event_key)) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "7d/tool-window-mat": {
+    "median_ms": 119.86,
+    "ms": [
+      109.41,
+      125.77,
+      121.25,
+      119.86,
+      112.96
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "CO-ROUTINE (subquery-6)",
+      "MATERIALIZE filtered_tools",
+      "SEARCH tc USING INDEX idx_usage_tool_call_occurred_at (occurred_at>? AND occurred_at<?)",
+      "SEARCH e USING INTEGER PRIMARY KEY (rowid=?)",
+      "LIST SUBQUERY 3",
+      "MERGE (UNION)",
+      "LEFT",
+      "SEARCH e USING COVERING INDEX idx_usage_event_event_at (event_at>? AND event_at<?)",
+      "USE TEMP B-TREE FOR ORDER BY",
+      "RIGHT",
+      "SCAN e",
+      "SEARCH tc USING AUTOMATIC COVERING INDEX (event_key=?)",
+      "SEARCH tc USING AUTOMATIC COVERING INDEX (event_key=?) LEFT-JOIN",
+      "SCAN (subquery-6)",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "WITH filtered_tools AS MATERIALIZED ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc WHERE tc.occurred_at >= '2026-11-13T05:00:00' AND tc.occurred_at < '2026-11-20T05:00:00' ), attributed_rows AS ( SELECT COALESCE(tc.tool_kind,'(non-tool)') AS tool_kind, COALESCE(tc.tool_name,'(non-tool)') AS tool_name,tc.mcp_server, COALESCE(tc.turn_key,'turn:'||e.event_key) AS turn_key, COALESCE(tc.session_id,e.session_id) AS session_id, COALESCE(tc.occurred_at,e.event_at) AS occurred_at, (tc.event_key IS NOT NULL) AS call_count, COALESCE(e.cost_with_cache_usd,0.0) / COUNT(*) OVER(PARTITION BY e.rowid) AS estimated_cost_usd FROM usage_event e LEFT JOIN filtered_tools tc ON tc.event_key=e.event_key WHERE e.rowid IN (SELECT e.rowid FROM usage_event e WHERE e.event_at >= '2026-11-13T05:00:00' AND e.event_at < '2026-11-20T05:00:00' UNION SELECT e.rowid FROM filtered_tools tc JOIN usage_event e ON e.event_key=tc.event_key)) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "7d/tool-mat-anti": {
+    "median_ms": 40.79,
+    "ms": [
+      40.22,
+      40.79,
+      41.91,
+      39.46,
+      43.22
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "MATERIALIZE filtered_tools",
+      "SEARCH tc USING INDEX idx_usage_tool_call_occurred_at (occurred_at>? AND occurred_at<?)",
+      "MATERIALIZE event_tool_counts",
+      "SCAN tc",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "SCAN ec",
+      "SEARCH e USING INDEX sqlite_autoindex_usage_event_1 (event_key=?)",
+      "SEARCH tc USING AUTOMATIC COVERING INDEX (event_key=?)",
+      "UNION ALL",
+      "SEARCH e USING INDEX idx_usage_event_event_at (event_at>? AND event_at<?)",
+      "CORRELATED SCALAR SUBQUERY 5",
+      "SEARCH ec USING AUTOMATIC COVERING INDEX (event_key=?)",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* tool_attribution */ WITH filtered_events AS ( SELECT e.event_key, e.event_at, e.session_id, COALESCE(e.cost_with_cache_usd, 0.0) AS cost_with_cache_usd FROM usage_event e WHERE e.event_at >= '2026-11-13T05:00:00' AND e.event_at < '2026-11-20T05:00:00' ), filtered_tools AS MATERIALIZED ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc WHERE tc.occurred_at >= '2026-11-13T05:00:00' AND tc.occurred_at < '2026-11-20T05:00:00' ), event_tool_counts AS ( SELECT tc.event_key, COUNT(*) AS tool_count FROM filtered_tools tc WHERE tc.event_key IS NOT NULL GROUP BY tc.event_key ), attributed_rows AS ( SELECT tc.tool_kind AS tool_kind, tc.tool_name AS tool_name, tc.mcp_server AS mcp_server, COALESCE(tc.turn_key, 'turn:' || tc.event_key) AS turn_key, COALESCE(tc.session_id, e.session_id) AS session_id, tc.occurred_at AS occurred_at, 1 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) / ec.tool_count AS estimated_cost_usd FROM filtered_tools tc JOIN usage_event e ON e.event_key = tc.event_key JOIN event_tool_counts ec ON ec.event_key = tc.event_key UNION ALL SELECT '(non-tool)' AS tool_kind, '(non-tool)' AS tool_name, NULL AS mcp_server, 'turn:' || e.event_key AS turn_key, e.session_id AS session_id, e.event_at AS occurred_at, 0 AS call_count, COALESCE(e.cost_with_cache_usd, 0.0) AS estimated_cost_usd FROM filtered_events e WHERE NOT EXISTS (SELECT 1 FROM event_tool_counts ec WHERE ec.event_key=e.event_key) ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "all/act-table-pk": {
+    "median_ms": 336.18,
+    "ms": [
+      336.18,
+      314.57,
+      344.28,
+      326.07,
+      365.61
+    ],
+    "plan": [
+      "SCAN t",
+      "SEARCH e USING INDEX sqlite_autoindex_usage_event_1 (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* activity_breakdown */ SELECT t.category, COUNT(*) AS turns, COALESCE(SUM(t.has_edits), 0) AS edit_turns, COALESCE(SUM(t.one_shot), 0) AS one_shot_turns, COALESCE(SUM(t.retries), 0) AS retries, COALESCE(SUM(t.call_count), 0) AS call_count, COALESCE(SUM(t.total_tokens), 0) AS total_tokens, COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS estimated_cost_usd FROM usage_turn t NOT INDEXED LEFT JOIN usage_event e ON e.event_key = substr(t.turn_key, 6) GROUP BY t.category ORDER BY estimated_cost_usd DESC, total_tokens DESC, turns DESC, t.category ASC"
+  },
+  "all/act-group": {
+    "median_ms": 357.01,
+    "ms": [
+      341.12,
+      357.01,
+      334.72,
+      395.43,
+      410.39
+    ],
+    "plan": [
+      "SCAN t",
+      "SEARCH e USING INDEX sqlite_autoindex_usage_event_1 (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* activity_breakdown */ SELECT t.category, COUNT(*) AS turns, COALESCE(SUM(t.has_edits), 0) AS edit_turns, COALESCE(SUM(t.one_shot), 0) AS one_shot_turns, COALESCE(SUM(t.retries), 0) AS retries, COALESCE(SUM(t.call_count), 0) AS call_count, COALESCE(SUM(t.total_tokens), 0) AS total_tokens, COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS estimated_cost_usd FROM usage_turn t LEFT JOIN usage_event e ON e.event_key = substr(t.turn_key, 6) GROUP BY +t.category ORDER BY estimated_cost_usd DESC, total_tokens DESC, turns DESC, t.category ASC"
+  },
+  "all/act-table-range": {
+    "median_ms": 193.38,
+    "ms": [
+      214.83,
+      193.38,
+      176.64,
+      160.9,
+      196.01
+    ],
+    "plan": [
+      "SCAN t",
+      "SEARCH e USING COVERING INDEX idx_usage_event_activity_cost (event_key>? AND event_key<?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* activity_breakdown */ SELECT t.category, COUNT(*) AS turns, COALESCE(SUM(t.has_edits), 0) AS edit_turns, COALESCE(SUM(t.one_shot), 0) AS one_shot_turns, COALESCE(SUM(t.retries), 0) AS retries, COALESCE(SUM(t.call_count), 0) AS call_count, COALESCE(SUM(t.total_tokens), 0) AS total_tokens, COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS estimated_cost_usd FROM usage_turn t NOT INDEXED LEFT JOIN usage_event e ON e.event_key BETWEEN substr(t.turn_key, 6) AND substr(t.turn_key, 6) GROUP BY t.category ORDER BY estimated_cost_usd DESC, total_tokens DESC, turns DESC, t.category ASC"
+  },
+  "all/act-evmat": {
+    "median_ms": 170.0,
+    "ms": [
+      170.55,
+      164.82,
+      170.0,
+      166.41,
+      172.27
+    ],
+    "plan": [
+      "MATERIALIZE event_costs",
+      "SCAN usage_event USING COVERING INDEX idx_usage_event_activity_cost",
+      "SCAN t",
+      "SEARCH e USING AUTOMATIC COVERING INDEX (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "WITH event_costs AS MATERIALIZED (SELECT event_key, cost_with_cache_usd FROM usage_event) /* activity_breakdown */ SELECT t.category, COUNT(*) AS turns, COALESCE(SUM(t.has_edits), 0) AS edit_turns, COALESCE(SUM(t.one_shot), 0) AS one_shot_turns, COALESCE(SUM(t.retries), 0) AS retries, COALESCE(SUM(t.call_count), 0) AS call_count, COALESCE(SUM(t.total_tokens), 0) AS total_tokens, COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS estimated_cost_usd FROM usage_turn t NOT INDEXED LEFT JOIN event_costs e ON e.event_key = substr(t.turn_key, 6) GROUP BY t.category ORDER BY estimated_cost_usd DESC, total_tokens DESC, turns DESC, t.category ASC"
+  },
+  "all/tool-window": {
+    "median_ms": 501.54,
+    "ms": [
+      545.88,
+      501.54,
+      441.52,
+      441.8,
+      509.5
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "CO-ROUTINE (subquery-4)",
+      "SCAN e",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?) LEFT-JOIN",
+      "SCAN (subquery-4)",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "WITH filtered_tools AS ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc ), attributed_rows AS ( SELECT COALESCE(tc.tool_kind,'(non-tool)') AS tool_kind, COALESCE(tc.tool_name,'(non-tool)') AS tool_name,tc.mcp_server, COALESCE(tc.turn_key,'turn:'||e.event_key) AS turn_key, COALESCE(tc.session_id,e.session_id) AS session_id, COALESCE(tc.occurred_at,e.event_at) AS occurred_at, (tc.event_key IS NOT NULL) AS call_count, COALESCE(e.cost_with_cache_usd,0.0) / COUNT(*) OVER(PARTITION BY e.rowid) AS estimated_cost_usd FROM usage_event e LEFT JOIN filtered_tools tc ON tc.event_key=e.event_key ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "all/tool-correlated": {
+    "median_ms": 606.0,
+    "ms": [
+      606.0,
+      603.52,
+      601.25,
+      638.75,
+      656.76
+    ],
+    "plan": [
+      "SCAN e",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "CORRELATED SCALAR SUBQUERY 2",
+      "SEARCH tc USING COVERING INDEX idx_usage_tool_call_event_key (event_key=?)",
+      "CORRELATED SCALAR SUBQUERY 2",
+      "SEARCH tc USING COVERING INDEX idx_usage_tool_call_event_key (event_key=?)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "WITH filtered_tools AS ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc ), attributed_rows AS ( SELECT COALESCE(tc.tool_kind,'(non-tool)') AS tool_kind, COALESCE(tc.tool_name,'(non-tool)') AS tool_name,tc.mcp_server, COALESCE(tc.turn_key,'turn:'||e.event_key) AS turn_key, COALESCE(tc.session_id,e.session_id) AS session_id, COALESCE(tc.occurred_at,e.event_at) AS occurred_at, (tc.event_key IS NOT NULL) AS call_count, COALESCE(e.cost_with_cache_usd,0.0) / CASE WHEN tc.event_key IS NULL THEN 1 ELSE (SELECT COUNT(*) FROM filtered_tools t2 WHERE t2.event_key=e.event_key) END AS estimated_cost_usd FROM usage_event e LEFT JOIN filtered_tools tc ON tc.event_key=e.event_key ) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "7d/home-group-sessions": {
+    "median_ms": 11.35,
+    "ms": [
+      10.15,
+      11.35,
+      14.66,
+      12.11,
+      11.12
+    ],
+    "plan": [
+      "CO-ROUTINE (subquery-1)",
+      "SEARCH usage_event USING INDEX idx_usage_event_home_compact_cover (event_at>? AND event_at<?)",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "SCAN (subquery-1)",
+      "USE TEMP B-TREE FOR GROUP BY"
+    ],
+    "sql": "SELECT source, COUNT(id),SUM(requests),SUM(tokens) FROM (SELECT source, COALESCE(NULLIF(session_id,''),NULLIF(source_path_hash,''),event_key) AS id,COUNT(*) AS requests,SUM(total_tokens) AS tokens FROM usage_event WHERE event_at >= '2026-11-13T05:00:00' AND event_at < '2026-11-20T05:00:00' GROUP BY id,source) GROUP BY source"
+  },
+  "7d/tool-window-keys": {
+    "median_ms": 55.66,
+    "ms": [
+      55.66,
+      57.04,
+      55.89,
+      52.92,
+      51.43
+    ],
+    "plan": [
+      "CO-ROUTINE attributed_rows",
+      "CO-ROUTINE (subquery-6)",
+      "SEARCH e USING INDEX sqlite_autoindex_usage_event_1 (event_key=?)",
+      "LIST SUBQUERY 3",
+      "MERGE (UNION)",
+      "LEFT",
+      "SEARCH e USING INDEX idx_usage_event_event_at (event_at>? AND event_at<?)",
+      "USE TEMP B-TREE FOR ORDER BY",
+      "RIGHT",
+      "SEARCH tc USING INDEX idx_usage_tool_call_occurred_at (occurred_at>? AND occurred_at<?)",
+      "USE TEMP B-TREE FOR ORDER BY",
+      "SEARCH tc USING INDEX idx_usage_tool_call_event_key (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR ORDER BY",
+      "SCAN (subquery-6)",
+      "SCAN attributed_rows",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "WITH filtered_tools AS ( SELECT tc.tool_call_key, tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at, tc.tool_kind, tc.tool_name, tc.mcp_server FROM usage_tool_call tc WHERE tc.occurred_at >= '2026-11-13T05:00:00' AND tc.occurred_at < '2026-11-20T05:00:00' ), attributed_rows AS ( SELECT COALESCE(tc.tool_kind,'(non-tool)') AS tool_kind, COALESCE(tc.tool_name,'(non-tool)') AS tool_name,tc.mcp_server, COALESCE(tc.turn_key,'turn:'||e.event_key) AS turn_key, COALESCE(tc.session_id,e.session_id) AS session_id, COALESCE(tc.occurred_at,e.event_at) AS occurred_at, (tc.event_key IS NOT NULL) AS call_count, COALESCE(e.cost_with_cache_usd,0.0) / COUNT(*) OVER(PARTITION BY e.rowid) AS estimated_cost_usd FROM usage_event e LEFT JOIN filtered_tools tc ON tc.event_key=e.event_key WHERE e.event_key IN (SELECT e.event_key FROM usage_event e WHERE e.event_at >= '2026-11-13T05:00:00' AND e.event_at < '2026-11-20T05:00:00' UNION SELECT tc.event_key FROM filtered_tools tc)) SELECT tool_kind, tool_name, mcp_server, COALESCE(SUM(call_count), 0) AS calls, COUNT(DISTINCT turn_key) AS turn_count, COUNT(DISTINCT session_id) AS session_count, COALESCE(SUM(estimated_cost_usd), 0.0) AS estimated_cost_usd, MIN(occurred_at) AS first_seen_at, MAX(occurred_at) AS last_seen_at FROM attributed_rows GROUP BY tool_kind, tool_name, mcp_server ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC LIMIT 50"
+  },
+  "all/home-group-sessions": {
+    "median_ms": 179.22,
+    "ms": [
+      202.74,
+      179.18,
+      186.41,
+      179.22,
+      175.91
+    ],
+    "plan": [
+      "CO-ROUTINE (subquery-1)",
+      "SCAN usage_event USING INDEX idx_usage_event_home_compact_cover",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "SCAN (subquery-1)",
+      "USE TEMP B-TREE FOR GROUP BY"
+    ],
+    "sql": "SELECT source, COUNT(id),SUM(requests),SUM(tokens) FROM (SELECT source, COALESCE(NULLIF(session_id,''),NULLIF(source_path_hash,''),event_key) AS id,COUNT(*) AS requests,SUM(total_tokens) AS tokens FROM usage_event GROUP BY id,source) GROUP BY source"
+  },
+  "all/act-mat-category": {
+    "median_ms": 209.18,
+    "ms": [
+      198.19,
+      209.84,
+      225.46,
+      209.18,
+      206.11
+    ],
+    "plan": [
+      "MATERIALIZE event_costs",
+      "SCAN usage_event USING COVERING INDEX idx_usage_event_activity_cost",
+      "SCAN t USING INDEX idx_usage_turn_category_started",
+      "SEARCH e USING AUTOMATIC COVERING INDEX (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "WITH event_costs AS MATERIALIZED (SELECT event_key, cost_with_cache_usd FROM usage_event) /* activity_breakdown */ SELECT t.category, COUNT(*) AS turns, COALESCE(SUM(t.has_edits), 0) AS edit_turns, COALESCE(SUM(t.one_shot), 0) AS one_shot_turns, COALESCE(SUM(t.retries), 0) AS retries, COALESCE(SUM(t.call_count), 0) AS call_count, COALESCE(SUM(t.total_tokens), 0) AS total_tokens, COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS estimated_cost_usd FROM usage_turn t LEFT JOIN event_costs e ON e.event_key = substr(t.turn_key, 6) GROUP BY t.category ORDER BY estimated_cost_usd DESC, total_tokens DESC, turns DESC, t.category ASC"
+  },
+  "all/act-mat-limited": {
+    "median_ms": 652.2,
+    "ms": [
+      652.2,
+      676.77,
+      644.49,
+      665.61,
+      622.47
+    ],
+    "plan": [
+      "MATERIALIZE event_costs",
+      "SEARCH usage_event USING INDEX sqlite_autoindex_usage_event_1 (event_key=?)",
+      "LIST SUBQUERY 1",
+      "SCAN usage_turn USING COVERING INDEX idx_usage_turn_event_key_expr",
+      "SCAN t USING INDEX idx_usage_turn_category_started",
+      "SEARCH e USING AUTOMATIC COVERING INDEX (event_key=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "WITH event_costs AS MATERIALIZED (SELECT event_key, cost_with_cache_usd FROM usage_event WHERE event_key IN (SELECT substr(turn_key,6) FROM usage_turn)) /* activity_breakdown */ SELECT t.category, COUNT(*) AS turns, COALESCE(SUM(t.has_edits), 0) AS edit_turns, COALESCE(SUM(t.one_shot), 0) AS one_shot_turns, COALESCE(SUM(t.retries), 0) AS retries, COALESCE(SUM(t.call_count), 0) AS call_count, COALESCE(SUM(t.total_tokens), 0) AS total_tokens, COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS estimated_cost_usd FROM usage_turn t LEFT JOIN event_costs e ON e.event_key = substr(t.turn_key, 6) GROUP BY t.category ORDER BY estimated_cost_usd DESC, total_tokens DESC, turns DESC, t.category ASC"
+  },
+  "all/act-range-category": {
+    "median_ms": 340.39,
+    "ms": [
+      347.64,
+      340.39,
+      334.26,
+      338.04,
+      375.6
+    ],
+    "plan": [
+      "SCAN t USING INDEX idx_usage_turn_category_started",
+      "SEARCH e USING COVERING INDEX idx_usage_event_activity_cost (event_key>? AND event_key<?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "sql": "/* activity_breakdown */ SELECT t.category, COUNT(*) AS turns, COALESCE(SUM(t.has_edits), 0) AS edit_turns, COALESCE(SUM(t.one_shot), 0) AS one_shot_turns, COALESCE(SUM(t.retries), 0) AS retries, COALESCE(SUM(t.call_count), 0) AS call_count, COALESCE(SUM(t.total_tokens), 0) AS total_tokens, COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS estimated_cost_usd FROM usage_turn t LEFT JOIN usage_event e ON e.event_key BETWEEN substr(t.turn_key, 6) AND substr(t.turn_key, 6) GROUP BY t.category ORDER BY estimated_cost_usd DESC, total_tokens DESC, turns DESC, t.category ASC"
+  }
+}

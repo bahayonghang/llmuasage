@@ -1,0 +1,635 @@
+{
+  "1d/home_overview": [
+    {
+      "preset": "1d",
+      "api": "home_overview",
+      "run": 1,
+      "wall_ms": 4.89,
+      "size": 751,
+      "status": 200,
+      "support": null,
+      "query_ms": 3,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "1d",
+      "api": "home_overview",
+      "run": 2,
+      "wall_ms": 22.55,
+      "size": 751,
+      "status": 200,
+      "support": null,
+      "query_ms": 3,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "1d",
+      "api": "home_overview",
+      "run": 3,
+      "wall_ms": 5.12,
+      "size": 751,
+      "status": 200,
+      "support": null,
+      "query_ms": 3,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "1d",
+      "api": "home_overview",
+      "run": 4,
+      "wall_ms": 23.6,
+      "size": 751,
+      "status": 200,
+      "support": null,
+      "query_ms": 4,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "1d",
+      "api": "home_overview",
+      "run": 5,
+      "wall_ms": 14.85,
+      "size": 751,
+      "status": 200,
+      "support": null,
+      "query_ms": 3,
+      "permit_wait_ms": 0
+    }
+  ],
+  "1d/activity": [
+    {
+      "preset": "1d",
+      "api": "activity",
+      "run": 1,
+      "wall_ms": 28.54,
+      "size": 173,
+      "status": 200,
+      "support": {
+        "supported": false,
+        "level": "no_data",
+        "reason": "No normalized behavior facts match this filter; run sync with a parser that emits behavior facts."
+      },
+      "query_ms": 3,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "1d",
+      "api": "activity",
+      "run": 2,
+      "wall_ms": 14.8,
+      "size": 173,
+      "status": 200,
+      "support": {
+        "supported": false,
+        "level": "no_data",
+        "reason": "No normalized behavior facts match this filter; run sync with a parser that emits behavior facts."
+      },
+      "query_ms": 3,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "1d",
+      "api": "activity",
+      "run": 3,
+      "wall_ms": 14.51,
+      "size": 173,
+      "status": 200,
+      "support": {
+        "supported": false,
+        "level": "no_data",
+        "reason": "No normalized behavior facts match this filter; run sync with a parser that emits behavior facts."
+      },
+      "query_ms": 3,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "1d",
+      "api": "activity",
+      "run": 4,
+      "wall_ms": 15.01,
+      "size": 173,
+      "status": 200,
+      "support": {
+        "supported": false,
+        "level": "no_data",
+        "reason": "No normalized behavior facts match this filter; run sync with a parser that emits behavior facts."
+      },
+      "query_ms": 3,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "1d",
+      "api": "activity",
+      "run": 5,
+      "wall_ms": 14.69,
+      "size": 173,
+      "status": 200,
+      "support": {
+        "supported": false,
+        "level": "no_data",
+        "reason": "No normalized behavior facts match this filter; run sync with a parser that emits behavior facts."
+      },
+      "query_ms": 3,
+      "permit_wait_ms": 0
+    }
+  ],
+  "1d/tools": [
+    {
+      "preset": "1d",
+      "api": "tools",
+      "run": 1,
+      "wall_ms": 28.83,
+      "size": 173,
+      "status": 200,
+      "support": {
+        "supported": false,
+        "level": "no_data",
+        "reason": "No normalized behavior facts match this filter; run sync with a parser that emits behavior facts."
+      },
+      "query_ms": 3,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "1d",
+      "api": "tools",
+      "run": 2,
+      "wall_ms": 15.61,
+      "size": 173,
+      "status": 200,
+      "support": {
+        "supported": false,
+        "level": "no_data",
+        "reason": "No normalized behavior facts match this filter; run sync with a parser that emits behavior facts."
+      },
+      "query_ms": 4,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "1d",
+      "api": "tools",
+      "run": 3,
+      "wall_ms": 29.42,
+      "size": 173,
+      "status": 200,
+      "support": {
+        "supported": false,
+        "level": "no_data",
+        "reason": "No normalized behavior facts match this filter; run sync with a parser that emits behavior facts."
+      },
+      "query_ms": 3,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "1d",
+      "api": "tools",
+      "run": 4,
+      "wall_ms": 15.2,
+      "size": 173,
+      "status": 200,
+      "support": {
+        "supported": false,
+        "level": "no_data",
+        "reason": "No normalized behavior facts match this filter; run sync with a parser that emits behavior facts."
+      },
+      "query_ms": 4,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "1d",
+      "api": "tools",
+      "run": 5,
+      "wall_ms": 29.46,
+      "size": 173,
+      "status": 200,
+      "support": {
+        "supported": false,
+        "level": "no_data",
+        "reason": "No normalized behavior facts match this filter; run sync with a parser that emits behavior facts."
+      },
+      "query_ms": 3,
+      "permit_wait_ms": 0
+    }
+  ],
+  "7d/home_overview": [
+    {
+      "preset": "7d",
+      "api": "home_overview",
+      "run": 1,
+      "wall_ms": 12.34,
+      "size": 825,
+      "status": 200,
+      "support": null,
+      "query_ms": 11,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "7d",
+      "api": "home_overview",
+      "run": 2,
+      "wall_ms": 12.0,
+      "size": 825,
+      "status": 200,
+      "support": null,
+      "query_ms": 10,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "7d",
+      "api": "home_overview",
+      "run": 3,
+      "wall_ms": 11.72,
+      "size": 825,
+      "status": 200,
+      "support": null,
+      "query_ms": 10,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "7d",
+      "api": "home_overview",
+      "run": 4,
+      "wall_ms": 35.53,
+      "size": 825,
+      "status": 200,
+      "support": null,
+      "query_ms": 9,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "7d",
+      "api": "home_overview",
+      "run": 5,
+      "wall_ms": 11.21,
+      "size": 825,
+      "status": 200,
+      "support": null,
+      "query_ms": 10,
+      "permit_wait_ms": 0
+    }
+  ],
+  "7d/activity": [
+    {
+      "preset": "7d",
+      "api": "activity",
+      "run": 1,
+      "wall_ms": 46.22,
+      "size": 1039,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 22,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "7d",
+      "api": "activity",
+      "run": 2,
+      "wall_ms": 22.02,
+      "size": 1039,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 20,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "7d",
+      "api": "activity",
+      "run": 3,
+      "wall_ms": 37.44,
+      "size": 1039,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 21,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "7d",
+      "api": "activity",
+      "run": 4,
+      "wall_ms": 44.87,
+      "size": 1039,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 21,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "7d",
+      "api": "activity",
+      "run": 5,
+      "wall_ms": 21.87,
+      "size": 1039,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 20,
+      "permit_wait_ms": 0
+    }
+  ],
+  "7d/tools": [
+    {
+      "preset": "7d",
+      "api": "tools",
+      "run": 1,
+      "wall_ms": 60.89,
+      "size": 9033,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 46,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "7d",
+      "api": "tools",
+      "run": 2,
+      "wall_ms": 47.51,
+      "size": 9033,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 45,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "7d",
+      "api": "tools",
+      "run": 3,
+      "wall_ms": 61.79,
+      "size": 9033,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 46,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "7d",
+      "api": "tools",
+      "run": 4,
+      "wall_ms": 47.93,
+      "size": 9033,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 46,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "7d",
+      "api": "tools",
+      "run": 5,
+      "wall_ms": 58.82,
+      "size": 9033,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 46,
+      "permit_wait_ms": 0
+    }
+  ],
+  "all/home_overview": [
+    {
+      "preset": "all",
+      "api": "home_overview",
+      "run": 1,
+      "wall_ms": 128.88,
+      "size": 895,
+      "status": 200,
+      "support": null,
+      "query_ms": 127,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "all",
+      "api": "home_overview",
+      "run": 2,
+      "wall_ms": 135.39,
+      "size": 895,
+      "status": 200,
+      "support": null,
+      "query_ms": 133,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "all",
+      "api": "home_overview",
+      "run": 3,
+      "wall_ms": 152.0,
+      "size": 895,
+      "status": 200,
+      "support": null,
+      "query_ms": 129,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "all",
+      "api": "home_overview",
+      "run": 4,
+      "wall_ms": 150.67,
+      "size": 895,
+      "status": 200,
+      "support": null,
+      "query_ms": 127,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "all",
+      "api": "home_overview",
+      "run": 5,
+      "wall_ms": 141.19,
+      "size": 895,
+      "status": 200,
+      "support": null,
+      "query_ms": 129,
+      "permit_wait_ms": 0
+    }
+  ],
+  "all/activity": [
+    {
+      "preset": "all",
+      "api": "activity",
+      "run": 1,
+      "wall_ms": 215.89,
+      "size": 1259,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 201,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "all",
+      "api": "activity",
+      "run": 2,
+      "wall_ms": 199.27,
+      "size": 1259,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 184,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "all",
+      "api": "activity",
+      "run": 3,
+      "wall_ms": 179.16,
+      "size": 1259,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 162,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "all",
+      "api": "activity",
+      "run": 4,
+      "wall_ms": 228.23,
+      "size": 1259,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 205,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "all",
+      "api": "activity",
+      "run": 5,
+      "wall_ms": 250.67,
+      "size": 1259,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 238,
+      "permit_wait_ms": 0
+    }
+  ],
+  "all/tools": [
+    {
+      "preset": "all",
+      "api": "tools",
+      "run": 1,
+      "wall_ms": 580.96,
+      "size": 13702,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 579,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "all",
+      "api": "tools",
+      "run": 2,
+      "wall_ms": 587.29,
+      "size": 13702,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 573,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "all",
+      "api": "tools",
+      "run": 3,
+      "wall_ms": 573.94,
+      "size": 13702,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 561,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "all",
+      "api": "tools",
+      "run": 4,
+      "wall_ms": 569.28,
+      "size": 13702,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 557,
+      "permit_wait_ms": 0
+    },
+    {
+      "preset": "all",
+      "api": "tools",
+      "run": 5,
+      "wall_ms": 623.37,
+      "size": 13702,
+      "status": 200,
+      "support": {
+        "supported": true,
+        "level": "normalized",
+        "reason": null
+      },
+      "query_ms": 621,
+      "permit_wait_ms": 0
+    }
+  ]
+}

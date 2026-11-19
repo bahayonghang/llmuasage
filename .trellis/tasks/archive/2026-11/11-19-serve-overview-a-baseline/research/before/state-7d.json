@@ -1,0 +1,21 @@
+{
+  "timezone": "America/New_York",
+  "viewport": [
+    1280,
+    800
+  ],
+  "locale": "zh-CN",
+  "theme": "dark",
+  "badges": 12,
+  "summary_cards": 6,
+  "hour_cells": 168,
+  "sessions": 10,
+  "lower_empty": [
+    null,
+    null,
+    null,
+    null
+  ],
+  "status": "同步状态\n数据状态\n正常\n就绪来源\n9 / 12\n最新同步\n成功",
+  "browser": "Chrome/157.0.8103.79"
+}

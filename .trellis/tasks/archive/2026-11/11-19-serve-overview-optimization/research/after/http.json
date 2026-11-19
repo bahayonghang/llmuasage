@@ -1,0 +1,1394 @@
+{
+  "1d": {
+    "dashboard": {
+      "median_ms": 6.24,
+      "p95_ms": 29.97,
+      "median_bytes": 11177,
+      "samples": [
+        {
+          "ms": 29.97,
+          "bytes": 11177,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 5.83,
+          "bytes": 11177,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 22.55,
+          "bytes": 11177,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 5.72,
+          "bytes": 11177,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 6.24,
+          "bytes": 11177,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "home_overview": {
+      "median_ms": 3.35,
+      "p95_ms": 16.74,
+      "median_bytes": 751,
+      "samples": [
+        {
+          "ms": 3.4,
+          "bytes": 751,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 3.13,
+          "bytes": 751,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 3.35,
+          "bytes": 751,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 3.33,
+          "bytes": 751,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 16.74,
+          "bytes": 751,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "sessions": {
+      "median_ms": 15.22,
+      "p95_ms": 15.76,
+      "median_bytes": 74,
+      "samples": [
+        {
+          "ms": 15.22,
+          "bytes": 74,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        },
+        {
+          "ms": 14.86,
+          "bytes": 74,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        },
+        {
+          "ms": 15.47,
+          "bytes": 74,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        },
+        {
+          "ms": 15.76,
+          "bytes": 74,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        },
+        {
+          "ms": 13.74,
+          "bytes": 74,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        }
+      ]
+    },
+    "hour_of_week": {
+      "median_ms": 15.73,
+      "p95_ms": 27.18,
+      "median_bytes": 8835,
+      "samples": [
+        {
+          "ms": 16.25,
+          "bytes": 8835,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 15.18,
+          "bytes": 8835,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 15.73,
+          "bytes": 8835,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 3.76,
+          "bytes": 8835,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 27.18,
+          "bytes": 8835,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "trends_daily": {
+      "median_ms": 14.94,
+      "p95_ms": 16.06,
+      "median_bytes": 2,
+      "samples": [
+        {
+          "ms": 14.76,
+          "bytes": 2,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 15.72,
+          "bytes": 2,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 14.71,
+          "bytes": 2,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 14.94,
+          "bytes": 2,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 16.06,
+          "bytes": 2,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "heatmap": {
+      "median_ms": 15.48,
+      "p95_ms": 26.66,
+      "median_bytes": 56,
+      "samples": [
+        {
+          "ms": 3.39,
+          "bytes": 56,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 26.66,
+          "bytes": 56,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 14.67,
+          "bytes": 56,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 15.48,
+          "bytes": 56,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 16.38,
+          "bytes": 56,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "activity": {
+      "median_ms": 15.11,
+      "p95_ms": 28.11,
+      "median_bytes": 173,
+      "samples": [
+        {
+          "ms": 15.11,
+          "bytes": 173,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 3.44,
+          "bytes": 173,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 28.11,
+          "bytes": 173,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 15.08,
+          "bytes": 173,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 15.26,
+          "bytes": 173,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        }
+      ]
+    },
+    "tools": {
+      "median_ms": 14.85,
+      "p95_ms": 21.57,
+      "median_bytes": 173,
+      "samples": [
+        {
+          "ms": 4.07,
+          "bytes": 173,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 21.57,
+          "bytes": 173,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 14.85,
+          "bytes": 173,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 14.04,
+          "bytes": 173,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 15.33,
+          "bytes": 173,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        }
+      ]
+    },
+    "optimize": {
+      "median_ms": 15.21,
+      "p95_ms": 28.18,
+      "median_bytes": 253,
+      "samples": [
+        {
+          "ms": 15.19,
+          "bytes": 253,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 15.21,
+          "bytes": 253,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 3.04,
+          "bytes": 253,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 28.18,
+          "bytes": 253,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 15.99,
+          "bytes": 253,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        }
+      ]
+    },
+    "explorer": {
+      "median_ms": 15.34,
+      "p95_ms": 16.52,
+      "median_bytes": 309,
+      "samples": [
+        {
+          "ms": 15.14,
+          "bytes": 309,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 14.76,
+          "bytes": 309,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 15.34,
+          "bytes": 309,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 15.9,
+          "bytes": 309,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        },
+        {
+          "ms": 16.52,
+          "bytes": 309,
+          "status": 200,
+          "support": "no_data",
+          "supported": false
+        }
+      ]
+    },
+    "compare": {
+      "median_ms": 15.11,
+      "p95_ms": 26.37,
+      "median_bytes": 303,
+      "samples": [
+        {
+          "ms": 26.37,
+          "bytes": 303,
+          "status": 200,
+          "support": "insufficient_models",
+          "supported": false
+        },
+        {
+          "ms": 14.83,
+          "bytes": 303,
+          "status": 200,
+          "support": "insufficient_models",
+          "supported": false
+        },
+        {
+          "ms": 15.11,
+          "bytes": 303,
+          "status": 200,
+          "support": "insufficient_models",
+          "supported": false
+        },
+        {
+          "ms": 15.94,
+          "bytes": 303,
+          "status": 200,
+          "support": "insufficient_models",
+          "supported": false
+        },
+        {
+          "ms": 3.16,
+          "bytes": 303,
+          "status": 200,
+          "support": "insufficient_models",
+          "supported": false
+        }
+      ]
+    }
+  },
+  "7d": {
+    "dashboard": {
+      "median_ms": 30.51,
+      "p95_ms": 45.43,
+      "median_bytes": 18903,
+      "samples": [
+        {
+          "ms": 21.04,
+          "bytes": 18903,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 32.84,
+          "bytes": 18903,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 30.51,
+          "bytes": 18903,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 45.43,
+          "bytes": 18903,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 30.34,
+          "bytes": 18903,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "home_overview": {
+      "median_ms": 30.39,
+      "p95_ms": 31.96,
+      "median_bytes": 825,
+      "samples": [
+        {
+          "ms": 30.39,
+          "bytes": 825,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 31.59,
+          "bytes": 825,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 29.95,
+          "bytes": 825,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 31.96,
+          "bytes": 825,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 30.0,
+          "bytes": 825,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "sessions": {
+      "median_ms": 43.94,
+      "p95_ms": 49.64,
+      "median_bytes": 3961,
+      "samples": [
+        {
+          "ms": 35.06,
+          "bytes": 3961,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        },
+        {
+          "ms": 47.19,
+          "bytes": 3961,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        },
+        {
+          "ms": 43.94,
+          "bytes": 3961,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        },
+        {
+          "ms": 49.64,
+          "bytes": 3961,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        },
+        {
+          "ms": 24.23,
+          "bytes": 3961,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        }
+      ]
+    },
+    "hour_of_week": {
+      "median_ms": 16.41,
+      "p95_ms": 30.89,
+      "median_bytes": 9049,
+      "samples": [
+        {
+          "ms": 29.24,
+          "bytes": 9049,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 16.41,
+          "bytes": 9049,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 30.89,
+          "bytes": 9049,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 15.94,
+          "bytes": 9049,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 4.81,
+          "bytes": 9049,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "trends_daily": {
+      "median_ms": 30.18,
+      "p95_ms": 34.05,
+      "median_bytes": 419,
+      "samples": [
+        {
+          "ms": 30.1,
+          "bytes": 419,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 30.18,
+          "bytes": 419,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 30.43,
+          "bytes": 419,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 34.05,
+          "bytes": 419,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 8.43,
+          "bytes": 419,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "heatmap": {
+      "median_ms": 25.19,
+      "p95_ms": 30.65,
+      "median_bytes": 407,
+      "samples": [
+        {
+          "ms": 5.12,
+          "bytes": 407,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 25.19,
+          "bytes": 407,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 16.01,
+          "bytes": 407,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 30.65,
+          "bytes": 407,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 30.19,
+          "bytes": 407,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "activity": {
+      "median_ms": 47.38,
+      "p95_ms": 48.47,
+      "median_bytes": 1039,
+      "samples": [
+        {
+          "ms": 47.47,
+          "bytes": 1039,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 44.39,
+          "bytes": 1039,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 47.38,
+          "bytes": 1039,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 45.26,
+          "bytes": 1039,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 48.47,
+          "bytes": 1039,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        }
+      ]
+    },
+    "tools": {
+      "median_ms": 77.94,
+      "p95_ms": 84.53,
+      "median_bytes": 9033,
+      "samples": [
+        {
+          "ms": 79.28,
+          "bytes": 9033,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 75.28,
+          "bytes": 9033,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 77.54,
+          "bytes": 9033,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 77.94,
+          "bytes": 9033,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 84.53,
+          "bytes": 9033,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        }
+      ]
+    },
+    "optimize": {
+      "median_ms": 91.18,
+      "p95_ms": 108.25,
+      "median_bytes": 610,
+      "samples": [
+        {
+          "ms": 100.74,
+          "bytes": 610,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 89.58,
+          "bytes": 610,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 89.22,
+          "bytes": 610,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 91.18,
+          "bytes": 610,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 108.25,
+          "bytes": 610,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        }
+      ]
+    },
+    "explorer": {
+      "median_ms": 29.85,
+      "p95_ms": 31.14,
+      "median_bytes": 1339,
+      "samples": [
+        {
+          "ms": 29.85,
+          "bytes": 1339,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 5.21,
+          "bytes": 1339,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 25.84,
+          "bytes": 1339,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 31.14,
+          "bytes": 1339,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 30.59,
+          "bytes": 1339,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        }
+      ]
+    },
+    "compare": {
+      "median_ms": 21.52,
+      "p95_ms": 33.95,
+      "median_bytes": 3495,
+      "samples": [
+        {
+          "ms": 10.04,
+          "bytes": 3495,
+          "status": 200,
+          "support": "low_sample",
+          "supported": true
+        },
+        {
+          "ms": 33.95,
+          "bytes": 3495,
+          "status": 200,
+          "support": "low_sample",
+          "supported": true
+        },
+        {
+          "ms": 9.61,
+          "bytes": 3495,
+          "status": 200,
+          "support": "low_sample",
+          "supported": true
+        },
+        {
+          "ms": 21.52,
+          "bytes": 3495,
+          "status": 200,
+          "support": "low_sample",
+          "supported": true
+        },
+        {
+          "ms": 32.26,
+          "bytes": 3495,
+          "status": 200,
+          "support": "low_sample",
+          "supported": true
+        }
+      ]
+    }
+  },
+  "all": {
+    "dashboard": {
+      "median_ms": 88.2,
+      "p95_ms": 91.73,
+      "median_bytes": 35130,
+      "samples": [
+        {
+          "ms": 88.2,
+          "bytes": 35130,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 77.75,
+          "bytes": 35130,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 91.73,
+          "bytes": 35130,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 90.73,
+          "bytes": 35130,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 77.49,
+          "bytes": 35130,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "home_overview": {
+      "median_ms": 198.02,
+      "p95_ms": 199.31,
+      "median_bytes": 895,
+      "samples": [
+        {
+          "ms": 198.02,
+          "bytes": 895,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 199.31,
+          "bytes": 895,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 199.12,
+          "bytes": 895,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 168.98,
+          "bytes": 895,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 159.63,
+          "bytes": 895,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "sessions": {
+      "median_ms": 241.21,
+      "p95_ms": 252.48,
+      "median_bytes": 4046,
+      "samples": [
+        {
+          "ms": 249.43,
+          "bytes": 4046,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        },
+        {
+          "ms": 227.9,
+          "bytes": 4046,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        },
+        {
+          "ms": 233.12,
+          "bytes": 4046,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        },
+        {
+          "ms": 252.48,
+          "bytes": 4046,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        },
+        {
+          "ms": 241.21,
+          "bytes": 4046,
+          "status": 200,
+          "support": "supported",
+          "supported": true
+        }
+      ]
+    },
+    "hour_of_week": {
+      "median_ms": 27.13,
+      "p95_ms": 31.72,
+      "median_bytes": 10124,
+      "samples": [
+        {
+          "ms": 27.13,
+          "bytes": 10124,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 7.29,
+          "bytes": 10124,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 23.52,
+          "bytes": 10124,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 31.72,
+          "bytes": 10124,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 30.94,
+          "bytes": 10124,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "trends_daily": {
+      "median_ms": 90.46,
+      "p95_ms": 101.22,
+      "median_bytes": 5244,
+      "samples": [
+        {
+          "ms": 83.73,
+          "bytes": 5244,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 100.63,
+          "bytes": 5244,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 87.58,
+          "bytes": 5244,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 90.46,
+          "bytes": 5244,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 101.22,
+          "bytes": 5244,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "heatmap": {
+      "median_ms": 30.29,
+      "p95_ms": 30.71,
+      "median_bytes": 20395,
+      "samples": [
+        {
+          "ms": 30.71,
+          "bytes": 20395,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 30.61,
+          "bytes": 20395,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 30.29,
+          "bytes": 20395,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 9.3,
+          "bytes": 20395,
+          "status": 200,
+          "support": null,
+          "supported": null
+        },
+        {
+          "ms": 20.96,
+          "bytes": 20395,
+          "status": 200,
+          "support": null,
+          "supported": null
+        }
+      ]
+    },
+    "activity": {
+      "median_ms": 228.73,
+      "p95_ms": 248.06,
+      "median_bytes": 1259,
+      "samples": [
+        {
+          "ms": 228.73,
+          "bytes": 1259,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 248.06,
+          "bytes": 1259,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 227.24,
+          "bytes": 1259,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 228.95,
+          "bytes": 1259,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 215.19,
+          "bytes": 1259,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        }
+      ]
+    },
+    "tools": {
+      "median_ms": 583.14,
+      "p95_ms": 592.85,
+      "median_bytes": 13702,
+      "samples": [
+        {
+          "ms": 592.85,
+          "bytes": 13702,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 517.75,
+          "bytes": 13702,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 583.72,
+          "bytes": 13702,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 583.14,
+          "bytes": 13702,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 578.69,
+          "bytes": 13702,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        }
+      ]
+    },
+    "optimize": {
+      "median_ms": 201.91,
+      "p95_ms": 202.52,
+      "median_bytes": 610,
+      "samples": [
+        {
+          "ms": 202.38,
+          "bytes": 610,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 199.16,
+          "bytes": 610,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 201.91,
+          "bytes": 610,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 197.17,
+          "bytes": 610,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 202.52,
+          "bytes": 610,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        }
+      ]
+    },
+    "explorer": {
+      "median_ms": 30.67,
+      "p95_ms": 32.77,
+      "median_bytes": 8453,
+      "samples": [
+        {
+          "ms": 29.66,
+          "bytes": 8453,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 29.3,
+          "bytes": 8453,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 30.67,
+          "bytes": 8453,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 30.74,
+          "bytes": 8453,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        },
+        {
+          "ms": 32.77,
+          "bytes": 8453,
+          "status": 200,
+          "support": "normalized",
+          "supported": true
+        }
+      ]
+    },
+    "compare": {
+      "median_ms": 138.55,
+      "p95_ms": 159.37,
+      "median_bytes": 5795,
+      "samples": [
+        {
+          "ms": 159.37,
+          "bytes": 5795,
+          "status": 200,
+          "support": "low_sample",
+          "supported": true
+        },
+        {
+          "ms": 155.36,
+          "bytes": 5795,
+          "status": 200,
+          "support": "low_sample",
+          "supported": true
+        },
+        {
+          "ms": 138.55,
+          "bytes": 5795,
+          "status": 200,
+          "support": "low_sample",
+          "supported": true
+        },
+        {
+          "ms": 135.12,
+          "bytes": 5795,
+          "status": 200,
+          "support": "low_sample",
+          "supported": true
+        },
+        {
+          "ms": 124.09,
+          "bytes": 5795,
+          "status": 200,
+          "support": "low_sample",
+          "supported": true
+        }
+      ]
+    }
+  }
+}

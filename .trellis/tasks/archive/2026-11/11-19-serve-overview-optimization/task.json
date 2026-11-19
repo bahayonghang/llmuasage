@@ -1,0 +1,32 @@
+{
+  "id": "serve-overview-optimization",
+  "name": "serve-overview-optimization",
+  "title": "serve 用量概览、Agent 状态与性能优化",
+  "description": "核实总览空数据和性能瓶颈，规划 Agent 高亮、同步摘要与加载优化。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "lyh",
+  "assignee": "lyh",
+  "createdAt": "2026-11-19",
+  "completedAt": "2026-11-19",
+  "branch": "dev",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-19-serve-overview-a-baseline",
+    "11-19-serve-overview-b-source-dates",
+    "11-19-serve-overview-c-overview-ui",
+    "11-19-serve-overview-d-scheduling",
+    "11-19-serve-overview-e-query-perf"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

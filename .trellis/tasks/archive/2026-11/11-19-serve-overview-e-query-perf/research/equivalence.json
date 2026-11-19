@@ -1,0 +1,56 @@
+{
+  "1d-activity": {
+    "byte_identical": true,
+    "nonfloat_leaves": 3,
+    "floats": 0,
+    "max_absolute_delta": 0
+  },
+  "1d-home_overview": {
+    "byte_identical": true,
+    "nonfloat_leaves": 41,
+    "floats": 2,
+    "max_absolute_delta": 0.0
+  },
+  "1d-tools": {
+    "byte_identical": true,
+    "nonfloat_leaves": 3,
+    "floats": 0,
+    "max_absolute_delta": 0
+  },
+  "7d-activity": {
+    "byte_identical": true,
+    "nonfloat_leaves": 38,
+    "floats": 15,
+    "max_absolute_delta": 0.0
+  },
+  "7d-home_overview": {
+    "byte_identical": true,
+    "nonfloat_leaves": 41,
+    "floats": 2,
+    "max_absolute_delta": 0.0
+  },
+  "7d-tools": {
+    "byte_identical": true,
+    "nonfloat_leaves": 275,
+    "floats": 68,
+    "max_absolute_delta": 0.0
+  },
+  "all-activity": {
+    "byte_identical": true,
+    "nonfloat_leaves": 45,
+    "floats": 18,
+    "max_absolute_delta": 0.0
+  },
+  "all-home_overview": {
+    "byte_identical": true,
+    "nonfloat_leaves": 41,
+    "floats": 2,
+    "max_absolute_delta": 0.0
+  },
+  "all-tools": {
+    "byte_identical": true,
+    "nonfloat_leaves": 403,
+    "floats": 100,
+    "max_absolute_delta": 0.0
+  }
+}

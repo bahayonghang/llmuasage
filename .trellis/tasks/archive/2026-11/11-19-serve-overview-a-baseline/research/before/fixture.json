@@ -1,0 +1,106 @@
+[
+  {
+    "model": "spring",
+    "since": "2026-03-08",
+    "until": "2026-03-08",
+    "actual": [
+      3,
+      162
+    ],
+    "expected": [
+      5,
+      62
+    ]
+  },
+  {
+    "model": "fall",
+    "since": "2026-11-01",
+    "until": "2026-11-01",
+    "actual": [
+      4,
+      30
+    ],
+    "expected": [
+      4,
+      15
+    ]
+  },
+  {
+    "model": "single329",
+    "since": "2026-11-12",
+    "until": "2026-11-12",
+    "actual": [
+      0,
+      0
+    ],
+    "expected": [
+      1,
+      1
+    ]
+  },
+  {
+    "model": "single329",
+    "since": "2026-11-11",
+    "until": "2026-11-11",
+    "actual": [
+      1,
+      1
+    ],
+    "expected": [
+      0,
+      0
+    ]
+  },
+  {
+    "model": "spring",
+    "since": "2026-03-07",
+    "until": "2026-03-09",
+    "actual": [
+      8,
+      255
+    ],
+    "expected": [
+      8,
+      255
+    ]
+  },
+  {
+    "model": "single329",
+    "since": null,
+    "until": "2026-11-11",
+    "actual": [
+      1,
+      1
+    ],
+    "expected": [
+      0,
+      0
+    ]
+  },
+  {
+    "model": "single329",
+    "since": "2026-11-12",
+    "until": null,
+    "actual": [
+      0,
+      0
+    ],
+    "expected": [
+      1,
+      1
+    ]
+  },
+  {
+    "model": "zero",
+    "since": "2026-11-19",
+    "until": "2026-11-19",
+    "actual": [
+      1,
+      0
+    ],
+    "expected": [
+      1,
+      0
+    ]
+  }
+]

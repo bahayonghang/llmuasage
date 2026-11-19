@@ -1,0 +1,116 @@
+{
+  "range=1d": {
+    "first": [
+      "dashboard",
+      "home_overview",
+      "hour_of_week"
+    ],
+    "total": 9,
+    "settled": 9,
+    "degraded": []
+  },
+  "range=all#explorer": {
+    "first": [
+      "dashboard",
+      "explorer",
+      "home_overview"
+    ],
+    "total": 10,
+    "settled": 10,
+    "degraded": []
+  },
+  "range=all#behavior": {
+    "first": [
+      "dashboard",
+      "activity",
+      "tools"
+    ],
+    "total": 10,
+    "settled": 10,
+    "degraded": []
+  },
+  "range=1d#logs": {
+    "first": [
+      "dashboard",
+      "logs",
+      "home_overview"
+    ],
+    "total": 10,
+    "settled": 10,
+    "degraded": []
+  },
+  "since=2026-11-19&until=2026-11-19": {
+    "first": [
+      "dashboard",
+      "home_overview",
+      "hour_of_week"
+    ],
+    "total": 9,
+    "settled": 9,
+    "degraded": []
+  },
+  "since=2026-11-18&until=2026-11-19": {
+    "first": [
+      "dashboard",
+      "home_overview",
+      "heatmap"
+    ],
+    "total": 10,
+    "settled": 10,
+    "degraded": []
+  },
+  "export_sort_after_ready": {
+    "requests": 17,
+    "tokens": 301,
+    "downloaded": true,
+    "sort": "duration",
+    "background_was_pending": true
+  },
+  "range_race": {
+    "final": "1d",
+    "requests": 1,
+    "calendar": false,
+    "total": 9,
+    "settled": 9,
+    "degraded": []
+  },
+  "automatic_refresh": {
+    "actual_interval_ms": 30000,
+    "generations": 1,
+    "total": 9,
+    "settled": 9,
+    "degraded": []
+  },
+  "public": {
+    "requests": [
+      "dashboard"
+    ],
+    "csv_public_aggregates": true,
+    "total": 0,
+    "settled": 0,
+    "degraded": []
+  },
+  "snapshots": {
+    "new": {
+      "csv_bytes": 769,
+      "resources": [
+        "/snapshot.json"
+      ],
+      "phase": "complete"
+    },
+    "old-used": {
+      "csv_bytes": 769,
+      "resources": [
+        "/snapshot.json"
+      ],
+      "phase": "complete"
+    },
+    "old-empty": {
+      "csv_bytes": 362,
+      "resources": [
+        "/snapshot.json"
+      ],
+      "phase": "complete"
+    }
+  }
+}
