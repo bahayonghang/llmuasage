@@ -4385,8 +4385,15 @@ mod tests {
         );
         assert!(app_js.contains("/api/jobs/${encodeURIComponent(state.activeJobId)}/cancel"));
         assert!(app_js.contains("pollJobUntilTerminal(state, state.activeJobId)"));
-        assert!(app_js.contains("await reloadDashboard(state)"));
-        assert!(app_js.contains("clearLiveRequestCache()"));
+        let completed = app_js
+            .split_once("if (terminal?.status === 'completed') {")
+            .and_then(|(_, tail)| tail.split_once('}'))
+            .map(|(body, _)| body)
+            .expect("completed sync branch");
+        let (_, after_invalidation) = completed
+            .split_once("clearLiveRequestCache()")
+            .expect("sync completion must invalidate cached responses");
+        assert!(after_invalidation.contains("await reloadDashboardAfterDataChange(state)"));
         assert!(app_js.contains("shell.sync.snapshotDisabled"));
     }
 
