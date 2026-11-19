@@ -301,18 +301,23 @@ test('agent badge catalog recovers safely from malformed, partial, and hostile i
   assert.equal(hero.renderSourceBadgeList([]), '<ul class="agent-badge-list" role="list"></ul>');
 });
 
-test('agent badge source summaries use locale copy and stable counts', () => {
-  copy.setLocale('zh');
-  assert.equal(
-    hero.formatSourceSummary(copy.UI_COPY.hero.sourceSummary, 8, 10),
-    '当前筛选有数据 8 / 已支持 10',
-  );
+test('source evidence keeps zero-token events, history and independent local detection', () => {
+  const catalog = hero.parseSourceBadgeCatalog([], 'codex,claude,pi,opencode,unused');
+  const current = [{ source: 'codex', event_count: 1, total_tokens: 0 }];
+  const history = [
+    { source: 'codex', last_event_at: '2026-11-19T00:00:00.500Z', local_evidence: 'installed' },
+    { source: 'pi', last_event_at: '2026-11-19T00:00:00Z' },
+    { source: 'claude', local_evidence: 'installed' }, { source: 'opencode', local_evidence: 'detected' },
+  ];
+  const rows = hero.evidencedSources(catalog, current, history);
+  assert.deepEqual(rows.map((r) => r.id), ['codex', 'pi', 'claude', 'opencode']);
+  assert.deepEqual(rows[0].kinds, ['current', 'history', 'installed']);
+  assert.equal(hero.latestEvent(history), history[0].last_event_at);
+  assert.deepEqual(hero.evidencedSources(catalog, current, null).map((r) => r.id), ['codex']);
   copy.setLocale('en');
-  assert.equal(
-    hero.formatSourceSummary(copy.UI_COPY.hero.sourceSummary, 8, 10),
-    'Data in current filter 8 / 10 supported',
-  );
+  assert.match(hero.renderSourceBadgeList(rows, 'UTC'), /Current usage · Past usage · Installed locally/);
   copy.setLocale('zh');
+  assert.match(hero.renderSourceBadgeList(rows, 'UTC'), /当前有用量 · 有历史 · 本机已安装/);
 });
 
 test('fingerprint strips volatile per-query fields', async (t) => {
@@ -446,6 +451,12 @@ test('UTC instants render in the requested timezone', () => {
   assert.equal(format.formatClock('2026-08-18T12:00:00Z', 'Asia/Shanghai'), '20:00');
   assert.equal(format.formatClock('2026-08-18T12:26:54Z', 'Asia/Shanghai'), '20:26');
   assert.equal(format.formatClock('2026-08-18T12:00:00Z', 'UTC'), '12:00');
+  assert.equal(format.formatClock('2026-08-18T12:00:00Z', 'UTC+8'), '20:00');
+  assert.equal(format.formatDateTime('2026-08-18T02:00:00Z', '-0345'), '2026-08-17 22:15');
+  assert.equal(format.formatClock('2026-08-18T12:00:00Z', 'Z'), '12:00');
+  for (const zone of ['local', 'unknown-zone']) {
+    assert.equal(format.formatClock('2026-08-18T12:00:00Z', zone), format.formatClock('2026-08-18T12:00:00Z'));
+  }
   assert.equal(format.formatDateTime('2026-08-18T12:00:00Z', 'Asia/Shanghai'), '2026-08-18 20:00');
   assert.equal(format.formatDateTime('2026-08-18T12:26:54Z', 'Asia/Shanghai'), '2026-08-18 20:26:54');
   assert.equal(format.formatClock('2026-08-18', 'Asia/Shanghai'), '2026-08-18');
@@ -679,6 +690,16 @@ test('ready-widget pure derivations preserve approved mappings and boundaries', 
   assert.equal(trendsDaily.niceScale(0), 1);
   assert.equal(trendsDaily.niceScale(187), 200);
   assert.equal(trendsDaily.niceScale(501), 1000);
+});
+
+test('zero-token requests keep the request card without an invented top platform', () => {
+  const cards = derive.buildSummaryCards({
+    summary: { total_requests: 1, total_tokens: 0 },
+    by_platform: { antigravity: { tokens: 0 }, codex: { tokens: 0 } },
+  });
+  assert.equal(cards[1].value, '1');
+  assert.equal(cards[2].value, '0');
+  assert.equal(cards[2].sub, '');
 });
 
 test('ready-widget renderers mutate only their section containers', () => {

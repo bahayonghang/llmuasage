@@ -77,7 +77,9 @@ The first screen is task-oriented:
 6. Use Usage analysis for ad hoc multidimensional questions about local data.
 7. Open Event Logs for cursor-paginated event detail, or use sync/CSV export and diagnostics when data looks stale.
 
-On screens up to `720px` wide, Data status becomes a compact disclosure in the first screen. Its headline follows the current worker lock and latest usage-import result, while recovered `serve` interruptions and other historical command failures remain available in runtime diagnostics without turning the current data status into a warning. The full card remains visible on wider screens. Integration installation health is no longer part of the dashboard.
+**Known sources** highlights agents with events matching the current filters, including events that used zero tokens. On the local dashboard, badges also identify agents with older records, a recognized launcher, or a detected data directory. Imported events contribute to an agent’s history.
+
+**Sync and usage** shows the last successful import and the latest usage event. On screens up to `720px` wide, expand the disclosure to see both times. An active or failed sync links to its details. When a date range has no events, **View all time** clears the dates and keeps the other filters. An empty local database offers a link to the sync center.
 
 ## Filters
 

@@ -12,7 +12,12 @@ export function renderHourOfWeek(context, state = {}) {
   const max = Math.max(0, ...rows.map((row) => Number(row.total_tokens || 0)));
   const timezone = state?.filters?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
   const head = `<div class="ready-widget-head"><div><h3>${escapeHtml(copy.title)} <span class="timezone-note">${escapeHtml(timezone)}</span></h3><p>${escapeHtml(copy.sub)}</p></div></div>`;
-  if (!max) { root.innerHTML = `${head}<div class="empty-state compact">${escapeHtml(payload?.support?.level === 'loading' ? copy.loading : copy.empty)}</div>`; return; }
+  if (!max) {
+    const message = payload?.support?.level === 'loading' ? copy.loading
+      : rows.some((row) => row.event_count > 0) ? UI_COPY.hero.recordedZero : copy.empty;
+    root.innerHTML = `${head}<div class="empty-state compact">${escapeHtml(message)}</div>`;
+    return;
+  }
   const byCell = new Map(rows.map((row) => [`${row.dow}:${row.hour}`, row]));
   const hours = Array.from({ length: 24 }, (_, hour) => hour % 3 === 0 ? `<text class="heatmap-axis" x="${LEFT + hour * STEP + 2}" y="11">${hour}</text>` : '').join('');
   const days = DOW_ORDER.map((dow, row) => `<text class="heatmap-axis" x="0" y="${TOP + row * STEP + 12}">${escapeHtml(copy.weekdays[dow])}</text>`).join('');

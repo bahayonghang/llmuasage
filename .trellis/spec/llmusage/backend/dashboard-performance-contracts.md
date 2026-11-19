@@ -130,6 +130,12 @@ TimeWindow::query_filter(&QueryFilter)
 | Unknown or omitted `scope` | Use the existing full dashboard contract |
 | `scope=core` | Use the existing core contract |
 | `scope=interactive` | Return the lean selected-window contract |
+| Current events sum to zero tokens | Count the events, highlight the source, and show zero intensity |
+| Successful core has zero events | Show one explanation for the selected range and collapse successful empty home panels |
+| Empty range with older history | Show the relevant last record when known. View all time clears the dates and retains other filters |
+| A home panel is pending or fails in an empty range | Show its own loading state or retry action until it settles |
+| Latest import failed after a successful import | Show the successful finish time and the failed attempt separately |
+| Public aggregate or old snapshot omits source evidence | Use available source rows and show timing availability for that view |
 | Unknown `range`/`window` | Normalize to `day` |
 | Browser abort or newer generation | Do not publish the obsolete result |
 | TUI switch/filter/window supersedes a request | Interrupt it and discard any late result that fails the full request match |

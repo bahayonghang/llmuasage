@@ -592,7 +592,6 @@ section.block {
   }
 
   .hero {
-    order: 1;
     margin-bottom: 14px;
   }
 
@@ -605,17 +604,8 @@ section.block {
     margin-top: 12px;
   }
 
-  .kpi-grid {
-    order: 2;
-  }
-
   .filter-rail {
-    order: 3;
     margin-top: 18px;
-  }
-
-  .sync-command-center {
-    order: 4;
   }
 
   .topbar-actions,

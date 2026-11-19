@@ -162,7 +162,7 @@ function renderOneDayComposition(rows, copy, state) {
     return `<div class="empty-state compact composition-error" role="status">${escapeHtml(dataQualityMessage(composition, copy))}</div>`;
   }
   if (composition.status === 'no_data') {
-    return `<div class="empty-state compact">${escapeHtml(copy.empty)}</div>`;
+    return `<div class="empty-state compact">${escapeHtml(composition.eventCount > 0 ? UI_COPY.hero.recordedZero : copy.empty)}</div>`;
   }
 
   const rangeLabel = state?.rangePreset === '1d' ? copy.oneDayRange : copy.sameDayRange;
@@ -218,7 +218,8 @@ export function renderTrendsDaily(context, state = {}) {
     return;
   }
   if (!compositions.some((row) => row.total > 0)) {
-    container.innerHTML = `${header}<div class="empty-state compact">${escapeHtml(copy.empty)}</div>`;
+    const message = compositions.some((row) => row.eventCount > 0) ? UI_COPY.hero.recordedZero : copy.empty;
+    container.innerHTML = `${header}<div class="empty-state compact">${escapeHtml(message)}</div>`;
     return;
   }
 

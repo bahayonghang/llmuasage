@@ -121,7 +121,7 @@ export function buildFilterQuery(state, options = {}) {
   if (!filter.since && !filter.until && state?.rangePreset && state.rangePreset !== 'custom') {
     params.set('range', state.rangePreset);
   }
-  for (const key of ['source', 'model', 'since', 'until', 'project_hash', 'timezone']) {
+  for (const key of ['source', 'model', 'since', 'until', 'project_hash', 'host', 'host_id', 'timezone']) {
     const value = filter[key];
     if (value && value !== 'all') {
       params.set(key, value);
@@ -185,6 +185,9 @@ export async function loadDashboardSnapshot(state, options = {}) {
   if (state.mode === 'snapshot') {
     const snapshot = await ensureSnapshot(state);
     return {
+      source_summary: snapshot?.source_summary,
+      resolved_range: snapshot?.resolved_range,
+      access: snapshot?.access,
       overview: snapshot?.overview,
       trends: snapshotTrendRows(snapshot, state.trendWindow),
       models: snapshot?.models,
@@ -233,6 +236,9 @@ export async function loadDashboardSnapshot(state, options = {}) {
     return { overview, trends, models, sources, hosts: [], projects, costs, activity, tools, optimize, explorer, compare, health, diagnostics, sync_command_center: null };
   }
   return {
+    source_summary: snapshot?.source_summary,
+    resolved_range: snapshot?.resolved_range,
+    access: snapshot?.access,
     overview: snapshot?.overview,
     trends: snapshotTrendRows(snapshot, state.trendWindow),
     models: snapshot?.models,

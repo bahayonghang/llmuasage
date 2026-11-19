@@ -40,6 +40,7 @@ import { renderSummaryCards } from './render/summary-cards.js';
 import { renderCalendarHeatmap } from './render/calendar-heatmap.js';
 import { renderTrendsDaily } from './render/trends-daily.js';
 import { renderTopSessions } from './render/top-sessions.js';
+import { HOME_PANELS, renderOverviewNotice, renderPanelFailure } from './render/overview.js';
 import { renderHourOfWeek } from './render/hour-of-week.js';
 import { refreshLogsViewer, setupLogsViewer } from './render/logs-viewer.js';
 import { downloadAnalyticsCsv } from './csv-export.js';
@@ -141,7 +142,10 @@ async function main() {
       renderBootstrapError(new Error(state.loadState.errorMessage || getShellCopy('shell.load.errorDetail')), state);
       return;
     }
-    if (renderMode === 'data') renderDashboard(state.rawData);
+    if (renderMode === 'data') {
+      renderDashboard(state.rawData);
+      updateSyncButton(state);
+    }
     renderDashboardLoadInstrument(state.loadState);
   });
 
@@ -200,7 +204,7 @@ function isDefaultExplorerState(state) {
 
 function stableFilterKey(filters = {}) {
   const params = new URLSearchParams();
-  for (const key of ['source', 'model', 'project_hash', 'timezone']) {
+  for (const key of ['source', 'model', 'project_hash', 'host', 'host_id', 'timezone']) {
     if (filters[key]) {
       params.set(key, filters[key]);
     }
@@ -215,6 +219,9 @@ function sameStableFilters(left, right) {
 function mergeCoreSnapshot(previous, core, options = {}) {
   return {
     ...(previous || {}),
+    source_summary: core?.source_summary,
+    resolved_range: core?.resolved_range,
+    access: core?.access,
     overview: core?.overview,
     trends: core?.trends,
     models: core?.models,
@@ -266,6 +273,7 @@ function renderDashboard(rawData) {
   renderPrimaryDashboard(rawData);
   renderBehaviorSections(rawData);
   renderExplorerPanel(rawData);
+  renderOverviewNotice(rawData, dashboardState);
 }
 
 function renderPrimaryDashboard(rawData) {
@@ -278,7 +286,7 @@ function renderPrimaryDashboard(rawData) {
     panelFingerprint('syncCommandCenter', rawData, { locale, extra: jobFingerprintPart(dashboardState?.activeJobSnapshot) }),
     () => renderSyncCommandCenter(context, dashboardState),
   );
-  renderPanel('hero', panelFingerprint('hero', rawData, { locale }), () => renderHero(context));
+  renderDashboardHero(rawData, context, dashboardState);
   renderPanel('trends', panelFingerprint('trends', rawData, { locale }), () => renderTrends(context));
   renderPanel(
     'models',
@@ -302,6 +310,11 @@ function renderPrimaryDashboard(rawData) {
   syncFilterControls(dashboardState, context);
 }
 
+function renderDashboardHero(rawData, context, state) {
+  const extra = { timezone: state?.filters?.timezone, job: jobFingerprintPart(state?.activeJobSnapshot) };
+  renderPanel('hero', panelFingerprint('hero', rawData, { locale: getLocale(), extra }), () => renderHero(context, state));
+}
+
 const SECONDARY_SECTION_RENDERERS = {
   activity: renderActivity,
   tools: renderTools,
@@ -321,11 +334,19 @@ function secondaryPanelOptions(rawData) {
   };
 }
 
+function renderSectionBody(section, renderer, rawData) {
+  if (HOME_PANELS[section] && rawData[section]?.support?.level === 'degraded') {
+    renderPanelFailure(section, dashboardState, rawData[section].support);
+  } else {
+    renderer(buildContext(rawData), dashboardState);
+  }
+}
+
 function renderBehaviorSections(rawData) {
   const options = secondaryPanelOptions(rawData);
   for (const [section, renderer] of Object.entries(SECONDARY_SECTION_RENDERERS)) {
     // 先算指纹、脏才 buildContext：数据未变时整条链零派生、零 DOM 写入
-    renderPanel(section, panelFingerprint(section, rawData, options), () => renderer(buildContext(rawData), dashboardState));
+    renderPanel(section, panelFingerprint(section, rawData, options), () => renderSectionBody(section, renderer, rawData));
   }
 }
 
@@ -353,6 +374,8 @@ function secondaryFailurePayload(section, error) {
     support: {
       supported: false,
       level: 'degraded',
+      forbidden: [401, 403].includes(error?.status),
+      timeout: [408, 504].includes(error?.status) || /timed? ?out|timeout|超时/i.test(error?.message || ''),
       reason: error?.message || 'Secondary dashboard section failed.',
     },
   };
@@ -428,7 +451,10 @@ async function loadDashboardProgressive(state, options = {}) {
     generation,
     startedAtMs: Date.now(),
   });
-  if (!options.silent) renderCurrentLoadState(state);
+  if (!options.silent) {
+    renderOverviewNotice(state.rawData, state);
+    renderCurrentLoadState(state);
+  }
   if (previous && !options.silent) {
     state.rawData = {
       ...previous,
@@ -442,11 +468,27 @@ async function loadDashboardProgressive(state, options = {}) {
     const core = await loadInteractiveCore(state, generation, controller, { silent: Boolean(options.silent) });
     if (generation !== state.reloadGeneration || controller.signal.aborted) return state.rawData;
 
+    const lastRun = core?.sync_command_center?.last_run;
+    const previousJob = state.activeJobSnapshot;
+    if (isTerminalJob(previousJob) && (core?.sync_command_center?.safety?.worker_lock === 'busy'
+      || Date.parse(lastRun?.started_at) > Date.parse(previousJob.finished_at))) {
+      state.activeJobSnapshot = null;
+      state.activeJobId = null;
+    }
     state.loadState = reduceDashboardLoadState(state.loadState, { type: 'core_succeeded', generation });
     state.rawData = mergeCoreSnapshot(previous, core, { secondaryRefreshing: state.secondaryRefreshing });
+    if (core?.access?.mode === 'public_read_only') {
+      state.secondaryRefreshing = false;
+      state.loadState = { ...state.loadState, phase: 'complete', secondaryTotal: 0 };
+      syncUrlFromState(state);
+      renderDashboard(state.rawData);
+      updateSyncButton(state);
+      return state.rawData;
+    }
     refreshLogsViewer(state);
-    if (!previous) {
-      for (const section of SECONDARY_SECTIONS) {
+    for (const section of SECONDARY_SECTIONS) {
+      // Once the new core is visible, its overview must not show old range totals.
+      if (!previous || (!options.silent && HOME_PANELS[section])) {
         state.rawData = { ...state.rawData, [section]: secondaryLoadingPayload(section) };
       }
     }
@@ -490,6 +532,7 @@ async function settleSecondarySections(state, generation, controller, options = 
       degraded,
     });
     renderSecondarySection(section, state.rawData);
+    if (HOME_PANELS[section]) renderOverviewNotice(state.rawData, state);
     if (!options.silent) renderCurrentLoadState(state);
   });
   if (generation !== state.reloadGeneration || controller.signal.aborted) return;
@@ -500,6 +543,7 @@ async function settleSecondarySections(state, generation, controller, options = 
   };
   renderBehaviorSections(state.rawData);
   renderExplorerPanel(state.rawData);
+  renderOverviewNotice(state.rawData, state);
   renderCurrentLoadState(state);
 }
 
@@ -532,7 +576,7 @@ function renderSecondarySection(section, rawData) {
   }
   const renderer = SECONDARY_SECTION_RENDERERS[section];
   if (!renderer) return;
-  renderPanel(section, panelFingerprint(section, rawData, secondaryPanelOptions(rawData)), () => renderer(buildContext(rawData), dashboardState));
+  renderPanel(section, panelFingerprint(section, rawData, secondaryPanelOptions(rawData)), () => renderSectionBody(section, renderer, rawData));
 }
 
 function isAbortError(error) {
@@ -546,6 +590,7 @@ function runSecondaryLoaders(loaders, onResult) {
 function refreshSyncCommandCenter(state = dashboardState) {
   if (!state?.rawData) return;
   const context = buildContext(state.rawData);
+  renderDashboardHero(state.rawData, context, state);
   renderPanel(
     'syncCommandCenter',
     panelFingerprint('syncCommandCenter', state.rawData, { locale: getLocale(), extra: jobFingerprintPart(state.activeJobSnapshot) }),
@@ -560,7 +605,7 @@ function appVersion() {
 function readFiltersFromUrl() {
   const params = new URLSearchParams(window.location.search || '');
   const filters = {};
-  for (const key of ['source', 'model', 'since', 'until', 'project_hash', 'timezone']) {
+  for (const key of ['source', 'model', 'since', 'until', 'project_hash', 'host', 'host_id', 'timezone']) {
     const value = params.get(key);
     if (value && value !== 'all') {
       filters[key] = value;
@@ -664,6 +709,9 @@ function renderBootstrapError(error, state = dashboardState) {
       message: error?.message,
     });
   }
+  renderOverviewNotice(state.rawData, state);
+  panelFingerprintCache.delete('hero');
+  panelFingerprintCache.delete('trends');
   const errorCopy = UI_COPY.hero.error;
   const message = error?.message || errorCopy.generic;
   const hostEl = document.getElementById('endpoint-host');
@@ -730,8 +778,49 @@ function renderBootstrapError(error, state = dashboardState) {
   renderDashboardLoadInstrument(state?.loadState);
 }
 
+async function retryHomePanel(state, section) {
+  const generation = state.reloadGeneration;
+  const signal = state.rangeReloadController?.signal;
+  const load = loadDashboardSecondarySections(state, { signal, cache: false })[section];
+  state.rawData = { ...state.rawData, [section]: secondaryLoadingPayload(section) };
+  renderSecondarySection(section, state.rawData);
+  renderOverviewNotice(state.rawData, state);
+  let payload;
+  try {
+    payload = await load();
+  } catch (error) {
+    payload = secondaryFailurePayload(section, error);
+  }
+  if (signal?.aborted || generation !== state.reloadGeneration) return;
+  state.rawData = { ...state.rawData, [section]: payload };
+  if (!isDegradedSectionPayload(payload)) {
+    const degradedSections = state.loadState.degradedSections.filter((entry) => entry !== section);
+    state.loadState = { ...state.loadState, degradedSections, secondaryDegraded: degradedSections.length };
+  }
+  renderSecondarySection(section, state.rawData);
+  renderOverviewNotice(state.rawData, state);
+  if (state.loadState.phase === 'secondary_loading') renderCurrentLoadState(state);
+}
+
 function setupDashboardRetry(state) {
   document.addEventListener('click', (event) => {
+    if (state.mode === 'snapshot' || state.rawData?.access?.mode === 'public_read_only') return;
+    const retry = event.target.closest?.('[data-retry-section]');
+    if (retry && HOME_PANELS[retry.dataset.retrySection] && !retry.disabled
+      && state.loadState.settledSections.includes(retry.dataset.retrySection)) {
+      retry.disabled = true;
+      void retryHomePanel(state, retry.dataset.retrySection);
+      return;
+    }
+    if (event.target.closest?.('[data-view-all]')) {
+      const { since, until, ...remaining } = state.filters || {};
+      state.filters = remaining;
+      state.rangePreset = 'all';
+      state.trendWindow = 'all';
+      syncFilterControls(state);
+      void reloadDashboardFastRange(state).catch((error) => logger.warn('Range reload failed', error));
+      return;
+    }
     const button = event.target.closest?.('[data-dashboard-retry]');
     if (!button || button.disabled || state.mode === 'snapshot') return;
     button.disabled = true;
@@ -879,9 +968,10 @@ function syncFilterControls(state, context = null) {
     });
 }
 
-function currentFilterInputs() {
+function currentFilterInputs(state) {
   const source = document.querySelector('[data-filter="source"]')?.value || 'all';
-  const filters = {};
+  const filters = { ...state?.filters };
+  for (const key of ['source', 'model', 'since', 'until']) delete filters[key];
   if (source && source !== 'all') filters.source = source;
   for (const key of ['model', 'since', 'until']) {
     const value = document.querySelector(`[data-filter="${key}"]`)?.value?.trim();
@@ -1150,7 +1240,7 @@ function setupRangePresetControls(state) {
 
     try {
       const previousFilters = { ...(state.filters || {}) };
-      const filters = currentFilterInputs();
+      const filters = currentFilterInputs(state);
       delete filters.since;
       delete filters.until;
       state.filters = filters;
@@ -1311,7 +1401,7 @@ function setupFilterControls(state) {
 
   apply?.addEventListener('click', async () => {
     try {
-      state.filters = currentFilterInputs();
+      state.filters = currentFilterInputs(state);
       if (state.filters.since || state.filters.until) {
         state.rangePreset = CUSTOM_RANGE_PRESET;
       } else if (state.rangePreset === CUSTOM_RANGE_PRESET) {
@@ -1565,7 +1655,7 @@ function setupTrendSegments(state) {
       state.trendWindow = nextWindow;
       state.rangePreset = TREND_WINDOW_TO_RANGE[nextWindow] || DEFAULT_RANGE_PRESET;
       syncRangePresetControls(state);
-      state.filters = currentFilterInputs();
+      state.filters = currentFilterInputs(state);
       delete state.filters.since;
       delete state.filters.until;
       closeDatePicker();
@@ -1677,8 +1767,10 @@ function updateSyncButton(state, snapshot = state.activeJobSnapshot) {
   if (!btn) return;
 
   const snapshotMode = state.mode === 'snapshot';
+  const publicView = state.rawData?.access?.mode === 'public_read_only';
+  btn.hidden = publicView;
   const running = ['running', 'cancelling'].includes(snapshot?.status);
-  btn.disabled = snapshotMode;
+  btn.disabled = snapshotMode || publicView;
   const jobStatus = snapshot?.status || 'idle';
   if (btn.dataset.jobStatus !== jobStatus) {
     btn.dataset.jobStatus = jobStatus;

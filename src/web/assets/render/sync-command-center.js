@@ -482,7 +482,7 @@ export function renderSyncCommandCenter(context, state) {
           ${running?.source ? `<span>${escapeHtml(running.source)}</span>` : ''}
         </div>
       </div>
-      ${actionButton(center, running)}
+      ${state?.mode === 'snapshot' ? '' : actionButton(center, running)}
     </div>
     <div class="sync-command-center-metrics">${metricCards(center, running)}</div>
     <details class="sync-command-center-details" ${detailsOpen ? 'open' : ''}>

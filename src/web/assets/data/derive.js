@@ -276,7 +276,7 @@ export function buildContextStats() {
   };
 }
 
-function deriveContext({ overview, trends, models, sources, hosts, projects, costs, activity, tools, optimize, compare, explorer, home_overview, heatmap, trends_daily, top_sessions, hour_of_week, health, diagnostics, sync_command_center, _meta }) {
+function deriveContext({ source_summary, access, overview, trends, models, sources, hosts, projects, costs, activity, tools, optimize, compare, explorer, home_overview, heatmap, trends_daily, top_sessions, hour_of_week, health, diagnostics, sync_command_center, _meta }) {
   logger.info('开始构建页面上下文');
 
   // 1.1 规范化并排序趋势、排行和健康数据
@@ -355,6 +355,8 @@ function deriveContext({ overview, trends, models, sources, hosts, projects, cos
   }));
 
   const context = {
+    sourceSummary: source_summary,
+    access,
     overview: overview || {},
     ledgerSummary: {
       generated_at: overview?.generated_at,
@@ -485,7 +487,7 @@ export function buildSummaryCards(homeOverview) {
       featured: true,
       label: cardCopy.tokens,
       value: formatTokenAmount(summary.total_tokens || 0),
-      sub: topPlatform ? `${cardCopy.topPlatform}: ${topPlatform[0]}` : '--',
+      sub: Number(topPlatform?.[1]?.tokens) > 0 ? `${cardCopy.topPlatform}: ${topPlatform[0]}` : '',
     },
     {
       label: cardCopy.cost,

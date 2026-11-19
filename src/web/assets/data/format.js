@@ -99,7 +99,7 @@ export function formatUsd(value) {
 const dateTimeFormatterCache = new Map();
 
 function dateTimeFormatter(timeZone) {
-  const key = timeZone || '';
+  const key = String(timeZone || '').trim();
   let formatter = dateTimeFormatterCache.get(key);
   if (!formatter) {
     const options = {
@@ -111,10 +111,24 @@ function dateTimeFormatter(timeZone) {
       second: '2-digit',
       hourCycle: 'h23',
     };
-    if (timeZone) {
-      options.timeZone = timeZone;
+    // The serve API also accepts local, Z, and UTC-prefixed fixed offsets.
+    const offset = /^(?:UTC)?([+-])(?:(\d{2})(\d{2})|(\d{1,2})(?::(\d{1,2}))?)$/i.exec(key);
+    const hours = Number(offset?.[2] ?? offset?.[4]);
+    const minutes = Number(offset?.[3] ?? offset?.[5] ?? 0);
+    let shiftMs = 0;
+    if (offset && hours <= 23 && minutes <= 59) {
+      shiftMs = (hours * 60 + minutes) * (offset[1] === '-' ? -60000 : 60000);
+      options.timeZone = 'UTC';
+    } else if (key && key.toLowerCase() !== 'local') {
+      options.timeZone = key === 'Z' ? 'UTC' : key;
     }
-    formatter = new Intl.DateTimeFormat('en-US', options);
+    try {
+      formatter = { intl: new Intl.DateTimeFormat('en-US', options), shiftMs };
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      delete options.timeZone;
+      formatter = { intl: new Intl.DateTimeFormat('en-US', options), shiftMs: 0 };
+    }
     dateTimeFormatterCache.set(key, formatter);
   }
   return formatter;
@@ -131,7 +145,8 @@ function timestampParts(value, timeZone) {
     return null;
   }
   const parts = {};
-  for (const part of dateTimeFormatter(timeZone).formatToParts(date)) {
+  const { intl, shiftMs } = dateTimeFormatter(timeZone);
+  for (const part of intl.formatToParts(date.getTime() + shiftMs)) {
     if (part.type !== 'literal') {
       parts[part.type] = part.value;
     }

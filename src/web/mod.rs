@@ -3411,8 +3411,8 @@ mod tests {
         assert!(layout_css.contains(".nav-label,"));
         assert!(layout_css.contains("display: none"));
 
-        assert!(copy_js.contains("当前筛选有数据 {active} / 已支持 {supported}"));
-        assert!(copy_js.contains("Data in current filter {active} / {supported} supported"));
+        assert!(copy_js.contains("本机已检测到"));
+        assert!(copy_js.contains("Detected locally"));
     }
 
     #[test]
@@ -3614,6 +3614,7 @@ mod tests {
                 "data/render-key.js",
                 "data/source-catalog.js",
                 "render/hero.js",
+                "render/overview.js",
                 "render/summary-cards.js",
                 "render/calendar-heatmap.js",
                 "render/trends-daily.js",
@@ -3861,7 +3862,7 @@ mod tests {
             .find(|asset| asset.path == "app.js")
             .expect("app.js asset")
             .body;
-        assert!(app_js.contains("renderHero(context)"));
+        assert!(app_js.contains("renderHero(context, state)"));
         assert!(app_js.contains("renderTrends(context)"));
         assert!(app_js.contains("setupNavigation()"));
     }
@@ -3898,7 +3899,7 @@ mod tests {
         }
 
         assert!(selected_bodies.contains("cache_savings_usd"));
-        assert!(selected_bodies.contains("supportedSources"));
+        assert!(selected_bodies.contains("supportedSourceIds"));
     }
 
     #[test]
@@ -3933,13 +3934,13 @@ mod tests {
             .expect("app.js asset")
             .body;
 
-        assert!(hero_js.contains("const syncCenter = context.syncCommandCenter"));
-        assert!(hero_js.contains("['good', 'warn'].includes(syncCenter?.tone)"));
-        assert!(!hero_js.contains("ledgerSummary.failure_count > 0"));
-        assert!(hero_js.contains("heroCopy.cell.sourcesReady"));
-        assert!(hero_js.contains("heroCopy.cell.latestSync"));
+        assert!(hero_js.contains("const center = context.syncCommandCenter"));
+        assert!(hero_js.contains("context.overview.last_sync_at"));
+        assert!(hero_js.contains("latestEvent(evidence || context.panels.sources)"));
         assert!(hero_js.contains("getShellCopy('shell.endpoint.localFile')"));
-        assert!(render_key_js.contains("'diagnostics', 'sync_command_center', 'models'"));
+        assert!(
+            render_key_js.contains("'sources', 'source_summary', 'sync_command_center', 'access'")
+        );
         assert!(!app_js.contains("snapshot.summary || snapshot.job_id"));
         assert!(!app_js.contains("endpointSync.textContent = error?.message"));
         assert!(html.contains("data-i18n=\"shell.endpoint.localService\""));
@@ -3985,9 +3986,9 @@ mod tests {
         // Alone between wide widgets, top-sessions must span full grid width.
         assert!(html.contains("class=\"panel ready-widget-panel wide\" id=\"top-sessions\""));
 
-        // Status metrics use two cells; grid columns must match to avoid empty slots.
-        assert!(components_css.contains("grid-template-columns: repeat(2, minmax(0, 1fr))"));
-        assert_eq!(hero_js.matches("class=\"status-cell\"").count(), 2);
+        // Sync and usage timestamps share a compact label/value column layout.
+        assert!(components_css.contains(".status-times > div"));
+        assert_eq!(hero_js.matches("<div><dt>").count(), 2);
 
         // The paired heatmaps use the available width on large screens and
         // return to a vertical flow before either chart becomes unreadable.
@@ -4120,7 +4121,7 @@ mod tests {
         assert!(app_js.contains("loadDashboardSnapshot(state)"));
         assert!(app_js.contains("loadDashboardProgressive(state)"));
         assert!(app_js.contains("syncUrlFromState(state)"));
-        assert!(app_js.contains("state.filters = currentFilterInputs()"));
+        assert!(app_js.contains("state.filters = currentFilterInputs(state)"));
         assert!(app_js.contains("setupRangePresetControls(state)"));
         assert!(app_js.contains("setupDateInputs(state)"));
         assert!(app_js.contains("date-picker-popover"));

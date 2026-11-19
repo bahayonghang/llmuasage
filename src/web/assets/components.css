@@ -134,11 +134,6 @@ nav a:hover .nav-icon {
   color: var(--ink-2);
 }
 
-.hero-source-summary {
-  margin-left: 0;
-  color: var(--ink-2);
-}
-
 .agent-badge-list {
   display: flex;
   flex-wrap: wrap;
@@ -200,6 +195,31 @@ nav a:hover .nav-icon {
   font-size: 10.5px;
   font-weight: 500;
   line-height: 1.25;
+}
+
+#overview [hidden], #btn-sync[hidden] { display: none !important; }
+
+.agent-badge[data-evidence='current'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+.agent-badge-state { font-size: 11px; line-height: 1.3; }
+.status-times { position: relative; display: grid; gap: 12px; margin: 0; }
+.status-times > div { display: grid; grid-template-columns: minmax(62px, auto) minmax(0, 1fr); align-items: baseline; gap: 12px; }
+.status-times dt { color: var(--dark-muted); font-size: 12px; }
+.status-times dd { margin: 0; text-align: end; color: var(--dark-text); font: 500 15px/1.45 var(--font-mono); overflow-wrap: anywhere; }
+.sync-exception { position: relative; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--dark-muted); color: var(--dark-text); font-size: 12px; }
+.sync-exception a { color: inherit; display: inline-block; margin-inline-start: 6px; text-decoration: underline; }
+.overview-notice-content, .panel-retry { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
+.overview-notice-content { margin-bottom: 18px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+.overview-notice-content h2 { font-size: 17px; margin: 0 0 5px; }
+.overview-notice-content p { margin: 2px 0; font-size: 13px; color: var(--ink-2); }
+.overview-notice-content .btn { text-decoration: none; }
+.panel-retry { color: var(--ink-2); font-size: 13px; }
+#summary-cards > .panel-retry { grid-column: 1 / -1; }
+@media (max-width: 720px) {
+  .status-panel-details[open] .status-times { margin-top: 10px; }
 }
 
 /* Sidebar footer */
@@ -837,41 +857,6 @@ nav a:hover .nav-icon {
 
 .status-pill .pulse {
   background: var(--good);
-}
-
-.status-grid {
-  display: grid;
-  /* Hero currently renders two metric cells; match column count to avoid empty slots. */
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 0;
-  position: relative;
-}
-
-.status-cell {
-  background: var(--dark-2);
-  border: 1px solid var(--dark-line);
-  border-radius: 10px;
-  padding: 10px 12px;
-}
-
-.status-cell-label {
-  font-size: 10.5px;
-  color: var(--dark-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  margin-bottom: 4px;
-}
-
-.status-cell-value {
-  font-family: var(--font-mono);
-  font-size: 19px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-}
-
-.status-cell-value.small {
-  font-size: 14px;
 }
 
 .status-list {
@@ -2603,7 +2588,6 @@ svg.i {
 [data-locale='zh'] .section-eyebrow,
 [data-locale='zh'] .status-eyebrow,
 [data-locale='zh'] .kpi-label,
-[data-locale='zh'] .status-cell-label,
 [data-locale='zh'] .trends-stat-label,
 [data-locale='zh'] .cost-stat-label,
 [data-locale='zh'] .insight-label,

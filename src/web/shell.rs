@@ -247,7 +247,7 @@ fn html_shell(mode: &str) -> String {
           <button type="button" data-refresh-interval="30000" aria-pressed="false">30s</button>
           <button type="button" data-refresh-interval="60000" aria-pressed="false">60s</button>
         </div>
-        <button class="btn btn-primary" id="btn-sync">
+        <button class="btn btn-primary" id="btn-sync" disabled>
           <svg aria-hidden="true" class="i" viewBox="0 0 24 24" style="width: 13px; height: 13px;"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15A9 9 0 1 1 18 6.36L23 10"/></svg>
           <span data-i18n="shell.btn.sync">同步</span>
         </button>
@@ -303,6 +303,7 @@ fn html_shell(mode: &str) -> String {
         </div>
       </div>
 
+      <div id="overview-notice" aria-live="polite" hidden></div>
       <div class="summary-cards" id="summary-cards" aria-live="polite"></div>
 
       <div class="ready-widgets-grid dash-grid">
