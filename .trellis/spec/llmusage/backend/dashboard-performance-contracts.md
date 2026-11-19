@@ -307,24 +307,25 @@ recreates `idx_usage_turn_event_key_expr` for already-versioned drifted
 databases.
 
 Schema v19 adds only `idx_usage_event_activity_cost` on
-`usage_event(event_key, cost_with_cache_usd)`. It covers Activity's full
-event-cost projection without changing the query text or Rust reducer.
+`usage_event(event_key, cost_with_cache_usd)`. The index covers the full
+event-cost projection used by Activity.
 
 ### 3. Contracts
 
-- Activity streams persisted event costs and filtered turns, then aggregates
-  exact category fields in Rust. A turn without a matching event contributes
-  zero cost, and row ordering remains cost, tokens, turns, category.
+- Activity groups filtered turns by category in SQL. For full history, materialize
+  event keys and costs once using the v19 covering index. For a selective
+  filter, join only the parents of matching turns. Missing or NULL event costs
+  contribute zero. Order the results by cost, tokens, turns, then category.
 - The v19 Activity index is schema-only. It must not change filters, NULL and
   missing-event cost handling, floating-point accumulation order, cache,
   concurrency, frontend behavior, PERF-002 settlement, or the three-second
   deadline. A fixed synthetic `SyncRunWriter` benchmark must keep the indexed
   median at or below `1.10` times the no-index median.
-- Tools counts filtered siblings first, attributes each linked event equally,
-  excludes orphan tools, and preserves the deliberate asymmetry: tool rows use
-  the tool filter while `(non-tool)` rows use the event filter. Bounded requests
-  load range-matching events plus missing filtered-tool event keys; `all` may
-  use the sequential full-event projection.
+- Tools selects the union of matching event rowids and parent rowids of
+  matching tools. For unfiltered history, scan the events directly. Left join
+  the filtered tools and divide each event's signed cost by the number of rows
+  in its partition. A parent with no matching tools contributes one
+  `(non-tool)` row with zero calls. Orphan tools contribute no row.
 - Optimize probes support with `EXISTS`, counts read/edit calls without joining
   every event, joins only edit rows for savings, selects the top session before
   its cost lookup, and leaves the other detector thresholds unchanged.
@@ -376,8 +377,8 @@ event-cost projection without changing the query text or Rust reducer.
   query shape.
 - Bad: migrating the only v17 copy during profiling and then calling that v18
   database a rollback backup.
-- Bad: rewriting Activity as SQL `SUM`/`GROUP BY`, changing the reducer, or
-  accepting an indexed sync median more than 10% slower as part of v19.
+- Bad: losing unmatched turns in an inner join or accepting an indexed sync
+  median more than 10% slower as part of v19.
 
 ### 6. Tests Required
 
@@ -387,8 +388,12 @@ event-cost projection without changing the query text or Rust reducer.
 - The v19 migration test upgrades a v18 schema and bootstraps a fresh schema;
   both must reach version 19, expose the exact two index columns in order, and
   show the full event-cost projection using the covering index.
-- Activity and Tools compare complete serialized results against test-only
-  legacy SQL across empty, filtered, multi-tool, non-tool, and orphan cases.
+- Activity and Tools compare complete serialized results against the test-only
+  Rust reducers across empty, filtered, multi-tool, non-tool, and orphan cases.
+  Include signed sibling shares and an event whose date or model differs from
+  the filtered tool. For query changes, compare direct GETs on identical copies:
+  warm each section once and record at least five samples per 1d, 7d and all.
+  Record query time, permit wait, bytes and actual bundled-SQLite plans.
 - Activity additionally compares serialized bytes before and after creating
   the v19 index across missing-event, nullable-cost, zero-edit, category-tie,
   source/model/project/date, and no-data cases.
@@ -425,27 +430,15 @@ B-trees across the full history; a larger deadline only hides that cost.
 #### Correct
 
 ```text
-filtered tool projection -> sibling counts
-bounded event projection + missing linked event keys -> attribution map
-single Rust reducer -> exact tool/non-tool rows, distinct counts, sort, top 50
+bounded event rowids ∪ matching tool parent rowids (full history: scan events)
+left join filtered tool calls -> count rows per parent, including a lone non-tool row
+group allocated rows -> exact distinct counts, time bounds, sort, top 50
 ```
 
-Optimize should likewise reduce before joining: count tool kinds first, join
-only edit rows for savings, and choose the top session before its cost lookup.
-
-For Activity's event-cost projection, do not change the reducer to chase the
-deadline:
-
-```sql
--- Wrong: changes floating-point aggregation order and result semantics.
-SELECT t.category, SUM(e.cost_with_cache_usd)
-FROM usage_turn t LEFT JOIN usage_event e ON ...
-GROUP BY t.category;
-
--- Correct schema-only optimization: preserves the existing row stream.
-CREATE INDEX IF NOT EXISTS idx_usage_event_activity_cost
-    ON usage_event(event_key, cost_with_cache_usd);
-```
+For Activity, preserve the left join and category aggregation order. Recheck
+the complete payload, including floating-point costs, when changing the scan
+or join plan. Optimize counts tool kinds first, joins edit rows for savings,
+and selects the top session before looking up its cost.
 
 ## Scenario: Live dashboard read cache and HTTP transfer
 
@@ -552,15 +545,15 @@ Dashboard::home_overview_compact(&QueryFilter) -> HomeOverviewSnapshot
 Only the existing truthy query values accepted by `parse_bool_query` (`1`,
 `true`, `yes`, or `on`, case-insensitive) select compact mode. Omitted, false,
 or unknown values retain the full response. Compact mode applies the same
-source, model, project, inclusive date, and timezone filters as the full mode;
+source, host, model, project, inclusive date, and timezone filters as the full mode;
 its two fields must preserve exact integer, key, and structural semantics from
 the full response projection. Floating-point fields are equivalent when their
 absolute delta is at most the shared test tolerance `EPSILON = 1e-9`; index
 scan ordering may change only floating-point accumulation order within that
 tolerance.
-It reads and aggregates the shared event stream but skips daily series,
-run-state, and archive diagnostics work. Static snapshots use this same compact
-query path. The route remains absent from the public read-only router in both
+Compact mode executes the summary and by-platform SQL aggregates. Full mode
+adds the daily series, run state and archive diagnostics. Static snapshots
+use the compact query path. The route remains absent from the public read-only router in both
 modes, and query failures retain the existing structured 500 response.
 
 The query must preserve the exact event semantics for `QueryFilter` source,
@@ -572,13 +565,15 @@ series. The stable by-platform map always contains `claude`, `codex`,
 `antigravity`, and `opencode`, while unknown sources remain compatible in the
 map and are omitted from the fixed series fields.
 
-The summary, by-platform, and daily series sections share one filtered
-`usage_event` row stream. Rust-side aggregation may build the three exact
-projections, but a change must not reintroduce three independent fact-table
-scans or distinct/group temporary B-trees. Test-only profiling records total,
-event-read, summary, by-platform, series, run-state, and diagnostics elapsed
-time plus `EXPLAIN QUERY PLAN` details and opcode count. Production payloads do
-not expose these fields.
+The sections share the event filter and session identity expression. The
+summary counts distinct source-qualified sessions, local active dates and
+sources. It sums requests, tokens, signed cost and cache-efficiency inputs.
+By-platform SQL groups by source and counts distinct session identities inside
+each group. Full mode also groups by local date and source for the series.
+Keep the stable map entries for every registered source. Use the v20 covering
+index for an unfiltered by-platform scan and allow selective predicates to
+use their indexes. Capture the actual executed statements and their query
+plans when comparing access paths.
 
 Schema v20 adds exactly one compact-query index:
 

@@ -148,67 +148,45 @@ impl Dashboard {
     fn tool_attribution_rows_sql(&self, filter: &QueryFilter) -> Result<Vec<AttributedToolRow>> {
         let event_filter = filter.event_filter(Some("e"));
         let tool_filter = filter.tool_filter(Some("tc"));
+        // A filtered tool can belong to an event outside the event filter. Include
+        // both sets of parents, using rowids so bounded queries only visit their
+        // candidate events. With no filters the event table already is that set.
+        let event_scope = if event_filter.params().is_empty() {
+            String::new()
+        } else {
+            format!(
+                "WHERE e.rowid IN (
+                    SELECT e.rowid FROM usage_event e {}
+                    UNION
+                    SELECT parent.rowid FROM filtered_tools tc
+                    JOIN usage_event parent ON parent.event_key = tc.event_key
+                )",
+                event_filter.where_sql()
+            )
+        };
         let sql = format!(
             r#"
             /* tool_attribution */
-            WITH filtered_events AS (
-                SELECT
-                    e.event_key,
-                    e.event_at,
-                    e.session_id,
-                    COALESCE(e.cost_with_cache_usd, 0.0) AS cost_with_cache_usd
-                FROM usage_event e
-                {event_where}
-            ),
-            filtered_tools AS (
-                SELECT
-                    tc.tool_call_key,
-                    tc.event_key,
-                    tc.turn_key,
-                    tc.session_id,
-                    tc.occurred_at,
-                    tc.tool_kind,
-                    tc.tool_name,
-                    tc.mcp_server
+            WITH filtered_tools AS (
+                SELECT tc.event_key, tc.turn_key, tc.session_id, tc.occurred_at,
+                       tc.tool_kind, tc.tool_name, tc.mcp_server
                 FROM usage_tool_call tc
                 {tool_where}
             ),
-            event_tool_counts AS (
-                SELECT
-                    tc.event_key,
-                    COUNT(*) AS tool_count
-                FROM filtered_tools tc
-                WHERE tc.event_key IS NOT NULL
-                GROUP BY tc.event_key
-            ),
             attributed_rows AS (
                 SELECT
-                    tc.tool_kind AS tool_kind,
-                    tc.tool_name AS tool_name,
-                    tc.mcp_server AS mcp_server,
-                    COALESCE(tc.turn_key, 'turn:' || tc.event_key) AS turn_key,
+                    COALESCE(tc.tool_kind, '(non-tool)') AS tool_kind,
+                    COALESCE(tc.tool_name, '(non-tool)') AS tool_name,
+                    tc.mcp_server,
+                    COALESCE(tc.turn_key, 'turn:' || e.event_key) AS turn_key,
                     COALESCE(tc.session_id, e.session_id) AS session_id,
-                    tc.occurred_at AS occurred_at,
-                    1 AS call_count,
-                    COALESCE(e.cost_with_cache_usd, 0.0) / ec.tool_count AS estimated_cost_usd
-                FROM filtered_tools tc
-                JOIN usage_event e ON e.event_key = tc.event_key
-                JOIN event_tool_counts ec ON ec.event_key = tc.event_key
-
-                UNION ALL
-
-                SELECT
-                    '(non-tool)' AS tool_kind,
-                    '(non-tool)' AS tool_name,
-                    NULL AS mcp_server,
-                    'turn:' || e.event_key AS turn_key,
-                    e.session_id AS session_id,
-                    e.event_at AS occurred_at,
-                    0 AS call_count,
-                    COALESCE(e.cost_with_cache_usd, 0.0) AS estimated_cost_usd
-                FROM filtered_events e
+                    COALESCE(tc.occurred_at, e.event_at) AS occurred_at,
+                    (tc.event_key IS NOT NULL) AS call_count,
+                    COALESCE(e.cost_with_cache_usd, 0.0)
+                        / COUNT(*) OVER (PARTITION BY e.rowid) AS estimated_cost_usd
+                FROM usage_event e
                 LEFT JOIN filtered_tools tc ON tc.event_key = e.event_key
-                WHERE tc.tool_call_key IS NULL
+                {event_scope}
             )
             SELECT
                 tool_kind,
@@ -225,16 +203,15 @@ impl Dashboard {
             ORDER BY calls DESC, estimated_cost_usd DESC, tool_kind ASC, tool_name ASC
             LIMIT 50
             "#,
-            event_where = event_filter.where_sql(),
             tool_where = tool_filter.where_sql()
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(
             params_from_iter(
-                event_filter
+                tool_filter
                     .params()
                     .iter()
-                    .chain(tool_filter.params().iter()),
+                    .chain(event_filter.params().iter()),
             ),
             |row| {
                 Ok(AttributedToolRow {

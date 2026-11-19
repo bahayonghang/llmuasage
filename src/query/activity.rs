@@ -61,9 +61,19 @@ impl Dashboard {
                 breakdown: Vec::new(),
             });
         }
+        // Full history reads the narrow event/cost projection once. A selective
+        // filter instead lets SQLite look up only the parents of matching turns.
+        let materialization = if turn_filter.params().is_empty() {
+            "MATERIALIZED"
+        } else {
+            "NOT MATERIALIZED"
+        };
         let sql = format!(
             r#"
             /* activity_breakdown */
+            WITH event_costs AS {materialization} (
+                SELECT event_key, cost_with_cache_usd FROM usage_event
+            )
             SELECT
                 t.category,
                 COUNT(*) AS turns,
@@ -74,7 +84,7 @@ impl Dashboard {
                 COALESCE(SUM(t.total_tokens), 0) AS total_tokens,
                 COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS estimated_cost_usd
             FROM usage_turn t
-            LEFT JOIN usage_event e ON e.event_key = substr(t.turn_key, 6)
+            LEFT JOIN event_costs e ON e.event_key = substr(t.turn_key, 6)
             {}
             GROUP BY t.category
             ORDER BY estimated_cost_usd DESC, total_tokens DESC, turns DESC, t.category ASC

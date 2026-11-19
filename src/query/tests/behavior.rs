@@ -309,7 +309,9 @@ fn activity_breakdown_sql_joins_or_filters_usage_event() -> Result<()> {
                 .collect::<Vec<_>>()
                 .join(" ")
                 .to_ascii_lowercase();
-            compact.contains("from usage_turn") && compact.contains("join usage_event")
+            compact.contains("from usage_turn")
+                && compact.contains("from usage_event")
+                && compact.contains("join event_costs")
         }),
         "activity_breakdown must join filtered turns to events: {sqls:?}"
     );
@@ -378,7 +380,8 @@ fn tool_breakdown_sql_joins_and_groups_attribution() -> Result<()> {
                 .join(" ")
                 .to_ascii_lowercase();
             compact.contains("from usage_tool_call")
-                && compact.contains("join usage_event")
+                && compact.contains("from usage_event")
+                && compact.contains("left join filtered_tools")
                 && compact.contains("group by")
         }),
         "tool_breakdown must join tools to events and aggregate in SQL: {sqls:?}"
@@ -601,6 +604,34 @@ fn tool_attribution_preserves_filter_asymmetry_and_excludes_orphans() -> Result<
         serde_json::to_value(dashboard.tool_attribution_rows(&filter)?)?,
         serde_json::to_value(dashboard.legacy_tool_attribution_rows(&filter)?)?
     );
+
+    // The full-history pass includes all three siblings. A refund still splits
+    // across them, and a separate refund without a tool keeps its full cost.
+    dashboard.conn.execute_batch(
+        r#"
+        UPDATE usage_event SET cost_with_cache_usd = -0.1 WHERE event_key = 'codex:asymmetry:linked';
+        UPDATE usage_event SET cost_with_cache_usd = -0.3 WHERE event_key = 'codex:asymmetry:non-tool';
+        INSERT INTO usage_tool_call(tool_call_key, event_key, source, occurred_at,
+            tool_name, tool_kind, model, created_at)
+        VALUES ('tool:asymmetry:third', 'codex:asymmetry:linked', 'codex',
+            '2026-05-01T00:00:00Z', 'Check', 'read', 'event-model', '2026-05-01T00:00:00Z');
+        "#,
+    )?;
+    let all = dashboard.tool_breakdown(&QueryFilter::default())?;
+    assert_eq!(all.breakdown.len(), 4);
+    for row in &all.breakdown {
+        if row.tool_name == "(non-tool)" {
+            assert_eq!(row.calls, 0);
+            assert_eq!(row.estimated_cost_usd, -0.3);
+        } else {
+            assert!(["Check", "Read", "Edit"].contains(&row.tool_name.as_str()));
+            assert_eq!((row.calls, row.turn_count, row.session_count), (1, 1, 1));
+            assert!((row.estimated_cost_usd - (-0.1 / 3.0)).abs() < EPSILON);
+        }
+    }
+    let filtered = dashboard.tool_breakdown(&filter)?;
+    let read = filtered.breakdown.iter().find(|row| row.tool_name == "Read").unwrap();
+    assert_eq!(read.estimated_cost_usd, -0.1);
     Ok(())
 }
 

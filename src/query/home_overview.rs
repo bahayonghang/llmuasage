@@ -260,6 +260,13 @@ fn load_home_aggregates(
         summary.cache_efficiency = cache_read_tokens as f64 / cache_denominator as f64;
     }
 
+    // With no restrictions the source-sorted index needs a table lookup for
+    // every event. The compact covering index contains this entire projection.
+    let platform_index = if sql_filter.params().is_empty() {
+        "INDEXED BY idx_usage_event_home_compact_cover"
+    } else {
+        ""
+    };
     let platform_sql = format!(
         r#"
         /* home_overview_by_platform */
@@ -268,7 +275,7 @@ fn load_home_aggregates(
             COUNT(DISTINCT {HOME_SESSION_IDENTITY}) AS sessions,
             COUNT(*) AS requests,
             COALESCE(SUM(total_tokens), 0) AS tokens
-        FROM usage_event
+        FROM usage_event {platform_index}
         {}
         GROUP BY source
         "#,
