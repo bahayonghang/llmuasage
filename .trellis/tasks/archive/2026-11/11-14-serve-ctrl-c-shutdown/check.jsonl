@@ -1,5 +1,0 @@
-{"file":".trellis/spec/llmusage/backend/index.md","reason":"Backend layer checklist and relevant gates"}
-{"file":".trellis/spec/llmusage/backend/web-server-contracts.md","reason":"serve supervisor, finite shutdown and browser policy"}
-{"file":".trellis/spec/llmusage/backend/ci-toolchain-contracts.md","reason":"Windows subprocess regression evidence and Rust gates"}
-{"file":".trellis/spec/llmusage/backend/cli-language-contracts.md","reason":"Normal process unwinding and localized CLI diagnostics"}
-{"file":".trellis/tasks/archive/2026-11/11-14-serve-ctrl-c-shutdown/research/diagnosis.md","reason":"Proven shared Windows console-mode mutation and valid isolated fixture"}

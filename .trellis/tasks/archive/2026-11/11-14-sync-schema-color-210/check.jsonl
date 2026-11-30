@@ -1,8 +1,0 @@
-{"file":".trellis/tasks/11-14-sync-schema-color-210/prd.md","reason":"independent review of AC1-AC6"}
-{"file":".trellis/tasks/11-14-sync-schema-color-210/design.md","reason":"review owned files, schema protection and presentation isolation"}
-{"file":".trellis/tasks/11-14-sync-schema-color-210/implement.md","reason":"verify actual red-green and scope gates"}
-{"file":".trellis/spec/llmusage/backend/source-sync-contracts.md","reason":"history/cursor preservation and source status correctness"}
-{"file":".trellis/spec/llmusage/backend/runtime-log-contracts.md","reason":"ANSI-free stored logs and progress output routing"}
-{"file":".trellis/spec/llmusage/backend/cli-language-contracts.md","reason":"preserve bilingual behavior and preexisting help changes"}
-{"file":".trellis/spec/llmusage/backend/ci-toolchain-contracts.md","reason":"full local gate and unchanged dependency locks"}
-{"file":".trellis/tasks/11-14-sync-schema-color-210/research/v2-sample-evidence.md","reason":"check observed token/model/tool mapping and finalized-message visibility"}
