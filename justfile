@@ -1,14 +1,21 @@
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
-default:
-    just --list
+# Show help when no recipe is specified.
+default: help
 
+# List available recipes and their descriptions.
+help:
+    @just --list
+
+# Install the CLI locally from this checkout.
 install:
     cargo +1.97.0 install --path . --locked --force
 
+# Start the local web dashboard.
 serve:
     cargo run -- serve
 
+# Start the Tauri desktop app in development mode.
 desktop-dev:
     npm --prefix desktop run dev:tauri
 
@@ -22,6 +29,7 @@ _desktop-tsc:
 _desktop-tsc:
     desktop/node_modules/.bin/tsc --noEmit -p desktop/tsconfig.json
 
+# Run desktop tests, TypeScript checks, and the frontend build.
 desktop-check:
     npm --prefix desktop test
     just _desktop-tsc
@@ -30,10 +38,12 @@ desktop-check:
 
 alias desktop-test := desktop-check
 
+# Build the unsigned Windows NSIS installer.
 desktop-build:
     npm --prefix desktop install
     cmd.exe /c 'set CI=true && desktop\node_modules\.bin\tauri.cmd build --ci --no-sign --bundles nsis'
 
+# Build and run the unsigned Windows NSIS installer.
 [script("powershell.exe", "-NoLogo", "-NoProfile", "-File")]
 tinstall: desktop-build
     $ErrorActionPreference = "Stop"
@@ -52,13 +62,16 @@ tinstall: desktop-build
         throw "NSIS installer exited with code $($process.ExitCode)"
     }
 
+# Build the release CLI and production docs.
 build:
     cargo build --release --locked
     npm --prefix docs run docs:build
 
+# Start the VitePress docs development server.
 docs:
     npm --prefix docs run docs:dev
 
+# Sync the crate version across Cargo files and docs (Windows).
 [script("powershell.exe", "-NoLogo", "-NoProfile", "-File")]
 version-sync version:
     $ErrorActionPreference = "Stop"
@@ -98,6 +111,7 @@ version-sync version:
 
     cargo update --offline --package llmusage
 
+# Run the full local CI checks.
 ci:
     python scripts/check-ci-gate.py --self-test
     python scripts/check-ci-gate.py
