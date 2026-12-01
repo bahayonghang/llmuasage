@@ -686,17 +686,14 @@ section.block {
   }
 
   .range-presets button,
-  .seg button,
-  .refresh-toggle button {
+  .seg button {
     min-height: 44px;
   }
 
   .toggle-btn {
     height: 44px;
   }
-}
 
-@media (max-width: 720px) {
   aside.sidebar a,
   aside.sidebar button,
   .topbar-actions button,

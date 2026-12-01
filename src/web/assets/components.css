@@ -405,7 +405,7 @@ nav a:hover .nav-icon {
   font-weight: 600;
 }
 
-.refresh-toggle button {
+:where(.refresh-toggle) button {
   border: 0;
   border-radius: 7px;
   background: transparent;
