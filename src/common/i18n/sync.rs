@@ -1,7 +1,7 @@
 //! Shared pure sync presentation. Data and SyncEvent serialization remain language-neutral.
 pub use super::{Language, current, text};
 
-use crate::{models::SourceKind, parsers::SyncEvent};
+use crate::{models::SourceKind, parsers::SyncEvent, sync::notices::RunNotice};
 
 fn source_label(source: SourceKind) -> &'static str {
     crate::registry::source_descriptor(source)
@@ -398,11 +398,7 @@ pub(crate) fn registry_failure(
 }
 
 /// Pure paired notice content shared by CLI diagnostics and the TUI observer.
-pub(crate) fn notice_lines(
-    notice: &crate::sync::notices::RunNotice,
-    language: Language,
-) -> Vec<String> {
-    use crate::sync::notices::RunNotice;
+pub(crate) fn notice_lines(notice: &RunNotice, language: Language) -> Vec<String> {
     let text = |english, chinese| language.select(english, chinese);
     let zh = language == Language::Chinese;
     let line = match notice {
@@ -481,19 +477,18 @@ pub(crate) fn notice_lines(
     vec![line]
 }
 
-pub(crate) fn notice(
-    notice: &crate::sync::notices::RunNotice,
-    language: Language,
-) -> Option<String> {
+pub(crate) fn notice(notice: &RunNotice, language: Language) -> Option<String> {
     let detail = notice_lines(notice, language)
         .iter()
         .map(|line| line.trim())
         .collect::<Vec<_>>()
         .join(" ");
-    Some(match notice.source() {
-        Some(source) => format!("{source}: {detail}"),
-        None => detail,
-    })
+    if let Some(source) = notice.source()
+        && !matches!(notice, RunNotice::LegacySkipped { .. })
+    {
+        return Some(format!("{source}: {detail}"));
+    }
+    Some(detail)
 }
 
 #[cfg(test)]
@@ -514,16 +509,24 @@ mod notice_tests {
             unreadable_count: 1,
             discovery_incomplete: true,
         };
-        let cases = vec![
+        let legacy = RunNotice::LegacySkipped {
+            source: SourceKind::Codex,
+            retained: 21,
+            grok_inputs: None,
+        };
+        for (language, expected) in [
             (
-                RunNotice::LegacySkipped {
-                    source: SourceKind::Codex,
-                    retained: 21,
-                    grok_inputs: None,
-                },
-                "History kept",
-                "保留历史",
+                Language::English,
+                "codex uses legacy token accounting. No data imported this run. Kept 21 historical events. llmusage sync --rebuild --source codex",
             ),
+            (
+                Language::Chinese,
+                "codex 使用旧版 token 计数，本轮未导入，已保留 21 条历史事件。 llmusage sync --rebuild --source codex",
+            ),
+        ] {
+            assert_eq!(notice(&legacy, language).as_deref(), Some(expected));
+        }
+        let cases = vec![
             (
                 RunNotice::RecoveryOffered {
                     source: coverage.source,
