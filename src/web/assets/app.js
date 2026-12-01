@@ -955,14 +955,13 @@ function syncFilterControls(state, context = null) {
   });
   syncRangePresetControls(state);
 
-  const filters = state.filters || {};
   const snapshotMode = state.mode === 'snapshot';
-  const source = document.querySelector('[data-filter="source"]');
-  if (source) source.value = filters.source || 'all';
-  for (const key of ['model', 'since', 'until']) {
-    const input = document.querySelector(`[data-filter="${key}"]`);
-    if (input && document.activeElement !== input) {
-      input.value = filters[key] || '';
+  // A data refresh must leave unsubmitted edits intact, even after focus moves.
+  if (!context) {
+    const filters = state.filters || {};
+    for (const key of ['source', 'model', 'since', 'until']) {
+      const input = document.querySelector(`[data-filter="${key}"]`);
+      if (input) input.value = filters[key] || (key === 'source' ? 'all' : '');
     }
   }
 
@@ -1044,15 +1043,6 @@ function syncRangePresetControls(state) {
   });
 }
 
-function setCustomRangeFromInputs(state) {
-  const hasDate = Boolean(
-    document.querySelector('[data-filter="since"]')?.value?.trim() ||
-      document.querySelector('[data-filter="until"]')?.value?.trim(),
-  );
-  state.rangePreset = hasDate ? CUSTOM_RANGE_PRESET : DEFAULT_RANGE_PRESET;
-  syncRangePresetControls(state);
-}
-
 function utcMonthStart(date) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 }
@@ -1096,38 +1086,49 @@ function datePickerWeekdays() {
 const datePickerState = {
   popover: null,
   input: null,
-  state: null,
   month: null,
+  cursor: null,
 };
 
 function ensureDatePickerPopover() {
   if (datePickerState.popover) return datePickerState.popover;
   const popover = document.createElement('div');
   popover.className = 'date-picker-popover';
+  popover.id = 'date-picker';
   popover.setAttribute('role', 'dialog');
   popover.setAttribute('aria-modal', 'false');
   popover.addEventListener('click', handleDatePickerClick);
+  popover.addEventListener('keydown', handleDatePickerKey);
   document.body.appendChild(popover);
   datePickerState.popover = popover;
   return popover;
 }
 
-function openDatePicker(input, state) {
+function openDatePicker(input) {
   if (input.disabled) return;
   const selected = parseIsoDate(input.value) || localTodayAsUtcDate();
+  closeDatePicker();
   datePickerState.input = input;
-  datePickerState.state = state;
+  datePickerState.cursor = selected;
+  input.setAttribute('aria-expanded', 'true');
+  input.setAttribute('aria-controls', 'date-picker');
   datePickerState.month = utcMonthStart(selected);
-  ensureDatePickerPopover();
+  ensureDatePickerPopover().setAttribute('aria-label', input.labels[0].textContent);
   renderDatePicker();
+  focusCalendarDay();
 }
 
-function closeDatePicker() {
+function closeDatePicker(returnFocus = false) {
+  const { input } = datePickerState;
+  if (!input) return;
+  input.setAttribute('aria-expanded', 'false');
+  input.removeAttribute('aria-controls');
   datePickerState.popover?.remove();
   datePickerState.popover = null;
   datePickerState.input = null;
-  datePickerState.state = null;
   datePickerState.month = null;
+  datePickerState.cursor = null;
+  if (returnFocus) input.focus({ preventScroll: true });
 }
 
 function positionDatePicker() {
@@ -1163,7 +1164,8 @@ function renderDatePicker() {
     if (day.getUTCMonth() !== month.getUTCMonth()) classes.push('is-outside');
     if (sameUtcDate(day, today)) classes.push('is-today');
     if (sameUtcDate(day, selected)) classes.push('is-selected');
-    cells += `<button type="button" class="${classes.join(' ')}" data-date-value="${iso}">${day.getUTCDate()}</button>`;
+    cells += `<button type="button" class="${classes.join(' ')}" data-date-value="${iso}"
+      aria-label="${iso}" aria-pressed="${sameUtcDate(day, selected)}" tabindex="${sameUtcDate(day, datePickerState.cursor) ? 0 : -1}">${day.getUTCDate()}</button>`;
   }
 
   popover.innerHTML = `
@@ -1181,11 +1183,41 @@ function renderDatePicker() {
   positionDatePicker();
 }
 
+function focusCalendarDay() {
+  datePickerState.popover.querySelector('[data-date-value][tabindex="0"]').focus({ preventScroll: true });
+}
+
+function handleDatePickerKey(event) {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeDatePicker(true);
+    return;
+  }
+  if (event.key === 'Tab') {
+    const edge = event.shiftKey ? '[data-date-nav="-1"]' : '[data-date-action="today"]';
+    if (event.target.matches(edge)) {
+      if (event.shiftKey) event.preventDefault();
+      closeDatePicker(true);
+    }
+    return;
+  }
+  const offset = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+  if (!offset || !event.target.matches('[data-date-value]')) return;
+  event.preventDefault();
+  const cursor = datePickerState.cursor;
+  cursor.setUTCDate(cursor.getUTCDate() + offset);
+  datePickerState.month = utcMonthStart(cursor);
+  renderDatePicker();
+  focusCalendarDay();
+}
+
 function handleDatePickerClick(event) {
   const nav = event.target.closest('[data-date-nav]');
   if (nav) {
-    datePickerState.month = addUtcMonths(datePickerState.month || localTodayAsUtcDate(), Number(nav.dataset.dateNav || 0));
+    datePickerState.month = addUtcMonths(datePickerState.month, Number(nav.dataset.dateNav));
+    datePickerState.cursor = new Date(datePickerState.month);
     renderDatePicker();
+    datePickerState.popover.querySelector(`[data-date-nav="${nav.dataset.dateNav}"]`).focus();
     return;
   }
 
@@ -1193,13 +1225,13 @@ function handleDatePickerClick(event) {
   if (action === 'clear') {
     datePickerState.input.value = '';
     datePickerState.input.dispatchEvent(new Event('input', { bubbles: true }));
-    closeDatePicker();
+    closeDatePicker(true);
     return;
   }
   if (action === 'today') {
     datePickerState.input.value = formatIsoDate(localTodayAsUtcDate());
     datePickerState.input.dispatchEvent(new Event('input', { bubbles: true }));
-    closeDatePicker();
+    closeDatePicker(true);
     return;
   }
 
@@ -1207,22 +1239,23 @@ function handleDatePickerClick(event) {
   if (day) {
     datePickerState.input.value = day.dataset.dateValue;
     datePickerState.input.dispatchEvent(new Event('input', { bubbles: true }));
-    closeDatePicker();
+    closeDatePicker(true);
   }
 }
 
 function setupDateInputs(state) {
+  if (state.mode === 'snapshot') return;
   document.querySelectorAll('[data-date-input]').forEach((input) => {
-    input.addEventListener('focus', () => openDatePicker(input, state));
-    input.addEventListener('click', () => openDatePicker(input, state));
-    input.addEventListener('input', () => setCustomRangeFromInputs(state));
+    input.addEventListener('click', () => openDatePicker(input));
     input.addEventListener('change', () => {
       const normalized = normalizeIsoDateValue(input.value);
       if (normalized) input.value = normalized;
-      setCustomRangeFromInputs(state);
     });
     input.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') closeDatePicker();
+      if (event.key === 'ArrowDown' || event.key === 'Enter') {
+        event.preventDefault();
+        openDatePicker(input);
+      }
     });
   });
 
@@ -1255,14 +1288,13 @@ function setupRangePresetControls(state) {
       state.filters = filters;
       state.rangePreset = preset;
       state.trendWindow = RANGE_TO_TREND_WINDOW[preset] || state.trendWindow;
-      syncRangePresetControls(state);
+      syncFilterControls(state);
       closeDatePicker();
       if (sameStableFilters(previousFilters, filters)) {
         await reloadDashboardFastRange(state);
       } else {
         await reloadDashboard(state, { invalidate: true });
       }
-      syncFilterControls(state);
     } catch (error) {
       if (isAbortError(error)) return;
       logger.error('快捷时间范围切换失败', error);
@@ -1300,7 +1332,7 @@ export async function reloadDashboard(state, options = {}) {
       renderDashboard(snapshot);
       return snapshot;
     })
-    : loadDashboardProgressive(state);
+    : loadDashboardProgressive(state, { retainPrevious: Boolean(state.rawData) });
 
   state.reloadPromise = pending;
   try {
@@ -1422,6 +1454,7 @@ function setupFilterControls(state) {
         state.rangePreset = DEFAULT_RANGE_PRESET;
         state.trendWindow = DEFAULT_TREND_WINDOW;
       }
+      syncFilterControls(state);
       closeDatePicker();
       await reloadDashboard(state, { invalidate: true });
     } catch (error) {
@@ -1435,9 +1468,9 @@ function setupFilterControls(state) {
       state.filters = {};
       state.rangePreset = DEFAULT_RANGE_PRESET;
       state.trendWindow = DEFAULT_TREND_WINDOW;
+      syncFilterControls(state);
       closeDatePicker();
       await reloadDashboard(state, { invalidate: true });
-      syncFilterControls(state);
     } catch (error) {
       logger.error('筛选重置失败', error);
       renderBootstrapError(error);
@@ -1445,7 +1478,7 @@ function setupFilterControls(state) {
   });
 
   rail?.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !event.defaultPrevented && event.target.matches('input')) {
       event.preventDefault();
       apply?.click();
     }
@@ -1668,17 +1701,16 @@ function setupTrendSegments(state) {
       const previousFilters = { ...(state.filters || {}) };
       state.trendWindow = nextWindow;
       state.rangePreset = TREND_WINDOW_TO_RANGE[nextWindow] || DEFAULT_RANGE_PRESET;
-      syncRangePresetControls(state);
       state.filters = currentFilterInputs(state);
       delete state.filters.since;
       delete state.filters.until;
+      syncFilterControls(state);
       closeDatePicker();
       if (sameStableFilters(previousFilters, state.filters)) {
         await reloadDashboardFastRange(state);
       } else {
         await reloadDashboard(state, { invalidate: true });
       }
-      syncFilterControls(state);
     } catch (error) {
       if (isAbortError(error)) return;
       logger.error('趋势窗口切换失败', error);
