@@ -3825,7 +3825,8 @@ mod tests {
 
         let trends_js = asset("render/trends.js");
         assert!(trends_js.contains("const valueLabel = formatTokenAmount(value);"));
-        assert!(trends_js.contains("formatTokenAmount(row.total_tokens || 0)"));
+        // Bar labels stay compact; the corresponding detail cells expose exact counts.
+        assert!(trends_js.contains(r#">${escapeHtml(formatNumber(row.total_tokens || 0))}</td>"#));
         assert!(trends_js.contains("return formatClock(raw);"));
         assert!(
             !trends_js.contains("raw.slice(11, 16)"),
