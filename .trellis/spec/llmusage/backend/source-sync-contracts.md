@@ -324,12 +324,18 @@ unchanged, and let the human adapter choose its language.
   `historical_only`, never `passive_ready` or `passive_no_data`. Historical
   events remain queryable and dashboard filters remain valid, but sync writes
   no new events.
+- The independent Antigravity App monitor probes `antigravity/conversations`
+  under the same llmusage base. An invalid or inaccessible root and legacy
+  `.pb`-only input produce a restricted-input explanation. The native ownership
+  evidence and clone limits are recorded in [ADR 0017](../../../../docs/adr/0017-antigravity-native-accounting.md#standalone-app-evidence-december-2026).
 - Antigravity CLI (`antigravity`) and IDE (`antigravity_ide`) share a native
   SQLite decoder. Discover only `.gemini/antigravity-cli/conversations/*.db`
   and `.gemini/antigravity-ide/conversations/*.db`, under `GEMINI_CLI_HOME`
   when set. `.pb`, old/backup roots, credentials, RPC and transcript bodies
   are outside this reader. Verified trajectory source metadata determines
-  product ownership (17 CLI, 1 IDE), even when a DB is copied across roots.
+  product ownership within these two reader roots (17 CLI, 1 treated as IDE).
+  The standalone App also writes 1, which cannot identify an IDE call across
+  all three products.
   A lone `0` (protobuf unspecified, seen in real CLI databases) counts as
   absent product metadata and uses root attribution; a mixed set stays a
   conflict.

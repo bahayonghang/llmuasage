@@ -141,7 +141,9 @@ pub(crate) fn print_platform_monitor_statuses(
     statuses: &[(PlatformMonitorStatus, platform_monitor::PlatformProbeFact)],
 ) {
     for (platform, fact) in statuses {
-        let detail = if platform.probe_status == "detected" {
+        let detail = if fact.input_restricted {
+            message!(PlatformInputRestricted, fact.labels)
+        } else if platform.probe_status == "detected" {
             message!(PlatformDetected, fact.labels)
         } else {
             message!(PlatformUndetected, fact.labels)

@@ -75,6 +75,7 @@ OpenCode 同步同时支持旧版 SQLite 表和 v2 的 `session_message` 记录�
 | Claude | Claude Code project JSONL |
 | OpenCode | OpenCode 本地 SQLite 用量库 |
 | Antigravity CLI / IDE | `~/.gemini/antigravity-cli/conversations/*.db` / `~/.gemini/antigravity-ide/conversations/*.db`（可用 `GEMINI_CLI_HOME` 指定 `.gemini` 根）；分别使用 `antigravity` / `antigravity_ide`，被动读取 SQLite，保留 hook 历史 |
+| Antigravity 桌面 App | `source-status` 探测 `~/.gemini/antigravity/conversations`（可用 `GEMINI_CLI_HOME` 指定基目录）。桌面用量归属尚待验证。 |
 | Kimi Code | `~/.kimi-code/sessions/**/wire.jsonl`（或 `KIMI_CODE_HOME`），只读取 turn-scoped `usage.record` |
 | Pi | `~/.pi/agent/sessions/**/*.jsonl`（或 `PI_AGENT_DIR`），来源 id 为 `pi` |
 | Oh My Pi | `~/.omp/agent/sessions/**/*.jsonl`，来源 id 为 `omp`。路径重叠时归 `pi`。普通 `sync` 会保留存量 `pi` 行并跳过 `pi` 写入；修复入口是 `sync --rebuild --source pi`。后续 provider/project/成本/行为回填使用 `sync --rebuild --source omp`。 |

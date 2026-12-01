@@ -109,6 +109,7 @@ macro_rules! message {
     (SourceNative $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "passive native SQLite usage reader; encrypted .pb artifacts and unverified legacy roots are unsupported", "被动读取原生 SQLite 用量；不支持加密 .pb 文件及未经验证的旧版根路径" $(, $($args)*)?) };
     (SourcePassive $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "passive local artifact reader", "被动读取本地文件" $(, $($args)*)?) };
     (PlatformDetected $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "candidate roots detected via {}", "已通过 {} 检测到候选根路径" $(, $($args)*)?) };
+    (PlatformInputRestricted $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "input restricted: check directory access and supported *.db files via {}", "输入受限，请检查 {} 下的目录访问权限及支持的 *.db 文件" $(, $($args)*)?) };
     (PlatformUndetected $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "no candidate roots detected; checked {}", "未检测到候选根路径；已检查 {}" $(, $($args)*)?) };
     (HostStatus $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Host {}: status={}", "主机 {}：状态={}" $(, $($args)*)?) };
     (SourceStatus $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "- Source status {}: status={} quality={} total={} last={} accounting={} ({})", "- 来源状态 {}：状态={} 质量={} 合计={} 最近={} 计数={}（{}）" $(, $($args)*)?) };
@@ -932,6 +933,7 @@ pub(crate) fn platform_action(id: &str, canonical: &str) -> String {
         return canonical.into();
     }
     match id {
+        "antigravity_app" => "仅监测；桌面用量归属尚待验证".into(),
         "antigravity" => "被动读取 CLI conversations/*.db 用量元数据；不支持加密 .pb 文件".into(),
         "antigravity_ide" => {
             "被动读取 IDE conversations/*.db 用量元数据；不支持加密 .pb 文件或未经验证的旧版根路径"

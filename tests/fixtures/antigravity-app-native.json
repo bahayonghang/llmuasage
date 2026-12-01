@@ -1,0 +1,195 @@
+{
+  "capture": {
+    "platform": "Windows",
+    "installed_versions": {
+      "antigravity": "2.36.0",
+      "antigravity-cli": "1.5.20",
+      "antigravity-ide": "2.9.0"
+    },
+    "method": "Read-only SQLite transaction including WAL. Keep whitelisted usage, model, typed time and attempt fields. Replace native identities with fixture-local aliases and translate the first typed timestamp to 2026-01-01T00:00:00Z with whole-second precision."
+  },
+  "samples": [
+    {
+      "family": "antigravity",
+      "category": "app_live",
+      "native_source_enum": 1,
+      "nonempty_wal_at_read": true,
+      "held_by_app_language_server": true,
+      "gen_metadata": [
+        {
+          "idx": 1,
+          "data_base64": "CscBIlgI/wsQtI0BGLcPKOOhAjoUZml4dHVyZS1hcHBfbGl2ZS03LTFIpAZQkwlaFWZpeHR1cmUtYXBwX2xpdmUtMTEtMmIVZml4dHVyZS1hcHBfbGl2ZS0xMi0zigFaElgI/wsQtI0BGLcPKOOhAjoUZml4dHVyZS1hcHBfbGl2ZS03LTFIpAZQkwlaFWZpeHR1cmUtYXBwX2xpdmUtMTEtMmIVZml4dHVyZS1hcHBfbGl2ZS0xMi0zmgENZ2VtaW5pLTQtbmVvbg=="
+        }
+      ],
+      "steps": [
+        {
+          "idx": 13,
+          "metadata_base64": "CggIgPLWygYQAEIICJvy1soGEABKWAj/CxC0jQEYtw8o46ECOhRmaXh0dXJlLWFwcF9saXZlLTctMUikBlCTCVoVZml4dHVyZS1hcHBfbGl2ZS0xMS0yYhVmaXh0dXJlLWFwcF9saXZlLTEyLTM="
+        }
+      ],
+      "expected_attempts": [
+        {
+          "model_enum": 1535,
+          "fresh_input": 18100,
+          "cache_creation": 0,
+          "cache_read": 37091,
+          "reasoning": 804,
+          "visible_output": 1171,
+          "output_subtotal": 1975,
+          "total_tokens": 57166,
+          "identity_fields": [
+            7,
+            11,
+            12
+          ],
+          "model": "gemini-4-neon",
+          "event_at": "2026-01-01T00:00:27Z"
+        }
+      ],
+      "expected_unique_tokens": 57166,
+      "listed_with_app_data_dir_in_cli_index": false
+    },
+    {
+      "family": "antigravity",
+      "category": "app_root_vscode",
+      "native_source_enum": 22,
+      "nonempty_wal_at_read": false,
+      "held_by_app_language_server": false,
+      "gen_metadata": [
+        {
+          "idx": 0,
+          "data_base64": "Cq8BIksIkwsQ1oIBGJgJOhtmaXh0dXJlLWFwcF9yb290X3ZzY29kZS03LTFIogZQ9gJaHGZpeHR1cmUtYXBwX3Jvb3RfdnNjb2RlLTExLTKKAU0SSwiTCxDWggEYmAk6G2ZpeHR1cmUtYXBwX3Jvb3RfdnNjb2RlLTctMUiiBlD2AlocZml4dHVyZS1hcHBfcm9vdF92c2NvZGUtMTEtMpoBD2dlbWluaS00LWNhcmJvbg=="
+        }
+      ],
+      "steps": [
+        {
+          "idx": 1,
+          "metadata_base64": "CggIgPLWygYQAEIICJHy1soGEABKSwiTCxDWggEYmAk6G2ZpeHR1cmUtYXBwX3Jvb3RfdnNjb2RlLTctMUiiBlD2AlocZml4dHVyZS1hcHBfcm9vdF92c2NvZGUtMTEtMg=="
+        }
+      ],
+      "expected_attempts": [
+        {
+          "model_enum": 1427,
+          "fresh_input": 16726,
+          "cache_creation": 0,
+          "cache_read": 0,
+          "reasoning": 802,
+          "visible_output": 374,
+          "output_subtotal": 1176,
+          "total_tokens": 17902,
+          "identity_fields": [
+            7,
+            11
+          ],
+          "model": "gemini-4-carbon",
+          "event_at": "2026-01-01T00:00:17Z"
+        }
+      ],
+      "expected_unique_tokens": 17902,
+      "listed_with_app_data_dir_in_cli_index": true
+    },
+    {
+      "family": "antigravity-cli",
+      "category": "cli_normal",
+      "native_source_enum": 17,
+      "nonempty_wal_at_read": false,
+      "held_by_app_language_server": false,
+      "gen_metadata": [
+        {
+          "idx": 0,
+          "data_base64": "CssBIloI/wsQ6fcBGMwIOhZmaXh0dXJlLWNsaV9ub3JtYWwtNy0xSLoGUJICWhdmaXh0dXJlLWNsaV9ub3JtYWwtMTEtMmIXZml4dHVyZS1jbGlfbm9ybWFsLTEyLTOKAVwSWgj/CxDp9wEYzAg6FmZpeHR1cmUtY2xpX25vcm1hbC03LTFIugZQkgJaF2ZpeHR1cmUtY2xpX25vcm1hbC0xMS0yYhdmaXh0dXJlLWNsaV9ub3JtYWwtMTItM5oBDWdlbWluaS00LW5lb24="
+        }
+      ],
+      "steps": [
+        {
+          "idx": 2,
+          "metadata_base64": "CggIgPLWygYQAEIICI3y1soGEABKWgj/CxDp9wEYzAg6FmZpeHR1cmUtY2xpX25vcm1hbC03LTFIugZQkgJaF2ZpeHR1cmUtY2xpX25vcm1hbC0xMS0yYhdmaXh0dXJlLWNsaV9ub3JtYWwtMTItMw=="
+        }
+      ],
+      "expected_attempts": [
+        {
+          "model_enum": 1535,
+          "fresh_input": 31721,
+          "cache_creation": 0,
+          "cache_read": 0,
+          "reasoning": 826,
+          "visible_output": 274,
+          "output_subtotal": 1100,
+          "total_tokens": 32821,
+          "identity_fields": [
+            7,
+            11,
+            12
+          ],
+          "model": "gemini-4-neon",
+          "event_at": "2026-01-01T00:00:13Z"
+        }
+      ],
+      "expected_unique_tokens": 32821
+    },
+    {
+      "family": "antigravity-cli",
+      "category": "cli_unspecified_empty",
+      "native_source_enum": 0,
+      "nonempty_wal_at_read": false,
+      "held_by_app_language_server": false,
+      "gen_metadata": [],
+      "steps": [],
+      "expected_attempts": [],
+      "expected_unique_tokens": 0
+    },
+    {
+      "family": "antigravity-ide",
+      "category": "ide_normal",
+      "native_source_enum": 1,
+      "nonempty_wal_at_read": false,
+      "held_by_app_language_server": false,
+      "gen_metadata": [
+        {
+          "idx": 0,
+          "data_base64": "CngiKAimChDGogEYwAJI9gFQSloXZml4dHVyZS1pZGVfbm9ybWFsLTExLTFKCiIICIDy1soGEACKASoSKAimChDGogEYwAJI9gFQSloXZml4dHVyZS1pZGVfbm9ybWFsLTExLTGaARJnZW1pbmktMy44LWZsYXNoLW4="
+        }
+      ],
+      "steps": [
+        {
+          "idx": 3,
+          "metadata_base64": "CggIgPLWygYQAEIICITy1soGEABKKAimChDGogEYwAJI9gFQSloXZml4dHVyZS1pZGVfbm9ybWFsLTExLTE="
+        }
+      ],
+      "expected_attempts": [
+        {
+          "model_enum": 1318,
+          "fresh_input": 20806,
+          "cache_creation": 0,
+          "cache_read": 0,
+          "reasoning": 246,
+          "visible_output": 74,
+          "output_subtotal": 320,
+          "total_tokens": 21126,
+          "identity_fields": [
+            11
+          ],
+          "model": "gemini-3.8-flash-n",
+          "event_at": "2026-01-01T00:00:00Z"
+        }
+      ],
+      "expected_unique_tokens": 21126
+    }
+  ],
+  "constructed_replay": {
+    "provenance": "Constructed ownership example using two independent native requests. Native import field retention has not been observed.",
+    "app_original": [
+      "app_live"
+    ],
+    "cli_after_clone": [
+      "app_live"
+    ],
+    "cli_after_new_request": [
+      "app_live",
+      "cli_normal"
+    ],
+    "expected_app_tokens": 57166,
+    "expected_cli_tokens": 32821,
+    "expected_family_tokens": 89987
+  }
+}
