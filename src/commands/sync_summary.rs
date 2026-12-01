@@ -166,21 +166,21 @@ pub(crate) fn format_summary_lines_with_notices(
         color,
         sample_basenames,
         notices,
-        false,
+        SummaryDetail::Pipeline,
     ));
     lines
 }
 
 /// Per-source diagnostics in table order, then run-level notices.
 ///
-/// With `merge_absent`, sources that are only "not detected" collapse into one
+/// In the usage view, sources that are only "not detected" collapse into one
 /// leading information line instead of one section each.
 fn diagnostic_lines(
     summary: &SyncSummary,
     color: bool,
     sample_basenames: &HashMap<String, String>,
     notices: &[RunNotice],
-    merge_absent: bool,
+    detail: SummaryDetail,
 ) -> Vec<String> {
     let mut lines = Vec::new();
     let mut not_detected = Vec::new();
@@ -192,7 +192,7 @@ fn diagnostic_lines(
         let has_detail = !source_notices.is_empty()
             || stats.last_error.is_some()
             || stats.parse_issues.summary_text().is_some();
-        if merge_absent
+        if detail == SummaryDetail::Usage
             && stats.absent
             && source_notices.is_empty()
             && stats.parse_issues.summary_text().is_none()
@@ -238,7 +238,7 @@ fn diagnostic_lines(
                 color,
             ));
         }
-        lines.extend(parse_issue_lines(stats, color, sample_basenames));
+        lines.extend(parse_issue_lines(stats, color, sample_basenames, detail));
     }
     for notice in notices
         .iter()
@@ -413,7 +413,7 @@ pub(crate) fn format_sync_report(
                 color,
                 sample_basenames,
                 notices,
-                true,
+                SummaryDetail::Usage,
             ));
             lines
         }
@@ -940,11 +940,20 @@ pub(crate) fn parse_issue_lines(
     stats: &SourceSyncStats,
     color: bool,
     sample_basenames: &HashMap<String, String>,
+    detail: SummaryDetail,
 ) -> Vec<String> {
     let issues = &stats.parse_issues;
     if issues.summary_text().is_none() {
         return Vec::new();
     }
+    let summarize_directory = |sample: &ParseIssueSample| {
+        detail == SummaryDetail::Usage
+            && sample.reason == crate::parsers::antigravity::ROOT_ATTRIBUTION_REASON
+            && matches!(
+                sample.source,
+                SourceKind::Antigravity | SourceKind::AntigravityIde
+            )
+    };
     let mut fault_parts = Vec::new();
     let mut information_parts = Vec::new();
     for (label, count) in issues.class_counts() {
@@ -988,6 +997,22 @@ pub(crate) fn parse_issue_lines(
         ));
     }
     if !information_parts.is_empty() {
+        if let Some(sample) = issues
+            .samples
+            .iter()
+            .find(|sample| summarize_directory(sample))
+        {
+            let directory = if sample.source == SourceKind::Antigravity {
+                "CLI"
+            } else {
+                "IDE"
+            };
+            information_parts.push(if i18n::current() == Language::Chinese {
+                format!("· 部分会话缺少产品信息，用量已按 {directory} 目录归属。如需核对会话，请运行 llmusage source-status。")
+            } else {
+                format!("· Some usage was attributed using the {directory} directory because session product metadata was missing. Run llmusage source-status to check the session.")
+            });
+        }
         lines.push(format!(
             "  {}{}",
             text("Information: ", "信息提示："),
@@ -995,21 +1020,23 @@ pub(crate) fn parse_issue_lines(
         ));
     }
     let total = issues.total().saturating_add(issues.informational_total());
-    let shown = issues
+    let samples: Vec<_> = issues
         .samples
-        .len()
-        .min(crate::domain::models::MAX_PARSE_ISSUE_SAMPLES);
+        .iter()
+        .take(crate::domain::models::MAX_PARSE_ISSUE_SAMPLES)
+        .filter(|sample| !summarize_directory(sample))
+        .collect();
+    let shown = samples.len();
+    if shown == 0 && !issues.samples.is_empty() {
+        return lines;
+    }
     let omitted = total.saturating_sub(shown as u64);
     lines.push(if i18n::current() == Language::Chinese {
         format!("  展示样本：{shown}/{total}；另有 {omitted} 条未展示")
     } else {
         format!("  Samples shown: {shown}/{total}; {omitted} not shown")
     });
-    for sample in issues
-        .samples
-        .iter()
-        .take(crate::domain::models::MAX_PARSE_ISSUE_SAMPLES)
-    {
+    for sample in samples {
         lines.push(styled(
             Style::new().dim(),
             &parse_issue_sample_line(sample, sample_basenames),
@@ -1079,6 +1106,19 @@ pub(crate) fn sample_basenames(
 ) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for source in sources {
+        if source.is_antigravity() {
+            // A bounded native sync records file membership without a full-history cursor.
+            for path in store
+                .source_files()
+                .tracked_paths(source, host)
+                .unwrap_or_default()
+            {
+                if let Some(name) = path_basename(&path) {
+                    map.insert(crate::util::hash_string(&path), name.to_owned());
+                }
+            }
+            continue;
+        }
         let Ok(cursors) = store.cursors().load_file_cursors(source, host) else {
             continue;
         };

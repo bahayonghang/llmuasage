@@ -258,6 +258,15 @@ impl ParseIssues {
             }
         }
         if self.samples.len() < MAX_PARSE_ISSUE_SAMPLES {
+            // One broken conversation can share a reason with many others.
+            // Keep the full counters and leave room for different native faults.
+            if source.is_antigravity()
+                && self.samples.iter().any(|sample| {
+                    sample.source == source && sample.kind == kind && sample.reason == reason
+                })
+            {
+                return;
+            }
             self.samples.push(ParseIssueSample {
                 source,
                 path_hash: path_hash.chars().take(MAX_PATH_HASH_CHARS).collect(),

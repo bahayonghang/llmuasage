@@ -67,6 +67,8 @@ llmusage sync
 
 ## 只导入一个来源
 
+Antigravity CLI 的会话库可能还没有产品标识。已识别的空会话计零 token，同步安静完成。有用量的请求需要按目录判定来源时，摘要会说明用量计入哪个产品。同步后可运行 `llmusage source-status` 核对会话样本。
+
 ```powershell
 llmusage sync --source codex
 llmusage sync --source claude

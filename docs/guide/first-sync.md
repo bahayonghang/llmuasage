@@ -68,6 +68,8 @@ Diagnostics follow the summary, grouped by source. Source faults are separate fr
 
 ## Import one source
 
+An Antigravity CLI database can have no product identifier yet. A recognized empty session contributes zero tokens and completes quietly. If a request has usage and its product can only be identified by its directory, the summary explains where it was counted. To check a session, run `llmusage source-status` after the sync.
+
 ```powershell
 llmusage sync --source codex
 llmusage sync --source claude

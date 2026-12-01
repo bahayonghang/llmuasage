@@ -18,7 +18,7 @@ use anyhow::{Result, bail};
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     future::Future,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -32,6 +32,7 @@ const FAMILY: [SourceKind; 3] = [
     SourceKind::AntigravityIde,
     SourceKind::AntigravityApp,
 ];
+pub(crate) const ROOT_ATTRIBUTION_REASON: &str = "product_metadata_absent_root_attribution";
 pub struct AntigravityParser;
 pub struct AntigravityIdeParser;
 pub struct AntigravityAppParser;
@@ -731,15 +732,6 @@ async fn sync_family_with_inputs(
                     // whether product evidence has become available.
                     continue;
                 }
-                if parsed.root_attribution {
-                    issues.entry(parsed.source).or_default().record(
-                        parsed.source,
-                        "",
-                        0,
-                        ParseIssueKind::AccountingAnomaly,
-                        "product_metadata_absent_root_attribution",
-                    );
-                }
                 for stat in stats.iter_mut().filter(|stat| stat.source == parsed.source) {
                     stat.files_processed += 1;
                     stat.changed_files += 1;
@@ -806,7 +798,10 @@ async fn sync_family_with_inputs(
     // A newly available response ID can replace a stored provider/message ID
     // as the canonical key. A filtered run must not insert that request twice.
     let mut previous_aliases = HashSet::new();
-    let events = match decode::normalize(decoded, &mut issues, |source, alias| {
+    let decode::NormalizedUsage {
+        events,
+        directory_attribution,
+    } = match decode::normalize(decoded, &mut issues, |source, alias| {
         if !old_owners.is_empty() {
             let key = format!("local:{}", decode::event_key(alias));
             if old_owners
@@ -963,10 +958,22 @@ async fn sync_family_with_inputs(
         });
     }
     if !shards.is_empty() {
-        let sources: Vec<_> = shards.iter().map(|shard| shard.source).collect();
+        // Count only the databases contributing directory-attributed requests
+        // to a committed product and time window.
+        let sources: Vec<_> = shards
+            .iter()
+            .map(|shard| {
+                let paths: BTreeSet<_> = shard
+                    .events
+                    .iter()
+                    .filter_map(|event| directory_attribution.get(&event.event_key))
+                    .collect();
+                (shard.source, paths)
+            })
+            .collect();
         let committed =
             writer.commit_antigravity_snapshot(shards, rebuild && recent_cutoff.is_none())?;
-        for (source, committed) in sources.into_iter().zip(committed) {
+        for ((source, paths), committed) in sources.into_iter().zip(committed) {
             let stat = stats
                 .iter_mut()
                 .find(|stat| stat.source == source)
@@ -974,6 +981,15 @@ async fn sync_family_with_inputs(
             stat.events_inserted = committed.events_inserted;
             stat.inserted_usage = committed.inserted_usage;
             stat.write_ms = committed.write_ms;
+            for path_hash in paths {
+                stat.parse_issues.record(
+                    source,
+                    path_hash,
+                    0,
+                    ParseIssueKind::AccountingAnomaly,
+                    ROOT_ATTRIBUTION_REASON,
+                );
+            }
         }
     }
     let elapsed = started.elapsed().as_millis().min(u64::MAX as u128) as u64;

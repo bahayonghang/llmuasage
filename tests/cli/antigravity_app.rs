@@ -64,6 +64,180 @@ fn totals(fixture: &ReportCliFixture, source: Option<&str>) -> Result<serde_json
 }
 
 #[test]
+fn antigravity_empty_cli_databases_complete_without_attribution_notices() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    for (name, sql) in [
+        ("unspecified.db", ""),
+        ("absent.db", "DROP TABLE trajectory_meta"),
+        ("no-row.db", "DELETE FROM trajectory_meta"),
+    ] {
+        let path = native_db(
+            &fixture,
+            "antigravity-cli",
+            name,
+            0,
+            &["cli_unspecified_empty"],
+        )?;
+        Connection::open(path)?.execute_batch(sql)?;
+    }
+    let summary = run(&fixture, &["sync", "--source", "antigravity"])?;
+    assert!(!summary.contains("accounting="), "{summary}");
+    assert_eq!(totals(&fixture, Some("antigravity"))?["totalTokens"], 0);
+    Ok(())
+}
+
+#[test]
+fn antigravity_cli_explains_only_usage_attributed_by_directory() -> Result<()> {
+    const REASON: &str = "product_metadata_absent_root_attribution";
+    for sql in [
+        "",
+        "DROP TABLE trajectory_meta",
+        "DELETE FROM trajectory_meta",
+    ] {
+        let fixture = ReportCliFixture::new()?;
+        let path = native_db(&fixture, "antigravity-cli", "usage.db", 0, &["cli_normal"])?;
+        Connection::open(&path)?.execute_batch(sql)?;
+        native_db(&fixture, "antigravity-ide", "other.db", 1, &["ide_normal"])?;
+        let summary = run(&fixture, &["sync", "--source", "antigravity"])?;
+        assert_eq!(
+            summary
+                .matches("attributed using the CLI directory")
+                .count(),
+            1,
+            "{summary}"
+        );
+        assert!(!summary.contains(REASON), "{summary}");
+        assert_eq!(totals(&fixture, Some("antigravity_ide"))?["totalTokens"], 0);
+        let status = run(&fixture, &["source-status"])?;
+        assert!(status.contains(&format!("{REASON} usage.db")), "{status}");
+
+        // A changed SQLite snapshot makes the verbose run replay the same usage.
+        Connection::open(&path)?.execute_batch("PRAGMA user_version=1")?;
+        let verbose = run(&fixture, &["sync", "--verbose", "--source", "antigravity"])?;
+        assert!(verbose.contains(&format!("{REASON} usage.db")), "{verbose}");
+        assert!(
+            !verbose.contains(&*fixture.home.to_string_lossy()),
+            "{verbose}"
+        );
+        assert!(!verbose.contains("@0"), "{verbose}");
+        Connection::open(&path)?.execute_batch("PRAGMA user_version=2")?;
+        let stream = run(
+            &fixture,
+            &["sync", "--json-events", "--source", "antigravity"],
+        )?;
+        let events = stream
+            .lines()
+            .map(serde_json::from_str::<serde_json::Value>)
+            .collect::<serde_json::Result<Vec<_>>>()?;
+        let stats = &events
+            .iter()
+            .find(|e| e["event"] == "source_finished")
+            .unwrap()["stats"];
+        assert_eq!(stats["events_seen"], 1);
+        assert_eq!(stats["inserted_usage"]["reasoning_output_tokens"], 826);
+        let issues = &stats["parse_issues"];
+        assert_eq!(issues["accounting_anomaly_lines"], 1);
+        assert_eq!(issues["samples"][0]["reason"], REASON);
+        assert_eq!(issues["samples"][0]["offset"], 0);
+        assert_eq!(
+            issues["samples"][0]["path_hash"].as_str().unwrap().len(),
+            64
+        );
+        let unchanged = run(&fixture, &["sync", "--source", "antigravity"])?;
+        assert!(!unchanged.contains("attributed using"), "{unchanged}");
+        let report: serde_json::Value = serde_json::from_str(&run(
+            &fixture,
+            &["daily", "--all", "--source", "antigravity", "--json"],
+        )?)?;
+        assert_eq!(report["daily"].as_array().unwrap().len(), 1);
+        let cli = &report["totals"];
+        for (channel, expected) in [
+            ("inputTokens", 31_721),
+            ("cacheCreationTokens", 0),
+            ("cacheReadTokens", 0),
+            ("outputTokens", 274),
+            ("totalTokens", 32_821),
+        ] {
+            assert_eq!(cli[channel], expected, "{channel}: {cli}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn antigravity_cli_ignores_directory_hints_outside_the_imported_requests() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    native_db(&fixture, "antigravity-cli", "copy.db", 0, &["cli_normal"])?;
+    let bounded = run(
+        &fixture,
+        &["sync", "--source", "antigravity", "--recent-days", "1"],
+    )?;
+    assert!(!bounded.contains("attributed using"), "{bounded}");
+    assert_eq!(totals(&fixture, Some("antigravity"))?["totalTokens"], 0);
+    // Same native request with stronger product evidence in the IDE directory.
+    native_db(
+        &fixture,
+        "antigravity-ide",
+        "original.db",
+        1,
+        &["cli_normal"],
+    )?;
+    let full = run(&fixture, &["sync"])?;
+    assert!(!full.contains("attributed using"), "{full}");
+    assert_eq!(totals(&fixture, Some("antigravity"))?["totalTokens"], 0);
+    assert_eq!(
+        totals(&fixture, Some("antigravity_ide"))?["totalTokens"],
+        32_821
+    );
+    Ok(())
+}
+
+#[test]
+fn antigravity_cli_preserves_history_and_samples_distinct_read_faults() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let path = native_db(&fixture, "antigravity-cli", "ok.db", 0, &["cli_normal"])?;
+    run(&fixture, &["sync", "--source", "antigravity"])?;
+    for (table, column) in [("gen_metadata", "data"), ("steps", "metadata")] {
+        for i in 0..9 {
+            let name = format!("{table}-{i}.db");
+            let path = native_db(&fixture, "antigravity-cli", &name, 0, &[])?;
+            Connection::open(path)?.execute(
+                &format!("INSERT INTO {table}(idx,{column}) VALUES (1,x'ff')"),
+                [],
+            )?;
+        }
+    }
+    native_db(&fixture, "antigravity-cli", "unknown-product.db", 999, &[])?;
+    Connection::open(path.with_file_name("unknown-schema.db"))?
+        .execute_batch("CREATE TABLE unknown_schema(id INTEGER)")?;
+    fs::write(
+        path.with_file_name("corrupt.db"),
+        b"invalid SQLite database",
+    )?;
+    let verbose = run(&fixture, &["sync", "--verbose", "--source", "antigravity"])?;
+    assert!(verbose.contains("metadata_unreadable"), "{verbose}");
+    assert!(verbose.contains("incomplete_snapshot"), "{verbose}");
+    assert!(verbose.contains("malformed=18"), "{verbose}");
+    assert!(verbose.contains("Samples shown: 2/18"), "{verbose}");
+    assert_eq!(
+        verbose.matches("invalid_generation_metadata").count(),
+        1,
+        "{verbose}"
+    );
+    assert_eq!(
+        verbose.matches("invalid_step_metadata").count(),
+        1,
+        "{verbose}"
+    );
+    assert!(!verbose.contains("product_metadata_absent"), "{verbose}");
+    assert_eq!(
+        totals(&fixture, Some("antigravity"))?["totalTokens"],
+        32_821
+    );
+    Ok(())
+}
+
+#[test]
 fn antigravity_app_native_sync_reports_the_five_token_channels_once() -> Result<()> {
     let fixture = ReportCliFixture::new()?;
     native_db(&fixture, "antigravity", "live.db", 1, &["app_live"])?;
