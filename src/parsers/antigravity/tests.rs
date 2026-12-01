@@ -69,7 +69,7 @@ fn database(dir: &TempDir, name: &str) -> (PathBuf, Connection) {
 }
 fn events(path: &Path) -> Vec<crate::models::UsageEvent> {
     let file = read_file(path, SourceKind::Antigravity, &CancellationToken::new()).unwrap();
-    normalize(file.observations, &mut HashMap::new()).unwrap()
+    normalize(file.observations, &mut HashMap::new(), |_, _| {}).unwrap()
 }
 
 fn preflight_listing(path: &Path, source: SourceKind) -> FamilyInputs {
@@ -441,7 +441,7 @@ async fn preflight_partial_blocking_keeps_cross_root_decode_and_selected_scope()
         assert_eq!(result.stats[0].source, FAMILY[0]);
         assert_eq!(result.stats[0].events_inserted, 1);
         assert!(result.stats[0].last_error.is_none());
-        if selected.len() == 2 {
+        if selected.len() == FAMILY.len() {
             assert_eq!(result.stats[1].events_inserted, 0);
             assert!(result.stats[1].last_error.is_some());
         }
@@ -612,7 +612,13 @@ fn sanitized_native_samples_match_independent_six_channel_oracle() {
                 .unwrap();
         }
         drop(connection);
-        let parsed = events(&path);
+        let root = match sample["family"].as_str().unwrap() {
+            "antigravity-cli" => SourceKind::Antigravity,
+            "antigravity-ide" => SourceKind::AntigravityIde,
+            other => panic!("unexpected fixture root {other}"),
+        };
+        let decoded = read_file(&path, root, &CancellationToken::new()).unwrap();
+        let parsed = normalize(decoded.observations, &mut HashMap::new(), |_, _| {}).unwrap();
         let empty = Vec::new();
         let records = sample["oracle_usage_records"].as_array().unwrap_or(&empty);
         let has_attempts = records.iter().any(|row| {
@@ -769,7 +775,7 @@ fn copied_databases_keep_native_product_and_count_once() {
     let copied = read_file(&copy, SourceKind::AntigravityIde, &CancellationToken::new()).unwrap();
     assert_eq!(copied.source, SourceKind::Antigravity);
     original.extend(copied.observations);
-    let parsed = normalize(original, &mut HashMap::new()).unwrap();
+    let parsed = normalize(original, &mut HashMap::new(), |_, _| {}).unwrap();
     assert_eq!(parsed.len(), 1);
     assert_eq!(parsed[0].source, SourceKind::Antigravity);
 }
@@ -808,7 +814,7 @@ fn cache_metadata_is_never_used_as_timestamp() {
         .execute("INSERT INTO gen_metadata VALUES (1, ?1)", [&blob])
         .unwrap();
     let file = read_file(&path, SourceKind::Antigravity, &CancellationToken::new()).unwrap();
-    assert!(normalize(file.observations, &mut HashMap::new()).is_err());
+    assert!(normalize(file.observations, &mut HashMap::new(), |_, _| {}).is_err());
 }
 
 #[test]
@@ -921,7 +927,7 @@ fn conflicting_identity_counts_fail_in_both_file_orders() {
                     .observations,
             );
         }
-        assert!(normalize(observations, &mut HashMap::new()).is_err());
+        assert!(normalize(observations, &mut HashMap::new(), |_, _| {}).is_err());
     }
 }
 
@@ -952,7 +958,7 @@ fn native_product_overrides_a_root_only_copy() {
             .unwrap()
             .observations,
     );
-    let parsed = normalize(observations, &mut HashMap::new()).unwrap();
+    let parsed = normalize(observations, &mut HashMap::new(), |_, _| {}).unwrap();
     assert_eq!(parsed.len(), 1);
     assert_eq!(parsed[0].source, SourceKind::AntigravityIde);
 }

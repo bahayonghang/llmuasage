@@ -69,8 +69,8 @@ describe("rangeToFilterDto", () => {
 });
 
 describe("syncOptionsFromState", () => {
-  it("keeps Antigravity CLI and IDE identities distinct in reports and sync", () => {
-    for (const source of ["antigravity", "antigravity_ide"]) {
+  it("keeps Antigravity CLI, IDE and App identities distinct in reports and sync", () => {
+    for (const source of ["antigravity", "antigravity_ide", "antigravity_app"]) {
       const selection = state("all", { source });
       expect(rangeToFilterDto(selection, NOW).source).toBe(source);
       expect(syncOptionsFromState(selection)).toEqual({ source });

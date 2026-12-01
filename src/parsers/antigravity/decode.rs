@@ -54,6 +54,11 @@ pub(super) struct RecordFailure {
     pub reason: &'static str,
 }
 
+/// A readable product field whose origin the supported metadata cannot establish.
+#[derive(Debug, thiserror::Error)]
+#[error("unresolved Antigravity product metadata")]
+pub(super) struct UnresolvedProduct;
+
 pub(super) fn read_file(
     path: &Path,
     source: SourceKind,
@@ -64,8 +69,11 @@ pub(super) fn read_file(
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     connection.busy_timeout(std::time::Duration::from_millis(250))?;
     connection.execute_batch("PRAGMA query_only=ON; BEGIN")?;
-    let product = product_source(&connection)?;
-    let source = product.unwrap_or(source);
+    let product = product_source(&connection, source)?;
+    let source = match product {
+        Product::Native(owner) => owner,
+        Product::RootFallback | Product::Unresolved => source,
+    };
     let path_hash = hash_string(&path.to_string_lossy());
     let (session_time, workspace) = trajectory(&connection, source, &path_hash)?;
     if !table_exists(&connection, "gen_metadata")? && !table_exists(&connection, "steps")? {
@@ -174,6 +182,16 @@ pub(super) fn read_file(
     }
     // Read transaction keeps gen_metadata, steps and trajectory at one SQLite snapshot.
     connection.execute_batch("ROLLBACK")?;
+    if matches!(product, Product::Unresolved) {
+        return Err(UnresolvedProduct.into());
+    }
+    if source == SourceKind::AntigravityApp
+        && observations
+            .iter()
+            .any(|row| row.usage.identities.is_empty())
+    {
+        return Err(UnresolvedProduct.into());
+    }
     let mut label_models: HashMap<String, BTreeSet<String>> = HashMap::new();
     let mut id_models: HashMap<u64, BTreeSet<String>> = HashMap::new();
     let mut models = BTreeSet::new();
@@ -192,7 +210,7 @@ pub(super) fn read_file(
         }
     }
     for observation in &mut observations {
-        observation.product_proven = product.is_some();
+        observation.product_proven = matches!(product, Product::Native(_));
         if observation.model.is_none() {
             observation.model = observation
                 .label
@@ -218,7 +236,7 @@ pub(super) fn read_file(
     Ok(DecodedFile {
         source,
         observations,
-        root_attribution: product.is_none(),
+        root_attribution: matches!(product, Product::RootFallback),
     })
 }
 
@@ -361,21 +379,36 @@ fn table_exists(connection: &Connection, name: &str) -> Result<bool> {
     )?)
 }
 
-fn product_source(connection: &Connection) -> Result<Option<SourceKind>> {
+enum Product {
+    Native(SourceKind),
+    RootFallback,
+    Unresolved,
+}
+
+fn product_source(connection: &Connection, root: SourceKind) -> Result<Product> {
+    let fallback = if root == SourceKind::AntigravityApp {
+        Product::Unresolved
+    } else {
+        Product::RootFallback
+    };
     if !table_exists(connection, "trajectory_meta")? {
-        return Ok(None);
+        return Ok(fallback);
     }
     let mut statement = connection.prepare("SELECT DISTINCT source FROM trajectory_meta")?;
     let values = statement
         .query_map([], |row| row.get::<_, i64>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     match values.as_slice() {
-        // 0 is the protobuf default (unspecified). Some Antigravity CLI
-        // databases record it; treat it like absent product metadata so the
-        // root directory decides ownership instead of freezing the group.
-        [] | [0] => Ok(None),
-        [17] => Ok(Some(SourceKind::Antigravity)),
-        [1] => Ok(Some(SourceKind::AntigravityIde)),
+        [] | [0] => Ok(fallback),
+        [17] => Ok(Product::Native(SourceKind::Antigravity)),
+        [1] if matches!(
+            root,
+            SourceKind::AntigravityApp | SourceKind::AntigravityIde
+        ) =>
+        {
+            Ok(Product::Native(root))
+        }
+        [1] | [22] => Ok(Product::Unresolved),
         _ => bail!("unsupported or conflicting Antigravity trajectory product metadata"),
     }
 }
@@ -433,9 +466,56 @@ fn compatible(left: &BTreeSet<String>, right: &BTreeSet<String>) -> bool {
     })
 }
 
+fn request_owner(group: &[Observation]) -> Result<SourceKind> {
+    let explicit = |source| group.iter().any(|o| o.product_proven && o.source == source);
+    let app = explicit(SourceKind::AntigravityApp);
+    let ide = explicit(SourceKind::AntigravityIde);
+    let cli = explicit(SourceKind::Antigravity);
+    if app && group.iter().any(|o| o.source != SourceKind::AntigravityApp) {
+        // The documented import direction is App -> CLI. Require a retained
+        // response/provider ID: time, usage, and shared message IDs can coincide.
+        let original_ids: BTreeSet<_> = group
+            .iter()
+            .filter(|o| o.source == SourceKind::AntigravityApp)
+            .flat_map(|o| o.usage.identities.iter())
+            .filter(|id| !id.starts_with("m:"))
+            .collect();
+        let matched_cli = cli
+            && group
+                .iter()
+                .filter(|o| o.source == SourceKind::Antigravity)
+                .any(|o| {
+                    o.usage
+                        .identities
+                        .iter()
+                        .any(|id| original_ids.contains(id))
+                });
+        if !matched_cli || group.iter().any(|o| o.source == SourceKind::AntigravityIde) {
+            bail!("Antigravity conflicting native product ownership; history preserved");
+        }
+    }
+    if ide && cli {
+        bail!("Antigravity conflicting native product ownership; history preserved");
+    }
+    Ok(if app {
+        SourceKind::AntigravityApp
+    } else if ide {
+        SourceKind::AntigravityIde
+    } else if cli || group.iter().any(|o| o.source == SourceKind::Antigravity) {
+        SourceKind::Antigravity
+    } else {
+        SourceKind::AntigravityIde
+    })
+}
+
+pub(super) fn event_key(identity: &str) -> String {
+    format!("antigravity-request:{}", hash_string(identity))
+}
+
 pub(super) fn normalize(
     mut observations: Vec<Observation>,
     issues: &mut HashMap<SourceKind, ParseIssues>,
+    mut observe_alias: impl FnMut(SourceKind, &str),
 ) -> Result<Vec<UsageEvent>> {
     // Strong observations come first, making a message-only observation that
     // could belong to multiple retries fail explicitly rather than join them.
@@ -501,25 +581,11 @@ pub(super) fn normalize(
         if group.is_empty() {
             continue;
         }
-        let explicit_cli = group
-            .iter()
-            .any(|o| o.product_proven && o.source == SourceKind::Antigravity);
-        let explicit_ide = group
-            .iter()
-            .any(|o| o.product_proven && o.source == SourceKind::AntigravityIde);
-        if explicit_cli && explicit_ide {
-            bail!("Antigravity conflicting native product ownership; history preserved");
-        }
-        let source = if explicit_ide {
-            SourceKind::AntigravityIde
-        } else if explicit_cli || group.iter().any(|o| o.source == SourceKind::Antigravity) {
-            SourceKind::Antigravity
-        } else {
-            SourceKind::AntigravityIde
-        };
+        let source = request_owner(&group)?;
         group.sort_by(|a, b| {
             let rank = |o: &Observation| {
                 (
+                    o.source == source,
                     o.usage.output_total == o.usage.visible.saturating_add(o.usage.thinking),
                     o.usage.completeness,
                     o.model.is_some(),
@@ -570,9 +636,9 @@ pub(super) fn normalize(
         }
         let time = group
             .iter()
-            .filter_map(|o| o.time)
-            .max_by_key(|(rank, time)| (*rank, std::cmp::Reverse(*time)));
-        let Some((_, time)) = time else {
+            .filter_map(|o| o.time.map(|(rank, time)| (o.source == source, rank, time)))
+            .max_by_key(|(owned, rank, time)| (*owned, *rank, std::cmp::Reverse(*time)));
+        let Some((_, _, time)) = time else {
             issue.record(
                 source,
                 &chosen.path_hash,
@@ -622,6 +688,9 @@ pub(super) fn normalize(
                 );
                 format!("file:{}:{}", chosen.path_hash, chosen.location)
             });
+        for alias in ids.iter().filter(|alias| **alias != identity) {
+            observe_alias(source, alias);
+        }
         let convert = |value: u64| value.min(i64::MAX as u64) as i64;
         let input = convert(usage.input);
         let cache_read = convert(usage.cache_read);
@@ -633,7 +702,7 @@ pub(super) fn normalize(
             .as_deref()
             .and_then(|path| resolver.resolve(path).ok().flatten());
         events.push(UsageEvent {
-            event_key: format!("antigravity-request:{}", hash_string(&identity)),
+            event_key: event_key(&identity),
             source,
             provider_label: String::new(),
             model,

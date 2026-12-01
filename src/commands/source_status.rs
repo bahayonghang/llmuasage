@@ -368,12 +368,7 @@ fn source_detail(status: &SourceCapabilityStatus) -> String {
     }
     match status.status {
         "historical_only" => message!(SourceHistorical),
-        "passive_ready" | "passive_no_data"
-            if matches!(
-                status.source,
-                SourceKind::Antigravity | SourceKind::AntigravityIde
-            ) =>
-        {
+        "passive_ready" | "passive_no_data" if status.source.is_antigravity() => {
             message!(SourceNative)
         }
         "passive_ready" | "passive_no_data" => message!(SourcePassive),
@@ -463,11 +458,7 @@ fn source_status_from_parts(
     let quality = quality_label(descriptor.quality);
     let total_tokens = usage.map(|usage| usage.total_tokens).unwrap_or_default();
     let last_event_at = usage.and_then(|usage| usage.last_event_at.clone());
-    let detail = if descriptor.capabilities.parser
-        && matches!(
-            descriptor.kind,
-            SourceKind::Antigravity | SourceKind::AntigravityIde
-        ) {
+    let detail = if descriptor.capabilities.parser && descriptor.kind.is_antigravity() {
         "passive native SQLite usage reader; encrypted .pb artifacts and unverified legacy roots are unsupported".to_string()
     } else if descriptor.capabilities.parser {
         "passive local artifact reader".to_string()
