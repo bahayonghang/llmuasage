@@ -77,7 +77,7 @@ pub(crate) struct DriveResult {
 }
 
 /// Antigravity rebuilds stage both native products before replacing history.
-/// Other parsers retain the engine's existing pre-reset behavior.
+/// Grok rebuilds likewise publish only after validating the complete local replay.
 pub(crate) async fn drive_with_rebuild(
     ctx: DriveContext<'_, '_>,
     rebuild: bool,
@@ -162,6 +162,17 @@ async fn drive_with_rebuild_inner(
             .await?;
             source_issues.extend(result.source_issues);
             result.stats
+        } else if rebuild && parser.source() == SourceKind::Grok {
+            vec![
+                super::grok::rebuild::run(
+                    ctx.store,
+                    ctx.writer,
+                    allow_lossy_rebuild,
+                    ctx.cancel,
+                    ctx.sender.as_ref().map(|_| &mut progress_sink as _),
+                )
+                .await?,
+            ]
         } else {
             vec![
                 parser

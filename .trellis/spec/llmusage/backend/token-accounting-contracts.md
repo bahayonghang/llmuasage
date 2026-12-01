@@ -177,7 +177,13 @@ is the compatibility baseline when reference implementations disagree.
   parser fan-out boundaries from the same parser collection. Ordinary parser
   sources use the source reset path. Antigravity CLI/IDE bypass pre-reset and
   use `SyncWriter::commit_antigravity_snapshot(shards, rebuild)` after staging.
-  Both paths preserve parserless events, buckets, behavior facts, cursors and
+  Grok also bypasses pre-reset. Explicit unbounded rebuild stages validated
+  local sessions, rechecks their inventory and full content digests, then
+  commits the source reset, events, buckets, cursor/file membership and
+  accounting marker in one fenced transaction. A failed commit or failed
+  validation keeps the preceding Grok snapshot. Loss consent accepts missing
+  inputs and uncovered history, including an entirely missing root.
+  These paths preserve parserless events, buckets, behavior facts, cursors and
   source-file state; the native snapshot also preserves unattributed hooks.
 - `Store::reset_usage_data` is a low-level global reset surface. Command-level
   full rebuild must not call it because it has no parser capability boundary.

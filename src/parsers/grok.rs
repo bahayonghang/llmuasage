@@ -38,6 +38,8 @@ use crate::{
     util::{bucket_start_from_rfc3339, hash_string},
 };
 
+pub(crate) mod rebuild;
+
 const UNKNOWN_MODEL: &str = "grok-unknown";
 const EPOCH_RFC3339: &str = "1970-01-01T00:00:00+00:00";
 

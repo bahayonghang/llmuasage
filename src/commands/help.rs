@@ -292,7 +292,7 @@ pub fn argument_description(
         "refresh_interval" => "缓存刷新间隔（秒），必须为正整数。",
         "cost_source" => "选择优先使用的本地成本来源。",
         "rebuild" => "从本地来源文件或数据库重建用量。",
-        "allow_lossy_rebuild" => "允许 --rebuild 在原始来源缺失时删除已导入用量；默认拒绝。",
+        "allow_lossy_rebuild" => "允许 --rebuild 丢弃输入缺失或超出发现范围的历史。Grok 仍须完整读取并校验现存输入。",
         "recent_days" => "只导入最近 N 天 UTC 窗口；不推进全历史游标。",
         "parallelism" => "解析工作线程并发数（1 到 32）。",
         "provider_map" => "用于中继提供商归属的 CCR 激活 JSONL 路径。",

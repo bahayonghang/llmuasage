@@ -610,13 +610,23 @@ async fn run_once_locked_with_remote_source(
         source_stats.push(source);
     }
     for source in &skipped_legacy {
-        let stored_events = stored_events_for_source(store, *source)?;
+        let grok_inputs = if *source == SourceKind::Grok {
+            Some(crate::parsers::grok::rebuild::inspect_inputs(store)?)
+        } else {
+            None
+        };
+        let stored_events = if grok_inputs.is_some() {
+            store.host_source_event_count(LOCAL_HOST_ID, *source)? as usize
+        } else {
+            stored_events_for_source(store, *source)?
+        };
         stored_queries += 1;
         notices::emit(
             feedback,
             RunNotice::LegacySkipped {
                 source: *source,
                 retained: stored_events,
+                grok_inputs,
             },
         );
         let native_antigravity = matches!(
@@ -811,12 +821,13 @@ async fn run_once_locked_with_remote_source(
             {
                 continue;
             }
-            // Native Antigravity certifies only a complete staged snapshot in
-            // the same transaction as its events, including explicit rebuilds.
-            if matches!(
-                source.source,
-                SourceKind::Antigravity | SourceKind::AntigravityIde
-            ) {
+            // These snapshots already certified their version in the usage transaction.
+            if (options.rebuild && source.source == SourceKind::Grok)
+                || matches!(
+                    source.source,
+                    SourceKind::Antigravity | SourceKind::AntigravityIde
+                )
+            {
                 continue;
             }
             if registry::source_descriptor(source.source)
@@ -971,10 +982,23 @@ fn reset_for_rebuild(
     contacted: &BTreeSet<String>,
 ) -> Result<()> {
     let rebuild_sources = rebuild_sources(options.source, parser_sources)?;
+    if rebuild_sources.contains(&SourceKind::Grok) {
+        anyhow::ensure!(
+            options.recent_days.is_none(),
+            "Full Grok rebuild requires the complete history; remove --recent-days"
+        );
+        crate::parsers::grok::rebuild::inspect_inputs(store)?
+            .validate(options.allow_lossy_rebuild)?;
+    }
     assert_lossless_rebuild(store, options, &rebuild_sources, contacted)?;
     let pre_reset_sources = rebuild_sources
         .into_iter()
-        .filter(|source| !matches!(source, SourceKind::Antigravity | SourceKind::AntigravityIde))
+        .filter(|source| {
+            !matches!(
+                source,
+                SourceKind::Grok | SourceKind::Antigravity | SourceKind::AntigravityIde
+            )
+        })
         .collect::<Vec<_>>();
     reset_sources_for_rebuild(store, &pre_reset_sources)
 }
