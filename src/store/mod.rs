@@ -53,6 +53,7 @@ pub(crate) use run_log::USAGE_IMPORT_COMMANDS;
 #[doc(hidden)]
 pub use schema::{RebuildResetFailpointGuard, set_rebuild_reset_failpoint};
 pub use schema::{TOKEN_ACCOUNTING_VERSION, expected_token_accounting_version};
+pub(crate) use source_file::StoredGrokTurn;
 pub use source_file::{LossyRebuildRisk, SourceFileStateCounts, SourceFileStore};
 pub use sync_status::SyncStatusStore;
 #[doc(hidden)]

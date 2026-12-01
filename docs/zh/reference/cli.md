@@ -174,6 +174,7 @@ llmusage sync --source codex
 llmusage sync --source kimi_code
 llmusage sync --source pi
 llmusage sync --source grok
+llmusage sync --rebuild --source grok
 llmusage sync --recent-days 1
 llmusage sync --recent-days 30 --parallelism 4
 llmusage sync --json-events
@@ -181,6 +182,8 @@ llmusage sync --verbose
 llmusage sync --rebuild
 llmusage sync --rebuild --allow-lossy-rebuild
 ```
+
+Grok 历史修复需要无时间窗口的重建。若本机 Grok 已是当前口径或没有历史，带时间窗口的重建仍可导入近期事件并同步其他来源，Grok 全历史游标和计数版本保持原值。普通同步会保留旧账并显示输入盘点。根目录或已跟踪文件缺失时，先恢复 `~/.grok/sessions`，或将 `GROK_HOME` 指向含 `sessions` 的目录。全量和 Grok 单来源重建都会先校验输入，再在同一事务内替换本机 Grok 用量、汇总桶、游标、源文件清单和计数版本。`--allow-lossy-rebuild` 允许丢弃现有输入无法重建的历史；整个根目录缺失时，可能清空全部本机 Grok 历史。读取失败、文件损坏、取消或提交失败都会保留原账。
 
 `--source`、`--recent-days` 与 `--parallelism` 和 `POST /api/jobs`、公开 `JobRegistry` API 共用同一校验契约。非法值分别返回稳定错误码 `unknown_source`、`invalid_recent_days` 或 `invalid_parallelism`。
 
@@ -194,7 +197,7 @@ OpenCode 同时支持旧版 `message`／`session` 表和 v2 的 `session_message
 
 设置 `LLMUSAGE_LOG=info` 可记录结构化的定价开始/对账/完成文件日志，`debug` 还会记录节流后的页进度。默认 `warn` 级别会在重算持续超过 30 秒时记录一次存活告警；终端进度不受文件日志级别影响。
 
-默认的人读 stdout 摘要从数据库读取最近 7 个本地自然日（含今天）的用量，查询、时间窗和时区与 `llmusage daily` 相同，因此其合计等于同一时刻 `llmusage daily --json` 的 totals。列为日期、来源、输入、输出、缓存写入、缓存读取、总 Token、费用 (USD)。日期倒序，日期只写在当日第一行；来源按费用排序；当日有多个来源时追加 `（小计）` 行；日期之间有分隔线；`合计` 覆盖整个时间窗。`--source` 只统计该来源。费用后带 `*` 表示该行含未定价事件（费用为下限）。最近一周无用量时输出 `最近 7 天没有用量。`；其他时间范围用 `llmusage daily --since/--until`。最后一行概括本轮同步（文件、读取事件、含重新导入的写入事件、读取量、解析/写库耗时）；未检测到的来源合并为一行 `未检测到：`。用量查询失败时同步仍成功，并在 stderr 输出 `用量汇总不可用`。启动阶段 stderr 会把 schema 迁移合并为一行 `✓ 数据库 schema 已升级到 vN（…）`，获取锁不足 1 秒时不输出。窄终端会先隐藏缓存列，绝不截断数字。修复提示中的命令不带引号或句末标点，可直接复制。
+默认的人读 stdout 摘要从数据库读取最近 7 个本地自然日（含今天）的用量，查询、时间窗和时区与 `llmusage daily` 相同，合计按 `llmusage daily --json` 中的精确整数求和。列为日期、来源、输入、输出、缓存写入、缓存读取、总 Token、费用 (USD)。日期倒序，日期只写在当日第一行；来源按费用排序；当日有多个来源时追加 `小计` 行；日期之间有分隔线；`合计` 覆盖整个时间窗。`--source` 只统计该来源。费用后带 `*` 表示该行含未定价事件（费用为下限）。最近一周无用量时输出 `最近 7 天没有用量。`；其他时间范围用 `llmusage daily --since/--until`。最后一行概括本轮同步（文件、读取事件、含重新导入的写入事件、读取量、解析/写库耗时）；未检测到的来源合并为一行 `未检测到：`。用量查询失败时同步仍成功，并在 stderr 输出 `用量汇总不可用`。启动阶段 stderr 会把 schema 迁移合并为一行 `✓ 数据库 schema 已升级到 vN（…）`，获取锁不足 1 秒时不输出。五个 Token 列的数值从 1,000 起使用十进制 `k/m/b`，最多保留两位小数，例如 999,999 显示为 `1m`。仅来源名使用强调色。小计使用默认前景色，全周合计在分隔线下加粗。重定向 stdout 或设置 `NO_COLOR`、`LLMUSAGE_NO_COLOR` 时输出纯文本。窄终端先折叠两列缓存，再缩短来源名，数字保持完整。修复提示中的命令不带引号或句末标点，可直接复制。
 
 加 `--verbose`（不可与 `--json-events` 同用）时，摘要改为一张十列闭合线框表：来源、文件、变更、跳过、读取事件、新增事件、库存事件、读取量、解析、写入（英语为 `SOURCE`、`FILES`、`CHANGED`、`SKIPPED`、`SEEN`、`COMMITTED`、`STORED`、`BYTES`、`PARSE`、`WRITE`）。它有外框、竖线、表头分隔和合计前分隔，每个来源一行；标签跟随 `lang`。已完成进度留在 stderr，不再成为重复的永久成功行。诊断只在底边框后按来源输出，来源故障与记录/accounting 信息分开。被保护或阻断的来源显示新增事件 0、保留的库存事件、变更 0、读取量 0、写入 0，文件列为只读覆盖发现的文件数。`skipped` 对文件型来源来自现有 cursor/fingerprint 证据，对 OpenCode 这种 DB 来源来自 SQLite 高水位 cursor；`committed` 是 SQLite 去重后本次新增写入数。重定向输出不含 ANSI，窄终端使用紧凑表头且不截断数值；完整数值仍可能超出极窄终端。参见[实际夹具输出示例](../guide/first-sync#导入所有来源)。
 

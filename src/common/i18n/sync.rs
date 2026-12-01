@@ -281,6 +281,7 @@ pub(crate) fn failure(kind: &crate::sync::failure::FailureKind, language: Langua
                 format!("Refusing lossy sync --rebuild because imported usage has missing source files ({facts}). Regular `llmusage sync` marks missing files without deleting history. Rebuilding deletes rebuildable usage first and cannot recover records whose original files are gone. Restore source files or pass --allow-lossy-rebuild to explicitly accept clearing unrebuildable history.")
             }
         }
+        FailureKind::GrokCoverage { inputs } => grok_inputs_message(inputs, language, true),
         FailureKind::OmpBeforePiSplit => language.select(
             "Refusing --source omp because stored pi rows use the pre-split token-accounting contract. Run `llmusage sync --rebuild --source pi` first, then retry `llmusage sync --source omp`.",
             "拒绝同步 --source omp：已存储的 pi 记录仍使用拆分前的 token 计数规则。请先运行 `llmusage sync --rebuild --source pi` 迁移记录，再重试 `llmusage sync --source omp`。"
@@ -291,6 +292,64 @@ pub(crate) fn failure(kind: &crate::sync::failure::FailureKind, language: Langua
             format!("Cannot rebuild source `{source}` because it has no passive parser; historical usage was preserved.")
         },
     }
+}
+
+fn grok_inputs_message(
+    inputs: &crate::parsers::grok::rebuild::GrokInputs,
+    language: Language,
+    refused: bool,
+) -> String {
+    let zh = language == Language::Chinese;
+    let mut parts = Vec::new();
+    if refused {
+        parts.push(
+            language
+                .select("Grok rebuild refused.", "已拒绝 Grok 重建。")
+                .to_string(),
+        );
+    }
+    if inputs.root_missing {
+        parts.push(
+            language
+                .select("The sessions root is missing.", "会话根目录缺失。")
+                .to_string(),
+        );
+    }
+    parts.push(if zh { format!("发现 {} 个输入，已跟踪文件缺失 {} 个、范围外 {} 个，未覆盖历史会话 {} 个。", inputs.discovered, inputs.missing, inputs.outside, inputs.uncovered_sessions) }
+        else { format!("Found {} inputs, {} tracked files missing, {} outside discovery, {} historical sessions uncovered.", inputs.discovered, inputs.missing, inputs.outside, inputs.uncovered_sessions) });
+    if inputs.inaccessible {
+        parts.push(
+            language
+                .select(
+                    "Restore read access and check the sessions root.",
+                    "请恢复读取权限并检查会话根目录。",
+                )
+                .into(),
+        );
+    }
+    if inputs.has_loss() || inputs.root_missing || inputs.inaccessible {
+        parts.push(language.select("Restore the original files under ~/.grok/sessions or set GROK_HOME to the directory containing sessions, then run llmusage sync --rebuild --source grok.", "请将原文件恢复到 ~/.grok/sessions，或将 GROK_HOME 设为包含 sessions 的目录，然后运行 llmusage sync --rebuild --source grok。").into());
+    } else {
+        parts.push(
+            language
+                .select(
+                    "Run llmusage sync --rebuild --source grok to validate and replay these files.",
+                    "运行 llmusage sync --rebuild --source grok 校验并重放这些文件。",
+                )
+                .into(),
+        );
+    }
+    if refused && !inputs.inaccessible {
+        parts.push(
+            language
+                .select(
+                    "Add --allow-lossy-rebuild only to discard unrecoverable history.",
+                    "只有明确接受丢弃无法重建的历史时才加 --allow-lossy-rebuild。",
+                )
+                .into(),
+        );
+    }
+    parts.join(" ")
 }
 
 /// Known importer facts come from this call; arbitrary transport detail stays visible.
@@ -352,7 +411,12 @@ pub(crate) fn notice_lines(
     let text = |english, chinese| language.select(english, chinese);
     let zh = language == Language::Chinese;
     let line = match notice {
-        RunNotice::LegacySkipped { source, retained } => if zh { format!("  保留历史：{retained} 条事件；跳过旧版 token 计数来源。修复：llmusage sync --rebuild --source {source}") } else { format!("  History kept: {retained} events; legacy token accounting source skipped. Repair: llmusage sync --rebuild --source {source}") },
+        RunNotice::LegacySkipped { retained, grok_inputs: Some(inputs), .. } => {
+            let detail = grok_inputs_message(inputs, language, false);
+            if zh { format!("  Grok 已保留 {retained} 条历史事件，本轮跳过。{detail}") }
+            else { format!("  Grok kept {retained} historical events and skipped this sync. {detail}") }
+        },
+        RunNotice::LegacySkipped { source, retained, .. } => if zh { format!("  保留历史：{retained} 条事件；跳过旧版 token 计数来源。修复：llmusage sync --rebuild --source {source}") } else { format!("  History kept: {retained} events; legacy token accounting source skipped. Repair: llmusage sync --rebuild --source {source}") },
         RunNotice::RecoveryOffered { coverage, .. } => if zh { format!("  已提供恢复选择：保留的历史 {} 条事件。", coverage.stored_events) } else { format!("  Recovery choice offered for {} preserved events.", coverage.stored_events) },
         RunNotice::RecoveryChoice { accepted, .. } => match (zh, accepted) {
             (true, true) => "  已明确接受有损重建；下列库存数不代表精确丢失数。".into(),
@@ -453,6 +517,7 @@ mod notice_tests {
                 RunNotice::LegacySkipped {
                     source: SourceKind::Codex,
                     retained: 21,
+                    grok_inputs: None,
                 },
                 "History kept",
                 "保留历史",

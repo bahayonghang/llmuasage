@@ -176,11 +176,12 @@ llmusage codex-tracer --rebuild
 - 普通 `llmusage sync` 默认不会重建旧版 token accounting 来源。它会保留该来源已有的 event、raw、bucket、turn、tool、cursor、source_file 数据，跳过该来源本轮写入，并在表后提示修复入口是 `llmusage sync --rebuild --source <source>`。唯一例外是 stdin、stdout、stderr 都是终端，且没有 `--json-events`、`--rebuild` 或 `--recent-days` 时，用户可明确接受 `antigravity` 或 `antigravity_ide` 丢失并在本轮重建；其余旧记账来源保持跳过。Claude Code、Codex、Grok Build、Kimi Code、Oh My Pi（OMP）均按普通同步与显式重建隔离。
 - 普通 `llmusage sync` 遇到原始源文件缺失时会保留已导入 usage。
 - sync 诊断分别显示来源故障、格式错误记录、跳过记录和不完整 token accounting。每个来源最多显示 8 个记录样本，并标明未展示数量。`sync --verbose` 管线明细表的 `SKIPPED` 单独统计文件跳过数。
-- `llmusage sync` 结束时输出最近 7 天的 token 与估算费用，按日期分组、每个来源一行（与 `llmusage daily` 数字一致）；`llmusage sync --verbose` 改为显示按来源的管线明细（文件、事件、字节、耗时）。
+- `llmusage sync` 结束时输出最近 7 天的 token 与估算费用，按日期和来源分组。Token 先求和再以十进制 `k/m/b` 缩写，可用 `llmusage daily --json` 查看精确整数。`llmusage sync --verbose` 改为显示按来源的管线明细（文件、事件、字节、耗时）。
 - Antigravity 在解码 usage 前检查已跟踪输入的覆盖情况。所有选中产品均受阻时，同步保留历史并提前返回，不解码 usage；仍执行文件发现和 fingerprint。当前发现范围不包含的已跟踪路径与物理缺失文件分别报告。
 - `llmusage sync --recent-days N` 只导入最近的 UTC 事件窗口（`1..=3650`），且不推进全历史 cursor；`--parallelism` 合法范围为 `1..=32`。
 - bounded 普通 sync 同样对 legacy 来源 skip+warn，不得清空全历史。
 - `llmusage sync --rebuild` 默认拒绝有损重建，除非同时传入 `--allow-lossy-rebuild`。
+- 普通同步会保留可查询的 Grok 旧账。将原会话恢复到 `~/.grok/sessions`，或将 `GROK_HOME` 指向包含 `sessions` 的目录，再运行 `llmusage sync --rebuild --source grok`。完整重放通过后，在同一事务中替换本机 Grok 历史和计数版本。
 - `llmusage sync --rebuild --source antigravity` 会先完整解析，再在一次事务中修复 CLI parser 历史；旧 hook 行保留并显示历史语义提示。IDE 使用 `--source antigravity_ide`。普通 sync 遇到旧计数版本默认保留历史并提示显式修复，除非在人读交互终端中选择接受重建。
 - `llmusage serve` 会保留并展示已有数据和 accounting 警告，不会隐式 rebuild。损坏的 legacy 来源不得阻止看板启动。
 - 普通 sync 忽略命令行传入的 `--allow-lossy-rebuild`。请通过交互提示或显式执行 `llmusage sync --rebuild --source <source>`；只有在接受清空不可重建历史时才确认或传入 `--allow-lossy-rebuild`。

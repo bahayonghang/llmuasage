@@ -115,7 +115,20 @@ fn sync_summary_table_is_stdout_only_without_ansi_or_completion_sentence() -> Re
     // Inside the summary's last-7-days window whatever the local timezone.
     let recent = (chrono::Utc::now() - chrono::Duration::hours(1))
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    fixture.seed_codex("rollout-table.jsonl", 123, &recent)?;
+    fixture.seed_codex("rollout-table.jsonl", 1_004, &recent)?;
+    let usage = serde_json::json!({
+        "timestamp": recent,
+        "message": {
+            "model": "unpriced-summary-fixture",
+            "usage": {
+                "input_tokens": 1004,
+                "output_tokens": 2_038_572_236_u64,
+                "cache_creation_input_tokens": 999_999,
+                "cache_read_input_tokens": 999,
+            }
+        }
+    });
+    fixture.seed_claude_lines("demo", "summary.jsonl", &[usage.to_string()])?;
 
     let run_args = |args: &[&str], columns: &str| -> Result<std::process::Output> {
         test_process::llmusage_command()
@@ -127,6 +140,7 @@ fn sync_summary_table_is_stdout_only_without_ansi_or_completion_sentence() -> Re
             .env("OPENCODE_HOME", &fixture.opencode_home)
             .env("RUST_LOG", "off")
             .env("COLUMNS", columns)
+            .env("LLMUSAGE_PRICING_REFRESH", "off")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .output()
@@ -140,7 +154,8 @@ fn sync_summary_table_is_stdout_only_without_ansi_or_completion_sentence() -> Re
         }
     };
 
-    // Wide terminal: the source parses and finishes with data on this first run.
+    assert!(run_args(&["lang", "en"], "120")?.status.success());
+    // Wide terminal: both sources parse on the first run.
     let wide = run("120", false)?;
     assert!(wide.status.success(), "{wide:?}");
     let wide_out = String::from_utf8_lossy(&wide.stdout);
@@ -185,24 +200,46 @@ fn sync_summary_table_is_stdout_only_without_ansi_or_completion_sentence() -> Re
     let daily = run_args(&["daily", "--json"], "200")?;
     assert!(daily.status.success(), "{daily:?}");
     let daily_json: serde_json::Value = serde_json::from_slice(&daily.stdout)?;
-    let total_tokens = daily_json["totals"]["totalTokens"]
-        .as_i64()
-        .context("daily totals.totalTokens")?;
-    assert!(total_tokens > 0, "{daily_json}");
-    let digits = total_tokens.to_string();
-    let grouped = digits
-        .as_bytes()
-        .rchunks(3)
-        .rev()
-        .map(|chunk| std::str::from_utf8(chunk).unwrap())
-        .collect::<Vec<_>>()
-        .join(",");
-    assert!(total_line.contains(&grouped), "{total_line} vs {grouped}");
+    let cells = |line: &str| -> Vec<String> {
+        line.trim_matches('│')
+            .split('│')
+            .map(|s| s.trim().to_owned())
+            .collect()
+    };
+    for (label, expected) in [
+        ("codex", ["1k", "0", "0", "0", "1k"]),
+        ("claude", ["1k", "2.04b", "1m", "999", "2.04b"]),
+        ("Subtotal", ["2.01k", "2.04b", "1m", "999", "2.04b"]),
+    ] {
+        let row = repeat_out
+            .lines()
+            .find(|line| line.starts_with('│') && cells(line)[1] == label);
+        assert_eq!(
+            &cells(row.unwrap_or_else(|| panic!("{label} missing: {repeat_out}")))[2..7],
+            expected
+        );
+    }
+    assert_eq!(
+        &cells(total_line)[2..7],
+        ["2.01k", "2.04b", "1m", "999", "2.04b"]
+    );
+    for (field, exact) in [
+        ("inputTokens", 2_008),
+        ("outputTokens", 2_038_572_236),
+        ("cacheCreationTokens", 999_999),
+        ("cacheReadTokens", 999),
+        ("totalTokens", 2_039_575_242),
+    ] {
+        assert_eq!(
+            daily_json["totals"][field], exact,
+            "{field} in {daily_json}"
+        );
+    }
     let cost = daily_json["totals"]["totalCost"]
         .as_f64()
         .context("daily totals.totalCost")?;
     assert!(
-        total_line.contains(&format!("${cost:.2}")),
+        total_line.contains(&format!("${cost:.2}*")),
         "{total_line} vs {cost}"
     );
 
@@ -216,6 +253,26 @@ fn sync_summary_table_is_stdout_only_without_ansi_or_completion_sentence() -> Re
         "stdout={filtered_out}"
     );
     assert!(!filtered_out.contains("│ codex"), "stdout={filtered_out}");
+
+    let single_source = run_args(&["sync", "--source", "codex"], "60")?;
+    assert!(single_source.status.success(), "{single_source:?}");
+    let single_out = String::from_utf8(single_source.stdout)?;
+    assert!(single_out.contains("Cache columns hidden"), "{single_out}");
+    assert!(!single_out.contains("Subtotal"), "{single_out}");
+    for line in single_out
+        .lines()
+        .filter(|line| line.starts_with(['┌', '├', '│', '└']))
+    {
+        assert!(unicode_width::UnicodeWidthStr::width(line) <= 60, "{line}");
+    }
+    let rows: Vec<_> = single_out
+        .lines()
+        .filter(|line| line.starts_with('│'))
+        .map(cells)
+        .collect();
+    assert_eq!(rows.len(), 3, "{single_out}");
+    assert_eq!(&rows[1][1..5], ["codex", "1k", "0", "1k"]);
+    assert_eq!(&rows[2][2..5], ["1k", "0", "1k"]);
 
     fixture.restore_env();
     Ok(())

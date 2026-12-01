@@ -777,7 +777,7 @@ impl SyncRunWriter {
         let hook_shard = AFTER_COMMIT_SHARD
             .with(|slot| slot.borrow().is_some())
             .then(|| shard.clone());
-        let stats = self.commit_shard_inner(shard, None)?;
+        let stats = self.commit_shard_inner(shard, None, None)?;
         if let Some(hook_shard) = hook_shard.as_ref() {
             invoke_after_commit_shard(&self.store, hook_shard);
         }
@@ -989,13 +989,27 @@ impl SyncRunWriter {
         shard: SyncShard,
         failpoint: ShardCommitFailpoint,
     ) -> Result<ShardCommitStats> {
-        self.commit_shard_inner(shard, Some(failpoint))
+        self.commit_shard_inner(shard, Some(failpoint), None)
+    }
+
+    /// Publish the complete, validated local Grok replay and its marker together.
+    pub(crate) fn commit_grok_rebuild(
+        &mut self,
+        shard: SyncShard,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> Result<ShardCommitStats> {
+        assert_eq!(
+            (shard.source, shard.host_id.as_str()),
+            (SourceKind::Grok, LOCAL_HOST_ID)
+        );
+        self.commit_shard_inner(shard, None, Some(cancel))
     }
 
     fn commit_shard_inner(
         &mut self,
         mut shard: SyncShard,
         failpoint: Option<ShardCommitFailpoint>,
+        grok_rebuild: Option<&tokio_util::sync::CancellationToken>,
     ) -> Result<ShardCommitStats> {
         /*
          * ========================================================================
@@ -1072,6 +1086,9 @@ impl SyncRunWriter {
             Self::migrate_omp_split_if_needed_tx(&tx, shard.source, &host_id, &run_started_at)
         )?;
 
+        if grok_rebuild.is_some() {
+            reset_for_source_tx(&tx, SourceKind::Grok, LOCAL_HOST_ID)?;
+        }
         let mut stats = Self::apply_shard_tx(
             &tx,
             pricing_catalog,
@@ -1081,6 +1098,18 @@ impl SyncRunWriter {
             failpoint,
             true,
         )?;
+        if let Some(cancel) = grok_rebuild {
+            if cancel.is_cancelled() {
+                return Err(LlmusageError::Cancelled {
+                    operation: "Grok rebuild",
+                });
+            }
+            write_meta_value(
+                &tx,
+                &token_accounting_key_for_host(LOCAL_HOST_ID, SourceKind::Grok),
+                &super::expected_token_accounting_version(SourceKind::Grok).to_string(),
+            )?;
+        }
         writer_stage!("fence_after", permit.validate_in_transaction(&tx))?;
         writer_stage!("commit", tx.commit())?;
 
