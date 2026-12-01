@@ -1,3 +1,4 @@
+import { UI_COPY } from '../copy.js';
 import { escapeHtml, formatNumber, formatPercent, formatTokenAmount, ratio } from '../data.js';
 
 const logger = window.console;
@@ -13,6 +14,7 @@ const logger = window.console;
 export function renderModels(context, state = {}) {
   logger.info('开始渲染模型分布区');
 
+  const copy = UI_COPY.sections.models;
   const { panels } = context;
   const modelRows = panels.models || [];
   const expanded = Boolean(state?.expanded?.models);
@@ -21,7 +23,7 @@ export function renderModels(context, state = {}) {
 
   if (!visibleRows.length) {
     document.getElementById('models-bars').innerHTML = `
-      <div class="empty-state compact">暂无模型用量数据。</div>
+      <div class="empty-state compact">${escapeHtml(copy.emptyChart)}</div>
     `;
     document.getElementById('models-table').innerHTML = '';
     logger.info('完成模型分布区渲染');
@@ -72,6 +74,7 @@ export function renderModels(context, state = {}) {
           <td class="r"><span class="${inputClass}">${inputPct}</span></td>
           <td class="r"><span class="${outputClass}">${outputPct}</span></td>
           <td class="r"><span class="${cachedClass}">${cachedPct}</span></td>
+          <td>${escapeHtml(row.pricing_status || '—')}</td>
         </tr>
       `;
     })
@@ -81,11 +84,12 @@ export function renderModels(context, state = {}) {
     <table class="panel-table">
       <thead>
         <tr>
-          <th>模型</th>
-          <th class="r">总用量</th>
-          <th class="r">输入</th>
-          <th class="r">输出</th>
-          <th class="r">缓存</th>
+          <th>${escapeHtml(copy.headers.model)}</th>
+          <th class="r">Token</th>
+          <th class="r">${escapeHtml(copy.headers.input_share)}</th>
+          <th class="r">${escapeHtml(copy.headers.output_share)}</th>
+          <th class="r">${escapeHtml(copy.headers.cached_share)}</th>
+          <th>${escapeHtml(UI_COPY.statistics.pricing)}</th>
         </tr>
       </thead>
       <tbody>

@@ -24,41 +24,42 @@ export function TrendsDailyPanel({
   const list = Array.isArray(rows) ? rows : [];
   const loading = status === "loading";
   const degraded = status === "degraded";
-  const hasData = list.some((row) => Number(row.total_tokens) > 0);
+  const hasData = list.some((row) => row.event_count > 0 || row.total_tokens > 0);
 
   return (
     <section id="trends-daily" className="block" data-testid="trends-daily-panel" data-state={status}>
-      <div className="section-eyebrow">{copy.trendsDailyTitle}</div>
       <h2 className="section-title">{copy.trendsDailyTitle}</h2>
       {loading ? (
         <p className="muted">{copy.secondaryLoading}</p>
       ) : degraded || !hasData ? (
         <p className="muted">{reason || copy.emptyRows}</p>
       ) : (
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>{copy.range}</th>
-              <th>{copy.inputTokens}</th>
-              <th>{copy.cacheReadTokens}</th>
-              <th>{copy.cacheCreationTokens}</th>
-              <th>{copy.outputTokens}</th>
-              <th>{copy.otherTokens}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((row) => (
-              <tr key={row.date}>
-                <td>{row.date}</td>
-                <td className="num">{row.input_tokens}</td>
-                <td className="num">{row.cache_read_tokens}</td>
-                <td className="num">{row.cache_creation_tokens}</td>
-                <td className="num">{row.output_tokens}</td>
-                <td className="num">{otherTokens(row)}</td>
+        <div className="statistics-table" role="region" aria-label={copy.trendsDailyTitle} tabIndex={0}>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>{copy.range}</th>
+                <th className="num input-series">{copy.inputTokens} ({copy.tokenUnit})</th>
+                <th className="num">{copy.cacheReadTokens} ({copy.tokenUnit})</th>
+                <th className="num">{copy.cacheCreationTokens} ({copy.tokenUnit})</th>
+                <th className="num output-series">{copy.outputTokens} ({copy.tokenUnit})</th>
+                <th className="num">{copy.otherTokens} ({copy.tokenUnit})</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {list.map((row) => (
+                <tr key={row.date}>
+                  <td>{row.date}</td>
+                  <td className="num">{row.input_tokens}</td>
+                  <td className="num">{row.cache_read_tokens}</td>
+                  <td className="num">{row.cache_creation_tokens}</td>
+                  <td className="num">{row.output_tokens}</td>
+                  <td className="num">{otherTokens(row)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

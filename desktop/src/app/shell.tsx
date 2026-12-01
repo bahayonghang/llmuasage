@@ -667,7 +667,9 @@ export function Shell() {
               status={readSection<HeatmapPoint[]>(secondary, "heatmap").status}
               rows={readSection<HeatmapPoint[]>(secondary, "heatmap").payload}
               reason={readSection<HeatmapPoint[]>(secondary, "heatmap").error}
-              selectedDate={heatmapDrill.date}
+              since={filter.range === "custom" ? filter.since : undefined}
+              until={filter.range === "custom" ? filter.until : undefined}
+              selectedDate={filter.since === heatmapDrill.date && filter.until === heatmapDrill.date ? heatmapDrill.date : null}
               copy={copy}
               onDateClick={handleHeatmapDate}
             />

@@ -101,6 +101,15 @@ export type Copy = {
   cardActiveDays: string;
   cardCache: string;
   heatmapTitle: string;
+  tokenUnit: string;
+  requestUnit: string;
+  heatLess: string;
+  heatMore: string;
+  exactHours: string;
+  noOtherActivity: string;
+  recordedZero: string;
+  pricingStatus: string;
+  costLineBasis: string;
   hourOfWeekTitle: string;
   topSessionsTitle: string;
   trendsDailyTitle: string;
@@ -264,6 +273,15 @@ export const COPY: Record<Locale, Copy> = {
     cardActiveDays: "活跃天数",
     cardCache: "缓存读取占比",
     heatmapTitle: "每日活跃度",
+    tokenUnit: "Token",
+    requestUnit: "次请求",
+    heatLess: "少",
+    heatMore: "多",
+    exactHours: "查看各活跃时段的精确值",
+    noOtherActivity: "其他时段均为 0 次请求、0 Token。",
+    recordedZero: "有请求记录，Token 用量为 0。",
+    pricingStatus: "定价状态",
+    costLineBasis: "按来源和模型汇总的估算金额（USD）。模型汇总表列出定价状态。",
     hourOfWeekTitle: "每周活跃时段",
     topSessionsTitle: "会话消耗排行",
     trendsDailyTitle: "Token 用量构成",
@@ -425,6 +443,15 @@ export const COPY: Record<Locale, Copy> = {
     cardActiveDays: "Active days",
     cardCache: "Cache-read share",
     heatmapTitle: "Daily activity",
+    tokenUnit: "tokens",
+    requestUnit: "requests",
+    heatLess: "Less",
+    heatMore: "More",
+    exactHours: "Exact values by active hour",
+    noOtherActivity: "All other hours had 0 requests and 0 tokens.",
+    recordedZero: "Requests were recorded with 0 tokens.",
+    pricingStatus: "Pricing status",
+    costLineBasis: "Estimated USD by source and model. See the model table for pricing status.",
     hourOfWeekTitle: "Weekly activity",
     topSessionsTitle: "Session ranking",
     trendsDailyTitle: "Token usage mix",

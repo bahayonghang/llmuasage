@@ -9,24 +9,27 @@ export function CostsPanel({ costs, copy }: { costs: CostLine[]; copy: Copy }) {
       {costs.length === 0 ? (
         <p className="muted">{copy.emptyRows}</p>
       ) : (
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>{copy.source}</th>
-              <th>{copy.navModels}</th>
-              <th>{copy.kpiCost}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {costs.map((row) => (
-              <tr key={`${row.source}-${row.model}`}>
-                <td>{row.source}</td>
-                <td>{row.model}</td>
-                <td className="num">${row.estimated_cost_usd.toFixed(4)}</td>
+        <div className="statistics-table" role="region" aria-label={copy.costsTitle} tabIndex={0}>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>{copy.source}</th>
+                <th>{copy.navModels}</th>
+                <th className="num">{copy.kpiCost} (USD)</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {costs.map((row) => (
+                <tr key={`${row.source}-${row.model}`}>
+                  <td>{row.source}</td>
+                  <td>{row.model}</td>
+                  <td className="num">${row.estimated_cost_usd.toFixed(4)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="statistics-note">{copy.costLineBasis}</p>
+        </div>
       )}
     </section>
   );

@@ -354,17 +354,18 @@ fn html_shell(mode: &str) -> String {
               <span><span class="legend-dot"></span><span data-i18n="shell.trends.legend.tokens">用量 (Token)</span></span>
             </div>
           </div>
-          <svg class="chart-svg trends-chart-svg" viewBox="0 0 720 220" id="trends-chart" role="img" aria-label="最近 10 个时段用量趋势">
+          <svg class="chart-svg trends-chart-svg" viewBox="0 0 720 220" id="trends-chart" role="group" aria-label="最近 10 个时段用量趋势">
             <g class="trend-grid-lines">
-              <line x1="0" y1="40" x2="100%" y2="40"/>
-              <line x1="0" y1="80" x2="100%" y2="80"/>
-              <line x1="0" y1="120" x2="100%" y2="120"/>
-              <line x1="0" y1="160" x2="100%" y2="160"/>
+              <line x1="44" y1="40" x2="100%" y2="40"/>
+              <line x1="44" y1="80" x2="100%" y2="80"/>
+              <line x1="44" y1="120" x2="100%" y2="120"/>
+              <line x1="44" y1="160" x2="100%" y2="160"/>
             </g>
-            <g id="trends-bars" fill="#c8553d"></g>
-            <line class="trend-baseline" x1="0" y1="200" x2="100%" y2="200"/>
-            <g id="trends-labels" fill="#8d867a" font-size="10.5"></g>
+            <g id="trends-bars"></g>
+            <line class="trend-baseline" x1="44" y1="200" x2="100%" y2="200"/>
+            <g id="trends-labels"></g>
           </svg>
+          <p id="trend-readout" class="daily-readout"></p>
         </div>
 
         <div class="trends-bottom">
@@ -389,7 +390,7 @@ fn html_shell(mode: &str) -> String {
           <div class="panel-sub" data-i18n="shell.models.panelSub">单位：Token，按累计计算</div>
 
           <div class="panel-bars" id="models-bars"></div>
-          <div id="models-table"></div>
+          <div id="models-table" class="statistics-table" tabindex="0" role="region" aria-label="模型用量分布" data-i18n-attr="aria-label=shell.models.title"></div>
 
           <button class="show-more" type="button" data-toggle-panel="models" aria-expanded="false" data-i18n="shell.models.expand">展开完整排行 →</button>
         </div>
@@ -612,7 +613,7 @@ fn html_shell(mode: &str) -> String {
           <div class="panel-sub" data-i18n="shell.cost.panelSub">单位：USD</div>
 
           <div class="panel-bars" id="costs-bars"></div>
-          <div id="costs-table"></div>
+          <div id="costs-table" class="statistics-table" tabindex="0" role="region" aria-label="成本估算" data-i18n-attr="aria-label=shell.cost.title"></div>
 
           <button class="show-more" type="button" data-toggle-panel="costs" aria-expanded="false" data-i18n="shell.cost.expand">展开全部成本项 →</button>
         </div>

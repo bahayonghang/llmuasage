@@ -1,3 +1,4 @@
+import { UI_COPY } from '../copy.js';
 import { escapeHtml, formatNumber, formatTokenAmount, ratio } from '../data.js';
 
 const logger = window.console;
@@ -20,11 +21,11 @@ export function renderProjects(context, state = {}) {
   const max = Number(projectRows[0]?.total_tokens || 1);
 
   // 1.1 填充项目数标签
-  document.getElementById('projects-count').textContent = `${projectRows.length} 个项目`;
+  document.getElementById('projects-count').textContent = `${projectRows.length} ${UI_COPY.sections.projects.kicker}`;
 
   if (!visibleRows.length) {
     document.getElementById('projects-rows').innerHTML = `
-      <div class="empty-state compact">暂无项目数据。</div>
+      <div class="empty-state compact">${escapeHtml(UI_COPY.sections.projects.emptyTable)}</div>
     `;
     logger.info('完成项目排行区渲染');
     return;

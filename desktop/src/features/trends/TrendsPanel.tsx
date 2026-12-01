@@ -9,22 +9,24 @@ export function TrendsPanel({ trends, copy }: { trends: TrendPoint[]; copy: Copy
       {trends.length === 0 ? (
         <p className="muted">{copy.emptyRows}</p>
       ) : (
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>{copy.range}</th>
-              <th>{copy.kpiTotal}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {trends.map((row) => (
-              <tr key={row.label}>
-                <td>{row.label}</td>
-                <td className="num">{row.total_tokens}</td>
+        <div className="statistics-table" role="region" aria-label={copy.trendsTitle} tabIndex={0}>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>{copy.range}</th>
+                <th className="num">{copy.metricTokens}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {trends.map((row) => (
+                <tr key={row.label}>
+                  <td>{row.label}</td>
+                  <td className="num">{row.total_tokens}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

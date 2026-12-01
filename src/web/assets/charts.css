@@ -34,6 +34,8 @@
   opacity: 1;
 }
 
+.trend-bar-group:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.trend-bar-group:focus-visible .trend-bar,
 .trend-bar-group:hover .trend-bar {
   fill: var(--accent-blue);
   opacity: 1;
@@ -41,8 +43,8 @@
 
 .trend-peak-label {
   fill: var(--accent-blue);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-family: var(--font-sans);
+  font-size: 12px;
   font-weight: 600;
   paint-order: stroke;
   stroke: var(--dark);
@@ -51,8 +53,8 @@
 
 .trend-axis-label {
   fill: var(--dark-muted);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-family: var(--font-sans);
+  font-size: 12px;
 }
 
 .trend-empty-title {
@@ -105,7 +107,7 @@
   background: var(--text-primary);
   color: var(--bg-primary);
   border-radius: var(--radius-sm);
-  font-size: 10px;
+  font-size: 12px;
   pointer-events: none;
 }
 
@@ -123,6 +125,18 @@
 .daily-chart {
   display: block;
   max-width: none;
+}
+
+.daily-chart {
+  width: max(100%, var(--plot-width));
+  height: auto;
+  max-height: 300px;
+}
+.daily-readout {
+  margin-top: 10px;
+  color: var(--ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .calendar-heatmap-svg.is-long-range {
@@ -165,14 +179,16 @@
   border-color: var(--ink);
 }
 
+.heatmap-restore { margin-top: 10px; }
+
 .heatmap-day-dow {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.2;
 }
 
 .heatmap-day-date {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
@@ -187,7 +203,7 @@
 
 .hour-week-svg {
   display: block;
-  width: 100%;
+  width: min(100%, 640px);
   min-width: 489px;
   height: auto;
 }
@@ -195,7 +211,7 @@
 .heatmap-axis,
 .daily-axis {
   fill: var(--muted);
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0;
 }
 
@@ -223,7 +239,7 @@
   min-height: 16px;
   margin-top: 8px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .hm-key {
@@ -239,10 +255,10 @@
   vector-effect: non-scaling-stroke;
 }
 
-.daily-series-0 { fill: var(--chart-cat-1); background: var(--chart-cat-1); }
-.daily-series-1 { fill: var(--chart-cat-2); background: var(--chart-cat-2); }
+.daily-series-0 { fill: var(--input); background: var(--input); }
+.daily-series-1 { fill: var(--chart-cat-5); background: var(--chart-cat-5); }
 .daily-series-2 { fill: var(--chart-cat-3); background: var(--chart-cat-3); }
-.daily-series-3 { fill: var(--chart-cat-4); background: var(--chart-cat-4); }
+.daily-series-3 { fill: var(--output); background: var(--output); }
 .daily-series-4 { fill: var(--chart-cat-other); background: var(--chart-cat-other); }
 
 .daily-legend-row {
@@ -251,7 +267,7 @@
   gap: 10px;
   margin-top: 10px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .daily-legend-row span {
@@ -266,6 +282,10 @@
   height: 8px;
   border-radius: 50%;
 }
+
+.daily-legend.daily-series-0 { border-radius: 2px; }
+.daily-legend.daily-series-3 { transform: rotate(45deg); border-radius: 0; }
+.hm-cell[tabindex]:focus-visible { stroke: var(--ink); stroke-width: 2px; }
 
 .daily-chart [data-daily-tooltip]:focus-visible {
   outline: var(--focus-ring);
@@ -289,12 +309,12 @@
 
 .daily-composition-summary span {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .daily-composition-summary strong {
   color: var(--ink);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 20px;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
@@ -345,27 +365,27 @@
   gap: 5px;
   overflow: hidden;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .daily-composition-stat strong,
 .daily-composition-stat small {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
 .daily-composition-stat strong {
   color: var(--ink);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .daily-composition-stat small {
   grid-column: 2;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .composition-error {

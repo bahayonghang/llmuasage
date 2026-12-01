@@ -54,7 +54,6 @@ export function TopSessionsPanel({
     <section id="top-sessions" className="block" data-testid="top-sessions-panel" data-state={status}>
       <div className="ready-widget-head">
         <div>
-          <div className="section-eyebrow">{copy.topSessionsTitle}</div>
           <h2 className="section-title">{copy.topSessionsTitle}</h2>
         </div>
         <div className="seg" role="group">
@@ -88,7 +87,7 @@ export function TopSessionsPanel({
               onClick={() => onSessionClick(row.session_id)}
             >
               <div>{row.project_label || row.session_label || row.session_id}</div>
-              <div className="muted">{row.source || row.session_id}</div>
+              <div className="muted">{[row.source, row.project_label && row.session_label].filter(Boolean).join(" · ") || row.session_id}</div>
               <div className="num">{formatMetric(row, sort)}</div>
             </button>
           ))}

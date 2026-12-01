@@ -14,7 +14,7 @@ export function SourcesPanel({ sources, copy }: { sources: SourceBreakdown[]; co
             <div className="source-row" key={row.source}>
               <div>{row.source}</div>
               <div className="muted">{row.last_event_at ?? "--"}</div>
-              <div className="num">{row.total_tokens}</div>
+              <div className="num">{row.total_tokens} {copy.tokenUnit}</div>
             </div>
           ))}
         </div>

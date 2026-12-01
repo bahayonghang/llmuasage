@@ -293,7 +293,6 @@ function deriveContext({ source_summary, access, overview, trends, models, sourc
   const costRows = sortDesc(costs, (row) => row?.estimated_cost_usd);
   const activityRows = sortDesc(activity?.breakdown, (row) => row?.turns);
   const toolRows = sortDesc(tools?.breakdown, (row) => row?.calls);
-  const pricedCostRows = positiveRows(costRows, (row) => row?.estimated_cost_usd);
   const pricedModelRows = positiveRows(modelRows, (row) => row?.cost_with_cache_usd);
   const cursorRows = normalizeRows(health?.cursors);
   const diagnosticRows = normalizeRows(diagnostics?.by_source);
@@ -328,7 +327,7 @@ function deriveContext({ source_summary, access, overview, trends, models, sourc
     0,
   );
   const average_cost_per_event = cost_event_count > 0 ? total_cost / cost_event_count : 0;
-  const top_cost_row = pricedCostRows[0] || costRows[0] || null;
+  const top_cost_row = costRows[0] || null;
   const top_model_cost_row = pricedModelRows[0] || modelRows[0] || null;
   // 1.3 派生图表与表格数据，避免 render 层重复计算
   const model_table_rows = modelRows.slice(0, PANEL_LIMITS.modelTable).map((row) => {
@@ -442,7 +441,6 @@ function deriveContext({ source_summary, access, overview, trends, models, sourc
       average_cost_per_event,
       average_cost_per_event_raw: formatUsd(average_cost_per_event),
       cost_event_count,
-      priced_cost_rows: pricedCostRows.length,
       top_cost_raw: top_cost_row ? formatUsd(top_cost_row.estimated_cost_usd) : '--',
       top_cost_label: top_cost_row ? `${top_cost_row.source || '--'} · ${top_cost_row.model || '--'}` : '--',
       top_model_cost_raw: top_model_cost_row ? formatUsd(top_model_cost_row.cost_with_cache_usd) : '--',
@@ -538,19 +536,19 @@ export function buildTrendStats(context) {
 
   return [
     {
-      label: '时间窗口总量',
+      label: UI_COPY.sections.trend.totalLabel,
       value: formatTokenAmount(trend.total),
-      foot: `原始值 ${formatNumber(trend.total)}`,
+      foot: `${UI_COPY.sections.trend.rawPrefix} ${formatNumber(trend.total)} Token`,
     },
     {
-      label: '最高单段用量',
+      label: UI_COPY.sections.trend.peakLabel,
       value: formatTokenAmount(trend.peak?.total_tokens || 0),
-      foot: `最高时段 ${formatDateTime(trend.peak?.label)}`,
+      foot: formatDateTime(trend.peak?.label),
     },
     {
-      label: '平均每段用量',
+      label: UI_COPY.sections.trend.averageLabel,
       value: formatTokenAmount(trend.average),
-      foot: `${trend.active} 个有记录时段`,
+      foot: `${formatNumber(trend.active)} ${UI_COPY.hero.metrics.last24h.bucketUnit}`,
     },
   ];
 }
@@ -565,30 +563,31 @@ export function buildTrendStats(context) {
  */
 export function buildCostStats(context) {
   const { totals } = context;
-  const hasCostData = totals.priced_cost_rows > 0 || totals.total_cost > 0;
-  const cacheSavingsValue = totals.total_cache_savings > 0 ? totals.total_cache_savings_raw : '--';
-  const cacheSavingsFoot = totals.total_cache_savings > 0
-    ? '基于 cost_without_cache_usd 与真实缓存成本差值'
-    : '暂无可估算的缓存节省数据';
+  const copy = UI_COPY.statistics;
+  const rows = context.panels.costs;
+  const hasCostData = rows.length > 0;
+  const hasSavings = context.panels.models.some((row) => Number.isFinite(row.cache_savings_usd) && row.pricing_status !== 'unpriced');
+  const cacheSavingsValue = hasSavings ? totals.total_cache_savings_raw : '--';
+  const cacheSavingsFoot = hasSavings ? copy.cacheBasis : UI_COPY.sections.costs.emptyTable;
 
   return [
     {
-      label: '当前累计',
+      label: copy.totalCost,
       value: hasCostData ? totals.total_cost_compact : '--',
-      foot: `来自 ${totals.priced_cost_rows} 个有成本的来源/模型项`,
+      foot: `${formatNumber(rows.length)} ${copy.costGroups}`,
     },
     {
-      label: '平均每事件',
-      value: hasCostData ? totals.average_cost_per_event_raw : '--',
-      foot: totals.cost_event_count > 0 ? `${formatNumber(totals.cost_event_count)} 个事件` : '暂无事件成本数据',
+      label: copy.perEvent,
+      value: totals.cost_event_count > 0 ? totals.average_cost_per_event_raw : '--',
+      foot: totals.cost_event_count > 0 ? `${formatNumber(totals.cost_event_count)} ${UI_COPY.sessionAnalytics.hourOfWeek.events}` : UI_COPY.sections.costs.emptyTable,
     },
     {
-      label: '最高成本项',
+      label: copy.topCost,
       value: hasCostData ? totals.top_cost_raw : '--',
       foot: totals.top_cost_label,
     },
     {
-      label: '缓存节省',
+      label: copy.savings,
       value: cacheSavingsValue,
       foot: cacheSavingsFoot,
     },

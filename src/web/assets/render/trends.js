@@ -30,13 +30,18 @@ let trendResizeObserver = null;
  */
 function layoutTrendChart(chart, spotlightRows) {
   if (!chart) return;
+  const copy = UI_COPY.sections.trend;
+  chart.setAttribute('aria-label', copy.chartAria);
   const measured = Math.round(chart.getBoundingClientRect().width);
   const W = measured > 1 ? measured : 720;
   const baseline = 200;
+  const top = 40;
+  const left = 44;
   chart.setAttribute('viewBox', `0 0 ${W} 220`);
 
   const max = Math.max(1, ...spotlightRows.map((row) => Number(row.total_tokens || 0)));
-  const colW = spotlightRows.length ? W / spotlightRows.length : W;
+  const skipLabels = Math.max(1, Math.ceil(48 * spotlightRows.length / (W - left)));
+  const colW = spotlightRows.length ? (W - left) / spotlightRows.length : W;
   const barW = Math.min(46, Math.max(14, colW * 0.58));
 
   let bars = '';
@@ -44,25 +49,26 @@ function layoutTrendChart(chart, spotlightRows) {
 
   if (!spotlightRows.length) {
     bars = `
-      <text class="trend-empty-title" x="${W / 2}" y="96" text-anchor="middle">暂无趋势数据</text>
-      <text class="trend-empty-copy" x="${W / 2}" y="118" text-anchor="middle">运行同步后将显示最近 10 个时段</text>
+      <text class="trend-empty-title" x="${W / 2}" y="96" text-anchor="middle">${escapeHtml(copy.emptyChart)}</text>
     `;
   } else {
+    labels = [0, max].map((value) => `<text class="trend-axis-label" x="${left - 5}" y="${value === 0 ? baseline : top}" text-anchor="end">${escapeHtml(formatTokenAmount(value))}</text>`).join('');
     spotlightRows.forEach((row, i) => {
       const value = Number(row.total_tokens || 0);
-      const h = (value / max) * (baseline - 24);
-      const x = i * colW + (colW - barW) / 2;
+      const h = (value / max) * (baseline - top);
+      const x = left + i * colW + (colW - barW) / 2;
       const y = baseline - h;
       const isMax = value === max;
       const valueLabel = formatTokenAmount(value);
       const timeLabel = compactTrendLabel(row.label);
       const displayTime = formatDateTime(row.label);
+      const exact = `${displayTime} · ${formatNumber(value)} Token`;
 
       bars += `
-        <g class="trend-bar-group" aria-label="${escapeHtml(`${displayTime} · ${valueLabel} Token`)}">
-          <rect class="trend-bar-hit" x="${x - 4}" y="24" width="${barW + 8}" height="${baseline - 24}" rx="8"></rect>
+        <g class="trend-bar-group" role="img" tabindex="0" aria-label="${escapeHtml(exact)}">
+          <rect class="trend-bar-hit" x="${x - 4}" y="${top}" width="${barW + 8}" height="${baseline - top}" rx="8"></rect>
           <rect class="trend-bar ${isMax ? 'is-peak' : ''}" x="${x}" y="${y}" width="${barW}" height="${h}" rx="5"></rect>
-          <title>${escapeHtml(`${displayTime} · ${formatNumber(value)} Token`)}</title>
+          <title>${escapeHtml(exact)}</title>
         </g>
       `;
 
@@ -70,12 +76,20 @@ function layoutTrendChart(chart, spotlightRows) {
         bars += `<text class="trend-peak-label" x="${x + barW / 2}" y="${Math.max(18, y - 7)}" text-anchor="middle">${escapeHtml(valueLabel)}</text>`;
       }
 
-      labels += `<text class="trend-axis-label" x="${x + barW / 2}" y="216" text-anchor="middle">${escapeHtml(timeLabel)}</text>`;
+      if (i % skipLabels === 0) labels += `<text class="trend-axis-label" x="${x + barW / 2}" y="216" text-anchor="middle">${escapeHtml(timeLabel)}</text>`;
     });
   }
 
   document.getElementById('trends-bars').innerHTML = bars;
   document.getElementById('trends-labels').innerHTML = labels;
+  const readout = document.getElementById('trend-readout');
+  const groups = chart.querySelectorAll('.trend-bar-group');
+  readout.textContent = groups[groups.length - 1]?.getAttribute('aria-label') || '';
+  for (const group of groups) {
+    const show = () => { readout.textContent = group.getAttribute('aria-label'); };
+    group.addEventListener('focus', show);
+    group.addEventListener('mouseenter', show);
+  }
 }
 
 function ensureTrendResizeObserver(chart) {
@@ -100,13 +114,14 @@ function ensureTrendResizeObserver(chart) {
 export function renderTrends(context) {
   logger.info('开始渲染趋势区');
 
+  const copy = UI_COPY.sections.trend;
   const stats = buildTrendStats(context);
   document.getElementById('trends-stats').innerHTML = stats
     .map(
       (stat) => `
       <div class="trends-stat">
         <div class="trends-stat-label">${escapeHtml(stat.label)}</div>
-        <div class="trends-stat-value">${escapeHtml(stat.value)}</div>
+        <div class="trends-stat-value">${escapeHtml(stat.value)} Token</div>
         <div class="trends-stat-foot">${escapeHtml(stat.foot)}</div>
       </div>
     `,
@@ -124,7 +139,7 @@ export function renderTrends(context) {
       (row) => `
       <tr>
         <td title="${escapeHtml(row.label || '--')}">${escapeHtml(formatDateTime(row.label))}</td>
-        <td class="r" title="${escapeHtml(`${formatNumber(row.total_tokens || 0)} Token`)}">${escapeHtml(formatTokenAmount(row.total_tokens || 0))}</td>
+        <td class="r" title="${escapeHtml(`${formatNumber(row.total_tokens || 0)} Token`)}">${escapeHtml(formatNumber(row.total_tokens || 0))}</td>
       </tr>
     `,
     )
@@ -134,8 +149,8 @@ export function renderTrends(context) {
     <table class="data-table">
       <thead>
         <tr>
-          <th>时间</th>
-          <th class="r">总用量</th>
+          <th>${escapeHtml(copy.tableTime)}</th>
+          <th class="r">Token</th>
         </tr>
       </thead>
       <tbody>
@@ -180,16 +195,16 @@ export function renderTrends(context) {
   document.getElementById('trends-sources').innerHTML = `
     <table class="data-table">
       <thead>
-        <tr><th>来源</th><th class="r">Token</th><th class="r">占比</th></tr>
+        <tr><th>${escapeHtml(UI_COPY.sections.sources.headers.source)}</th><th class="r">Token</th><th class="r">${escapeHtml(UI_COPY.statistics.share)}</th></tr>
       </thead>
       <tbody>
         ${sourceRows}
       </tbody>
     </table>
-    <div class="trend-observation">
-      <div class="trend-observation-label">观察</div>
-      <div class="trend-observation-body">当前窗口峰值出现在 <span class="mono trend-observation-peak">${escapeHtml(formatDateTime(context.trend.peak?.label))}</span>，总用量约 <span class="mono trend-observation-peak">${escapeHtml(formatTokenAmount(context.trend.peak?.total_tokens || 0))}</span> Token；当前主来源为 <span class="mono trend-observation-peak">${escapeHtml(context.leaders.source?.source || '--')}</span>。</div>
-    </div>
+    ${context.trend.peak ? `<div class="trend-observation">
+      <div class="trend-observation-label">${escapeHtml(copy.peakLabel)}</div>
+      <div class="trend-observation-body">${escapeHtml(formatDateTime(context.trend.peak.label))} · ${escapeHtml(formatNumber(context.trend.peak.total_tokens))} Token · ${escapeHtml(UI_COPY.hero.metrics.sources.footPrimaryLabel)} ${escapeHtml(context.leaders.source?.source || '--')}</div>
+    </div>` : ''}
   `;
 
   logger.info('完成趋势区渲染');

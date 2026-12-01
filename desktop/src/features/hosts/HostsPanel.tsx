@@ -33,7 +33,7 @@ export function HostsPanel({
           >
             <div>{row.label || row.host_id}</div>
             <div className="muted">{row.last_event_at ?? "--"}</div>
-            <div className="num">{row.total_tokens}</div>
+            <div className="num">{row.total_tokens} {copy.tokenUnit}</div>
           </button>
         ))}
       </div>

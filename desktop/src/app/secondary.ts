@@ -89,7 +89,13 @@ export function applyHeatmapDateClick(
 ): { filter: FilterState; drill: HeatmapDrill } {
   if (drill.date === date) {
     return {
-      filter: drill.previous ?? { range: "all", window: "all" },
+      filter: {
+        ...current,
+        range: drill.previous?.range ?? "all",
+        window: drill.previous?.window ?? "all",
+        since: drill.previous?.since,
+        until: drill.previous?.until,
+      },
       drill: { date: null, previous: null },
     };
   }

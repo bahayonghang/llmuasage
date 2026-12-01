@@ -10,7 +10,7 @@ const LABEL_WIDTH = 36;
 const HEADER_HEIGHT = 16;
 const STRIP_MAX_DAYS = 31;
 let metric = 'tokens';
-let previousRange = null;
+
 
 function activeMetricValue(row) {
   return metric === 'events' ? Number(row?.event_count || 0) : Number(row?.total_tokens || 0);
@@ -23,20 +23,38 @@ function setDateInputs(since, until) {
   if (untilInput) untilInput.value = until || '';
 }
 
+function restoreDateFocus(container, state) {
+  if (!state.heatmapFocusDate) return;
+  const active = document.activeElement;
+  if (active === document.body || container.contains(active)) {
+    const button = [...container.querySelectorAll('[data-date]')].find((cell) => cell.dataset.date === state.heatmapFocusDate);
+    if (!button) return;
+    button.focus({ preventScroll: true });
+  }
+  state.heatmapFocusDate = null;
+}
+
 function applyDate(date, state) {
+  if (state.mode === 'snapshot') return;
+  const active = document.activeElement;
+  if (active?.dataset?.date === date && active.matches(':focus-visible')) state.heatmapFocusDate = date;
   state.filters ||= {};
+  const previousRange = state.heatmapDrill;
   const selected = state.filters.since === date && state.filters.until === date;
   if (selected && previousRange) {
     setDateInputs(previousRange.since, previousRange.until);
     state.filters.since = previousRange.since;
     state.filters.until = previousRange.until;
     state.rangePreset = previousRange.rangePreset;
-    previousRange = null;
+    state.trendWindow = previousRange.trendWindow;
+    state.heatmapDrill = null;
   } else {
-    previousRange = {
+    state.heatmapDrill = {
+      date,
       since: state.filters.since || '',
       until: state.filters.until || '',
       rangePreset: state.rangePreset || 'all',
+      trendWindow: state.trendWindow,
     };
     setDateInputs(date, date);
     state.filters.since = date;
@@ -46,7 +64,7 @@ function applyDate(date, state) {
   document.getElementById('filters-apply')?.click();
 }
 
-function bindTooltip(container) {
+export function bindTooltip(container) {
   const tooltip = container.querySelector('.chart-tooltip');
   container.querySelectorAll('[data-tooltip]').forEach((cell) => {
     cell.addEventListener('mousemove', (event) => {
@@ -55,7 +73,14 @@ function bindTooltip(container) {
       tooltip.style.left = `${event.clientX}px`;
       tooltip.style.top = `${event.clientY - 8}px`;
     });
-    cell.addEventListener('mouseleave', () => { tooltip.hidden = true; });
+    cell.addEventListener('focus', () => {
+      const bounds = cell.getBoundingClientRect();
+      tooltip.textContent = cell.dataset.tooltip;
+      tooltip.hidden = false;
+      tooltip.style.left = `${bounds.left + bounds.width / 2}px`;
+      tooltip.style.top = `${bounds.top - 4}px`;
+    });
+    for (const event of ['mouseleave', 'blur']) cell.addEventListener(event, () => { tooltip.hidden = true; });
   });
 }
 
@@ -80,7 +105,7 @@ function widgetHead(copy, rangeNote) {
     </div>`;
 }
 
-function scaleHtml(copy) {
+export function scaleHtml(copy) {
   return `<div class="heatmap-scale"><span>${escapeHtml(copy.less)}</span>${[0, 1, 2, 3, 4].map((level) => `<span class="hm-key hm-l${level}"></span>`).join('')}<span>${escapeHtml(copy.more)}</span></div>`;
 }
 
@@ -89,6 +114,7 @@ function bindHeatmap(container, context, state) {
     button.addEventListener('click', () => {
       metric = button.dataset.heatmapMetric;
       renderCalendarHeatmap(context, state);
+      container.querySelector(`[data-heatmap-metric="${metric}"]`)?.focus();
     });
   });
   container.querySelectorAll('[data-date]').forEach((cell) => {
@@ -138,7 +164,7 @@ function renderWeekCalendar(rows, levels, copy, selectedDate) {
     const tooltip = rowTooltip(row, copy);
     return `<rect class="hm-cell hm-l${levels[index]}${selectedDate === date ? ' selected' : ''}" data-date="${escapeHtml(date)}" data-tooltip="${escapeHtml(tooltip)}" role="button" tabindex="0" aria-label="${escapeHtml(tooltip)}" x="${LABEL_WIDTH + week * STEP}" y="${HEADER_HEIGHT + day * STEP}" width="${CELL_SIZE}" height="${CELL_SIZE}" rx="2"><title>${escapeHtml(tooltip)}</title></rect>`;
   }).join('');
-  return `<div class="heatmap-scroll"><svg class="calendar-heatmap-svg${rangeClass}" viewBox="0 0 ${width} 146" width="${width}" height="146" role="img" aria-label="${escapeHtml(copy.title)}">${monthLabels}${weekdayLabels}${cells}</svg></div>`;
+  return `<div class="heatmap-scroll"><svg class="calendar-heatmap-svg${rangeClass}" viewBox="0 0 ${width} 146" width="${width}" height="146" role="group" aria-label="${escapeHtml(copy.title)}">${monthLabels}${weekdayLabels}${cells}</svg></div>`;
 }
 
 export function renderCalendarHeatmap(context, state = {}) {
@@ -148,10 +174,18 @@ export function renderCalendarHeatmap(context, state = {}) {
   const support = context.panels.heatmap_support;
 
   if (isSingleDayRange(state)) {
-    container.hidden = true;
-    container.innerHTML = '';
+    const date = state.filters?.since;
+    const drilled = Boolean(date && state.heatmapDrill?.date === date);
+    container.hidden = !drilled;
+    container.innerHTML = drilled ? `<div class="ready-widget-head"><h3>${escapeHtml(copy.title)}</h3></div>
+      <button type="button" class="btn heatmap-restore" data-date="${escapeHtml(date)}" aria-pressed="true">${escapeHtml(date)} · ${escapeHtml(UI_COPY.statistics.restore)}</button>` : '';
+    if (drilled) {
+      container.querySelector('[data-date]').addEventListener('click', () => applyDate(date, state));
+      restoreDateFocus(container, state);
+    }
     return;
   }
+  state.heatmapDrill = null;
 
   container.hidden = false;
   const rows = [...(context.panels.heatmap || [])].sort((a, b) => String(a.date).localeCompare(String(b.date)));
@@ -160,7 +194,7 @@ export function renderCalendarHeatmap(context, state = {}) {
     return;
   }
   if (!rows.some((row) => Number(row.event_count || 0) > 0)) {
-    const message = support?.level === 'degraded' && support.reason ? support.reason : copy.empty;
+    const message = support?.reason || copy.empty;
     container.innerHTML = `<div class="ready-widget-head"><div><h3>${escapeHtml(copy.title)}</h3><p>${escapeHtml(copy.sub)}</p></div></div><div class="empty-state compact">${escapeHtml(message)}</div>`;
     return;
   }
@@ -174,5 +208,9 @@ export function renderCalendarHeatmap(context, state = {}) {
     : renderWeekCalendar(rows, levels, copy, selectedDate);
 
   container.innerHTML = `${widgetHead(copy, rangeNote)}${chart}${scaleHtml(copy)}<div class="chart-tooltip" hidden></div>`;
+  if (state.mode === 'snapshot') {
+    container.querySelectorAll('[data-date]').forEach((cell) => cell.setAttribute('aria-disabled', 'true'));
+  }
   bindHeatmap(container, context, state);
+  restoreDateFocus(container, state);
 }

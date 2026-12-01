@@ -398,6 +398,21 @@ main {
   border: 0;
 }
 
+.statistics-table { width: 100%; overflow-x: auto; }
+.statistics-table th, .statistics-table td { overflow-wrap: anywhere; }
+.statistics-table .num, #behavior .num, .hour-values .num { text-align: right; font-variant-numeric: tabular-nums; }
+#trends-daily .data-table { min-width: 39rem; }
+.statistics-table th.input-series { color: var(--input); }
+.statistics-table th.output-series { color: var(--output); }
+.statistics-note, .hour-values, .heatmap-readout { margin-top: 10px; color: var(--muted); font-size: 12px; }
+.hour-values summary { cursor: pointer; width: fit-content; color: var(--ink); }
+.heatmap-readout, .heat-scale { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-variant-numeric: tabular-nums; }
+.heatmap-readout { justify-content: space-between; }
+.heat-scale { color: var(--muted); font-size: 12px; }
+.heat-scale i { width: 12px; height: 12px; border-radius: 2px; }
+.session-row > div, .source-row > div, .project-row > div, #hosts .row-btn > div { overflow-wrap: anywhere; }
+.row-list .num { text-align: right; }
+#top-sessions .ready-widget-head { flex-wrap: wrap; }
 .heatmap-grid {
   display: flex;
   flex-wrap: wrap;
@@ -414,6 +429,15 @@ main {
   background: var(--hm-l0);
   cursor: pointer;
 }
+
+.heatmap-grid.short-range { gap: 6px; }
+.short-range .heatmap-cell { width: auto; min-width: 62px; height: 36px; padding: 0 6px; color: var(--ink); background: var(--surface); border-color: var(--control-edge); }
+.short-range .heatmap-cell::after { content: ""; display: block; height: 5px; background: var(--heat-fill); }
+.short-range .hm-l0 { --heat-fill: var(--hm-l0); }
+.short-range .hm-l1 { --heat-fill: var(--hm-l1); }
+.short-range .hm-l2 { --heat-fill: var(--hm-l2); }
+.short-range .hm-l3 { --heat-fill: var(--hm-l3); }
+.short-range .hm-l4 { --heat-fill: var(--hm-l4); }
 
 .hour-cell {
   cursor: default;
@@ -442,8 +466,10 @@ main {
   margin-bottom: 2px;
 }
 
+.hour-row { color: var(--muted); font-size: 12px; }
+
 .hour-dow {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 

@@ -883,6 +883,26 @@ test('one-day and multi-day token composition render data, bilingual copy, and q
   copy.setLocale('zh');
 });
 
+test('recorded zero-token hours expose their counts and unavailable sections explain the reason', async () => {
+  const { renderHourOfWeek } = await import('../../src/web/assets/render/hour-of-week.js');
+  const render = (payload) => {
+    renderHourOfWeek({ panels: { hour_of_week: payload } }, { filters: { timezone: 'UTC' } });
+    return getElement('hour-of-week').innerHTML;
+  };
+  assert.match(render([{ dow: 4, hour: 3, total_tokens: 0, event_count: 2 }]), /03:00<\/th><td class="r">0<\/td><td class="r">2/);
+  assert.doesNotMatch(render([]), /hour-values/);
+  assert.match(render({ rows: [], support: { level: 'unsupported', reason: 'Missing hourly observations' } }), /Missing hourly observations/);
+});
+
+test('zero source-model cost remains a measured amount without inferring pricing status', () => {
+  const raw = minimalRaw();
+  raw.costs = [{ source: 'codex', model: 'example', event_count: 1, total_tokens: 10, estimated_cost_usd: 0 }];
+  raw.models = [{ model: 'example', pricing_status: 'static', cache_savings_usd: 0 }];
+  const stats = derive.buildCostStats(derive.buildContext(raw));
+  assert.equal(stats[0].value, '$0.00');
+  assert.equal(stats[3].value, '$0.00');
+});
+
 test('session ranking uses project, agent, and time without exposing technical labels', () => {
   copy.setLocale('zh');
   const rows = [

@@ -1,3 +1,5 @@
+import { UI_COPY } from '../copy.js';
+import { readSourceBadgeCatalog, sourceDisplayName } from '../data/source-catalog.js';
 import { escapeHtml, formatNumber, formatTokenAmount, ratio } from '../data.js';
 
 const logger = window.console;
@@ -13,16 +15,17 @@ const logger = window.console;
 export function renderSources(context) {
   logger.info('开始渲染来源分布区');
 
+  const catalog = readSourceBadgeCatalog();
   const { panels, totals } = context;
   const sourceRows = panels.sources || [];
   const max = Number(sourceRows[0]?.total_tokens || 1);
 
   // 1.1 填充来源数标签
-  document.getElementById('sources-count').textContent = `${sourceRows.length} 个来源`;
+  document.getElementById('sources-count').textContent = `${sourceRows.length} ${UI_COPY.sections.sources.kicker}`;
 
   if (!sourceRows.length) {
     document.getElementById('sources-rows').innerHTML = `
-      <div class="empty-state compact">暂无来源数据。</div>
+      <div class="empty-state compact">${escapeHtml(UI_COPY.sections.sources.emptyChart)}</div>
     `;
     logger.info('完成来源分布区渲染');
     return;
@@ -34,7 +37,7 @@ export function renderSources(context) {
     .map((row) => {
       const total_tokens = Number(row.total_tokens || 0);
       const widthPct = ratio(total_tokens, max);
-      const sharePct = ((total_tokens / totals.total_tokens) * 100).toFixed(1);
+      const sharePct = totals.total_tokens ? ((total_tokens / totals.total_tokens) * 100).toFixed(1) : '0.0';
       const last_event_at = row.last_event_at ? row.last_event_at.slice(11, 19) : '--';
       const compactTokens = formatTokenAmount(total_tokens);
       const exactTokens = `${formatNumber(total_tokens)} Token`;
@@ -42,7 +45,7 @@ export function renderSources(context) {
       return `
         <div class="source-row">
           <div>
-            <div class="src-name" data-source="${escapeHtml(row.source || '--')}">${escapeHtml(row.source || '--')}</div>
+            <div class="src-name" data-source="${escapeHtml(row.source || '--')}"><img class="statistics-logo" src="${escapeHtml(catalog.find((entry) => entry.id === row.source)?.logo_url || 'assets/agent-logos/fallback.svg')}" alt="">${escapeHtml(sourceDisplayName(row.source, catalog) || '--')}</div>
             <div class="src-meta">${last_event_at}</div>
           </div>
           <div>
