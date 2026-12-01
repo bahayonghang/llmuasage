@@ -271,7 +271,7 @@ unchanged, and let the human adapter choose its language.
   A validated 1.0.45 ledger emits one event per owned numbered turn. Completed
   updates must uniquely reconcile when both files exist. Partial or ambiguous
   snapshots retain previous events and cursors. Legacy sessions without a
-  ledger read completed usage or the older total-only approximation.
+  ledger read completed usage or the older total-only approximation. A ledger requires an unsigned integer turn count equal to the number of entries, including zero. An empty ledger cannot displace stored context usage.
 - OpenCode database replacement detection uses persisted message anchors
   `(last_time_created, last_processed_ids)`. Preserve all cursors when every
   anchor exists; if any anchor disappeared, reset message and part cursors.

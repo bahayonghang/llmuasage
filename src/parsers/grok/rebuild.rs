@@ -135,7 +135,7 @@ pub(crate) async fn run(
             .push(path);
     }
     let legacy = store.has_legacy_token_accounting(SourceKind::Grok)?;
-    let mut missing_parents = HashSet::new();
+    let mut missing_inputs = HashSet::new();
     if allow_loss {
         let paths = store
             .source_files()
@@ -145,10 +145,8 @@ pub(crate) async fn run(
             .load_file_cursors(SourceKind::Grok, LOCAL_HOST_ID)?;
         for raw in paths.into_iter().chain(cursors.into_keys()) {
             let path = PathBuf::from(raw);
-            if !fingerprints.contains_key(&path)
-                && let Some(parent) = path.parent()
-            {
-                missing_parents.insert(parent.to_path_buf());
+            if !fingerprints.contains_key(&path) {
+                missing_inputs.insert(path);
             }
         }
     }
@@ -160,8 +158,26 @@ pub(crate) async fn run(
         let counter = counter.clone();
         let path_hash = hash_string(&session_dir.to_string_lossy());
         let had_usage = history_paths.contains(&path_hash);
-        let accepted_missing = missing_parents.contains(&session_dir);
+        let mut previous = if had_usage {
+            store.source_files().grok_session_usage(&path_hash)?
+        } else {
+            Vec::new()
+        };
+        if !missing_inputs.is_empty() {
+            let prefix = format!(
+                "grok:{}:",
+                session_dir.file_name().unwrap().to_string_lossy()
+            );
+            previous.retain(|turn| {
+                let sidecar = turn
+                    .key
+                    .strip_prefix(&prefix)
+                    .and_then(ledger::origin_sidecar);
+                !sidecar.is_some_and(|name| missing_inputs.contains(&session_dir.join(name)))
+            });
+        }
         let plan = GrokSessionPlan {
+            verify_context: ledger::has_context_history(&session_dir, &previous),
             session_dir,
             files,
             had_history: had_usage,
@@ -184,11 +200,10 @@ pub(crate) async fn run(
             output.cursors.iter().all(|c| c.offset == c.file_size),
             "Grok input has an incomplete record; retry after the file is complete"
         );
-        if had_usage && !accepted_missing {
-            let previous = store.source_files().grok_session_usage(&path_hash)?;
+        if !previous.is_empty() {
             ensure!(
                 (!output.events.is_empty() || output.attributed_to_parent)
-                    && ledger::covers_history(&output, &previous, false),
+                    && ledger::covers_history(&output, &previous, ledger::Replay::Rebuild),
                 "Grok input no longer covers stored turns; restore the complete session before rebuilding"
             );
         }

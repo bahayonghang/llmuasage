@@ -45,6 +45,8 @@ fn fail_rebuild_reset_at(source: SourceKind) -> Result<()> {
     Ok(())
 }
 
+/// Provenance of current-format local rows inserted by a first windowed import.
+pub(super) const GROK_WINDOW_VERSION: &str = "token_accounting_window.grok";
 const META_RAW_ARCHIVE_KEY: &str = "raw_archive_enabled";
 
 /// Default parser-owned token normalization contract.
@@ -282,7 +284,12 @@ impl Store {
 
     /// True when persisted rows predate the current token-accounting contract.
     pub fn has_legacy_token_accounting(&self, source: SourceKind) -> Result<bool> {
-        if self.token_accounting_version(source)? == Some(expected_token_accounting_version(source))
+        let current = expected_token_accounting_version(source);
+        let full = self.token_accounting_version(source)?;
+        if full == Some(current)
+            || (source == SourceKind::Grok
+                && full.is_none()
+                && self.meta_value(GROK_WINDOW_VERSION)?.as_deref() == Some(&current.to_string()))
         {
             return Ok(false);
         }
@@ -309,10 +316,16 @@ impl Store {
 
     /// Marks a source only after its parser/store sync completes successfully.
     pub fn mark_current_token_accounting(&self, source: SourceKind) -> Result<()> {
-        self.set_meta_value(
-            &token_accounting_key(source),
-            &expected_token_accounting_version(source).to_string(),
-        )
+        self.write_transaction(|tx| {
+            if source == SourceKind::Grok {
+                tx.execute("DELETE FROM meta WHERE key=?1", [GROK_WINDOW_VERSION])?;
+            }
+            write_meta_value(
+                tx,
+                &token_accounting_key(source),
+                &expected_token_accounting_version(source).to_string(),
+            )
+        })
     }
 
     /// Records a certified historical token-accounting version for one host/source.
@@ -321,6 +334,9 @@ impl Store {
         host_id: &str,
         source: SourceKind,
     ) -> Result<()> {
+        if host_id == super::LOCAL_HOST_ID {
+            return self.mark_current_token_accounting(source);
+        }
         self.set_meta_value(
             &token_accounting_key_for_host(host_id, source),
             &expected_token_accounting_version(source).to_string(),
@@ -437,6 +453,7 @@ impl Store {
             DELETE FROM usage_event;
             DELETE FROM usage_bucket_30m;
             DELETE FROM project_dim;
+            DELETE FROM meta WHERE key='token_accounting_window.grok';
             DELETE FROM source_cursor;
             DELETE FROM source_sync_status;
             DELETE FROM usage_event_raw;
@@ -481,6 +498,9 @@ pub(crate) fn clear_token_accounting_version_tx(
     tx: &rusqlite::Transaction<'_>,
     source: SourceKind,
 ) -> Result<()> {
+    if source == SourceKind::Grok {
+        tx.execute("DELETE FROM meta WHERE key=?1", [GROK_WINDOW_VERSION])?;
+    }
     tx.execute(
         "DELETE FROM meta WHERE key = ?1",
         [token_accounting_key(source)],
@@ -493,6 +513,9 @@ pub(crate) fn reset_for_source_tx(
     source: crate::models::SourceKind,
     host_id: &str,
 ) -> Result<()> {
+    if source == SourceKind::Grok && host_id == super::LOCAL_HOST_ID {
+        tx.execute("DELETE FROM meta WHERE key=?1", [GROK_WINDOW_VERSION])?;
+    }
     let source = source.as_str();
     tx.execute(
         "DELETE FROM usage_tool_call WHERE source = ?1 AND host_id = ?2",

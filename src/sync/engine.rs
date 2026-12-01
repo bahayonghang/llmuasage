@@ -578,7 +578,9 @@ async fn run_once_locked_with_remote_source(
             events_replayed: source.events_replayed as i64,
             events_inserted: source.events_inserted as i64,
             stored_events: source.stored_events as i64,
-            token_accounting_version: if native_antigravity {
+            token_accounting_version: if native_antigravity
+                || (source.source == SourceKind::Grok && recent_cutoff.is_some())
+            {
                 store.token_accounting_version(source.source)?
             } else {
                 Some(crate::store::expected_token_accounting_version(
@@ -787,7 +789,7 @@ async fn run_once_locked_with_remote_source(
                 continue;
             }
             // These sources already certified their version in the usage transaction.
-            if (options.rebuild && source.source == SourceKind::Grok)
+            if ((options.rebuild || recent_cutoff.is_some()) && source.source == SourceKind::Grok)
                 || source.source.is_antigravity()
             {
                 continue;

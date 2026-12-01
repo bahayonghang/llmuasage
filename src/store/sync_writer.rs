@@ -29,6 +29,12 @@ use crate::{
     util::now_utc,
 };
 
+#[derive(Clone, Copy)]
+enum GrokCommit<'a> {
+    Window,
+    Rebuild(&'a tokio_util::sync::CancellationToken),
+}
+
 fn event_cost(pricing_catalog: &PricingCatalog, event: &UsageEvent) -> CostBreakdown {
     pricing::cost_for_event(
         pricing_catalog,
@@ -758,6 +764,22 @@ impl SyncRunWriter {
     }
 
     pub fn commit_shard(&mut self, shard: SyncShard) -> Result<ShardCommitStats> {
+        self.commit_incremental(shard, None)
+    }
+
+    pub(crate) fn commit_grok_window(&mut self, shard: SyncShard) -> Result<ShardCommitStats> {
+        debug_assert_eq!(
+            (shard.source, shard.host_id.as_str()),
+            (SourceKind::Grok, LOCAL_HOST_ID)
+        );
+        self.commit_incremental(shard, Some(GrokCommit::Window))
+    }
+
+    fn commit_incremental(
+        &mut self,
+        shard: SyncShard,
+        grok: Option<GrokCommit<'_>>,
+    ) -> Result<ShardCommitStats> {
         if self.collect_sink.is_some() {
             let stats = ShardCommitStats {
                 events_inserted: shard.events.len(),
@@ -777,7 +799,7 @@ impl SyncRunWriter {
         let hook_shard = AFTER_COMMIT_SHARD
             .with(|slot| slot.borrow().is_some())
             .then(|| shard.clone());
-        let stats = self.commit_shard_inner(shard, None, None)?;
+        let stats = self.commit_shard_inner(shard, None, grok)?;
         if let Some(hook_shard) = hook_shard.as_ref() {
             invoke_after_commit_shard(&self.store, hook_shard);
         }
@@ -1002,14 +1024,14 @@ impl SyncRunWriter {
             (shard.source, shard.host_id.as_str()),
             (SourceKind::Grok, LOCAL_HOST_ID)
         );
-        self.commit_shard_inner(shard, None, Some(cancel))
+        self.commit_shard_inner(shard, None, Some(GrokCommit::Rebuild(cancel)))
     }
 
     fn commit_shard_inner(
         &mut self,
         mut shard: SyncShard,
         failpoint: Option<ShardCommitFailpoint>,
-        grok_rebuild: Option<&tokio_util::sync::CancellationToken>,
+        grok_commit: Option<GrokCommit<'_>>,
     ) -> Result<ShardCommitStats> {
         /*
          * ========================================================================
@@ -1086,8 +1108,25 @@ impl SyncRunWriter {
             Self::migrate_omp_split_if_needed_tx(&tx, shard.source, &host_id, &run_started_at)
         )?;
 
-        if grok_rebuild.is_some() {
-            reset_for_source_tx(&tx, SourceKind::Grok, LOCAL_HOST_ID)?;
+        match grok_commit {
+            Some(GrokCommit::Rebuild(_)) => {
+                reset_for_source_tx(&tx, SourceKind::Grok, LOCAL_HOST_ID)?
+            }
+            Some(GrokCommit::Window) if !shard.events.is_empty() => {
+                // Make the provenance inseparable from the first local rows. A
+                // window must never relabel pre-existing markerless history.
+                tx.execute(
+                    "INSERT OR IGNORE INTO meta(key, value) SELECT ?1, ?2
+                     WHERE NOT EXISTS (SELECT 1 FROM usage_event WHERE source='grok' AND host_id='local')
+                       AND NOT EXISTS (SELECT 1 FROM meta WHERE key=?3)",
+                    rusqlite::params![
+                        super::schema::GROK_WINDOW_VERSION,
+                        super::expected_token_accounting_version(SourceKind::Grok).to_string(),
+                        token_accounting_key_for_host(LOCAL_HOST_ID, SourceKind::Grok),
+                    ],
+                )?;
+            }
+            _ => {}
         }
         let mut stats = Self::apply_shard_tx(
             &tx,
@@ -1098,7 +1137,7 @@ impl SyncRunWriter {
             failpoint,
             true,
         )?;
-        if let Some(cancel) = grok_rebuild {
+        if let Some(GrokCommit::Rebuild(cancel)) = grok_commit {
             if cancel.is_cancelled() {
                 return Err(LlmusageError::Cancelled {
                     operation: "Grok rebuild",

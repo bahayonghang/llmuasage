@@ -182,7 +182,7 @@ llmusage codex-tracer --rebuild
 - `llmusage sync --recent-days N` 只导入最近的 UTC 事件窗口（`1..=3650`），且不推进全历史 cursor；`--parallelism` 合法范围为 `1..=32`。
 - bounded 普通 sync 同样对 legacy 来源 skip+warn，不得清空全历史。
 - `llmusage sync --rebuild` 默认拒绝有损重建，除非同时传入 `--allow-lossy-rebuild`。
-- 普通同步会保留可查询的 Grok 旧账。将原会话恢复到 `~/.grok/sessions`，或将 `GROK_HOME` 指向包含 `sessions` 的目录，再运行 `llmusage sync --rebuild --source grok`。完整重放通过后，在同一事务中替换本机 Grok 历史和计数版本。
+- 普通同步会保留可查询的 Grok 旧账。将原会话恢复到 `~/.grok/sessions`，或将 `GROK_HOME` 指向包含 `sessions` 的目录，再运行 `llmusage sync --rebuild --source grok`。完整重放通过后，在同一事务中替换本机 Grok 历史和计数版本。即使同意丢弃某个缺失文件的历史，其余文件也必须覆盖各自已记录的轮次。
 - `llmusage sync --rebuild --source antigravity` 会先完整解析，再在一次事务中修复 CLI parser 历史；旧 hook 行保留并显示历史语义提示。IDE 使用 `--source antigravity_ide`。普通 sync 遇到旧计数版本默认保留历史并提示显式修复，除非在人读交互终端中选择接受重建。
 - `llmusage serve` 会保留并展示已有数据和 accounting 警告，不会隐式 rebuild。损坏的 legacy 来源不得阻止看板启动。
 - 普通 sync 忽略命令行传入的 `--allow-lossy-rebuild`。请通过交互提示或显式执行 `llmusage sync --rebuild --source <source>`；只有在接受清空不可重建历史时才确认或传入 `--allow-lossy-rebuild`。

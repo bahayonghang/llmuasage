@@ -50,6 +50,7 @@ struct GrokSessionPlan {
     files: Vec<PathBuf>,
     had_history: bool,
     verify_legacy_keys: bool,
+    verify_context: bool,
     verified_inputs: Option<std::sync::Arc<BTreeMap<PathBuf, [u8; 32]>>>,
 }
 
@@ -58,7 +59,8 @@ struct GrokSessionOutput {
     events: Vec<UsageEvent>,
     attributed_to_parent: bool,
     legacy_completions: HashMap<String, UsageEvent>,
-    ledger_snapshot: bool,
+    precise: bool,
+    context_evidence: HashMap<String, UsageEvent>,
     session_id: String,
     covered_updates: HashMap<String, UsageTokens>,
     cursors: Vec<FileCursor>,
@@ -81,6 +83,7 @@ struct UpdatesParseResult {
     last_model: Option<String>,
     cancelled: bool,
     from_turn_usage: bool,
+    completed_context_turns: HashSet<usize>,
 }
 
 #[derive(Debug)]
@@ -242,6 +245,7 @@ async fn sync_grok(
             files,
             had_history: known.is_some_and(|paths| !paths.is_empty()),
             verify_legacy_keys: false,
+            verify_context: false,
             verified_inputs: None,
         });
     }
@@ -269,11 +273,20 @@ async fn sync_grok(
         }
         let mut tasks = Vec::new();
         for plan in batch {
-            let plan = plan.clone();
+            let mut plan = plan.clone();
+            let previous = if plan.had_history {
+                store
+                    .source_files()
+                    .grok_session_usage(&hash_string(&plan.session_dir.to_string_lossy()))?
+            } else {
+                Vec::new()
+            };
+            plan.verify_context = recent_cutoff.is_none()
+                && ledger::has_context_history(&plan.session_dir, &previous);
             let counter = file_progress_counter.clone();
             let task_cancel = cancel.clone();
             tasks.push(task::spawn_blocking(move || {
-                parse_grok_session(plan, counter, task_cancel)
+                Ok((parse_grok_session(plan, counter, task_cancel)?, previous))
             }));
         }
 
@@ -291,13 +304,20 @@ async fn sync_grok(
             })
             .await?;
 
-        for mut output in outputs {
+        for (mut output, previous) in outputs {
             if cancel.is_cancelled() || output.cancelled {
                 break 'batches;
             }
             if let Some(path_hash) = output.reset_path_hashes.first() {
-                let previous = store.source_files().grok_session_usage(path_hash)?;
-                if !ledger::covers_history(&output, &previous, recent_cutoff.is_some()) {
+                if !ledger::covers_history(
+                    &output,
+                    &previous,
+                    if recent_cutoff.is_some() {
+                        ledger::Replay::Window
+                    } else {
+                        ledger::Replay::Incremental
+                    },
+                ) {
                     output.parse_issues.record(
                         SourceKind::Grok,
                         path_hash,
@@ -324,7 +344,7 @@ async fn sync_grok(
             bytes_scanned = bytes_scanned.saturating_add(output.bytes_scanned);
             parse_issues.merge(output.parse_issues);
 
-            let commit = writer.commit_shard(SyncShard {
+            let shard = SyncShard {
                 source: SourceKind::Grok,
                 reset_path_hashes: output.reset_path_hashes,
                 events: output.events,
@@ -334,7 +354,12 @@ async fn sync_grok(
                 turns: Vec::new(),
                 tool_calls: Vec::new(),
                 ..SyncShard::new(SourceKind::Grok)
-            })?;
+            };
+            let commit = if recent_cutoff.is_some() {
+                writer.commit_grok_window(shard)?
+            } else {
+                writer.commit_shard(shard)?
+            };
             inserted = inserted.saturating_add(commit.events_inserted);
             inserted_usage.absorb(commit.inserted_usage);
             write_ms = write_ms.saturating_add(commit.write_ms);
@@ -507,6 +532,7 @@ fn parse_grok_session(
     }
     output.parse_issues.merge(sidecar_issues);
     output.parse_issues.merge(updates.parse_issues);
+    output.precise = ledger.is_some() || updates.from_turn_usage;
     output.events = updates.events;
     output.legacy_completions = updates.legacy_completions;
     if let Some(decision) = ledger {
@@ -519,7 +545,6 @@ fn parse_grok_session(
                 "grok_session_summary",
             );
         }
-        output.ledger_snapshot = true;
         let path = &decision.snapshot.path;
         let file_hash = hash_string(&path.to_string_lossy());
         if let Some(value) =
@@ -574,6 +599,53 @@ fn parse_grok_session(
         output.events.clear();
         output.reset_path_hashes.clear();
         return Ok(output);
+    }
+    if output.precise
+        && plan.verify_context
+        && !output.events.is_empty()
+        && let Some(update) = decisions.get("updates.jsonl")
+    {
+        // Reproduce the old context estimate from its original input. Only a
+        // completion in the same observed turn (or a ledger row at the same
+        // instant) can supersede that estimate when the full session is reset.
+        let context = parse_updates_file(
+            &update.snapshot.path,
+            &hash_string(&update.snapshot.path.to_string_lossy()),
+            &session_id,
+            &session,
+            project.as_ref(),
+            &fallback_model,
+            summary_timestamp_ms,
+            expected(&update.snapshot.path),
+            &cancel,
+        )?;
+        if context.cancelled {
+            output.cancelled = true;
+            return Ok(output);
+        }
+        let ledger_prefix = format!("grok:{session_id}:turn:");
+        let ledger_turns: HashMap<_, _> = output
+            .events
+            .iter()
+            .filter_map(|row| {
+                let number = row.event_key.strip_prefix(&ledger_prefix)?;
+                Some((number.parse::<usize>().ok()?, row.event_at.as_str()))
+            })
+            .collect();
+        for row in context.events {
+            let index = row
+                .event_key
+                .rsplit(':')
+                .next()
+                .and_then(|s| s.parse().ok());
+            if index.is_some_and(|i| {
+                context.completed_context_turns.contains(&i)
+                    || i.checked_add(1).and_then(|n| ledger_turns.get(&n).copied())
+                        == Some(row.event_at.as_str())
+            }) {
+                output.context_evidence.insert(row.event_key.clone(), row);
+            }
+        }
     }
     if ledger.is_none()
         && !updates.from_turn_usage
@@ -676,6 +748,7 @@ fn parse_updates_file(
     let mut last_total_timestamp_ms = fallback_timestamp_ms;
     let mut active_turn: Option<ActiveTurn> = None;
     let mut turn_index = 0usize;
+    let mut matched_completions = HashSet::new();
 
     let status = reader.read_json_records(
         SourceKind::Grok,
@@ -715,6 +788,20 @@ fn parse_updates_file(
                 turn_index = turn_index.saturating_add(1);
             }
 
+            if is_turn_completed(&value)
+                && get_path(&value, &["params", "update", "usage"])
+                    .and_then(parse_turn_usage_object)
+                    .is_some()
+                && let Some(key) = completion_key(&value, session_id)
+                && matched_completions.insert(key)
+                && active_turn
+                    .as_ref()
+                    .is_none_or(|turn| timestamp_ms >= turn.timestamp_ms)
+            {
+                result
+                    .completed_context_turns
+                    .insert(active_turn.as_ref().map_or(0, |turn| turn.turn_index));
+            }
             let Some(total_tokens) = extract_total_tokens(&value) else {
                 return Ok(JsonlRecordDisposition::Ignored);
             };
@@ -847,11 +934,7 @@ fn parse_turn_usage(
             let model = resolve_usage_model(parsed.model, &value, summary, signals, fallback_model);
             let update = get_path(&value, &["params", "update"]);
             let actual_time = extract_timestamp_ms(&value);
-            let event_key = if let Some(id) = string_at(&value, &["params", "_meta", "eventId"]) {
-                format!("grok:{session_id}:event:{id}")
-            } else if let (Some(id), Some(time)) = (prompt_id_from_update(update), actual_time) {
-                format!("grok:{session_id}:usage:{id}:{time}")
-            } else {
+            let Some(event_key) = completion_key(&value, session_id) else {
                 result.invalid_identity = true;
                 usage_issues.record(
                     SourceKind::Grok,
@@ -1036,6 +1119,15 @@ fn prompt_id_from_update(update: Option<&Value>) -> Option<String> {
         .as_i64()
         .map(|id| id.to_string())
         .or_else(|| value.as_u64().map(|id| id.to_string()))
+}
+
+fn completion_key(value: &Value, session_id: &str) -> Option<String> {
+    if let Some(id) = string_at(value, &["params", "_meta", "eventId"]) {
+        return Some(format!("grok:{session_id}:event:{id}"));
+    }
+    let id = prompt_id_from_update(get_path(value, &["params", "update"]))?;
+    let time = extract_timestamp_ms(value)?;
+    Some(format!("grok:{session_id}:usage:{id}:{time}"))
 }
 
 fn is_turn_completed(value: &Value) -> bool {

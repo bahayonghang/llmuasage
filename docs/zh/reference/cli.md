@@ -183,7 +183,7 @@ llmusage sync --rebuild
 llmusage sync --rebuild --allow-lossy-rebuild
 ```
 
-Grok 历史修复需要无时间窗口的重建。若本机 Grok 已是当前口径或没有历史，带时间窗口的重建仍可导入近期事件并同步其他来源，Grok 全历史游标和计数版本保持原值。普通同步会保留旧账并显示输入盘点。根目录或已跟踪文件缺失时，先恢复 `~/.grok/sessions`，或将 `GROK_HOME` 指向含 `sessions` 的目录。全量和 Grok 单来源重建都会先校验输入，再在同一事务内替换本机 Grok 用量、汇总桶、游标、源文件清单和计数版本。`--allow-lossy-rebuild` 允许丢弃现有输入无法重建的历史；整个根目录缺失时，可能清空全部本机 Grok 历史。读取失败、文件损坏、取消或提交失败都会保留原账。
+Grok 历史修复需要无时间窗口的重建。若本机 Grok 已是当前口径或没有历史，带时间窗口的重建仍可导入近期事件并同步其他来源，Grok 全历史游标和计数版本保持原值。首次按窗口导入后，普通同步可继续补齐历史。若近期精确记录会与已有上下文估算重叠，窗口同步保留估算，待无时间限制的重放核对相应轮次。普通同步会保留旧账并显示输入盘点。根目录或已跟踪文件缺失时，先恢复 `~/.grok/sessions`，或将 `GROK_HOME` 指向含 `sessions` 的目录。全量和 Grok 单来源重建都会先校验输入，再在同一事务内替换本机 Grok 用量、汇总桶、游标、源文件清单和计数版本。`--allow-lossy-rebuild` 允许丢弃现有输入无法重建的历史；整个根目录缺失时，可能清空全部本机 Grok 历史。读取失败、文件损坏、取消或提交失败都会保留原账。
 
 `--source`、`--recent-days` 与 `--parallelism` 和 `POST /api/jobs`、公开 `JobRegistry` API 共用同一校验契约。非法值分别返回稳定错误码 `unknown_source`、`invalid_recent_days` 或 `invalid_parallelism`。
 

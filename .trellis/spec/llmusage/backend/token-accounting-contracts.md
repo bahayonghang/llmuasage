@@ -187,7 +187,7 @@ is the compatibility baseline when reference implementations disagree.
   commits the source reset, events, buckets, cursor/file membership and
   accounting marker in one fenced transaction. A failed commit or failed
   validation keeps the preceding Grok snapshot. Loss consent accepts missing
-  inputs and uncovered history, including an entirely missing root.
+  inputs and uncovered history, including an entirely missing root. A missing sibling only releases rows whose event keys identify that file. A still-present stream must reproduce its stored turns, including context-only rows. To supersede a context estimate, replay must match its original evidence to a precise turn.
   In a full rebuild Grok publishes before the batch reset of ordinary parsers;
   its refusal leaves other sources intact. Historical v3 prompt ids are
   matched to replayed completions by original key, timestamp, model and token
@@ -196,7 +196,7 @@ is the compatibility baseline when reference implementations disagree.
   inputs blocks the replacement. A bounded rebuild selects the incremental
   Grok reader for current/empty sources without resetting history, advancing
   full cursors or certifying a version. It refuses migration of legacy Grok
-  before beginning any source reset.
+  before beginning any source reset. A first bounded Grok import records current-format provenance with its first rows in the same transaction. Unbounded sync can complete that import while genuine markerless history still requires repair.
   These paths preserve parserless events, buckets, behavior facts, cursors and
   source-file state; the native snapshot also preserves unattributed hooks.
 - `Store::reset_usage_data` is a low-level global reset surface. Command-level

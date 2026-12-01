@@ -20,12 +20,7 @@ pub(super) fn events(
         .get("session")
         .and_then(Value::as_object)
         .ok_or("grok_ledger_summary")?;
-    if summary
-        .get("turnCount")
-        .and_then(Value::as_u64)
-        .unwrap_or(0)
-        != turns.len() as u64
-    {
+    if summary.get("turnCount").and_then(Value::as_u64) != Some(turns.len() as u64) {
         return Err("grok_ledger_turn_count");
     }
     let mut total = 0i64;
@@ -141,29 +136,70 @@ pub(super) fn verify_completions(
     Ok(())
 }
 
+pub(super) fn has_context_history(dir: &Path, previous: &[crate::store::StoredGrokTurn]) -> bool {
+    let Some(id) = dir.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let prefix = format!("grok:{id}:");
+    previous.iter().any(|row| {
+        row.key
+            .strip_prefix(&prefix)
+            .is_some_and(|suffix| suffix.parse::<usize>().is_ok())
+    })
+}
+
+/// Only these event key shapes identify a particular input file. A sibling's
+/// absence cannot authorize the loss of a turn from a still-present file.
+pub(super) fn origin_sidecar(suffix: &str) -> Option<&'static str> {
+    if suffix == "signals" {
+        Some("signals.json")
+    } else if suffix.parse::<usize>().is_ok()
+        || suffix.starts_with("event:")
+        || suffix.starts_with("usage:")
+    {
+        Some("updates.jsonl")
+    } else if suffix.starts_with("turn:") {
+        Some("usage.json")
+    } else {
+        None
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Replay {
+    Incremental,
+    Window,
+    Rebuild,
+}
+
 /// A successful rewrite may extend a numbered turn. Losing a previously read
 /// turn, or replacing a precise event with the context-only fallback, cannot be
 /// distinguished from an incomplete snapshot.
 pub(super) fn covers_history(
     output: &GrokSessionOutput,
     previous: &[crate::store::StoredGrokTurn],
-    bounded: bool,
+    replay: Replay,
 ) -> bool {
+    let bounded = replay == Replay::Window;
     let current: HashMap<_, _> = output
         .events
         .iter()
-        .map(|row| (&row.event_key, &row.tokens))
+        .map(|row| (&row.event_key, row))
         .collect();
     let prefix = format!("grok:{}:", output.session_id);
     for old in previous {
         let key = &old.key;
         let before = &old.tokens;
         if !bounded
-            && output.legacy_completions.get(key).is_some_and(|event| {
-                event.tokens == old.tokens
-                    && event.event_at == old.event_at
-                    && event.model == old.model
-            })
+            && output
+                .legacy_completions
+                .get(key)
+                .or_else(|| output.context_evidence.get(key))
+                .is_some_and(|event| {
+                    event.tokens == old.tokens
+                        && event.event_at == old.event_at
+                        && event.model == old.model
+                })
         {
             continue;
         }
@@ -171,7 +207,17 @@ pub(super) fn covers_history(
             .strip_prefix(&prefix)
             .and_then(|suffix| suffix.split_once(':'))
             .map(|(kind, _)| kind);
-        if let Some(after) = current.get(key) {
+        let context = key
+            .strip_prefix(&prefix)
+            .is_some_and(|s| s == "signals" || s.parse::<usize>().is_ok());
+        if let Some(row) = current.get(key) {
+            let after = &row.tokens;
+            if context
+                && replay == Replay::Rebuild
+                && (row.event_at != old.event_at || after.total_tokens < before.total_tokens)
+            {
+                return false;
+            }
             match kind {
                 Some("turn")
                     if after.input_tokens < before.input_tokens
@@ -183,14 +229,12 @@ pub(super) fn covers_history(
                 {
                     return false;
                 }
-                Some("event" | "usage") if *after != before => return false,
+                Some("event" | "usage") if after != before => return false,
                 _ => {}
             }
         } else if output.covered_updates.get(key) == Some(before) && !bounded {
             continue;
-        } else if matches!(kind, Some("turn" | "event" | "usage"))
-            || (bounded && output.ledger_snapshot)
-        {
+        } else if !context || bounded || replay == Replay::Rebuild || output.precise {
             return false;
         }
     }

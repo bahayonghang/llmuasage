@@ -13,6 +13,167 @@ fn turns(count: usize, total: i64) -> String {
         .collect()
 }
 
+fn context_turns(count: i64, start: i64) -> String {
+    (1..=count).map(|turn| {
+        let record = serde_json::json!({"params":{"update":{"sessionUpdate":"user_message_chunk"},
+            "_meta":{"agentTimestampMs":start+turn*1_000, "totalTokens":15*turn}}});
+        format!("{record}\n")
+    }).collect()
+}
+
+#[tokio::test]
+async fn grok_rebuild_requires_coverage_of_context_only_history() -> Result<()> {
+    let fixture = GrokFixture::new()?;
+    let start = 1_700_000_000_000;
+    let original = context_turns(34, start);
+    let dir = fixture.seed_grok("old", &original, None, None)?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let mut options = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Grok),
+        ..Default::default()
+    };
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_grok_totals(&app.paths.db_path, 34, 510)?;
+    store.set_meta_value("token_accounting_version.grok", "3")?;
+    let old = source_history_snapshot(&store, SourceKind::Grok)?;
+    options.rebuild = true;
+    let mirrored = original
+        .lines()
+        .map(|estimate| format!("{estimate}\n{}", turns(1, 15)))
+        .collect::<String>();
+    for incomplete in [
+        context_turns(1, start),
+        mirrored,
+        format!("{original}{}", turns(1, 15)),
+    ] {
+        fs::write(dir.join("updates.jsonl"), incomplete)?;
+        commands::sync::run_once_with_options(&app, &store, 0, &options, None)
+            .await
+            .expect_err("each stored context turn needs coverage");
+        assert_eq!(source_history_snapshot(&store, SourceKind::Grok)?, old);
+        assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(3));
+    }
+    // The completions are timestamped at the observed context turns.
+    let mut mixed = String::new();
+    for (estimate, completion) in original.lines().zip(turns(34, 15).lines()) {
+        mixed.push_str(&format!("{estimate}\n{completion}\n"));
+    }
+    fs::write(dir.join("updates.jsonl"), mixed)?;
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_grok_totals(&app.paths.db_path, 34, 510)?;
+    assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(4));
+    Ok(())
+}
+
+#[tokio::test]
+async fn grok_bounded_sync_cannot_add_precise_usage_to_stored_context() -> Result<()> {
+    let fixture = GrokFixture::new()?;
+    let start = chrono::Utc::now().timestamp_millis() - 60_000;
+    let original = context_turns(1, start);
+    let dir = fixture.seed_grok("recent", &original, None, None)?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let mut options = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Grok),
+        ..Default::default()
+    };
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_grok_totals(&app.paths.db_path, 1, 15)?;
+    let complete = grok_turn_usage_line(
+        "p",
+        start + 1_000,
+        r#"{"inputTokens":5,"outputTokens":2,"totalTokens":7}"#,
+    );
+    fs::write(dir.join("updates.jsonl"), format!("{original}{complete}"))?;
+    options.recent_days = Some(7);
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_grok_totals(&app.paths.db_path, 1, 15)?;
+    options.recent_days = None;
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_grok_totals(&app.paths.db_path, 1, 7)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn empty_grok_ledger_cannot_replace_context_history() -> Result<()> {
+    let fixture = GrokFixture::new()?;
+    let dir = fixture.seed_grok("context", &context_turns(1, 1_700_000_000_000), None, None)?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let options = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Grok),
+        ..Default::default()
+    };
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    for count in [
+        None,
+        Some(serde_json::json!(-1)),
+        Some(serde_json::json!("0")),
+        Some(serde_json::json!(0)),
+    ] {
+        let mut empty =
+            serde_json::json!({"sessionId":"context", "turns":[], "session":{"totalTokens":0}});
+        if let Some(value) = count {
+            empty["session"]["turnCount"] = value;
+        }
+        fs::write(dir.join("usage.json"), serde_json::to_vec(&empty)?)?;
+        let result = commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+        let expected = if empty["session"]["turnCount"].as_u64() == Some(0) {
+            "grok_previous_turn_missing_or_changed"
+        } else {
+            "grok_ledger_turn_count"
+        };
+        assert!(
+            result.sources[0]
+                .parse_issues
+                .samples
+                .iter()
+                .any(|issue| issue.reason == expected),
+            "{empty}"
+        );
+        assert_grok_totals(&app.paths.db_path, 1, 15)?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn grok_first_window_keeps_full_replay_available() -> Result<()> {
+    let fixture = GrokFixture::new()?;
+    let start = chrono::Utc::now().timestamp_millis() - 60_000;
+    let recent = grok_turn_usage_line(
+        "recent",
+        start,
+        r#"{"inputTokens":5,"outputTokens":2,"totalTokens":7}"#,
+    );
+    fixture.seed_grok("combined", &format!("{}{recent}", turns(1, 15)), None, None)?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let options = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Grok),
+        ..Default::default()
+    };
+    let window = commands::sync::SyncRunOptions {
+        source: options.source,
+        rebuild: true,
+        recent_days: Some(7),
+        ..Default::default()
+    };
+    commands::sync::run_once_with_options(&app, &store, 0, &window, None).await?;
+    assert_grok_totals(&app.paths.db_path, 1, 7)?;
+    assert_eq!(store.token_accounting_version(SourceKind::Grok)?, None);
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_grok_totals(&app.paths.db_path, 2, 22)?;
+    assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(4));
+    store.clear_token_accounting_version(SourceKind::Grok)?;
+    assert!(store.has_legacy_token_accounting(SourceKind::Grok)?);
+    Ok(())
+}
+
 #[tokio::test]
 async fn damaged_grok_input_cannot_replace_34_old_rows() -> Result<()> {
     let fixture = GrokFixture::new()?;
@@ -373,6 +534,36 @@ async fn grok_rebuild_checks_legacy_turn_identities_before_certification() -> Re
         store.token_accounting_version(SourceKind::Grok)?,
         Some(expected_token_accounting_version(SourceKind::Grok))
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn missing_grok_sidecar_cannot_waive_truncated_completions() -> Result<()> {
+    let fixture = GrokFixture::new()?;
+    let dir = fixture.seed_grok("old", &turns(34, 15), None, Some("{}"))?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let mut options = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Grok),
+        ..Default::default()
+    };
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    store.set_meta_value("token_accounting_version.grok", "2")?;
+    let old = source_history_snapshot(&store, SourceKind::Grok)?;
+    fs::remove_file(dir.join("signals.json"))?;
+    fs::write(dir.join("updates.jsonl"), turns(32, 15))?;
+    options.rebuild = true;
+    options.allow_lossy_rebuild = true;
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None)
+        .await
+        .expect_err("the missing metadata cannot explain two missing completions");
+    assert_eq!(source_history_snapshot(&store, SourceKind::Grok)?, old);
+    assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(2));
+    fs::write(dir.join("updates.jsonl"), turns(34, 15))?;
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_grok_totals(&app.paths.db_path, 34, 510)?;
+    assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(4));
     Ok(())
 }
 
