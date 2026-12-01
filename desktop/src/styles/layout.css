@@ -535,6 +535,22 @@ main {
   margin-top: 8px;
 }
 
+.sync-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.sync-state { color: var(--ink); }
+.sync-state[data-status="running"], .sync-state[data-status="cancelling"] { color: var(--input); }
+.sync-state[data-status="completed"] { color: var(--good); }
+.sync-state[data-status="lock_busy"] { color: var(--warn); }
+.sync-state[data-status="failed"], .sync-state[data-status="lock_lost"], .sync-error { color: var(--danger); }
+#sync-center, #status, .logs-session-filter, #logs .alert { overflow-wrap: anywhere; }
+#sync-center time, #status time, #logs time { font-variant-numeric: tabular-nums; }
+
 .logs-session-filter {
   display: flex;
   gap: 8px;
@@ -543,7 +559,31 @@ main {
 }
 
 .logs-table-wrap {
-  overflow-x: auto;
+  max-height: min(640px, 70vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.logs-table {
+  min-width: 760px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.logs-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+.logs-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+.logs-table td:not(.num) { overflow-wrap: anywhere; }
+.logs-table td:first-child { font-variant-numeric: tabular-nums; }
+.logs-table tr[aria-expanded="true"] td, .log-raw-row { background: var(--bg-inset); }
+.logs-table tr:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .logs-table tr[data-event-key] {
@@ -551,6 +591,9 @@ main {
 }
 
 .log-raw-row pre {
+  max-height: 320px;
+  overflow: auto;
+  font-family: var(--font-mono);
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;

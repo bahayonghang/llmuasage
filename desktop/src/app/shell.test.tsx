@@ -248,8 +248,9 @@ describe("Shell", () => {
     installInvoke();
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("sync-button")).toBeInTheDocument());
+    expect(screen.getByTestId("sync-center")).toContainElement(screen.getByTestId("sync-center-action"));
     await user.click(screen.getByTestId("range-7d"));
-    await user.click(screen.getByTestId("sync-button"));
+    await user.click(screen.getByTestId("sync-center-action"));
     await waitFor(() => {
       const call = invokeMock.mock.calls.find((entry) => entry[0] === "start_sync");
       expect(call?.[1]).toEqual({ request: { recent_days: 7 } });

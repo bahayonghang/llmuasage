@@ -83,6 +83,12 @@ export type Copy = {
   quotaPlan: string;
   statusIdle: string;
   statusRunning: string;
+  statusCancelling: string;
+  statusCompleted: string;
+  statusCancelled: string;
+  syncLastResult: string;
+  syncSeen: string;
+  syncStored: string;
   statusFailed: string;
   statusLockBusy: string;
   statusLockLost: string;
@@ -246,6 +252,12 @@ export const COPY: Record<Locale, Copy> = {
     quotaPlan: "方案",
     statusIdle: "空闲",
     statusRunning: "运行中",
+    statusCancelling: "正在取消",
+    statusCompleted: "已完成",
+    statusCancelled: "已取消",
+    syncLastResult: "最近结果",
+    syncSeen: "扫描记录",
+    syncStored: "已存记录",
     statusFailed: "失败",
     statusLockBusy: "锁被占用",
     statusLockLost: "锁已丢失",
@@ -407,6 +419,12 @@ export const COPY: Record<Locale, Copy> = {
     quotaPlan: "Plan",
     statusIdle: "Idle",
     statusRunning: "Running",
+    statusCancelling: "Cancelling",
+    statusCompleted: "Completed",
+    statusCancelled: "Cancelled",
+    syncLastResult: "Latest result",
+    syncSeen: "Events seen",
+    syncStored: "Stored events",
     statusFailed: "Failed",
     statusLockBusy: "Lock busy",
     statusLockLost: "Lock lost",

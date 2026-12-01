@@ -25,7 +25,7 @@ describe("LogsPage", () => {
   it("sends the session jump payload, page_size 20, cursor paging, and raw only on expand", async () => {
     const user = userEvent.setup();
     const first = pageRecords(1, 20);
-    const second = pageRecords(21, 20);
+    const second = pageRecords(21, 3);
     invokeMock.mockImplementation(async (command: string, args?: unknown) => {
       if (command !== "logs") {
         throw new Error(`unexpected ${command}`);
@@ -35,7 +35,7 @@ describe("LogsPage", () => {
         return {
           records: [
             logRecord(String(request.event_key), {
-              raw_json: `{"event_key":"${request.event_key}"}`,
+              raw_json: request.event_key === "ev-21" ? `{"event_key":"${request.event_key}"}` : null,
             }),
           ],
           next_cursor: null,
@@ -47,7 +47,7 @@ describe("LogsPage", () => {
       return { records: first, next_cursor: "cursor-2" };
     });
 
-    render(<LogsPage filter={{ range: "all", window: "all" }} copy={COPY.zh} />);
+    render(<LogsPage filter={{ range: "custom", since: "2026-04-01", until: "2026-04-04", source: "codex" }} copy={COPY.zh} />);
     await waitFor(() => expect(screen.getByTestId("logs-row-ev-01")).toBeInTheDocument());
 
     const firstCall = logsRequest(invokeMock.mock.calls[0]);
@@ -58,20 +58,21 @@ describe("LogsPage", () => {
     expect(firstCall.event_key ?? null).toBeNull();
 
     await act(async () => {
-      emitLogsNavigationIntent("sess-9");
+      emitLogsNavigationIntent("codex:sky-session-a");
     });
     await waitFor(() => {
       const last = logsRequest(invokeMock.mock.calls.at(-1));
-      expect(last.session).toBe("sess-9");
+      expect(last.session).toBe("codex:sky-session-a");
       expect(last.page_size).toBe(20);
       expect(last.include_raw_json).toBe(false);
     });
-    expect(screen.getByTestId("logs-session-filter")).toHaveTextContent("sess-9");
+    expect(screen.getByTestId("logs-session-filter")).toHaveTextContent("codex:sky-session-a");
 
     await waitFor(() => expect(screen.getByTestId("logs-next")).toBeInTheDocument());
     const beforeNext = invokeMock.mock.calls.length;
     await user.click(screen.getByTestId("logs-next"));
     await waitFor(() => expect(screen.getByTestId("logs-row-ev-21")).toBeInTheDocument());
+    expect(screen.getByTestId("logs-row-ev-21")).toHaveFocus();
     const nextRequest = logsRequest(invokeMock.mock.calls[beforeNext]);
     expect(nextRequest.cursor).toBe("cursor-2");
     expect(nextRequest.page_size).toBe(20);
@@ -90,6 +91,16 @@ describe("LogsPage", () => {
     expect(expandRequest.include_raw_json).toBe(true);
     expect(expandRequest.page_size).toBe(20);
     expect(screen.getByTestId("logs-raw-ev-21")).toHaveTextContent('{"event_key":"ev-21"}');
+
+    await user.keyboard("{Enter}");
+    expect(screen.queryByTestId("logs-raw-ev-21")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("logs-row-ev-22"));
+    await waitFor(() => expect(screen.getByTestId("logs-raw-ev-22")).toHaveTextContent(COPY.zh.logsRawUnavailable));
+    await user.click(screen.getByTestId("logs-clear-session"));
+    await waitFor(() => expect(screen.queryByTestId("logs-session-filter")).not.toBeInTheDocument());
+    const cleared = logsRequest(invokeMock.mock.calls.at(-1));
+    expect(cleared.session).toBeNull();
+    expect(cleared.filter).toMatchObject({ since: "2026-04-01", until: "2026-04-04", source: "codex" });
 
     for (const call of invokeMock.mock.calls) {
       expect(logsRequest(call).page_size).toBe(20);
