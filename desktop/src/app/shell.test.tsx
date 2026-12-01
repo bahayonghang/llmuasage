@@ -484,12 +484,13 @@ describe("Shell", () => {
     expect(request.include_non_tool).toBe(false);
   });
 
-  it("sets custom since=until on heatmap date click and restores the previous range on the second click", async () => {
+  it("drills into a heatmap day and restores the previous range with a second Enter", async () => {
     const user = userEvent.setup();
     installInvoke();
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("heatmap-date-2026-09-01")).toBeInTheDocument());
-    await user.click(screen.getByTestId("heatmap-date-2026-09-01"));
+    screen.getByTestId("heatmap-date-2026-09-01").focus();
+    await user.keyboard("{Enter}");
     await waitFor(() => {
       const last = interactiveCalls().at(-1)?.[1] as {
         request: { filter: { since?: string; until?: string } };
@@ -498,7 +499,8 @@ describe("Shell", () => {
       expect(last.request.filter.until).toBe("2026-09-01");
     });
     expect(screen.getByTestId("range-custom")).toHaveClass("active");
-    await user.click(await screen.findByTestId("heatmap-date-2026-09-01"));
+    await waitFor(() => expect(screen.getByTestId("heatmap-date-2026-09-01")).toHaveFocus());
+    await user.keyboard("{Enter}");
     await waitFor(() => {
       const last = interactiveCalls().at(-1)?.[1] as { request: { filter: { since?: string; until?: string } } };
       expect(last.request.filter.since).toBeUndefined();

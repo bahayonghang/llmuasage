@@ -61,7 +61,7 @@ function applyDate(date, state) {
     state.filters.until = date;
     state.rangePreset = 'custom';
   }
-  document.getElementById('filters-apply')?.click();
+  state.onHeatmapDateChange?.();
 }
 
 export function bindTooltip(container) {

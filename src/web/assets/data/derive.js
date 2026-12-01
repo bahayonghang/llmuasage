@@ -531,7 +531,7 @@ export function heatmapLevels(values) {
  * 1) 为趋势区 3 个统计卡生成标题、数值、脚注
  * 2) 返回渲染就绪的数组
  */
-export function buildTrendStats(context) {
+export function buildTrendStats(context, timeZone) {
   const { trend } = context;
 
   return [
@@ -543,7 +543,7 @@ export function buildTrendStats(context) {
     {
       label: UI_COPY.sections.trend.peakLabel,
       value: formatTokenAmount(trend.peak?.total_tokens || 0),
-      foot: formatDateTime(trend.peak?.label),
+      foot: formatDateTime(trend.peak?.label, timeZone),
     },
     {
       label: UI_COPY.sections.trend.averageLabel,

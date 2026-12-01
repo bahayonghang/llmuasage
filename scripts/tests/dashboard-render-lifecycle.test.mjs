@@ -894,6 +894,38 @@ test('recorded zero-token hours expose their counts and unavailable sections exp
   assert.match(render({ rows: [], support: { level: 'unsupported', reason: 'Missing hourly observations' } }), /Missing hourly observations/);
 });
 
+test('heatmap drill and restore reload committed dates while edits await Apply', (t) => {
+  const state = {
+    mode: 'live', rangePreset: 'custom', trendWindow: 'all',
+    filters: { source: 'codex', model: 'current', since: '2026-04-01', until: '2026-04-04' },
+  };
+  const requests = [];
+  state.onHeatmapDateChange = () => requests.push({ ...state.filters });
+  const container = getElement('calendar-heatmap');
+  let click;
+  const day = {
+    tagName: 'BUTTON', dataset: { date: '2026-04-02' },
+    addEventListener(name, callback) { if (name === 'click') click = callback; },
+  };
+  t.mock.method(container, 'querySelectorAll', (selector) => selector === '[data-date]' ? [day] : []);
+  t.mock.method(container, 'querySelector', () => day);
+  const context = { panels: { heatmap: [{ date: day.dataset.date, event_count: 8, total_tokens: 176 }] } };
+  calendarHeatmap.renderCalendarHeatmap(context, state);
+  click();
+  calendarHeatmap.renderCalendarHeatmap(context, state);
+  click();
+  assert.deepEqual(requests, [
+    { source: 'codex', model: 'current', since: '2026-04-02', until: '2026-04-02' },
+    { source: 'codex', model: 'current', since: '2026-04-01', until: '2026-04-04' },
+  ]);
+});
+
+test('the peak statistic follows the selected timezone when the same bucket crosses midnight', () => {
+  const context = derive.buildContext({ ...minimalRaw(), trends: [{ label: '2026-04-02T01:00:00Z', total_tokens: 33 }] });
+  assert.equal(derive.buildTrendStats(context, 'America/New_York')[1].foot, '2026-04-01 21:00');
+  assert.equal(derive.buildTrendStats(context, 'UTC')[1].foot, '2026-04-02 01:00');
+});
+
 test('zero source-model cost remains a measured amount without inferring pricing status', () => {
   const raw = minimalRaw();
   raw.costs = [{ source: 'codex', model: 'example', event_count: 1, total_tokens: 10, estimated_cost_usd: 0 }];

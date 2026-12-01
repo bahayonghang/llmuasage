@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { HeatScale } from "./HeatScale";
 import type { Copy } from "../../app/i18n";
 import type { HeatmapPoint, SecondarySectionStatus } from "../../app/types";
@@ -24,6 +24,17 @@ export function HeatmapPanel({
   onDateClick: (date: string) => void;
 }) {
   const [inspectedDate, inspect] = useState<string>();
+  const panel = useRef<HTMLElement>(null);
+  const keyboardDate = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const date = keyboardDate.current;
+    if (!date || status === "loading") return;
+    keyboardDate.current = null;
+    if (document.activeElement !== document.body) return;
+    const buttons = panel.current?.querySelectorAll<HTMLButtonElement>("[data-date]");
+    Array.from(buttons ?? []).find((button) => button.dataset.date === date)?.focus({ preventScroll: true });
+  }, [status, rows]);
+
   const points = (Array.isArray(rows) ? rows : []).filter((row) => (!since || row.date >= since) && (!until || row.date <= until));
   const degraded = status === "degraded";
   const loading = status === "loading";
@@ -36,7 +47,7 @@ export function HeatmapPanel({
     `${row.date} · ${row.total_tokens} ${copy.tokenUnit} · ${row.event_count} ${copy.requestUnit}`;
 
   return (
-    <section id="heatmap" className="block" data-testid="heatmap-panel" data-state={status}>
+    <section ref={panel} id="heatmap" className="block" data-testid="heatmap-panel" data-state={status}>
       <h2 className="section-title">{copy.heatmapTitle}</h2>
       {loading ? (
         <p className="muted">{copy.secondaryLoading}</p>
@@ -67,7 +78,10 @@ export function HeatmapPanel({
                 onFocus={() => inspect(row.date)}
                 onMouseEnter={() => inspect(row.date)}
                 aria-pressed={selectedDate === row.date}
-                onClick={() => onDateClick(row.date)}
+                onClick={(event) => {
+                  keyboardDate.current = event.detail === 0 && document.activeElement === event.currentTarget ? row.date : null;
+                  onDateClick(row.date);
+                }}
               >{points.length <= 31 ? row.date.slice(5) : null}</button>
             ))}
           </div>

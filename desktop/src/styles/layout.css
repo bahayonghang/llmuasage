@@ -431,7 +431,7 @@ main {
 }
 
 .heatmap-grid.short-range { gap: 6px; }
-.short-range .heatmap-cell { width: auto; min-width: 62px; height: 36px; padding: 0 6px; color: var(--ink); background: var(--surface); border-color: var(--control-edge); }
+.short-range .heatmap-cell { width: auto; min-width: 62px; min-height: 44px; padding: 0 6px; color: var(--ink); background: var(--surface); border-color: var(--control-edge); }
 .short-range .heatmap-cell::after { content: ""; display: block; height: 5px; background: var(--heat-fill); }
 .short-range .hm-l0 { --heat-fill: var(--hm-l0); }
 .short-range .hm-l1 { --heat-fill: var(--hm-l1); }

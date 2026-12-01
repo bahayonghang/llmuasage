@@ -14,6 +14,25 @@ it("exposes the date, zero tokens and measured requests when a calendar date rec
   expect(screen.getByText(/2026-04-03.*0 tokens.*24 requests/i)).toBeVisible();
 });
 
+it.each([false, true])("restores keyboard focus after a loading cycle unless another control took focus (%s)", async (moveFocus) => {
+  const user = userEvent.setup();
+  const date = "2026-04-02";
+  const rows = [{ date, event_count: 8, total_tokens: 176 }];
+  const view = (loading: boolean) => <>
+    <HeatmapPanel status={loading ? "loading" : "ready"} rows={loading ? null : rows}
+      copy={COPY.en} onDateClick={() => {}} />
+    <button>Next control</button>
+  </>;
+  const { rerender } = render(view(false));
+  await user.tab();
+  await user.keyboard("{Enter}");
+  rerender(view(true));
+  const next = screen.getByRole("button", { name: "Next control" });
+  if (moveFocus) next.focus();
+  rerender(view(false));
+  expect(moveFocus ? next : screen.getByTestId(`heatmap-date-${date}`)).toHaveFocus();
+});
+
 it("lists measured hourly zeros separately from an empty or degraded result", async () => {
   const user = userEvent.setup();
   const props = { status: "ready" as const, copy: COPY.en };

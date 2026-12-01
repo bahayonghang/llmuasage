@@ -4,10 +4,10 @@ import { buildTrendStats } from '../data/derive.js';
 
 const logger = window.console;
 
-function compactTrendLabel(label) {
+function compactTrendLabel(label, timeZone) {
   const raw = String(label || '--');
   if (raw.includes('T')) {
-    return formatClock(raw);
+    return formatClock(raw, timeZone);
   }
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
     return raw.slice(5);
@@ -15,7 +15,7 @@ function compactTrendLabel(label) {
   return raw;
 }
 
-let lastSpotlightRows = [];
+let lastChartData = { rows: [], timeZone: undefined };
 let trendResizeObserver = null;
 
 /*
@@ -28,7 +28,7 @@ let trendResizeObserver = null;
  * 2) 栅格线与基线用 x2="100%" 自适应，无需随 W 重算
  * 3) ResizeObserver 在容器变宽/变窄后重排，保持无变形
  */
-function layoutTrendChart(chart, spotlightRows) {
+function layoutTrendChart(chart, spotlightRows, timeZone) {
   if (!chart) return;
   const copy = UI_COPY.sections.trend;
   chart.setAttribute('aria-label', copy.chartAria);
@@ -60,8 +60,8 @@ function layoutTrendChart(chart, spotlightRows) {
       const y = baseline - h;
       const isMax = value === max;
       const valueLabel = formatTokenAmount(value);
-      const timeLabel = compactTrendLabel(row.label);
-      const displayTime = formatDateTime(row.label);
+      const timeLabel = compactTrendLabel(row.label, timeZone);
+      const displayTime = formatDateTime(row.label, timeZone);
       const exact = `${displayTime} · ${formatNumber(value)} Token`;
 
       bars += `
@@ -97,7 +97,7 @@ function ensureTrendResizeObserver(chart) {
   let raf = 0;
   trendResizeObserver = new ResizeObserver(() => {
     if (raf) cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(() => layoutTrendChart(chart, lastSpotlightRows));
+    raf = requestAnimationFrame(() => layoutTrendChart(chart, lastChartData.rows, lastChartData.timeZone));
   });
   trendResizeObserver.observe(chart);
 }
@@ -111,11 +111,11 @@ function ensureTrendResizeObserver(chart) {
  * 2) 绘制趋势图表（最近 10 个时段）
  * 3) 填充趋势表格和来源分布
  */
-export function renderTrends(context) {
+export function renderTrends(context, timeZone) {
   logger.info('开始渲染趋势区');
 
   const copy = UI_COPY.sections.trend;
-  const stats = buildTrendStats(context);
+  const stats = buildTrendStats(context, timeZone);
   document.getElementById('trends-stats').innerHTML = stats
     .map(
       (stat) => `
@@ -129,16 +129,16 @@ export function renderTrends(context) {
     .join('');
 
   const spotlightRows = context.trend.spotlightRows || [];
-  lastSpotlightRows = spotlightRows;
+  lastChartData = { rows: spotlightRows, timeZone };
   const chart = document.getElementById('trends-chart');
-  layoutTrendChart(chart, spotlightRows);
+  layoutTrendChart(chart, spotlightRows, timeZone);
   ensureTrendResizeObserver(chart);
 
   const tableRows = (context.trend.tableRows || [])
     .map(
       (row) => `
       <tr>
-        <td title="${escapeHtml(row.label || '--')}">${escapeHtml(formatDateTime(row.label))}</td>
+        <td title="${escapeHtml(formatDateTime(row.label, timeZone))}">${escapeHtml(formatDateTime(row.label, timeZone))}</td>
         <td class="r" title="${escapeHtml(`${formatNumber(row.total_tokens || 0)} Token`)}">${escapeHtml(formatNumber(row.total_tokens || 0))}</td>
       </tr>
     `,
@@ -203,7 +203,7 @@ export function renderTrends(context) {
     </table>
     ${context.trend.peak ? `<div class="trend-observation">
       <div class="trend-observation-label">${escapeHtml(copy.peakLabel)}</div>
-      <div class="trend-observation-body">${escapeHtml(formatDateTime(context.trend.peak.label))} · ${escapeHtml(formatNumber(context.trend.peak.total_tokens))} Token · ${escapeHtml(UI_COPY.hero.metrics.sources.footPrimaryLabel)} ${escapeHtml(context.leaders.source?.source || '--')}</div>
+      <div class="trend-observation-body">${escapeHtml(formatDateTime(context.trend.peak.label, timeZone))} · ${escapeHtml(formatNumber(context.trend.peak.total_tokens))} Token · ${escapeHtml(UI_COPY.hero.metrics.sources.footPrimaryLabel)} ${escapeHtml(context.leaders.source?.source || '--')}</div>
     </div>` : ''}
   `;
 

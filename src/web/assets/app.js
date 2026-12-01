@@ -115,6 +115,7 @@ async function main() {
     loadState: createDashboardLoadState(0),
     rawData: null,
     onSessionSortChange: updateExportButton,
+    onHeatmapDateChange: () => reloadDashboard(state, { invalidate: true }).catch((error) => renderBootstrapError(error, state)),
     expanded: {
       models: false,
       projects: false,
@@ -291,7 +292,8 @@ function renderPrimaryDashboard(rawData) {
     () => renderSyncCommandCenter(context, dashboardState),
   );
   renderDashboardHero(rawData, context, dashboardState);
-  renderPanel('trends', panelFingerprint('trends', rawData, { locale }), () => renderTrends(context));
+  const timeZone = dashboardState?.filters?.timezone;
+  renderPanel('trends', panelFingerprint('trends', rawData, { locale, extra: timeZone }), () => renderTrends(context, timeZone));
   renderPanel(
     'models',
     panelFingerprint('models', rawData, { locale, extra: { expanded: Boolean(expanded.models) } }),
@@ -955,14 +957,13 @@ function syncFilterControls(state, context = null) {
   });
   syncRangePresetControls(state);
 
-  const filters = state.filters || {};
   const snapshotMode = state.mode === 'snapshot';
-  const source = document.querySelector('[data-filter="source"]');
-  if (source) source.value = filters.source || 'all';
-  for (const key of ['model', 'since', 'until']) {
-    const input = document.querySelector(`[data-filter="${key}"]`);
-    if (input && document.activeElement !== input) {
-      input.value = filters[key] || '';
+  // A data refresh must leave unsubmitted edits intact, even after focus moves.
+  if (!context) {
+    const filters = state.filters || {};
+    for (const key of ['source', 'model', 'since', 'until']) {
+      const input = document.querySelector(`[data-filter="${key}"]`);
+      if (input) input.value = filters[key] || (key === 'source' ? 'all' : '');
     }
   }
 
