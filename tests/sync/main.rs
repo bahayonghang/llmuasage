@@ -797,6 +797,7 @@ impl Fixture {
             "USERPROFILE",
             "CODEX_HOME",
             "CCR_ROOT",
+            "LLMUSAGE_HOME",
             "OPENCODE_HOME",
             "OPENCODE_DB",
             "KIMI_CODE_HOME",
@@ -813,6 +814,8 @@ impl Fixture {
             std::env::set_var("CODEX_HOME", &codex_home);
             std::env::set_var("CCR_ROOT", &ccr_root);
             std::env::set_var("OPENCODE_HOME", &opencode_home);
+            std::env::remove_var("OPENCODE_DB");
+            std::env::remove_var("LLMUSAGE_HOME");
             // Kimi Code discovery falls back to `$HOME/.kimi-code/sessions`;
             // clear any real developer override so the temp HOME is authoritative.
             std::env::remove_var("KIMI_CODE_HOME");

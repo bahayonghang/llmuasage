@@ -15,6 +15,7 @@ pub(super) fn invoke(
         .arg(&fixture.paths.root_dir)
         .args(args)
         .env_remove("LLMUSAGE_HOME")
+        .env_remove("OPENCODE_DB")
         .env("RUST_LOG", console)
         .env("LLMUSAGE_LOG", "off")
         .env("LLMUSAGE_PRICING_REFRESH", "off")
@@ -28,6 +29,11 @@ pub(super) fn invoke(
         "XDG_DATA_HOME",
         "XDG_CONFIG_HOME",
         "CODEX_HOME",
+        "CCR_ROOT",
+        "GJC_CONFIG_DIR",
+        "PI_AGENT_DIR",
+        "LLMUSAGE_CINDY_SESSION_DIRS",
+        "KIMI_CODE_HOME",
         "OPENCODE_HOME",
         "OPENCODE_DATA_DIR",
         "OPENCODE_CONFIG_DIR",
