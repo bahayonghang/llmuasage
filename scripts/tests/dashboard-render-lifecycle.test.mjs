@@ -1187,6 +1187,8 @@ test('overview reading pairs the exact filtered count with the period even in ag
     renderOverviewNotice(raw, { mode: 'live', filters, loadState: { phase: 'complete' } });
     assert.equal(getElement('overview-total').textContent, '2,201');
     assert.match(getElement('overview-period').textContent, /2026-04-01.*2026-04-04/);
+    renderOverviewNotice(raw, { mode: 'live', filters: { ...filters, source: 'codex', model: 'gpt-5' }, loadState: { phase: 'complete' } });
+    assert.match(getElement('overview-scope').textContent, /codex.*gpt-5/);
     renderOverviewNotice(raw, { mode: 'live', loadState: { phase: 'core_pending' } });
     assert.equal(getElement('overview-total').textContent, '2,201');
     renderOverviewNotice(raw, { mode: 'live', loadState: { phase: 'error' } });

@@ -263,6 +263,7 @@ fn html_shell(mode: &str) -> String {
             <strong class="num" id="overview-total">—</strong>
             <span data-i18n="shell.explorer.metric.tokens">总 Token</span>
             <span id="overview-period"></span>
+            <span id="overview-scope"></span>
           </p>
           <p class="hero-desc" data-i18n="shell.hero.desc">
             本地查看近期用量、成本估算和运行状态。所有数据存放在本机 SQLite 中，不依赖任何外部接口、不上报任何遥测，可放心断网使用。
@@ -296,11 +297,11 @@ fn html_shell(mode: &str) -> String {
         </div>
         <div class="filter-group">
           <label for="filter-since" data-i18n="shell.filters.since">起始日期</label>
-          <input id="filter-since" data-filter="since" data-date-input type="text" inputmode="numeric" autocomplete="off" placeholder="YYYY-MM-DD" data-i18n-attr="placeholder=shell.filters.datePlaceholder" />
+          <input id="filter-since" data-filter="since" data-date-input role="combobox" aria-haspopup="dialog" aria-expanded="false" type="text" inputmode="numeric" autocomplete="off" placeholder="YYYY-MM-DD" data-i18n-attr="placeholder=shell.filters.datePlaceholder" />
         </div>
         <div class="filter-group">
           <label for="filter-until" data-i18n="shell.filters.until">结束日期</label>
-          <input id="filter-until" data-filter="until" data-date-input type="text" inputmode="numeric" autocomplete="off" placeholder="YYYY-MM-DD" data-i18n-attr="placeholder=shell.filters.datePlaceholder" />
+          <input id="filter-until" data-filter="until" data-date-input role="combobox" aria-haspopup="dialog" aria-expanded="false" type="text" inputmode="numeric" autocomplete="off" placeholder="YYYY-MM-DD" data-i18n-attr="placeholder=shell.filters.datePlaceholder" />
         </div>
         <div class="filter-actions">
           <button class="btn btn-primary" id="filters-apply" type="button" data-i18n="shell.filters.apply">应用筛选</button>

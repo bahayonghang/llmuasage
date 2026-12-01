@@ -171,7 +171,7 @@ main {
 
 .filter-rail {
   display: grid;
-  grid-template-columns: minmax(140px, 0.9fr) minmax(220px, 1.2fr) auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 10px;
   align-items: end;
   padding: 14px;
@@ -184,10 +184,11 @@ main {
 
 .filter-group {
   display: grid;
+  min-width: 0;
   gap: 5px;
 }
 
-.filter-group label {
+.filter-group label, #range-label {
   font-size: 12px;
   color: var(--muted);
   font-weight: 600;
@@ -200,7 +201,7 @@ main {
   border-radius: 12px;
   border: 1px solid var(--control-edge);
   background: var(--surface);
-  color: var(--ink-2);
+  color: var(--ink);
   padding: 7px 10px;
   font: inherit;
 }
@@ -213,8 +214,8 @@ main {
   width: 100%;
   min-height: 34px;
   padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--control-edge);
+  border-radius: 12px;
   background: var(--surface);
 }
 
@@ -232,13 +233,27 @@ main {
 }
 
 .range-presets button.active {
-  background: color-mix(in srgb, var(--accent-blue) 12%, transparent);
-  color: var(--accent-blue);
+  background: var(--input);
+  color: var(--on-input);
   font-weight: 600;
 }
 
-.custom-dates {
+@media (forced-colors: active) {
+  .range-presets [aria-pressed="true"], .seg [aria-pressed="true"] { border: 2px solid Highlight; }
+}
+
+.applied-scope { overflow-wrap: anywhere; }
+
+.filter-query-error {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.custom-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -497,8 +512,9 @@ main {
 }
 
 .seg button.active {
-  color: var(--accent);
-  border-color: var(--accent);
+  background: var(--input);
+  color: var(--on-input);
+  border-color: var(--input);
 }
 
 .session-row {

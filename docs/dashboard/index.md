@@ -87,13 +87,15 @@ Dashboard filters map to the shared `QueryFilter` used by the Rust query layer.
 
 | Filter | Meaning |
 | --- | --- |
-| `source` | `codex`, `claude`, `opencode`, `antigravity`, `antigravity_ide`, `antigravity_app`, `kimi_code`, `pi`, `omp`, or `grok` |
+| `source` | Source ID from the dashboard’s source selector |
 | `model` | Exact model string from normalized events |
 | `since` / `until` | Date range for dashboard queries |
 | `window` | Quick window such as day/week/month/all |
 | `timezone` | `UTC`, `local`, an IANA name, or a fixed offset such as `+08:00`; `local` resolves the system IANA timezone and applies historical DST rules, with the current fixed local offset as a fallback if resolution fails |
 
-The URL preserves filters so a refreshed page or shared local URL keeps the same view.
+The overview shows the period and source for its Token count, plus the model when one is selected. A range preset takes effect immediately. For custom dates, enter the dates directly or focus a date field and press Enter or Down Arrow. Move between days with the arrow keys, select with Enter, or close with Escape. Focus returns to the date field. Choose **Apply filters** to update the results. **Reset** restores the default range and clears the other filters. Automatic refresh uses the applied filters and preserves any edits in progress.
+
+The URL preserves applied filters so a refreshed page or shared local URL keeps the same view. In the Windows desktop app, select **Custom** and edit the two date fields directly. Each edit updates the query. The app restores the range, source and refresh interval on restart.
 
 Antigravity CLI, IDE and App passively read native `conversations/*.db` through separate `antigravity`, `antigravity_ide` and `antigravity_app` sources and one shared decoder. Hook-era rows are retained with a historical-accounting warning. Ordinary sync does not mix old accounting; successful explicit rebuild replaces parser history. `.pb` files are unsupported.
 

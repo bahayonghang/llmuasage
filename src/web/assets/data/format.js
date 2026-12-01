@@ -234,12 +234,17 @@ export function normalizeIsoDateValue(value) {
   return parsed ? formatIsoDate(parsed) : null;
 }
 
+export function utcCalendarDate(year, monthIndex, day) {
+  const date = new Date(0);
+  date.setUTCFullYear(year, monthIndex, day);
+  return date;
+}
+
 export function parseIsoDate(value) {
   const raw = String(value || '').trim();
   if (!/^\d{4}-\d{1,2}-\d{1,2}$/.test(raw)) return null;
   const [year, month, day] = raw.split('-').map((part) => Number(part));
-  const date = new Date(0);
-  date.setUTCFullYear(year, month - 1, day);
+  const date = utcCalendarDate(year, month - 1, day);
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
     return null;
   }

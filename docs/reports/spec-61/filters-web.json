@@ -1,0 +1,443 @@
+{
+  "custom": {
+    "range": "2026-04-02 – 2026-04-04",
+    "scope": "All sources",
+    "total": "1,657",
+    "source": "all",
+    "model": "",
+    "since": "2026-04-02",
+    "until": "2026-04-04",
+    "pressed": [],
+    "focus": "filters-apply",
+    "viewport": [
+      1440,
+      900
+    ],
+    "bodyWidth": 1440
+  },
+  "browser": "158.0.4370.45",
+  "customSourceModel": {
+    "range": "2026-04-02 – 2026-04-04",
+    "scope": "codex · gpt-5",
+    "total": "531",
+    "source": "codex",
+    "model": "gpt-5",
+    "since": "2026-04-02",
+    "until": "2026-04-04",
+    "pressed": [],
+    "focus": "filters-apply",
+    "viewport": [
+      1440,
+      900
+    ],
+    "bodyWidth": 1440
+  },
+  "elapsedSeconds": 30.0,
+  "automaticResponse": {
+    "window": [
+      "day"
+    ],
+    "source": [
+      "codex"
+    ],
+    "model": [
+      "gpt-5"
+    ],
+    "since": [
+      "2026-04-02"
+    ],
+    "until": [
+      "2026-04-04"
+    ],
+    "timezone": [
+      "UTC"
+    ],
+    "scope": [
+      "interactive"
+    ]
+  },
+  "afterAutomaticRefresh": {
+    "range": "2026-04-02 – 2026-04-04",
+    "scope": "codex · gpt-5",
+    "total": "531",
+    "source": "codex",
+    "model": "gpt-5",
+    "since": "2026-04-03",
+    "until": "2026-04-04",
+    "pressed": [],
+    "focus": "filter-until",
+    "viewport": [
+      1440,
+      900
+    ],
+    "bodyWidth": 1440
+  },
+  "whileWaiting": {
+    "range": "2026-04-02 – 2026-04-04",
+    "scope": "codex · gpt-5",
+    "total": "531",
+    "source": "codex",
+    "model": "gpt-5",
+    "since": "",
+    "until": "",
+    "pressed": [
+      "7d"
+    ],
+    "focus": null,
+    "viewport": [
+      1440,
+      900
+    ],
+    "bodyWidth": 1440
+  },
+  "rapidFinal": {
+    "range": "2026-04-01",
+    "scope": "codex · gpt-5",
+    "total": "171",
+    "source": "codex",
+    "model": "gpt-5",
+    "since": "2026-04-01",
+    "until": "2026-04-01",
+    "pressed": [],
+    "focus": "filters-apply",
+    "viewport": [
+      1440,
+      900
+    ],
+    "bodyWidth": 1440
+  },
+  "failed": {
+    "range": "Failed to load data",
+    "scope": "",
+    "total": "—",
+    "source": "codex",
+    "model": "gpt-5",
+    "since": "2026-04-01",
+    "until": "2026-04-02",
+    "pressed": [],
+    "focus": "filters-apply",
+    "viewport": [
+      1440,
+      900
+    ],
+    "bodyWidth": 1440
+  },
+  "retry": {
+    "range": "2026-04-01 – 2026-04-02",
+    "scope": "codex · gpt-5",
+    "total": "347",
+    "source": "codex",
+    "model": "gpt-5",
+    "since": "2026-04-01",
+    "until": "2026-04-02",
+    "pressed": [],
+    "focus": null,
+    "viewport": [
+      1440,
+      900
+    ],
+    "bodyWidth": 1440
+  },
+  "narrowReset": {
+    "range": "2026-11-30 – 2026-12-01",
+    "scope": "All sources",
+    "total": "0",
+    "source": "all",
+    "model": "",
+    "since": "",
+    "until": "",
+    "pressed": [
+      "1d"
+    ],
+    "focus": "filters-reset",
+    "viewport": [
+      390,
+      844
+    ],
+    "bodyWidth": 390
+  },
+  "narrowCalendar": {
+    "dialog": {
+      "x": 22,
+      "y": 402,
+      "width": 360,
+      "height": 434.390625,
+      "top": 402,
+      "right": 382,
+      "bottom": 836.390625,
+      "left": 22
+    },
+    "day": {
+      "x": 35,
+      "y": 490.390625,
+      "width": 45.140625,
+      "height": 44,
+      "top": 490.390625,
+      "right": 80.140625,
+      "bottom": 534.390625,
+      "left": 35
+    },
+    "source": {
+      "x": 29,
+      "y": 154.15625,
+      "width": 332,
+      "height": 44,
+      "top": 154.15625,
+      "right": 361,
+      "bottom": 198.15625,
+      "left": 29
+    },
+    "selectedDate": "2026-04-01",
+    "dialogLabel": "Since",
+    "blur": "blur(20px) saturate(1.15)",
+    "sourceValue": "deepseek_harness",
+    "focus": "rgb(31, 108, 176) solid 2px",
+    "apply": {
+      "x": 201.828125,
+      "y": 533.71875,
+      "width": 94.53125,
+      "height": 44,
+      "top": 533.71875,
+      "right": 296.359375,
+      "bottom": 577.71875,
+      "left": 201.828125
+    },
+    "reset": {
+      "x": 304.359375,
+      "y": 533.71875,
+      "width": 56.640625,
+      "height": 44,
+      "top": 533.71875,
+      "right": 361,
+      "bottom": 577.71875,
+      "left": 304.359375
+    }
+  },
+  "narrowKeyboard": {
+    "range": "2026-04-01 – 2026-04-04",
+    "scope": "All sources",
+    "total": "2,201",
+    "source": "deepseek_harness",
+    "model": "",
+    "since": "2026-04-01",
+    "until": "2026-04-04",
+    "pressed": [],
+    "focus": "filters-reset",
+    "viewport": [
+      390,
+      844
+    ],
+    "bodyWidth": 390
+  },
+  "requests": [
+    {
+      "window": [
+        "day"
+      ],
+      "source": [
+        "codex"
+      ],
+      "model": [
+        "gpt-5"
+      ],
+      "since": [
+        "2026-04-02"
+      ],
+      "until": [
+        "2026-04-04"
+      ],
+      "timezone": [
+        "UTC"
+      ],
+      "scope": [
+        "interactive"
+      ]
+    },
+    {
+      "window": [
+        "day"
+      ],
+      "source": [
+        "codex"
+      ],
+      "model": [
+        "gpt-5"
+      ],
+      "since": [
+        "2026-04-02"
+      ],
+      "until": [
+        "2026-04-04"
+      ],
+      "timezone": [
+        "UTC"
+      ],
+      "scope": [
+        "interactive"
+      ]
+    },
+    {
+      "window": [
+        "week"
+      ],
+      "range": [
+        "7d"
+      ],
+      "source": [
+        "codex"
+      ],
+      "model": [
+        "gpt-5"
+      ],
+      "timezone": [
+        "UTC"
+      ],
+      "scope": [
+        "interactive"
+      ]
+    },
+    {
+      "window": [
+        "month"
+      ],
+      "range": [
+        "30d"
+      ],
+      "source": [
+        "codex"
+      ],
+      "model": [
+        "gpt-5"
+      ],
+      "timezone": [
+        "UTC"
+      ],
+      "scope": [
+        "interactive"
+      ]
+    },
+    {
+      "window": [
+        "month"
+      ],
+      "source": [
+        "codex"
+      ],
+      "model": [
+        "gpt-5"
+      ],
+      "since": [
+        "2026-04-01"
+      ],
+      "until": [
+        "2026-04-01"
+      ],
+      "timezone": [
+        "UTC"
+      ],
+      "scope": [
+        "interactive"
+      ]
+    },
+    {
+      "window": [
+        "month"
+      ],
+      "source": [
+        "codex"
+      ],
+      "model": [
+        "gpt-5"
+      ],
+      "since": [
+        "2026-04-01"
+      ],
+      "until": [
+        "2026-04-02"
+      ],
+      "timezone": [
+        "UTC"
+      ],
+      "scope": [
+        "interactive"
+      ]
+    },
+    {
+      "window": [
+        "month"
+      ],
+      "source": [
+        "codex"
+      ],
+      "model": [
+        "gpt-5"
+      ],
+      "since": [
+        "2026-04-01"
+      ],
+      "until": [
+        "2026-04-02"
+      ],
+      "timezone": [
+        "UTC"
+      ],
+      "scope": [
+        "interactive"
+      ]
+    },
+    {
+      "window": [
+        "month"
+      ],
+      "source": [
+        "deepseek_harness"
+      ],
+      "model": [
+        "gpt-5"
+      ],
+      "since": [
+        "2026-04-01"
+      ],
+      "until": [
+        "2026-04-02"
+      ],
+      "timezone": [
+        "UTC"
+      ],
+      "scope": [
+        "interactive"
+      ]
+    },
+    {
+      "window": [
+        "day"
+      ],
+      "range": [
+        "1d"
+      ],
+      "timezone": [
+        "UTC"
+      ],
+      "scope": [
+        "interactive"
+      ]
+    },
+    {
+      "window": [
+        "day"
+      ],
+      "since": [
+        "2026-04-01"
+      ],
+      "until": [
+        "2026-04-04"
+      ],
+      "timezone": [
+        "UTC"
+      ],
+      "scope": [
+        "interactive"
+      ]
+    }
+  ]
+}

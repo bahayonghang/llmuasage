@@ -64,6 +64,10 @@ export function renderOverviewNotice(raw, state) {
     const range = readable ? rangeDescription(raw, state) : copy.error.title;
     if (total && total.textContent !== value) total.textContent = value;
     if (period && period.textContent !== range) period.textContent = range;
+    const scope = document.getElementById('overview-scope');
+    const source = state.filters?.source || getShellCopy('shell.filters.allSources');
+    const scopeLabel = readable && !snapshot ? [source, state.filters?.model].filter(Boolean).join(' · ') : '';
+    if (scope && scope.textContent !== scopeLabel) scope.textContent = scopeLabel;
   }
   const singleDay = isSingleDayRange(state);
   const settled = new Set(state.loadState?.settledSections || []);
