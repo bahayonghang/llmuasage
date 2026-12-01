@@ -1396,7 +1396,7 @@ fn terminal_width() -> usize {
         .max(60)
 }
 
-fn source_color(source: SourceKind) -> Color {
+pub(crate) fn source_color(source: SourceKind) -> Color {
     match source {
         SourceKind::Codex => Color::Cyan,
         SourceKind::Claude => Color::Magenta,

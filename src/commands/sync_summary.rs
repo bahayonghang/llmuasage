@@ -12,6 +12,7 @@ use chrono::NaiveDate;
 use crate::common::i18n::{self, Language, text};
 use crate::sync::notices::RunNotice;
 use console::Style;
+use crossterm::style::{Stylize, style};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::{
@@ -136,7 +137,7 @@ pub(crate) fn format_summary_lines_with_notices(
         );
     }
 
-    lines.push(border(&widths, '┌', '┬', '┐'));
+    lines.push(border(&widths, '┌', '┬', '┐', 1));
 
     let header_line = headers
         .iter()
@@ -149,7 +150,7 @@ pub(crate) fn format_summary_lines_with_notices(
         &format!("│ {header_line} │"),
         color,
     ));
-    lines.push(border(&widths, '├', '┼', '┤'));
+    lines.push(border(&widths, '├', '┼', '┤', 1));
 
     for (row, stats) in rows.iter().zip(summary.sources.iter()) {
         lines.push(format!(
@@ -158,12 +159,12 @@ pub(crate) fn format_summary_lines_with_notices(
         ));
     }
 
-    lines.push(border(&widths, '├', '┼', '┤'));
+    lines.push(border(&widths, '├', '┼', '┤', 1));
     lines.push(format!(
         "│ {} │",
         render_total_row(&total, &widths, separator, color)
     ));
-    lines.push(border(&widths, '└', '┴', '┘'));
+    lines.push(border(&widths, '└', '┴', '┘', 1));
     lines.extend(diagnostic_lines(
         summary,
         color,
@@ -282,7 +283,7 @@ const CACHE_COLUMNS: [usize; 2] = [4, 5];
 /// One source's totals on one day of the usage window.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SourceUsage {
-    pub(crate) source: &'static str,
+    pub(crate) source: SourceKind,
     pub(crate) totals: TokenTotals,
     pub(crate) unpriced: bool,
 }
@@ -335,7 +336,7 @@ fn pivot_window(
     for (source, report) in per_source {
         for row in report.daily {
             by_date.entry(row.date).or_default().push(SourceUsage {
-                source: source_label(source),
+                source,
                 totals: row.totals,
                 unpriced: row.notes.unpriced,
             });
@@ -435,19 +436,22 @@ fn window_lines(window: &WindowUsage, color: bool, terminal_width: usize) -> Vec
             let mut day_unpriced = false;
             for (position, usage) in day.rows.iter().enumerate() {
                 let date = if position == 0 { day.date.as_str() } else { "" };
-                rows.push(TableRow::Data(usage_cells(
-                    date,
+                rows.push(TableRow::Data(
                     usage.source,
-                    &usage.totals,
-                    usage.unpriced,
-                )));
+                    usage_cells(
+                        date,
+                        source_label(usage.source),
+                        &usage.totals,
+                        usage.unpriced,
+                    ),
+                ));
                 add_totals(&mut subtotal, &usage.totals);
                 day_unpriced |= usage.unpriced;
             }
             if day.rows.len() > 1 {
                 rows.push(TableRow::Subtotal(usage_cells(
                     "",
-                    text("(total)", "（小计）"),
+                    text("Subtotal", "小计"),
                     &subtotal,
                     day_unpriced,
                 )));
@@ -512,17 +516,44 @@ fn usage_cells(
     [
         date.to_string(),
         source.to_string(),
-        group_digits(totals.input_tokens),
-        group_digits(totals.output_tokens),
-        group_digits(totals.cache_creation_tokens),
-        group_digits(totals.cache_read_tokens),
-        group_digits(totals.total_tokens),
+        compact_tokens(totals.input_tokens),
+        compact_tokens(totals.output_tokens),
+        compact_tokens(totals.cache_creation_tokens),
+        compact_tokens(totals.cache_read_tokens),
+        compact_tokens(totals.total_tokens),
         cost,
     ]
 }
 
+/// Round the raw integer to hundredths. A rounded 1000k/m carries to the next unit.
+fn compact_tokens(value: i64) -> String {
+    let magnitude = u128::from(value.unsigned_abs());
+    if magnitude < 1_000 {
+        return value.to_string();
+    }
+    // Half a hundredth of the previous unit below each boundary rounds up.
+    let (scale, suffix) = if magnitude >= 1_000_000_000 - 1_000_000 / 200 {
+        (1_000_000_000, 'b')
+    } else if magnitude >= 1_000_000 - 1_000 / 200 {
+        (1_000_000, 'm')
+    } else {
+        (1_000, 'k')
+    };
+    let hundredths = (magnitude * 100 + scale / 2) / scale;
+    let whole = hundredths / 100;
+    let fraction = hundredths % 100;
+    let sign = if value < 0 { "-" } else { "" };
+    if fraction == 0 {
+        format!("{sign}{whole}{suffix}")
+    } else if fraction.is_multiple_of(10) {
+        format!("{sign}{whole}.{}{suffix}", fraction / 10)
+    } else {
+        format!("{sign}{whole}.{fraction:02}{suffix}")
+    }
+}
+
 enum TableRow {
-    Data([String; USAGE_COLUMNS]),
+    Data(SourceKind, [String; USAGE_COLUMNS]),
     /// Per-day subtotal, shown only when a day has more than one source.
     Subtotal([String; USAGE_COLUMNS]),
     /// Separator between days and before the total.
@@ -556,59 +587,78 @@ fn usage_table(rows: &[TableRow], color: bool, terminal_width: usize) -> Vec<Str
     };
     let mut widths: [usize; USAGE_COLUMNS] =
         std::array::from_fn(|index| display_width(headers[index]));
+    let mut min_label_width = widths[SOURCE_COLUMN];
     for row in rows {
-        if let TableRow::Data(cells) | TableRow::Subtotal(cells) | TableRow::Total(cells) = row {
-            for (index, cell) in cells.iter().enumerate() {
-                widths[index] = widths[index].max(display_width(cell));
+        let cells = match row {
+            TableRow::Subtotal(cells) => {
+                min_label_width = min_label_width.max(display_width(&cells[SOURCE_COLUMN]));
+                cells
             }
+            TableRow::Data(source, cells) => {
+                if source.is_antigravity() {
+                    min_label_width = min_label_width.max(6); // ag-cli/ide/app
+                }
+                cells
+            }
+            TableRow::Total(cells) => cells,
+            TableRow::Rule => continue,
+        };
+        for (index, cell) in cells.iter().enumerate() {
+            widths[index] = widths[index].max(display_width(cell));
         }
     }
-    let table_width = |columns: &[usize], widths: &[usize; USAGE_COLUMNS]| {
+    let table_width = |columns: &[usize], padding: usize| {
         columns
             .iter()
-            .map(|index| widths[*index] + 3)
+            .map(|index| widths[*index] + 2 * padding + 1)
             .sum::<usize>()
             + 1
     };
     let mut columns: Vec<usize> = (0..USAGE_COLUMNS).collect();
-    let natural = table_width(&columns, &widths);
-    if natural > terminal_width {
-        widths[SOURCE_COLUMN] = widths[SOURCE_COLUMN]
-            .saturating_sub(natural - terminal_width)
-            .max(display_width(headers[SOURCE_COLUMN]));
-    }
-    let cache_hidden = table_width(&columns, &widths) > terminal_width;
+    let cache_hidden = table_width(&columns, 1) > terminal_width;
     if cache_hidden {
         columns.retain(|index| !CACHE_COLUMNS.contains(index));
     }
+    // Reclaim the spaces around each cell if even the shortest source label
+    // would wrap the numeric columns across physical terminal lines.
+    let minimum_padded = table_width(&columns, 1) - widths[SOURCE_COLUMN] + min_label_width;
+    let space = if minimum_padded <= terminal_width {
+        " "
+    } else {
+        ""
+    };
+    let overflow = table_width(&columns, space.len()).saturating_sub(terminal_width);
+    widths[SOURCE_COLUMN] = widths[SOURCE_COLUMN]
+        .saturating_sub(overflow)
+        .max(min_label_width);
 
     let visible: Vec<usize> = columns.iter().map(|index| widths[*index]).collect();
     let rule = |left: char, middle: char, right: char| {
         styled(
             Style::new().dim(),
-            &border(&visible, left, middle, right),
+            &border(&visible, left, middle, right, space.len()),
             color,
         )
     };
     let bar = styled(Style::new().dim(), "│", color);
-    let line = |cells: Vec<String>| format!("{bar} {} {bar}", cells.join(&format!(" {bar} ")));
-    let render = |cells: &[String; USAGE_COLUMNS], style: Option<Style>| {
+    let separator = format!("{space}{bar}{space}");
+    let line = |cells: Vec<String>| format!("{bar}{space}{}{space}{bar}", cells.join(&separator));
+    let render = |cells: &[String; USAGE_COLUMNS], source: Option<SourceKind>, total: bool| {
         line(
             columns
                 .iter()
                 .map(|index| {
                     let padded = match *index {
                         0 => pad(&cells[0], widths[0], Align::Left),
-                        SOURCE_COLUMN => pad(
-                            &fit_label(&cells[SOURCE_COLUMN], widths[SOURCE_COLUMN]),
-                            widths[SOURCE_COLUMN],
-                            Align::Left,
-                        ),
+                        SOURCE_COLUMN => {
+                            usage_source_cell(&cells[*index], source, widths[*index], color)
+                        }
                         _ => pad(&cells[*index], widths[*index], Align::Right),
                     };
-                    match &style {
-                        Some(style) => styled(style.clone(), &padded, color),
-                        None => padded,
+                    if total {
+                        styled(Style::new().bold(), &padded, color)
+                    } else {
+                        padded
                     }
                 })
                 .collect(),
@@ -626,7 +676,7 @@ fn usage_table(rows: &[TableRow], color: bool, terminal_width: usize) -> Vec<Str
                     Align::Right
                 };
                 styled(
-                    Style::new().cyan().bold(),
+                    Style::new().bold(),
                     &pad(headers[*index], widths[*index], align),
                     color,
                 )
@@ -636,10 +686,10 @@ fn usage_table(rows: &[TableRow], color: bool, terminal_width: usize) -> Vec<Str
     lines.push(rule('├', '┼', '┤'));
     for row in rows {
         lines.push(match row {
-            TableRow::Data(cells) => render(cells, None),
-            TableRow::Subtotal(cells) => render(cells, Some(Style::new().dim())),
+            TableRow::Data(source, cells) => render(cells, Some(*source), false),
+            TableRow::Subtotal(cells) => render(cells, None, false),
             TableRow::Rule => rule('├', '┼', '┤'),
-            TableRow::Total(cells) => render(cells, Some(Style::new().yellow().bold())),
+            TableRow::Total(cells) => render(cells, None, true),
         });
     }
     lines.push(rule('└', '┴', '┘'));
@@ -654,6 +704,26 @@ fn usage_table(rows: &[TableRow], color: bool, terminal_width: usize) -> Vec<Str
         ));
     }
     lines
+}
+
+fn usage_source_cell(label: &str, source: Option<SourceKind>, width: usize, color: bool) -> String {
+    let label = if display_width(label) <= width {
+        label.to_owned()
+    } else {
+        match source {
+            Some(SourceKind::Antigravity) => "ag-cli".into(),
+            Some(SourceKind::AntigravityApp) => "ag-app".into(),
+            Some(SourceKind::AntigravityIde) => "ag-ide".into(),
+            _ => fit_label(label, width),
+        }
+    };
+    let padding = " ".repeat(width - display_width(&label));
+    if color && let Some(source) = source {
+        let accent = crate::tui::report_table::source_color(source);
+        format!("{}{padding}", style(label).with(accent))
+    } else {
+        format!("{label}{padding}")
+    }
 }
 
 /// One-line pipeline digest under the usage table; `--verbose` shows the
@@ -744,12 +814,12 @@ fn display_width(value: &str) -> usize {
     UnicodeWidthStr::width(value)
 }
 
-fn border(widths: &[usize], left: char, middle: char, right: char) -> String {
+fn border(widths: &[usize], left: char, middle: char, right: char, padding: usize) -> String {
     format!(
         "{left}{}{right}",
         widths
             .iter()
-            .map(|width| "─".repeat(width + 2))
+            .map(|width| "─".repeat(width + 2 * padding))
             .collect::<Vec<_>>()
             .join(&middle.to_string())
     )
@@ -1804,7 +1874,7 @@ mod tests {
         }
     }
 
-    fn day(date: &str, rows: Vec<(&'static str, TokenTotals, bool)>) -> DayUsage {
+    fn day(date: &str, rows: Vec<(SourceKind, TokenTotals, bool)>) -> DayUsage {
         DayUsage {
             date: date.to_string(),
             rows: rows
@@ -1831,11 +1901,14 @@ mod tests {
             day(
                 "2026-10-22",
                 vec![
-                    ("claude", totals(6_282, 2_407_747, 21.10), false),
-                    ("codex", totals(12_000, 1_500, 4.20), false),
+                    (SourceKind::Claude, totals(6_282, 2_407_747, 21.10), false),
+                    (SourceKind::Codex, totals(12_000, 1_500, 4.20), false),
                 ],
             ),
-            day("2026-10-21", vec![("grok", totals(3_900, 800, 0.0), true)]),
+            day(
+                "2026-10-21",
+                vec![(SourceKind::Grok, totals(3_900, 800, 0.0), true)],
+            ),
         ])
     }
 
@@ -1873,7 +1946,7 @@ mod tests {
                 "{text}"
             );
             assert!(
-                rows[3].contains("(total)") && rows[3].contains("$25.30"),
+                rows[3].contains("Subtotal") && rows[3].contains("$25.30"),
                 "{text}"
             );
             assert!(
@@ -1884,7 +1957,7 @@ mod tests {
                 rows[5].contains("TOTAL") && rows[5].contains("$25.30*"),
                 "{text}"
             );
-            assert!(rows[5].contains("2,410,047"), "{text}");
+            assert!(rows[5].contains("2.41m"), "{text}");
             assert!(text.contains("* Includes unpriced events"), "{text}");
             assert!(text.contains("llmusage daily --since"), "{text}");
             assert!(text.contains("2,461 written"), "{text}");
@@ -1916,10 +1989,7 @@ mod tests {
                 );
                 let text = plain.join("\n");
                 assert!(text.contains(language.select("Date", "日期")), "{text}");
-                assert!(
-                    text.contains(language.select("(total)", "（小计）")),
-                    "{text}"
-                );
+                assert!(text.contains(language.select("Subtotal", "小计")), "{text}");
                 assert!(text.contains(language.select("TOTAL", "合计")), "{text}");
             });
         }
@@ -1952,10 +2022,7 @@ mod tests {
             let text = lines.join("\n");
             assert!(!text.contains("Cache Read"), "{text}");
             assert!(text.contains("Cache columns hidden"), "{text}");
-            assert!(
-                text.contains("2,407,747") && text.contains("$25.30"),
-                "{text}"
-            );
+            assert!(text.contains("2.41m") && text.contains("$25.30"), "{text}");
             assert!(
                 lines
                     .iter()
@@ -1998,7 +2065,7 @@ mod tests {
             .map(|day| {
                 (
                     day.date.as_str(),
-                    day.rows.iter().map(|row| row.source).collect(),
+                    day.rows.iter().map(|row| row.source.as_str()).collect(),
                 )
             })
             .collect();
