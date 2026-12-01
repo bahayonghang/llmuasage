@@ -238,7 +238,7 @@ main {
   white-space: nowrap;
 }
 
-.range-presets button:hover:not(:disabled) {
+.range-presets button:hover:not(:disabled, .active) {
   color: var(--ink-2);
 }
 

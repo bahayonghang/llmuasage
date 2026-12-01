@@ -1,4 +1,4 @@
-import { formatIsoDate, normalizeIsoDateValue, parseIsoDate } from './data/format.js';
+import { formatIsoDate, normalizeIsoDateValue, parseIsoDate, utcCalendarDate } from './data/format.js';
 import { UI_COPY, getLocale, getShellCopy, onLocaleChange, setLocale } from './copy.js';
 import {
   buildContext,
@@ -1044,16 +1044,16 @@ function syncRangePresetControls(state) {
 }
 
 function utcMonthStart(date) {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+  return utcCalendarDate(date.getUTCFullYear(), date.getUTCMonth(), 1);
 }
 
 function addUtcMonths(date, delta) {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + delta, 1));
+  return utcCalendarDate(date.getUTCFullYear(), date.getUTCMonth() + delta, 1);
 }
 
 function localTodayAsUtcDate() {
   const now = new Date();
-  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  return utcCalendarDate(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
 function sameUtcDate(a, b) {
@@ -1150,7 +1150,7 @@ function renderDatePicker() {
   const today = localTodayAsUtcDate();
   const month = datePickerState.month || utcMonthStart(selected || today);
   const firstDay = month.getUTCDay();
-  const gridStart = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1 - firstDay));
+  const gridStart = utcCalendarDate(month.getUTCFullYear(), month.getUTCMonth(), 1 - firstDay);
   const weekdays = datePickerWeekdays();
 
   let cells = weekdays
@@ -1158,7 +1158,7 @@ function renderDatePicker() {
     .join('');
 
   for (let index = 0; index < 42; index += 1) {
-    const day = new Date(Date.UTC(gridStart.getUTCFullYear(), gridStart.getUTCMonth(), gridStart.getUTCDate() + index));
+    const day = utcCalendarDate(gridStart.getUTCFullYear(), gridStart.getUTCMonth(), gridStart.getUTCDate() + index);
     const iso = formatIsoDate(day);
     const classes = ['date-picker-day'];
     if (day.getUTCMonth() !== month.getUTCMonth()) classes.push('is-outside');
@@ -1266,7 +1266,7 @@ function setupDateInputs(state) {
 
   document.addEventListener('click', (event) => {
     if (!datePickerState.popover) return;
-    if (event.target.closest('.date-picker-popover') || event.target.closest('[data-date-input]')) return;
+    if (event.composedPath().includes(datePickerState.popover) || event.target.closest('[data-date-input]')) return;
     closeDatePicker();
   });
   window.addEventListener('resize', positionDatePicker);
