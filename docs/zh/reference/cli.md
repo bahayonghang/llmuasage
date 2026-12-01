@@ -52,7 +52,7 @@ Usage: llmusage [OPTIONS] [COMMAND]
 | `--locale <LOCALE>` | 报表兼容值：`en-US`、`zh-CN`、`ja-JP`；不选择 CLI/TUI 语言，也不引入按地区变化的数字格式 |
 | `--compact` | 使用更窄的表格布局 |
 | `--no-cost` | 从报表输出隐藏成本列与成本字段 |
-| `--source codex\|claude\|opencode\|antigravity\|antigravity_ide\|kimi_code\|pi\|omp\|grok` | 将顶层报表或同步命令限制到一个来源 |
+| `--source codex\|claude\|opencode\|antigravity\|antigravity_ide\|antigravity_app\|kimi_code\|pi\|omp\|grok` | 将顶层报表或同步命令限制到一个来源 |
 | `--host <LABEL>` | 将报表限制到一个已注册主机 label |
 | `-A, --by-agent` | 在统一报表 JSON 中加入嵌套来源行 |
 | `--sections daily\|weekly\|monthly\|session` | 在一次组合输出中加入报表周期 |
@@ -126,9 +126,10 @@ llmusage codex monthly --json
 llmusage opencode weekly --no-cost
 llmusage antigravity session
 llmusage antigravity-ide session
+llmusage antigravity-app session
 ```
 
-`claude`、`codex`、`opencode`、`antigravity`、`antigravity-ide` 都挂载 `daily`、`weekly`、`monthly`、`session`。聚焦命令会注入对应来源筛选，数据与 `<period> --source <source>` 相同，并移除 `Agent`/`Detected` 对比层。其 JSON 不含 `agent` 或 `agents` 字段。重复传入同值 `--source` 可以接受；冲突值会被拒绝。`blocks` 有意不在这个命令树中。
+`claude`、`codex`、`opencode`、`antigravity`、`antigravity-ide`、`antigravity-app` 都挂载 `daily`、`weekly`、`monthly`、`session`。聚焦命令会注入对应来源筛选，数据与 `<period> --source <source>` 相同，并移除 `Agent`/`Detected` 对比层。其 JSON 不含 `agent` 或 `agents` 字段。重复传入同值 `--source` 可以接受；冲突值会被拒绝。`blocks` 有意不在这个命令树中。
 
 这是 llmusage 的均匀扩展，不是逐来源复刻 ccusage 的能力矩阵。
 
@@ -205,7 +206,7 @@ Codex 工具输出记录超过 4 MiB 上限时，可以使用 `oversized_non_usa
 
 `WRITE` 表示已记录的 writer 经过时间。普通 shard 的计时包含 provider 映射、事务开始、reset、事实与 cursor 写入和 commit；host 前缀准备与内存中的 behavior 去重发生在该计时之前。Antigravity 分别记录每个产品的 apply 和 marker 写入时间，不含共享的组 reset、事务开始和 commit，因此分产品数值之和不能代表完整事务耗时。`PARSE` 是来源阶段总耗时扣除已记录 `WRITE` 后的余量，不能用来表示解析器 CPU 时间。`BYTES` 按各 reader 的输入口径统计，可能包含库存文件大小，不能用来表示物理磁盘读取量。
 
-Antigravity 在发现 CLI/IDE 根目录并计算 fingerprint 后，检查已跟踪输入的覆盖情况。所有选中产品均受阻时，同步在解码 usage 前返回；预检仍执行文件系统操作。仅部分产品受阻时，继续跨根目录解码，以确定复制数据库和原生产品归属。
+Antigravity 在发现 CLI、IDE 和 App 根目录并计算 fingerprint 后，检查已跟踪输入的覆盖情况。所有选中产品均受阻时，同步在解码 usage 前返回；预检仍执行文件系统操作。仅部分产品受阻时，继续跨根目录解码，以确定复制数据库和原生产品归属。
 
 覆盖诊断区分物理缺失路径、存在但当前发现范围不包含的已跟踪路径（包括旧 JSON 输入或根目录变化），以及访问或发现失败。重试前应恢复受支持的原始输入，或修正根目录和访问配置。`--allow-lossy-rebuild` 仅与显式 rebuild 一起接受无法重建的历史损失；访问或发现失败仍阻止替换。覆盖检查失败不会推进 usage cursor 或最近一次成功库存观察。
 
@@ -239,7 +240,11 @@ llmusage source-status
 
 按主机分组输出解析器支持的来源与仅监控平台状态。每台主机只有只读三态：`never_contacted`、`unreachable`、`idle`。`live` 只出现在 sync 事件里。
 
-独立 Antigravity 桌面 App 的探测 ID 为 `antigravity_app`。会话目录缺失时显示未检测到，检测到时提示桌面用量归属尚待验证。路径不是目录、无法枚举目录或只有旧版 `.pb` 时会说明输入受限。默认检查 `~/.gemini/antigravity/conversations`，可用 `GEMINI_CLI_HOME` 替换 `.gemini` 基目录。
+使用 `llmusage sync --source antigravity_app` 导入 `~/.gemini/antigravity/conversations/*.db` 的已验证桌面元数据，设置 `GEMINI_CLI_HOME` 可替换基目录。使用 `llmusage daily --source antigravity_app --json --all` 查看桌面历史。桌面原件和 CLI 副本若保留相同的响应或提供方请求 ID 且各通道一致，该请求只计入桌面一次。CLI 新增的独立调用计入 CLI。原生导入是否改写 ID 仍待验证。
+
+如需核对旧账，对相同日期范围分别运行三次 `daily --source <id> --json`。限定来源的同步若发现所有者变化，会提示运行无来源、无日期限制的 `llmusage sync`。先在隔离副本中保留三个产品的正规目录和已存数据库，再比较全量同步前后三端分项与合计。完整证据能复现旧记录时，同一事务会更正归属。App 根的原生枚举 22 归属未明，见 `source-status` 的 `unresolved_product_metadata`。缺少原件或发生冲突时保留旧账。
+
+SSH 分片接收端若是无法识别 `antigravity_app` 的旧版本，会拒绝列有该 ID 的流头。读取既有 CLI/IDE 时可指定对应来源，读取三端时需更新接收端。
 
 ### `llmusage diagnostics`
 

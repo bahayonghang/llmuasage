@@ -69,6 +69,7 @@ llmusage sync --source claude
 llmusage sync --source opencode
 llmusage sync --source antigravity
 llmusage sync --source antigravity_ide
+llmusage sync --source antigravity_app
 llmusage sync --source kimi_code
 llmusage sync --source pi
 llmusage sync --source omp
@@ -76,7 +77,7 @@ llmusage sync --source grok
 # gemini is no longer accepted as a source id; gemini-* model names are unchanged
 ```
 
-The accepted source values match `cargo run -- --help`: `codex`, `claude`, `opencode`, `antigravity`, `antigravity_ide`, `kimi_code`, `pi`, `omp`, `cindy`, and `grok`. `gemini` is intentionally not accepted as a source id; `gemini-*` remains a model-name prefix only.
+The accepted source values match `cargo run -- --help`: `codex`, `claude`, `opencode`, `antigravity`, `antigravity_ide`, `antigravity_app`, `kimi_code`, `pi`, `omp`, `cindy`, and `grok`. `gemini` is intentionally not accepted as a source id; `gemini-*` remains a model-name prefix only.
 
 Kimi Code reads `~/.kimi-code/sessions/**/wire.jsonl` (or `KIMI_CODE_HOME/sessions`) and imports only explicit turn-scoped `usage.record` rows. It maps non-cached input, output, cache read, and cache creation independently, preserves raw models such as `kimi-code/k3`, and ignores aggregate, zero-token, non-turn, and malformed records.
 

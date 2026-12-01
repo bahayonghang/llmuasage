@@ -62,6 +62,7 @@ llmusage init
 | Cindy | Pi-format JSONL under official `Cindy` and `CindyGlobal` `pi-agent-home/sessions` | Passive parser (`cindy`) |
 | Grok Build | Direct session sidecars | Passive parser (`precise`, `unpriced`) |
 | Antigravity CLI / IDE | `~/.gemini/antigravity-cli/conversations/*.db` / `~/.gemini/antigravity-ide/conversations/*.db` (`GEMINI_CLI_HOME` overrides `.gemini`) | Separate `antigravity` / `antigravity_ide` passive readers; hook history retained |
+| Antigravity App | `~/.gemini/antigravity/conversations/*.db` | Separate `antigravity_app` source for verified native requests. |
 | ZCode | `cli/db/db.sqlite` `model_usage` completed rows | Passive parser |
 | DeepSeek Harness | `sessions/**/session.jsonl(.zstd)` | Passive parser |
 

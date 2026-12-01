@@ -52,7 +52,7 @@ Usage: llmusage [OPTIONS] [COMMAND]
 | `--locale <LOCALE>` | Report compatibility value: `en-US`, `zh-CN`, or `ja-JP`; does not select CLI/TUI language or introduce locale-specific number formatting |
 | `--compact` | Use a narrower table layout |
 | `--no-cost` | Hide cost columns and cost fields from report output |
-| `--source codex\|claude\|opencode\|antigravity\|antigravity_ide\|kimi_code\|pi\|omp\|grok` | Restrict a top-level report or sync command to one source |
+| `--source codex\|claude\|opencode\|antigravity\|antigravity_ide\|antigravity_app\|kimi_code\|pi\|omp\|grok` | Restrict a top-level report or sync command to one source |
 | `--host <LABEL>` | Restrict a report to one registered host label |
 | `-A, --by-agent` | Add nested source rows to unified report JSON |
 | `--sections daily\|weekly\|monthly\|session` | Add report periods to one combined output |
@@ -126,9 +126,10 @@ llmusage codex monthly --json
 llmusage opencode weekly --no-cost
 llmusage antigravity session
 llmusage antigravity-ide session
+llmusage antigravity-app session
 ```
 
-`claude`, `codex`, `opencode`, `antigravity`, and `antigravity-ide` each host `daily`, `weekly`, `monthly`, and `session`. A focused command injects the matching source filter, has the same data as `<period> --source <source>`, and removes the `Agent`/`Detected` comparison layer. Its JSON has no `agent` or `agents` fields. A duplicate matching `--source` is accepted; a conflicting value is rejected. `blocks` is deliberately not available in this tree.
+`claude`, `codex`, `opencode`, `antigravity`, `antigravity-ide`, and `antigravity-app` each host `daily`, `weekly`, `monthly`, and `session`. A focused command injects the matching source filter, has the same data as `<period> --source <source>`, and removes the `Agent`/`Detected` comparison layer. Its JSON has no `agent` or `agents` fields. A duplicate matching `--source` is accepted; a conflicting value is rejected. `blocks` is deliberately not available in this tree.
 
 This is a uniform llmusage extension, not a source-by-source reproduction of ccusage's capability matrix.
 
@@ -205,7 +206,7 @@ Record diagnostic totals count notices, which need not represent distinct record
 
 `WRITE` reports recorded writer elapsed time. Ordinary shard timing includes provider mapping, transaction start, resets, persisted facts and cursors, and commit; host-prefix preparation and in-memory behavior deduplication occur before that timer. Antigravity records each product's apply and marker time separately, excluding the shared group reset, transaction start, and commit. Do not add those product values to estimate the entire transaction. `PARSE` is the remaining source-stage time after recorded `WRITE`, so it is not a measure of parser CPU time. `BYTES` follows each reader's input accounting, which can include inventoried file sizes; it is not a physical disk-I/O measurement.
 
-Antigravity checks coverage of tracked inputs after discovering and fingerprinting the CLI and IDE roots. When all selected products are blocked, sync returns before usage decoding. The check still performs filesystem work. A run with only some products blocked keeps cross-root decoding to resolve copied databases and native product ownership.
+Antigravity checks coverage of tracked inputs after discovering and fingerprinting the CLI, IDE and App roots. When all selected products are blocked, sync returns before usage decoding. The check still performs filesystem work. A run with only some products blocked keeps cross-root decoding to resolve copied databases and native product ownership.
 
 Coverage diagnostics distinguish physically missing paths, existing tracked paths outside current discovery (including legacy JSON inputs or a changed root), and access or discovery failures. Restore the original supported input or correct the root/access configuration before retrying. `--allow-lossy-rebuild` accepts unrebuildable history loss only with an explicit rebuild; access and discovery failures still block replacement. Failed coverage checks do not advance usage cursors or the last successful inventory observation.
 
@@ -239,7 +240,11 @@ llmusage source-status
 
 Prints parser-backed source and monitor-only platform status, grouped by host. Each host has one read-only lifecycle state: `never_contacted`, `unreachable`, or `idle`. `live` is a sync-event signal only.
 
-The desktop Antigravity App appears as `antigravity_app`. A missing conversation directory is unavailable. Detection reports a candidate for desktop attribution. A non-directory, a failed directory scan, or legacy `.pb` files alone produce an input-restricted explanation. The probe uses `$GEMINI_CLI_HOME/antigravity/conversations` or `~/.gemini/antigravity/conversations` by default.
+Run `llmusage sync --source antigravity_app` to import verified desktop SQLite metadata from `~/.gemini/antigravity/conversations/*.db` (`GEMINI_CLI_HOME` overrides the base). Query it with `llmusage daily --source antigravity_app --json --all`. A request with the same provider or response ID and matching counts in the App original and its CLI continuation counts once under App. Distinct native CLI attempts count under CLI. A native CLI import that rewrites IDs remains unverified.
+
+To check old ownership, compare `daily --source <id> --json` for all three source IDs over the same dates. A filtered sync that detects a transfer asks for `llmusage sync` without a source or date limit. On an isolated copy of the llmusage database and all three regular input roots, compare the per-source reports and combined totals before and after that sync. Complete matching evidence permits atomic reattribution. App-root enum 22 has unresolved ownership, reported as `unresolved_product_metadata` in `source-status`. Missing originals or conflicting ownership preserve the affected history.
+
+For SSH shard streams, an older receiver that does not recognize `antigravity_app` rejects a header listing it. Use the existing CLI/IDE source filters when collecting those products, or update the receiver to import all three.
 
 ### `llmusage diagnostics`
 
