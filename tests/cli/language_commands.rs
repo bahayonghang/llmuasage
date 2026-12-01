@@ -85,6 +85,55 @@ fn source_status_detects_antigravity_app_separately() -> Result<()> {
     Ok(())
 }
 
+#[cfg(any(windows, unix))]
+#[test]
+fn source_status_detects_a_restricted_antigravity_app_database_among_candidates() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let root = fixture
+        .home
+        .join("GEMINI_CLI_HOME/antigravity/conversations");
+    fs::create_dir_all(&root)?;
+    fs::write(root.join("open.db"), b"probe does not decode databases")?;
+    let candidate = root.join("locked.db");
+    fs::write(&candidate, b"fixture")?;
+    #[cfg(windows)]
+    let exclusive = {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&candidate)?
+    };
+    #[cfg(unix)]
+    let original_permissions = {
+        use std::os::unix::fs::PermissionsExt;
+        let permissions = fs::metadata(&candidate)?.permissions();
+        fs::set_permissions(&candidate, fs::Permissions::from_mode(0))?;
+        if fs::File::open(&candidate).is_ok() {
+            // A privileged test account can still read this candidate.
+            return Ok(());
+        }
+        permissions
+    };
+    let status = || -> Result<String> {
+        let output = invoke(&fixture, Language::English, &["source-status"], "off")?;
+        checked(&output);
+        Ok(out(&output))
+    };
+    assert!(
+        status()?
+            .lines()
+            .any(|line| line.contains("antigravity_app") && line.contains("input restricted"))
+    );
+    #[cfg(windows)]
+    drop(exclusive);
+    #[cfg(unix)]
+    fs::set_permissions(&candidate, original_permissions)?;
+    assert!(!status()?.contains("input restricted"));
+    assert_eq!(fs::read(candidate)?, b"fixture");
+    Ok(())
+}
+
 #[test]
 fn source_status_explains_restricted_antigravity_app_input() -> Result<()> {
     let fixture = ReportCliFixture::new()?;

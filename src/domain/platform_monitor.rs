@@ -721,7 +721,9 @@ fn app_input_restricted(root: &std::path::Path) -> bool {
         let path = entry.path();
         match path.extension().and_then(|extension| extension.to_str()) {
             Some("db") => match path.metadata() {
-                Ok(metadata) if metadata.is_file() => database = true,
+                Ok(metadata) if metadata.is_file() && std::fs::File::open(&path).is_ok() => {
+                    database = true
+                }
                 _ => return true,
             },
             Some("pb") => legacy = true,
