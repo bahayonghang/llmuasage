@@ -12,6 +12,7 @@
 //! like Codex.
 
 use std::{
+    cell::RefCell,
     collections::HashMap,
     fs::File,
     future::Future,
@@ -42,7 +43,7 @@ use crate::{
             BoundedJsonlReader, CandidateFile, FileReplayMode, JsonlReadStatus,
             JsonlRecordDisposition, decide_file_replay, finalize_cursor, should_rescan_file,
         },
-        source_files,
+        json_prefix, source_files,
     },
     project::ProjectResolver,
     store::{FileCursor, Store, SyncRunWriter, SyncShard},
@@ -460,83 +461,43 @@ fn parse_session_file(
 
     let file = File::open(file_path)?;
     let mut reader = BoundedJsonlReader::new(file, start_offset)?;
-    let mut events = Vec::new();
-    let mut turns = Vec::new();
-    let mut tool_calls = Vec::new();
     let mut parse_issues = ParseIssues::default();
-    let status =
-        reader.read_json_records(source, path_hash, cancel, &mut parse_issues, |record| {
-            let value = record.value;
-            // `type` is absent or `"message"` on usage-bearing records; anything else
-            // (title/session/model_change/thinking-level metadata) is ignored.
-            if value
-                .get("type")
-                .and_then(Value::as_str)
-                .is_some_and(|message_type| message_type != "message")
-            {
-                return Ok(JsonlRecordDisposition::Ignored);
+    let ingest = RefCell::new(PiRecordIngest {
+        source,
+        path_hash,
+        project: &project,
+        session: &session,
+        events: Vec::new(),
+        turns: Vec::new(),
+        tool_calls: Vec::new(),
+    });
+    let status = reader.read_json_records_with_oversized(
+        source,
+        path_hash,
+        cancel,
+        &mut parse_issues,
+        |record| {
+            ingest
+                .borrow_mut()
+                .ingest(&record.value, record.start_offset)
+        },
+        |prefix, start_offset| match classify_oversized_pi_prefix(prefix) {
+            PiOversizedClass::Recovered(value) => {
+                match ingest.borrow_mut().ingest(&value, start_offset)? {
+                    JsonlRecordDisposition::Ignored => Ok(JsonlRecordDisposition::Skipped),
+                    disposition => Ok(disposition),
+                }
             }
-            let Some(message) = value.get("message") else {
-                return Ok(JsonlRecordDisposition::Ignored);
-            };
-            if message.get("role").and_then(Value::as_str) != Some("assistant") {
-                return Ok(JsonlRecordDisposition::Ignored);
-            }
-            let Some(usage) = message.get("usage") else {
-                return Ok(JsonlRecordDisposition::Accepted);
-            };
-            let Some(tokens) = parse_pi_tokens(usage) else {
-                return Ok(JsonlRecordDisposition::Accepted);
-            };
-            let Some(timestamp_raw) = value.get("timestamp").and_then(Value::as_str) else {
-                return Ok(JsonlRecordDisposition::Malformed);
-            };
-            let Ok(timestamp) = chrono::DateTime::parse_from_rfc3339(timestamp_raw) else {
-                return Ok(JsonlRecordDisposition::Malformed);
-            };
-            let event_at = timestamp.with_timezone(&chrono::Utc).to_rfc3339();
-            let Some(hour_start) = bucket_start_from_rfc3339(&event_at) else {
-                return Ok(JsonlRecordDisposition::Malformed);
-            };
-            let model = message
-                .get("model")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string)
-                .unwrap_or_else(|| FALLBACK_MODEL.to_string());
-            let provider_label = read_trimmed_str(message, "provider").unwrap_or_default();
-
-            let logical_identity = format!(
-                "{path_hash}\0{}\0{event_at}\0{model}\0{}\0{}\0{}\0{}\0{}\0{}",
-                record.start_offset,
-                tokens.input_tokens,
-                tokens.cache_read_tokens,
-                tokens.cache_creation_tokens,
-                tokens.output_tokens,
-                tokens.reasoning_output_tokens,
-                tokens.total_tokens,
-            );
-            let event = UsageEvent {
-                event_key: format!("{}:{}", source.as_str(), hash_string(&logical_identity)),
-                source,
-                provider_label,
-                model,
-                event_at,
-                hour_start,
-                tokens,
-                project: project.clone(),
-                session: session.clone(),
-                source_cost: parse_pi_source_cost(usage),
-            };
-            let tools = extract_pi_tools(&value);
-            let mut turn = turn_from_tools(&event, &tools);
-            apply_turn_retries(&mut turn, read_retry_attempt(message));
-            turns.push(turn);
-            tool_calls.extend(tool_calls_from_evidence(&event, tools));
-            events.push(event);
-            Ok(JsonlRecordDisposition::Accepted)
-        })?;
+            PiOversizedClass::NonUsage => Ok(JsonlRecordDisposition::Skipped),
+            PiOversizedClass::Oversized => Ok(JsonlRecordDisposition::Ignored),
+        },
+    )?;
+    let PiRecordIngest {
+        events,
+        turns,
+        tool_calls,
+        ..
+    } = ingest.into_inner();
 
     Ok(PiParseResult {
         end_offset: reader.complete_offset(),
@@ -546,6 +507,152 @@ fn parse_session_file(
         parse_issues,
         cancelled: status == JsonlReadStatus::Cancelled,
     })
+}
+
+/// Accumulates events from complete records and recovered oversized prefixes.
+struct PiRecordIngest<'a> {
+    source: SourceKind,
+    path_hash: &'a str,
+    project: &'a Option<ProjectInfo>,
+    session: &'a Option<SessionInfo>,
+    events: Vec<UsageEvent>,
+    turns: Vec<UsageTurn>,
+    tool_calls: Vec<UsageToolCall>,
+}
+
+impl PiRecordIngest<'_> {
+    fn ingest(&mut self, value: &Value, start_offset: u64) -> Result<JsonlRecordDisposition> {
+        let source = self.source;
+        let path_hash = self.path_hash;
+        // `type` is absent or `"message"` on usage-bearing records; anything else
+        // (title/session/model_change/thinking-level metadata) is ignored.
+        if value
+            .get("type")
+            .and_then(Value::as_str)
+            .is_some_and(|message_type| message_type != "message")
+        {
+            return Ok(JsonlRecordDisposition::Ignored);
+        }
+        let Some(message) = value.get("message") else {
+            return Ok(JsonlRecordDisposition::Ignored);
+        };
+        if message.get("role").and_then(Value::as_str) != Some("assistant") {
+            return Ok(JsonlRecordDisposition::Ignored);
+        }
+        let Some(usage) = message.get("usage") else {
+            return Ok(JsonlRecordDisposition::Accepted);
+        };
+        let Some(tokens) = parse_pi_tokens(usage) else {
+            return Ok(JsonlRecordDisposition::Accepted);
+        };
+        let Some(timestamp_raw) = value.get("timestamp").and_then(Value::as_str) else {
+            return Ok(JsonlRecordDisposition::Malformed);
+        };
+        let Ok(timestamp) = chrono::DateTime::parse_from_rfc3339(timestamp_raw) else {
+            return Ok(JsonlRecordDisposition::Malformed);
+        };
+        let event_at = timestamp.with_timezone(&chrono::Utc).to_rfc3339();
+        let Some(hour_start) = bucket_start_from_rfc3339(&event_at) else {
+            return Ok(JsonlRecordDisposition::Malformed);
+        };
+        let model = message
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| FALLBACK_MODEL.to_string());
+        let provider_label = read_trimmed_str(message, "provider").unwrap_or_default();
+
+        let logical_identity = format!(
+            "{path_hash}\0{}\0{event_at}\0{model}\0{}\0{}\0{}\0{}\0{}\0{}",
+            start_offset,
+            tokens.input_tokens,
+            tokens.cache_read_tokens,
+            tokens.cache_creation_tokens,
+            tokens.output_tokens,
+            tokens.reasoning_output_tokens,
+            tokens.total_tokens,
+        );
+        let event = UsageEvent {
+            event_key: format!("{}:{}", source.as_str(), hash_string(&logical_identity)),
+            source,
+            provider_label,
+            model,
+            event_at,
+            hour_start,
+            tokens,
+            project: self.project.clone(),
+            session: self.session.clone(),
+            source_cost: parse_pi_source_cost(usage),
+        };
+        let tools = extract_pi_tools(value);
+        let mut turn = turn_from_tools(&event, &tools);
+        apply_turn_retries(&mut turn, read_retry_attempt(message));
+        self.turns.push(turn);
+        self.tool_calls
+            .extend(tool_calls_from_evidence(&event, tools));
+        self.events.push(event);
+        Ok(JsonlRecordDisposition::Accepted)
+    }
+}
+
+#[derive(Debug)]
+enum PiOversizedClass {
+    /// The prefix holds a complete assistant `usage`; the value contains every
+    /// member that ended inside the prefix (truncated members are dropped).
+    Recovered(Value),
+    /// The prefix proves the record is not an assistant message.
+    NonUsage,
+    /// Usage could not be proven from the prefix; keep the oversized fault.
+    Oversized,
+}
+
+/// Recovers an oversized Pi record from the bounded reader prefix.
+///
+/// Oh My Pi appends large `providerPayload` / `contextSnapshot` members after
+/// `usage`, which pushes real assistant lines past the reader limit. Only
+/// members that end inside the prefix are kept, so usage is never guessed.
+fn classify_oversized_pi_prefix(prefix: &[u8]) -> PiOversizedClass {
+    if let Ok(value) = serde_json::from_slice::<Value>(prefix) {
+        return PiOversizedClass::Recovered(value);
+    }
+    let Some(top) = json_prefix::scan_record_prefix(prefix) else {
+        return PiOversizedClass::Oversized;
+    };
+    if let Some(record_type) = top.get("type") {
+        match serde_json::from_slice::<Value>(record_type) {
+            Ok(Value::String(kind)) if kind == "message" => {}
+            Ok(Value::String(_)) => return PiOversizedClass::NonUsage,
+            _ => return PiOversizedClass::Oversized,
+        }
+    }
+    let message = match &top.truncated_object {
+        Some((key, body)) if key == "message" => json_prefix::scan_object_body(body),
+        _ => return PiOversizedClass::Oversized,
+    };
+    match message.get("role").map(serde_json::from_slice::<Value>) {
+        Some(Ok(Value::String(role))) if role == "assistant" => {}
+        Some(Ok(Value::String(_))) => return PiOversizedClass::NonUsage,
+        _ => return PiOversizedClass::Oversized,
+    }
+    if message.get("usage").is_none() {
+        return PiOversizedClass::Oversized;
+    }
+    let members_to_value = |members: &[(String, &[u8])]| -> Option<serde_json::Map<String, Value>> {
+        members
+            .iter()
+            .map(|(key, raw)| Some((key.clone(), serde_json::from_slice::<Value>(raw).ok()?)))
+            .collect()
+    };
+    let (Some(mut record), Some(message)) = (
+        members_to_value(&top.complete),
+        members_to_value(&message.complete),
+    ) else {
+        return PiOversizedClass::Oversized;
+    };
+    record.insert("message".to_string(), Value::Object(message));
+    PiOversizedClass::Recovered(Value::Object(record))
 }
 
 #[cfg(test)]
@@ -844,8 +951,8 @@ fn build_session(
 #[cfg(test)]
 mod tests {
     use super::{
-        FALLBACK_MODEL, PiParseResult, PiShardOutput, apply_recent_cutoff,
-        decode_encoded_workspace_dir, parse_session_file,
+        FALLBACK_MODEL, PiOversizedClass, PiParseResult, PiShardOutput, apply_recent_cutoff,
+        classify_oversized_pi_prefix, decode_encoded_workspace_dir, parse_session_file,
     };
     use crate::{models::SourceKind, project::ProjectResolver, util::hash_string};
     use chrono::{TimeZone, Utc};
@@ -960,6 +1067,110 @@ mod tests {
             "[remote \"origin\"]\n    url = https://github.com/example/llmusage.git\n",
         )
         .expect("git config");
+    }
+
+    /// Builds an Oh My Pi assistant line whose `providerPayload` pushes the
+    /// record past the bounded reader limit after `usage` has been written.
+    fn oversized_assistant_line(payload_bytes: usize) -> String {
+        // Literal text keeps the real Oh My Pi member order: top-level
+        // `timestamp` before `message`, and `usage` before `providerPayload`.
+        let line = format!(
+            concat!(
+                r#"{{"type":"message","id":"m1","parentId":"m0","timestamp":"2026-11-17T02:49:02.339Z","#,
+                r#""message":{{"role":"assistant","#,
+                r#""content":[{{"type":"toolCall","id":"call-1","name":"read","arguments":{{"path":"a.rs"}}}}],"#,
+                r#""provider":"openai","model":"gpt-5.5","#,
+                r#""usage":{{"input":275303,"output":61435,"cacheRead":4700672,"cacheWrite":0,"totalTokens":5037410,"#,
+                r#""cost":{{"input":1.1,"output":0.7,"cacheRead":4.7,"cacheWrite":0,"total":6.5}}}},"#,
+                r#""stopReason":"stop","providerPayload":{{"blob":"{}"}},"contextSnapshot":{{}}}}}}"#,
+            ),
+            "x".repeat(payload_bytes)
+        );
+        serde_json::from_str::<serde_json::Value>(&line).expect("fixture stays valid json");
+        line
+    }
+
+    #[test]
+    fn oversized_assistant_line_recovers_usage_from_prefix() {
+        let limit = crate::parsers::file_state::DEFAULT_MAX_JSONL_RECORD_BYTES;
+        let big = oversized_assistant_line(limit + 1024);
+        let content = format!("{big}\n{}\n", usage_line(None));
+        let (_dir, path, root) = write_session_file(&content);
+
+        let parsed = parse_path(SourceKind::Omp, &path, "path-hash", 0, &[root]);
+
+        assert_eq!(parsed.parse_issues.oversized_lines, 0);
+        assert_eq!(parsed.parse_issues.skipped_lines, 0);
+        assert_eq!(parsed.parse_issues.malformed_lines, 0);
+        assert_eq!(parsed.events.len(), 2);
+        let recovered = &parsed.events[0];
+        assert_eq!(recovered.source, SourceKind::Omp);
+        assert_eq!(recovered.model, "gpt-5.5");
+        assert_eq!(recovered.provider_label, "openai");
+        assert_eq!(recovered.tokens.input_tokens, 275_303);
+        assert_eq!(recovered.tokens.output_tokens, 61_435);
+        assert_eq!(recovered.tokens.cache_read_tokens, 4_700_672);
+        assert_eq!(recovered.tokens.total_tokens, 5_037_410);
+        assert_eq!(
+            recovered.source_cost.as_ref().map(|cost| cost.total),
+            Some(6.5)
+        );
+        assert_eq!(
+            parsed.tool_calls.len(),
+            1,
+            "complete content keeps tool evidence"
+        );
+        assert_eq!(parsed.end_offset, content.len() as u64);
+    }
+
+    #[test]
+    fn oversized_record_event_key_matches_unbounded_parse() {
+        let line = oversized_assistant_line(64);
+        let complete = parse(&line);
+        let recovered = match classify_oversized_pi_prefix(&line.as_bytes()[..line.len() - 40]) {
+            PiOversizedClass::Recovered(value) => value,
+            other => panic!("expected recovery, got {other:?}"),
+        };
+        assert!(recovered["message"].get("providerPayload").is_none());
+        let content = format!("{}\n", serde_json::to_string(&recovered).unwrap());
+        let reparsed = parse(&content);
+        assert_eq!(complete.len(), 1);
+        assert_eq!(reparsed.len(), 1);
+        assert_eq!(complete[0].event_key, reparsed[0].event_key);
+        assert_eq!(
+            complete[0].tokens.total_tokens,
+            reparsed[0].tokens.total_tokens
+        );
+    }
+
+    #[test]
+    fn oversized_non_assistant_line_is_skipped_not_faulted() {
+        let limit = crate::parsers::file_state::DEFAULT_MAX_JSONL_RECORD_BYTES;
+        let tool_result = format!(
+            r#"{{"type":"message","timestamp":"2026-01-02T00:00:00.000Z","message":{{"role":"toolResult","content":"{}"}}}}"#,
+            "y".repeat(limit + 16)
+        );
+        let parsed = parse_full(&format!("{tool_result}\n{}", usage_line(None)));
+        assert_eq!(parsed.parse_issues.skipped_lines, 1);
+        assert_eq!(parsed.parse_issues.oversized_lines, 0);
+        assert_eq!(
+            parsed.parse_issues.samples[0].reason,
+            "oversized_non_usage_record"
+        );
+        assert_eq!(parsed.events.len(), 1);
+    }
+
+    #[test]
+    fn oversized_assistant_without_usage_in_prefix_stays_oversized() {
+        let limit = crate::parsers::file_state::DEFAULT_MAX_JSONL_RECORD_BYTES;
+        let line = format!(
+            r#"{{"type":"message","timestamp":"2026-01-02T00:00:00.000Z","message":{{"role":"assistant","content":"{}","usage":{{"input":1}}}}}}"#,
+            "z".repeat(limit + 16)
+        );
+        let parsed = parse_full(&format!("{line}\n{}", usage_line(None)));
+        assert_eq!(parsed.parse_issues.oversized_lines, 1);
+        assert_eq!(parsed.parse_issues.skipped_lines, 0);
+        assert_eq!(parsed.events.len(), 1);
     }
 
     #[test]

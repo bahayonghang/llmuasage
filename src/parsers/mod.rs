@@ -16,6 +16,7 @@ pub(crate) mod feedback;
 mod file_progress;
 pub mod file_state;
 pub mod grok;
+pub(crate) mod json_prefix;
 pub mod kimi_code;
 pub mod opencode;
 pub mod pi;
