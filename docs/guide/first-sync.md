@@ -99,7 +99,9 @@ This mode prints lifecycle and progress events as NDJSON on stdout. Pricing upgr
 
 `lang` changes human stderr context only in this mode: stdout NDJSON keys, codes, enum values, and numeric semantics retain their machine contract, with no language menu or human summary mixed in. Stored diagnostics/file logs and SSH/HTTP payloads also retain canonical values; human console and supported log replay follow the selected language.
 
-Human progress does not depend on structured logging. For file diagnostics, use `LLMUSAGE_LOG=info` for pricing phase boundaries or `debug` for page progress; the default `warn` level records one liveness warning after 30 seconds.
+On a terminal, the processed count, total and percentage update on one line until bucket reconciliation begins. Redirected stderr prints plain progress lines. A recomputation exceeding 30 seconds leaves one warning in the file log. Set `LLMUSAGE_LOG=info` for phase boundaries or `debug` for page progress.
+
+The final summary names each skipped legacy source and shows how many historical events it kept. For Grok it checks the discovered inputs and shows the rebuild command on its own line. If inputs are missing, restore the original files under `~/.grok/sessions` or correct `GROK_HOME` before running it.
 
 ## Recent-ready signal
 

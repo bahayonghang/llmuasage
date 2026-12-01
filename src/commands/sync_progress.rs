@@ -291,8 +291,7 @@ impl StartupDigest {
 fn is_done_line(event: &SyncEvent) -> bool {
     matches!(
         event,
-        SyncEvent::PricingBucketReconcileStarted { .. }
-            | SyncEvent::PricingUpgradeFinished { .. }
+        SyncEvent::PricingUpgradeFinished { .. }
             | SyncEvent::LockAcquired { .. }
             | SyncEvent::TokenAccountingRepairFinished { .. }
             | SyncEvent::RemoteHostFinished { .. }
@@ -377,8 +376,7 @@ impl LineRenderer {
             self.last_line_len = unicode_width::UnicodeWidthStr::width(line.as_str());
             if matches!(
                 event,
-                SyncEvent::PricingBucketReconcileStarted { .. }
-                    | SyncEvent::PricingUpgradeFinished { .. }
+                SyncEvent::PricingUpgradeFinished { .. }
                     | SyncEvent::LockAcquired { .. }
                     | SyncEvent::TokenAccountingRepairStarted { .. }
                     | SyncEvent::TokenAccountingRepairFinished { .. }
@@ -480,14 +478,17 @@ impl BarRenderer {
             SyncEvent::BootstrapStarted
             | SyncEvent::MigrationStarted { .. }
             | SyncEvent::LockWaiting { .. } => {
-                self.start_spinner(self.progress_line(event).unwrap_or_default());
+                self.start_spinner(
+                    self.progress_line(event).unwrap_or_default(),
+                    "{spinner} {msg}",
+                );
             }
             SyncEvent::PricingUpgradeStarted { total_events, .. } => {
                 let line = self.progress_line(event).unwrap_or_default();
                 if *total_events > 0 {
-                    self.start_bar(*total_events as u64, line);
+                    self.start_bar(*total_events as u64, line, "{msg} {wide_bar}");
                 } else {
-                    self.start_spinner(line);
+                    self.start_spinner(line, "{spinner} {msg}");
                 }
             }
             SyncEvent::PricingUpgradeProgress {
@@ -504,10 +505,10 @@ impl BarRenderer {
                 }
             }
             SyncEvent::PricingBucketReconcileStarted { .. } => {
-                // Boundary: close the repricing bar with a permanent line,
-                // then spin while buckets reconcile.
-                self.permanent_line(event);
-                self.start_spinner(self.progress_line(event).unwrap_or_default());
+                self.start_spinner(
+                    self.progress_line(event).unwrap_or_default(),
+                    "{spinner} {msg}",
+                );
             }
             // Folded by `StartupDigest` above; never reaches here.
             SyncEvent::MigrationFinished { .. } => {}
@@ -528,9 +529,9 @@ impl BarRenderer {
             } => {
                 let line = self.progress_line(event).unwrap_or_default();
                 if uses_determinate_bar(*source) {
-                    self.start_bar(*files_total, line);
+                    self.start_bar(*files_total, line, "{msg} [{bar:32}] {pos}/{len}");
                 } else {
-                    self.start_spinner(line);
+                    self.start_spinner(line, "{spinner} {pos} {msg}");
                 }
             }
             SyncEvent::Progress {
@@ -549,13 +550,14 @@ impl BarRenderer {
             SyncEvent::Failed { .. } | SyncEvent::Cancelled => {
                 self.terminated = true;
                 let line = self.progress_line(event).unwrap_or_default();
-                if let Some(active) = self.active.take() {
-                    active.bar.abandon_with_message(line.clone());
-                }
+                self.clear_active();
                 self.permanent_text(line);
             }
             SyncEvent::RemoteHostStarted { .. } => {
-                self.start_spinner(self.progress_line(event).unwrap_or_default());
+                self.start_spinner(
+                    self.progress_line(event).unwrap_or_default(),
+                    "{spinner} {msg}",
+                );
             }
             SyncEvent::RemoteHostFinished { .. } | SyncEvent::RemoteHostSkipped { .. } => {
                 self.permanent_line(event);
@@ -611,10 +613,10 @@ impl BarRenderer {
         }
     }
 
-    fn start_spinner(&mut self, message: String) {
+    fn start_spinner(&mut self, message: String, template: &str) {
         self.clear_active();
         let bar = self.multi.add(ProgressBar::new_spinner());
-        bar.set_style(spinner_style());
+        bar.set_style(ProgressStyle::with_template(template).expect("spinner template"));
         bar.set_message(message);
         bar.enable_steady_tick(SPINNER_TICK);
         self.active = Some(ActiveBar {
@@ -623,10 +625,10 @@ impl BarRenderer {
         });
     }
 
-    fn start_bar(&mut self, len: u64, message: String) {
+    fn start_bar(&mut self, len: u64, message: String, template: &str) {
         self.clear_active();
         let bar = self.multi.add(ProgressBar::new(len));
-        bar.set_style(bar_style());
+        bar.set_style(ProgressStyle::with_template(template).expect("progress bar template"));
         bar.set_message(message);
         self.active = Some(ActiveBar {
             bar,
@@ -678,9 +680,7 @@ impl BarRenderer {
             self.complete_active();
             self.permanent_text(done_mark(&summary, true));
         }
-        if let Some(active) = self.active.take() {
-            active.bar.abandon();
-        }
+        self.clear_active();
         let _ = self.multi.clear();
     }
 
@@ -707,16 +707,6 @@ impl BarRenderer {
         crate::common::i18n::sync::progress_with_remote(event, facts, self.language)
             .map(|line| crate::common::i18n::logging::safe_text(&line))
     }
-}
-
-fn spinner_style() -> ProgressStyle {
-    ProgressStyle::with_template("{spinner} {pos} {msg}")
-        .unwrap_or_else(|_| ProgressStyle::default_spinner())
-}
-
-fn bar_style() -> ProgressStyle {
-    ProgressStyle::with_template("{msg} [{bar:32}] {pos}/{len}")
-        .unwrap_or_else(|_| ProgressStyle::default_bar())
 }
 
 fn short_file_label(path: &str) -> String {
@@ -845,11 +835,7 @@ mod tests {
         for language in [Language::English, Language::Chinese] {
             i18n::with_language(language, || {
                 let line = human_progress_line(&event).unwrap();
-                assert!(
-                    line.contains("70000/399560")
-                        && line.contains("17.5%")
-                        && line.contains("31100ms")
-                );
+                assert!(line.contains("70,000 / 399,560") && line.contains("17%"));
                 assert!(!line.contains("0123456789abcdef0123456789abcdef"));
                 assert_eq!(serde_json::to_value(&event).unwrap(), before);
                 assert_eq!(
@@ -1480,9 +1466,7 @@ mod tests {
                     elapsed_ms: 1_234,
                 })
                 .as_deref(),
-                Some(
-                    "升级定价目录 static-v1 → static-v2：已处理 25000/50000 条（50.0%），已用 1234ms"
-                )
+                Some("正在更新价格 25,000 / 50,000（50%）")
             );
             assert_eq!(
                 human_progress_line(&SyncEvent::PricingBucketReconcileStarted {

@@ -78,27 +78,21 @@ pub(crate) fn progress(event: &SyncEvent, language: Language) -> Option<String> 
             }
         }
         SyncEvent::PricingUpgradeProgress {
-            from_version,
-            to_version,
             processed_events,
             total_events,
-            elapsed_ms,
+            ..
         } => {
-            let from_version = version_label(from_version);
-            let to_version = version_label(to_version);
             let percentage = if *total_events == 0 {
-                100.0
+                100
             } else {
-                *processed_events as f64 * 100.0 / *total_events as f64
+                (*processed_events as u128 * 100 / *total_events as u128).min(100)
             };
+            let processed = indicatif::HumanCount(*processed_events as u64);
+            let total = indicatif::HumanCount(*total_events as u64);
             if zh {
-                format!(
-                    "升级定价目录 {from_version} → {to_version}：已处理 {processed_events}/{total_events} 条（{percentage:.1}%），已用 {elapsed_ms}ms"
-                )
+                format!("正在更新价格 {processed} / {total}（{percentage}%）")
             } else {
-                format!(
-                    "Updating pricing {from_version} → {to_version}: {processed_events}/{total_events} events ({percentage:.1}%), elapsed {elapsed_ms}ms"
-                )
+                format!("Updating prices {processed} / {total} ({percentage}%)")
             }
         }
         SyncEvent::PricingBucketReconcileStarted {
@@ -281,7 +275,7 @@ pub(crate) fn failure(kind: &crate::sync::failure::FailureKind, language: Langua
                 format!("Refusing lossy sync --rebuild because imported usage has missing source files ({facts}). Regular `llmusage sync` marks missing files without deleting history. Rebuilding deletes rebuildable usage first and cannot recover records whose original files are gone. Restore source files or pass --allow-lossy-rebuild to explicitly accept clearing unrebuildable history.")
             }
         }
-        FailureKind::GrokCoverage { inputs } => grok_inputs_message(inputs, language, true),
+        FailureKind::GrokCoverage { inputs } => grok_input_lines(inputs, language, true).join(" "),
         FailureKind::OmpBeforePiSplit => language.select(
             "Refusing --source omp because stored pi rows use the pre-split token-accounting contract. Run `llmusage sync --rebuild --source pi` first, then retry `llmusage sync --source omp`.",
             "拒绝同步 --source omp：已存储的 pi 记录仍使用拆分前的 token 计数规则。请先运行 `llmusage sync --rebuild --source pi` 迁移记录，再重试 `llmusage sync --source omp`。"
@@ -294,11 +288,11 @@ pub(crate) fn failure(kind: &crate::sync::failure::FailureKind, language: Langua
     }
 }
 
-fn grok_inputs_message(
+fn grok_input_lines(
     inputs: &crate::parsers::grok::rebuild::GrokInputs,
     language: Language,
     refused: bool,
-) -> String {
+) -> Vec<String> {
     let zh = language == Language::Chinese;
     let mut parts = Vec::new();
     if refused {
@@ -328,17 +322,18 @@ fn grok_inputs_message(
         );
     }
     if inputs.has_loss() || inputs.root_missing || inputs.inaccessible {
-        parts.push(language.select("Restore the original files under ~/.grok/sessions or set GROK_HOME to the directory containing sessions, then run llmusage sync --rebuild --source grok.", "请将原文件恢复到 ~/.grok/sessions，或将 GROK_HOME 设为包含 sessions 的目录，然后运行 llmusage sync --rebuild --source grok。").into());
+        parts.push(language.select("First restore the original files under ~/.grok/sessions or set GROK_HOME to the directory containing sessions. Then run:", "请先将原文件恢复到 ~/.grok/sessions，或将 GROK_HOME 设为包含 sessions 的目录。恢复后运行：").into());
     } else {
         parts.push(
             language
                 .select(
-                    "Run llmusage sync --rebuild --source grok to validate and replay these files.",
-                    "运行 llmusage sync --rebuild --source grok 校验并重放这些文件。",
+                    "To validate and replay the discovered files, run:",
+                    "运行下列命令校验并重放已发现的文件：",
                 )
                 .into(),
         );
     }
+    parts.push("llmusage sync --rebuild --source grok".into());
     if refused && !inputs.inaccessible {
         parts.push(
             language
@@ -349,7 +344,7 @@ fn grok_inputs_message(
                 .into(),
         );
     }
-    parts.join(" ")
+    parts
 }
 
 /// Known importer facts come from this call; arbitrary transport detail stays visible.
@@ -411,12 +406,19 @@ pub(crate) fn notice_lines(
     let text = |english, chinese| language.select(english, chinese);
     let zh = language == Language::Chinese;
     let line = match notice {
-        RunNotice::LegacySkipped { retained, grok_inputs: Some(inputs), .. } => {
-            let detail = grok_inputs_message(inputs, language, false);
-            if zh { format!("  Grok 已保留 {retained} 条历史事件，本轮跳过。{detail}") }
-            else { format!("  Grok kept {retained} historical events and skipped this sync. {detail}") }
-        },
-        RunNotice::LegacySkipped { source, retained, .. } => if zh { format!("  保留历史：{retained} 条事件；跳过旧版 token 计数来源。修复：llmusage sync --rebuild --source {source}") } else { format!("  History kept: {retained} events; legacy token accounting source skipped. Repair: llmusage sync --rebuild --source {source}") },
+        RunNotice::LegacySkipped { source, retained, grok_inputs } => {
+            let mut lines = vec![if zh {
+                format!("  {source} 使用旧版 token 计数，本轮未导入，已保留 {retained} 条历史事件。")
+            } else {
+                format!("  {source} uses legacy token accounting. No data imported this run. Kept {retained} historical events.")
+            }];
+            if let Some(inputs) = grok_inputs {
+                lines.extend(grok_input_lines(inputs, language, false).iter().map(|s| format!("  {s}")));
+            } else {
+                lines.push(format!("  llmusage sync --rebuild --source {source}"));
+            }
+            return lines;
+        }
         RunNotice::RecoveryOffered { coverage, .. } => if zh { format!("  已提供恢复选择：保留的历史 {} 条事件。", coverage.stored_events) } else { format!("  Recovery choice offered for {} preserved events.", coverage.stored_events) },
         RunNotice::RecoveryChoice { accepted, .. } => match (zh, accepted) {
             (true, true) => "  已明确接受有损重建；下列库存数不代表精确丢失数。".into(),

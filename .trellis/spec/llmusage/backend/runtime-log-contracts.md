@@ -94,6 +94,11 @@ The sink guard restores the previous destination on every return path. Outside
 human sync, console messages use normal stderr. Preserve logging filters,
 fields, NDJSON file output, and JSON-mode stdout.
 
+During human sync the pricing progress events replace console WARN codes
+`store.mod.02` and `store.mod.05`. Per-source summary notices replace
+`sync.engine.05`. All three retain WARN level in the file log. Genuine
+pricing, input and storage failures remain visible.
+
 ### 4. Validation & Error Matrix
 
 | Condition | Required result |

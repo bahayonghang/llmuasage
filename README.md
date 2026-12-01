@@ -159,7 +159,7 @@ llmusage catalog reset
 
 An overlay adds, replaces, or removes complete model definitions by stable model id. Applying or resetting a catalog recomputes persisted event costs and 30-minute bucket pricing. `doctor --refresh-pricing <PATH>` remains the compatibility entrypoint for a complete base snapshot, not an overlay. `llmusage sync` automatically refreshes the two public price tables (LiteLLM and models.dev); usage is never uploaded, and if a source cannot be refreshed, the last good cache or the embedded catalog is used. Catalog apply/reset commands remain local files.
 
-Pricing recompute start/reconcile/finish diagnostics are available in the local file log at `LLMUSAGE_LOG=info`; page-level records require `debug`. Human sync progress is shown independently of the file-log level, and a recompute still running after 30 seconds emits one `warn` record at the default level.
+During repricing, the terminal shows the processed count, total and percentage, then switches to bucket reconciliation. A run exceeding 30 seconds writes one `warn` record to the file log. Set `LLMUSAGE_LOG=info` for phase boundaries or `debug` for individual pages. After sync, each skipped legacy source has a summary with its retained event count and recovery steps.
 
 ## Codex tracer
 

@@ -87,7 +87,9 @@ impl Write for StderrLogWriter {
 
 impl Drop for StderrLogWriter {
     fn drop(&mut self) {
-        let _ = write_stderr(&self.0);
+        if !self.0.is_empty() {
+            let _ = write_stderr(&self.0);
+        }
     }
 }
 
@@ -376,6 +378,14 @@ where
         if let Some(language) = self.language {
             let mut fields = EventFields::default();
             event.record(&mut fields);
+            // Human sync renders slow pricing through progress events and legacy skips in its summary.
+            if matches!(
+                fields.0.get("event_code").and_then(Value::as_str),
+                Some("store.mod.02" | "store.mod.05" | "sync.engine.05")
+            ) && STDERR_SINK.lock().expect("stderr sink").is_some()
+            {
+                return Ok(());
+            }
             let level = event.metadata().level();
             let message = fields
                 .0

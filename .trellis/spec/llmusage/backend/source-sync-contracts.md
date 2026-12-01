@@ -452,8 +452,9 @@ unchanged, and let the human adapter choose its language.
   processed/total event counts. Reconcile/finished events carry bucket counts;
   finished also carries deleted orphan count and elapsed milliseconds.
 - Human stderr and `sync --json-events` consume one bootstrap-to-sync mapping.
-  Human output may replace a TTY line but must end lines at reconcile/finished
-  boundaries. JSON mode keeps stdout NDJSON-only and treats pricing variants as
+  On a TTY the same live line shows processed/total and percentage, then
+  bucket reconciliation. Completion closes the line. Redirection prints
+  plain progress lines. JSON mode keeps stdout NDJSON-only and treats pricing variants as
   additive. No-op or pinned catalog bootstrap emits no pricing variants.
 - Bootstrap callback delivery must not persist progress or alter migration,
   pricing activation, lock acquisition, failure, or cancellation semantics.

@@ -121,6 +121,20 @@ async fn missing_grok_root_is_diagnosed_without_certifying_or_changing_history()
         ..Default::default()
     };
     commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    store.set_meta_value("token_accounting_version.grok", "2")?;
+    let command = "llmusage sync --rebuild --source grok";
+    let current_inputs = crate::test_process::llmusage_command()
+        .env("LLMUSAGE_PRICING_REFRESH", "off")
+        .args(["sync", "--source", "grok"])
+        .output()?;
+    let stdout = String::from_utf8(current_inputs.stdout)?;
+    assert!(current_inputs.status.success(), "{stdout}");
+    assert_eq!(
+        stdout.lines().filter(|line| line.trim() == command).count(),
+        1,
+        "{stdout}"
+    );
+    assert!(!stdout.contains("GROK_HOME"), "{stdout}");
     fs::rename(fixture.home.join(".grok"), fixture.home.join("saved-grok"))?;
     fixture.seed_codex("rollout-test.jsonl", 42, "2026-04-22T00:00:00Z")?;
     for marker in [None, Some(2)] {
@@ -148,6 +162,7 @@ async fn missing_grok_root_is_diagnosed_without_certifying_or_changing_history()
             ] {
                 assert!(text.contains(fact), "missing {fact}: {text}");
             }
+            assert!(text.find("GROK_HOME") < text.find(command), "{text}");
             assert_eq!(source_history_snapshot(&store, SourceKind::Grok)?, old);
             assert_eq!(store.token_accounting_version(SourceKind::Grok)?, marker);
         }

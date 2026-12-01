@@ -157,7 +157,7 @@ llmusage catalog reset
 
 覆盖层按稳定模型 id 新增、完整替换或删除模型定义。apply/reset 会重算已落库 event 成本和 30 分钟 bucket 定价。`doctor --refresh-pricing <PATH>` 继续作为完整 base snapshot 的兼容入口，不是增量覆盖。`llmusage sync` 会自动刷新两份公开价表（LiteLLM 与 models.dev），不会上传任何用量数据；拉取失败或离线时使用上一份成功缓存或内置目录。catalog apply/reset 继续使用本地文件。
 
-将 `LLMUSAGE_LOG` 设为 `info` 可在本地文件日志中记录定价重算的开始、对账和完成；页级记录需要 `debug`。终端人读进度不依赖文件日志级别；重算超过 30 秒后会按默认 `warn` 级别记录一次仍在推进的告警。
+定价重算时，终端显示已处理事件数、总数和百分比，然后切换到汇总桶对账。超过 30 秒会在文件日志中留下一条 `warn` 记录。设置 `LLMUSAGE_LOG=info` 可记录各阶段，`debug` 可记录每页进度。同步结束后，摘要按来源列出本轮跳过的旧账、保留事件数和恢复步骤。
 
 ## Codex Tracer
 

@@ -2,28 +2,30 @@ use super::*;
 
 #[test]
 fn legacy_warning_keeps_human_lines_and_json_stdout_separate() -> Result<()> {
-    let temp = TempDir::new()?;
-    let home = temp.path().join("home");
-    fs::create_dir_all(&home)?;
-    let root = temp.path().join("data");
+    let fixture = Fixture::new()?;
+    let root = fixture.home.join("data");
+    llmusage::runtime::preferences::write(&root, llmusage::common::i18n::Language::English)?;
     let paths = AppPaths::with_root(root.clone())?;
     let store = Store::new(&paths)?;
     store.bootstrap()?;
-    store.open_connection()?.execute(
-        "INSERT INTO usage_event(event_key, source, model, event_at, hour_start, input_tokens, cache_read_tokens, cache_creation_tokens, output_tokens, reasoning_output_tokens, total_tokens, created_at)
-         VALUES ('legacy-warning', 'codex', 'gpt-5', '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', 10, 0, 0, 0, 0, 10, '2026-09-01T00:00:00Z')",
-        [],
-    )?;
-    store.set_meta_value("token_accounting_version.codex", "2")?;
+    for source in ["codex", "claude"] {
+        store.open_connection()?.execute(
+            "INSERT INTO usage_event(event_key, source, model, event_at, hour_start, input_tokens, cache_read_tokens, cache_creation_tokens, output_tokens, reasoning_output_tokens, total_tokens, created_at)
+             VALUES (?1, ?1, 'model', '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', 10, 0, 0, 0, 0, 10, '2026-09-01T00:00:00Z')",
+            [source],
+        )?;
+        store.set_meta_value(&format!("token_accounting_version.{source}"), "2")?;
+    }
+    let broken_db = fixture.opencode_home.join("opencode.db");
+    fs::write(&broken_db, b"not sqlite")?;
     for json in [false, true] {
         let mut command = crate::test_process::llmusage_command();
         command
             .arg("--home")
             .arg(&root)
-            .args(["sync", "--source", "codex"])
-            .env("HOME", &home)
-            .env("USERPROFILE", &home)
-            .env("CODEX_HOME", home.join(".codex"))
+            .arg("sync")
+            .env("OPENCODE_DB", &broken_db)
+            .env("LLMUSAGE_PRICING_REFRESH", "off")
             .env("RUST_LOG", "warn")
             .env("LLMUSAGE_LOG", "warn");
         if json {
@@ -33,41 +35,45 @@ fn legacy_warning_keeps_human_lines_and_json_stdout_separate() -> Result<()> {
         assert!(output.status.success(), "{output:?}");
         let stdout = String::from_utf8(output.stdout)?;
         let stderr = String::from_utf8(output.stderr)?;
-        assert!(
-            stderr.contains("skipped legacy token accounting sources"),
-            "{stderr}"
-        );
         if json {
+            assert!(
+                stderr.contains("skipped legacy token accounting sources"),
+                "{stderr}"
+            );
             let events = stdout
                 .lines()
                 .map(serde_json::from_str::<serde_json::Value>)
                 .collect::<serde_json::Result<Vec<_>>>()?;
             assert!(events.iter().any(|event| event["event"] == "finished"));
         } else {
-            assert!(stdout.starts_with("Sync finished:"), "{stdout}");
             assert!(
-                stdout.contains("llmusage sync --rebuild --source codex"),
-                "{stdout}"
-            );
-            assert!(
-                stderr
-                    .lines()
-                    .filter(|line| line.contains("已获取 SQLite sync worker 锁"))
-                    .all(|line| !line.contains("WARN")),
+                !stderr.contains("skipped legacy token accounting sources"),
                 "{stderr}"
             );
+            assert!(stdout.starts_with("Sync finished:"), "{stdout}");
+            assert!(
+                stdout.contains("Cannot open source SQLite database"),
+                "{stdout}"
+            );
+            for source in ["codex", "claude"] {
+                let command = format!("llmusage sync --rebuild --source {source}");
+                assert_eq!(
+                    stdout.lines().filter(|line| line.trim() == command).count(),
+                    1,
+                    "{stdout}"
+                );
+            }
+            assert!(
+                !stderr.contains('\r') && !stderr.contains('\u{1b}'),
+                "{stderr}"
+            );
+            let entries = read_recent_log_entries(&paths, 100, Some("warn"), None)?;
+            assert!(entries.iter().any(
+                |entry| entry.level == "WARN" && entry.fields["event_code"] == "sync.engine.05"
+            ));
         }
     }
     assert_eq!(store.token_accounting_version(SourceKind::Codex)?, Some(2));
-    assert!(
-        read_recent_log_entries(&paths, 100, Some("warn"), None)?
-            .iter()
-            .any(|entry| {
-                entry.message.as_deref().is_some_and(|message| {
-                    message.contains("skipped legacy token accounting sources")
-                })
-            })
-    );
     Ok(())
 }
 
