@@ -1117,3 +1117,81 @@ async fn coverage_ignores_stale_diagnostics_and_derives_from_current_disk() {
         "must be 1 from disk, not 999 from stale json"
     );
 }
+
+fn sqlite_failure(code: i32) -> anyhow::Error {
+    anyhow::Error::from(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(code),
+        None,
+    ))
+}
+
+#[test]
+fn metadata_failure_reason_is_a_closed_class() {
+    let busy = sqlite_failure(rusqlite::ffi::SQLITE_BUSY);
+    assert!(is_sqlite_busy(&busy));
+    assert_eq!(metadata_failure_reason(&busy), "metadata_sqlite_busy");
+
+    let locked = sqlite_failure(rusqlite::ffi::SQLITE_LOCKED).context("outer context");
+    assert!(
+        is_sqlite_busy(&locked),
+        "context must not hide the SQLite cause"
+    );
+    assert_eq!(metadata_failure_reason(&locked), "metadata_sqlite_busy");
+
+    let corrupt = sqlite_failure(rusqlite::ffi::SQLITE_CORRUPT);
+    assert!(!is_sqlite_busy(&corrupt));
+    assert_eq!(metadata_failure_reason(&corrupt), "metadata_sqlite_error");
+
+    let decode = anyhow::anyhow!("unexpected Antigravity protobuf field type");
+    assert!(!is_sqlite_busy(&decode));
+    assert_eq!(metadata_failure_reason(&decode), "metadata_decode_error");
+}
+
+#[test]
+fn busy_retry_does_not_retry_non_busy_failures() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("not-a-database.db");
+    std::fs::write(&path, b"this is not sqlite").unwrap();
+    let started = std::time::Instant::now();
+    let error =
+        read_file_with_busy_retry(&path, SourceKind::Antigravity, &CancellationToken::new())
+            .err()
+            .expect("garbage file must fail");
+    assert!(!is_sqlite_busy(&error));
+    assert_eq!(metadata_failure_reason(&error), "metadata_sqlite_error");
+    assert!(
+        started.elapsed() < BUSY_RETRY_STEP,
+        "non-busy failures must not sleep through retries"
+    );
+}
+
+#[test]
+fn unspecified_product_enum_falls_back_to_root_attribution() {
+    let dir = TempDir::new().unwrap();
+    let (path, connection) = database(&dir, "unspecified-product.db");
+    connection
+        .execute("INSERT INTO trajectory_meta VALUES (0)", [])
+        .unwrap();
+    drop(connection);
+    let decoded = read_file(&path, SourceKind::Antigravity, &CancellationToken::new())
+        .expect("source 0 must not block decoding");
+    assert_eq!(decoded.source, SourceKind::Antigravity);
+    assert!(decoded.root_attribution);
+
+    let (conflict, connection) = database(&dir, "conflicting-product.db");
+    connection
+        .execute_batch(
+            "INSERT INTO trajectory_meta VALUES (0); INSERT INTO trajectory_meta VALUES (17);",
+        )
+        .unwrap();
+    drop(connection);
+    assert!(
+        read_file(
+            &conflict,
+            SourceKind::Antigravity,
+            &CancellationToken::new()
+        )
+        .is_err(),
+        "a mixed set stays a conflict"
+    );
+}

@@ -386,7 +386,7 @@ pub(crate) fn notice_lines(
                 TrackedMemberOutOfScope => ("Tracked input still exists outside discovery coverage", "已跟踪输入仍存在，但超出发现范围"),
                 TrackedMemberUnreadable => ("Tracked database unreadable; restore access", "已跟踪数据库不可读；请恢复访问"),
                 SnapshotChanged => ("Snapshot changed; retry after source writes finish", "快照已变化；请等待来源写入结束后重试"),
-                MetadataUnreadable => ("Metadata unreadable; restore a complete readable database", "元数据不可读；请恢复完整可读的数据库"),
+                MetadataUnreadable => ("Metadata could not be decoded; the cause is in the sync warning or `llmusage logs --level warn`", "元数据无法解码；原因见同步告警或 `llmusage logs --level warn`"),
                 IncompleteSnapshot => ("Snapshot incomplete; restore complete inputs", "快照不完整；请恢复完整输入"),
             };
             if zh { format!("  故障 [{}]：{}；数量 {}；来源 {source}。", issue.code.as_str(), cn, issue.count) } else { format!("  Fault [{}]: {en}; count {}; source {source}.", issue.code.as_str(), issue.count) }

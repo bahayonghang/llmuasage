@@ -677,7 +677,7 @@ async fn sync_family_with_inputs(
         let read_cancel = cancel.clone();
         let root_source = file.root_source;
         let parsed = tokio::task::spawn_blocking(move || {
-            decode::read_file(&path, root_source, &read_cancel)
+            read_file_with_busy_retry(&path, root_source, &read_cancel)
         })
         .await?;
         if cancel.is_cancelled() {
@@ -736,6 +736,20 @@ async fn sync_family_with_inputs(
                     );
                     SourceIssueCode::IncompleteSnapshot
                 } else {
+                    // Not a record-level decode failure: keep the closed code
+                    // for persistence (source faults stay separate from
+                    // malformed records) and put the closed reason plus the
+                    // full cause chain in the sync warning / runtime log.
+                    let reason = metadata_failure_reason(&error);
+                    let path_hash = hash_string(&file.path.to_string_lossy());
+                    tracing::warn!(
+                        event_code = "parsers.antigravity.02",
+                        source = %source,
+                        reason,
+                        error = %format!("{error:#}"),
+                        path_hash = %path_hash,
+                        "Antigravity database metadata could not be decoded"
+                    );
                     SourceIssueCode::MetadataUnreadable
                 };
                 for owner in failed_file_owners(&file.path, source, &tracked) {
@@ -913,6 +927,64 @@ async fn sync_family_with_inputs(
         stats,
         source_issues,
     })
+}
+
+/// Bounded retries for a database another process holds busy or locked.
+const BUSY_RETRY_ATTEMPTS: u32 = 3;
+const BUSY_RETRY_STEP: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Reads one database, retrying only SQLite busy/locked failures. Antigravity
+/// writes its own conversation databases while it runs, and the decoder's
+/// short busy timeout would otherwise freeze the whole product group.
+fn read_file_with_busy_retry(
+    path: &Path,
+    source: SourceKind,
+    cancel: &CancellationToken,
+) -> Result<decode::DecodedFile> {
+    let mut attempt = 0;
+    loop {
+        match decode::read_file(path, source, cancel) {
+            Err(error)
+                if attempt < BUSY_RETRY_ATTEMPTS
+                    && !cancel.is_cancelled()
+                    && is_sqlite_busy(&error) =>
+            {
+                attempt += 1;
+                std::thread::sleep(BUSY_RETRY_STEP * attempt);
+            }
+            result => return result,
+        }
+    }
+}
+
+fn sqlite_error_code(error: &anyhow::Error) -> Option<rusqlite::ErrorCode> {
+    error
+        .chain()
+        .find_map(|cause| match cause.downcast_ref::<rusqlite::Error>() {
+            Some(rusqlite::Error::SqliteFailure(failure, _)) => Some(failure.code),
+            _ => None,
+        })
+}
+
+fn is_sqlite_busy(error: &anyhow::Error) -> bool {
+    matches!(
+        sqlite_error_code(error),
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+    )
+}
+
+/// Closed reason for a non-record metadata failure; never free text.
+fn metadata_failure_reason(error: &anyhow::Error) -> &'static str {
+    if is_sqlite_busy(error) {
+        "metadata_sqlite_busy"
+    } else if error
+        .chain()
+        .any(|cause| cause.downcast_ref::<rusqlite::Error>().is_some())
+    {
+        "metadata_sqlite_error"
+    } else {
+        "metadata_decode_error"
+    }
 }
 
 fn failed_file_owners(

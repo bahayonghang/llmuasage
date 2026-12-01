@@ -370,7 +370,10 @@ fn product_source(connection: &Connection) -> Result<Option<SourceKind>> {
         .query_map([], |row| row.get::<_, i64>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     match values.as_slice() {
-        [] => Ok(None),
+        // 0 is the protobuf default (unspecified). Some Antigravity CLI
+        // databases record it; treat it like absent product metadata so the
+        // root directory decides ownership instead of freezing the group.
+        [] | [0] => Ok(None),
         [17] => Ok(Some(SourceKind::Antigravity)),
         [1] => Ok(Some(SourceKind::AntigravityIde)),
         _ => bail!("unsupported or conflicting Antigravity trajectory product metadata"),

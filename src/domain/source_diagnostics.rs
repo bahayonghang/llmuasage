@@ -82,7 +82,10 @@ impl SourceIssue {
             SourceIssueCode::SnapshotChanged => {
                 "retry sync after database writes finish".to_string()
             }
-            SourceIssueCode::MetadataUnreadable | SourceIssueCode::IncompleteSnapshot => {
+            SourceIssueCode::MetadataUnreadable => {
+                "inspect the cause in the sync warning or `llmusage logs --level warn`, then retry sync".to_string()
+            }
+            SourceIssueCode::IncompleteSnapshot => {
                 "restore readable complete databases and retry sync".to_string()
             }
         };

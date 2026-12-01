@@ -390,6 +390,11 @@ pub const EVENTS: &[EventTemplate] = &[
         chinese: "无法取得 Antigravity 读取后指纹",
     },
     EventTemplate {
+        code: "parsers.antigravity.02",
+        english: "Antigravity database metadata could not be decoded",
+        chinese: "无法解码 Antigravity 数据库元数据",
+    },
+    EventTemplate {
         code: "parsers.claude.01",
         english: "Syncing Claude project files",
         chinese: "开始同步 Claude 项目真源",
