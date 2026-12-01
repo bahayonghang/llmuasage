@@ -335,6 +335,7 @@ mod tests {
             "opencode",
             "antigravity",
             "antigravity-ide",
+            "antigravity-app",
         ] {
             for period in ["daily", "weekly", "monthly", "session"] {
                 assert!(
