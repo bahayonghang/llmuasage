@@ -9,13 +9,16 @@ fn legacy_warning_keeps_human_lines_and_json_stdout_separate() -> Result<()> {
     let paths = AppPaths::with_root(root.clone())?;
     let store = Store::new(&paths)?;
     store.bootstrap()?;
-    for source in ["codex", "claude"] {
+    for (source, legacy_version) in [("codex", "2"), ("claude", "1")] {
         store.open_connection()?.execute(
             "INSERT INTO usage_event(event_key, source, model, event_at, hour_start, input_tokens, cache_read_tokens, cache_creation_tokens, output_tokens, reasoning_output_tokens, total_tokens, created_at)
              VALUES (?1, ?1, 'model', '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', 10, 0, 0, 0, 0, 10, '2026-09-01T00:00:00Z')",
             [source],
         )?;
-        store.set_meta_value(&format!("token_accounting_version.{source}"), "2")?;
+        store.set_meta_value(
+            &format!("token_accounting_version.{source}"),
+            legacy_version,
+        )?;
     }
     let broken_db = fixture.opencode_home.join("opencode.db");
     fs::write(&broken_db, b"not sqlite")?;

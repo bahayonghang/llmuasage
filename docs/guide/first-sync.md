@@ -110,6 +110,8 @@ On a terminal, the processed count, total and percentage update on one line unti
 
 The final summary names each skipped legacy source and shows how many historical events it kept. For Grok it checks the discovered inputs and shows the rebuild command on its own line. If inputs are missing, restore the original files under `~/.grok/sessions` or correct `GROK_HOME` before running it.
 
+If you cancel during source import, the summary reports the cancellation and keeps the counts for writes that completed.
+
 ## Recent-ready signal
 
 ```powershell

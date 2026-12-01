@@ -109,6 +109,8 @@ llmusage sync --json-events
 
 最终摘要列出本轮跳过的每个旧版计数来源及其保留的历史事件数。Grok 会检查发现的输入，并单列可复制的重建命令。如果输入缺失，请先恢复 `~/.grok/sessions` 下的原文件或修正 `GROK_HOME`，再运行该命令。
 
+在来源导入期间取消同步时，摘要会显示已取消，并列出已经提交的写入结果。
+
 ## recent-ready 信号
 
 ```powershell
