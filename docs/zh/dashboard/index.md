@@ -85,13 +85,15 @@ SSH 会话会自动跳过浏览器启动。
 
 | 筛选 | 含义 |
 | --- | --- |
-| `source` | `codex`、`claude`、`opencode`、`antigravity`、`antigravity_ide`、`antigravity_app`、`kimi_code`、`pi`、`omp` 或 `grok` |
+| `source` | 来源选择框列出的来源 ID |
 | `model` | 标准化事件中的精确模型名 |
 | `since` / `until` | 看板查询日期范围 |
 | `window` | day/week/month/all 等快速窗口 |
 | `timezone` | `UTC`、`local`、IANA 时区名称或 `+08:00` 这样的固定偏移；`local` 解析系统 IANA 时区并应用历史夏令时规则，解析失败时回退到当前固定本地偏移 |
 
-URL 会保留筛选，刷新页面或复制本地 URL 时仍保持同一视图。
+概览在 Token 总量旁显示对应的期间和来源；选定模型时也会显示模型名。时间预设立即生效。自定义日期可以直接输入，也可以聚焦日期框后按 Enter 或向下键打开日历。用方向键移到目标日期，按 Enter 选中，或按 Esc 关闭，焦点会回到日期框。选择**应用筛选**更新结果。**重置**会恢复默认期间并清空其他筛选。自动刷新使用已应用的范围，同时保留尚未提交的编辑。
+
+URL 会保留已应用的筛选，刷新页面或复制本地 URL 时仍保持同一视图。在 Windows 桌面端选择**自定义**后可直接编辑两个日期框，每次修改都会更新查询。重启后会恢复期间、来源和自动刷新间隔。
 
 Antigravity CLI、IDE 与 App 分别通过 `antigravity`、`antigravity_ide`、`antigravity_app` 被动读取原生 `conversations/*.db`，共享同一解析内核。旧 hook 行保留并提示其历史计数语义。普通 sync 不混入旧版本计数；显式 rebuild 成功后替换 parser 历史。`.pb` 文件不在支持范围内。
 

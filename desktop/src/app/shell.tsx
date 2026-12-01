@@ -523,7 +523,7 @@ export function Shell() {
         <div className="topbar">
           <div>{copy.brandSub} · llmusage</div>
           <div className="topbar-actions">
-            <div className="seg" role="group" data-testid="auto-refresh">
+            <div className="seg" role="group" aria-label={copy.autoRefresh} data-testid="auto-refresh">
               {AUTO_REFRESH_OPTIONS.map((interval) => (
                 <button
                   key={interval}
@@ -603,6 +603,7 @@ export function Shell() {
                   key={range}
                   type="button"
                   className={filter.range === range ? "active" : ""}
+                  aria-pressed={filter.range === range}
                   data-testid={`range-${range}`}
                   onClick={() => {
                     setHeatmapDrill({ date: null, previous: null });
@@ -639,9 +640,7 @@ export function Shell() {
                 />
               </div>
             </div>
-          ) : (
-            <div />
-          )}
+          ) : null}
         </form>
         {slow ? (
           <p className="load-banner" data-testid="core-slow">
@@ -649,9 +648,12 @@ export function Shell() {
           </p>
         ) : null}
         {loadError ? (
-          <p className="alert" data-testid="core-failed">
-            {copy.loadFailed}: {loadError}
-          </p>
+          <div className="alert filter-query-error" role="alert" data-testid="core-failed">
+            <span>{copy.loadFailed}: {loadError}</span>
+            <button type="button" className="btn" onClick={() => void controllerRef.current.loadDashboardProgressive(filter)}>
+              {copy.retry}
+            </button>
+          </div>
         ) : null}
         {snapshot ? (
           <div data-testid="core-blocks">
