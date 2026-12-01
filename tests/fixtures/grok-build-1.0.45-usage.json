@@ -1,0 +1,76 @@
+{
+  "sessionId": "ledger",
+  "updatedAt": "2026-01-07T00:00:00Z",
+  "session": {
+    "inputTokens": 1015,
+    "outputTokens": 55,
+    "cachedReadTokens": 400,
+    "cacheCreationTokens": 3,
+    "reasoningTokens": 21,
+    "totalTokens": 1070,
+    "modelCalls": 2,
+    "turnCount": 2,
+    "primaryModelId": "grok-build-test",
+    "modelUsage": {
+      "grok-build-test": {
+        "inputTokens": 1015,
+        "outputTokens": 55,
+        "cachedReadTokens": 400,
+        "cacheCreationTokens": 3,
+        "reasoningTokens": 21,
+        "totalTokens": 1070,
+        "modelCalls": 2
+      }
+    }
+  },
+  "turns": [
+    {
+      "turnNumber": 1,
+      "endedAt": "2026-01-06T00:00:00Z",
+      "inputTokens": 1000,
+      "outputTokens": 50,
+      "cachedReadTokens": 400,
+      "cacheCreationTokens": 0,
+      "reasoningTokens": 20,
+      "totalTokens": 1050,
+      "modelCalls": 1,
+      "turnCount": 1,
+      "primaryModelId": "grok-build-test",
+      "modelUsage": {
+        "grok-build-test": {
+          "inputTokens": 1000,
+          "outputTokens": 50,
+          "cachedReadTokens": 400,
+          "cacheCreationTokens": 0,
+          "reasoningTokens": 20,
+          "totalTokens": 1050,
+          "modelCalls": 1
+        }
+      }
+    },
+    {
+      "turnNumber": 2,
+      "endedAt": "2026-01-07T00:00:00Z",
+      "inputTokens": 15,
+      "outputTokens": 5,
+      "cachedReadTokens": 0,
+      "cacheCreationTokens": 3,
+      "reasoningTokens": 1,
+      "totalTokens": 20,
+      "modelCalls": 1,
+      "turnCount": 1,
+      "primaryModelId": "grok-build-test",
+      "modelUsage": {
+        "grok-build-test": {
+          "inputTokens": 15,
+          "outputTokens": 5,
+          "cachedReadTokens": 0,
+          "cacheCreationTokens": 3,
+          "reasoningTokens": 1,
+          "totalTokens": 20,
+          "modelCalls": 1
+        }
+      }
+    }
+  ]
+}

@@ -25,6 +25,7 @@ fn seeded() -> Result<ReportCliFixture> {
         "opencode",
         "antigravity",
         "antigravity_ide",
+        "antigravity_app",
     ] {
         fixture.seed_event(SeedEvent {
             event_key: &format!("{source}:language:1"),
@@ -65,7 +66,7 @@ fn schema_focused_leaves_have_paired_success_empty_rejection_and_stable_json() -
                 .map(move |period| (host.get_name().to_string(), period.get_name().to_string()))
         })
         .collect::<Vec<_>>();
-    assert_eq!(leaves.len(), 20, "focused leaves: {leaves:?}");
+    assert_eq!(leaves.len(), 24, "focused leaves: {leaves:?}");
     for (host, period) in leaves {
         let args = [
             host.as_str(),

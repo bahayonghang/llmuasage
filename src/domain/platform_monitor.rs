@@ -335,6 +335,7 @@ pub const PLATFORM_MONITORS: &[PlatformMonitorDescriptor] = &[
             "*/*/signals.json",
             "*/*/summary.json",
             "*/*/events.jsonl",
+            "*/*/usage.json",
         ],
         parser_status: ParserSupportStatus::Registered,
         quality: Some(UsageQuality::Precise),

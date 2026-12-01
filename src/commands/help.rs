@@ -162,7 +162,7 @@ pub fn command_description(path: &[String], language: Language) -> Option<&'stat
             "Show 5-hour blocks and burn-rate projections",
             "显示 5 小时用量窗口与消耗速率预测",
         ),
-        "claude" | "codex" | "opencode" | "antigravity" | "antigravity-ide" => {
+        "claude" | "codex" | "opencode" | "antigravity" | "antigravity-ide" | "antigravity-app" => {
             ("Show reports for this source", "显示该来源的用量报表")
         }
         "statusline" => ("Print a one-line usage summary", "输出单行用量摘要"),
@@ -682,7 +682,7 @@ const ENGLISH_COMMANDS: &[(&str, &str)] = &[
         "Show 5-hour usage blocks and burn-rate projections.",
     ),
     (
-        "claude / codex / opencode / antigravity / antigravity-ide",
+        "claude / codex / opencode / antigravity / antigravity-ide / antigravity-app",
         "Show focused daily, weekly, monthly, or session reports for one source.",
     ),
     (
@@ -754,7 +754,7 @@ const CHINESE_COMMANDS: &[(&str, &str)] = &[
     ),
     ("blocks", "显示 5 小时用量窗口和 burn-rate 预测。"),
     (
-        "claude / codex / opencode / antigravity / antigravity-ide",
+        "claude / codex / opencode / antigravity / antigravity-ide / antigravity-app",
         "显示单一来源的聚焦 daily、weekly、monthly 或 session 报表。",
     ),
     ("statusline", "输出一行适合 statusline 的用量摘要。"),

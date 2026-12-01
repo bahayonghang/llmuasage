@@ -83,7 +83,7 @@ Kimi Code 读取 `~/.kimi-code/sessions/**/wire.jsonl`（或 `KIMI_CODE_HOME/ses
 
 Pi 读取 `~/.pi/agent/sessions`（或 `PI_AGENT_DIR`），来源为 `pi`。Oh My Pi 读取 `~/.omp/agent/sessions`，来源为 `omp`。Cindy 读取正式 `{config_dir}/Cindy/pi-agent-home/sessions` 与 `{config_dir}/CindyGlobal/pi-agent-home/sessions`，来源为 `cindy`；`LLMUSAGE_CINDY_SESSION_DIRS` 会替换这些根，且不读取 `PI_AGENT_DIR`。三者共用一份解析实现。路径重叠时 `pi` 优先于 Oh My Pi，Cindy 跳过已被二者占用的文件。Cindy 也不导入 `sessions/shared`。Assistant usage 会保留 input、output、cache read/write、权威 total 与诊断型 reasoning token。普通 `sync` 保留存量旧版 `pi` 历史并跳过其写入，修复需要显式运行 `llmusage sync --rebuild --source pi`。完成修复后，普通 sync 可将 `.omp` 文件导入 `omp`；后续 provider、project、成本、行为回填使用 `llmusage sync --rebuild --source omp`。当前准入证据包含本机 Oh My Pi 样本和脱敏 Pi-compatible fixture；本机没有 Pi-only 样本，因此 Pi 专属格式变化仍是显式证据缺口。
 
-Grok Build 只读取 `~/.grok/sessions/*/*/`（或 `GROK_HOME/sessions`）会话根目录下的 sidecar。主路径把每条 `turn_completed` 的 `params.update.usage` 映射为一条 precise 事件。没有 usage 的会话仍走 `_meta.totalTokens` 加 `signals.json` 的 total-only 回退。成本保持 `unpriced`。任一 sidecar 变化会整体重放该会话；已追踪 sidecar 缺失时保留旧行，并在文件恢复前拒绝有损 rebuild。
+Grok Build 只读取 `~/.grok/sessions/*/*/`（或 `GROK_HOME/sessions`）会话根目录下的 sidecar。1.0.45 的 `usage.json` 按轮号记录用量增量。同时存在的 `updates.jsonl` 完成事件须能与账本对上。文件写到一半或对应关系不明确时，保留原有事件与游标，待下次同步重试。旧会话可单独读取完成事件，只有上下文计数时保留总量近似值。2.x 写入格式仍待原生样本验证。成本保持 `unpriced`。任一 sidecar 变化会整体重放该会话；已追踪 sidecar 缺失时保留旧行，并在文件恢复前拒绝有损 rebuild。
 
 其他平台可能在 `llmusage source-status` 或 `dash` 来源选择器中以仅监控候选出现。它们在具备脱敏 fixture、token 语义、sync-twice 测试、cursor/fingerprint 回归测试和隐私审查之前保持 parserless。
 
