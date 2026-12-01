@@ -239,6 +239,8 @@ llmusage source-status
 
 按主机分组输出解析器支持的来源与仅监控平台状态。每台主机只有只读三态：`never_contacted`、`unreachable`、`idle`。`live` 只出现在 sync 事件里。
 
+独立 Antigravity 桌面 App 的探测 ID 为 `antigravity_app`。会话目录缺失时显示未检测到，检测到时提示桌面用量归属尚待验证。路径不是目录、无法枚举目录或只有旧版 `.pb` 时会说明输入受限。默认检查 `~/.gemini/antigravity/conversations`，可用 `GEMINI_CLI_HOME` 替换 `.gemini` 基目录。
+
 ### `llmusage diagnostics`
 
 ```powershell

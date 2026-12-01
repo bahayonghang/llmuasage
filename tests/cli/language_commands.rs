@@ -58,6 +58,58 @@ fn checked(output: &Output) {
 }
 
 #[test]
+fn source_status_detects_antigravity_app_separately() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let base = fixture.home.join("GEMINI_CLI_HOME");
+    fs::create_dir_all(base.join("antigravity-cli/conversations"))?;
+    fs::create_dir_all(base.join("antigravity-ide/conversations"))?;
+    let status = || -> Result<String> {
+        let output = invoke(&fixture, Language::English, &["source-status"], "off")?;
+        checked(&output);
+        Ok(out(&output))
+    };
+    let missing = status()?;
+    assert!(missing.contains("antigravity: status=detected"));
+    assert!(missing.contains("antigravity_ide: status=detected"));
+    assert!(missing.contains("antigravity_app: status=unavailable"));
+    fs::create_dir_all(base.join("antigravity/conversations"))?;
+    let detected = status()?;
+    assert!(detected.contains("antigravity_app: status=detected parser=planned"));
+    assert!(!detected.contains("Source status antigravity_app:"));
+    Ok(())
+}
+
+#[test]
+fn source_status_explains_restricted_antigravity_app_input() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let root = fixture
+        .home
+        .join("GEMINI_CLI_HOME/antigravity/conversations");
+    fs::create_dir_all(root.parent().unwrap())?;
+    fs::write(&root, b"invalid root")?;
+    for language in [Language::English, Language::Chinese] {
+        let result = invoke(&fixture, language, &["source-status"], "off")?;
+        checked(&result);
+        let status = out(&result);
+        let app = status
+            .lines()
+            .find(|line| line.contains("antigravity_app"))
+            .unwrap();
+        let expected = language.select("input restricted", "输入受限");
+        assert!(app.contains(expected), "{app}");
+        assert!(!app.contains(fixture.home.to_string_lossy().as_ref()));
+    }
+    fs::remove_file(&root)?;
+    fs::create_dir(&root)?;
+    fs::write(root.join("private-name.pb"), b"legacy")?;
+    let status = invoke(&fixture, Language::English, &["source-status"], "off")?;
+    checked(&status);
+    assert!(out(&status).contains("input restricted"));
+    assert!(!out(&status).contains("private-name"));
+    Ok(())
+}
+
+#[test]
 fn operational_human_results_follow_language_without_changing_fixed_json() -> Result<()> {
     let fixture = ReportCliFixture::new()?;
     fixture.seed_event(SeedEvent {

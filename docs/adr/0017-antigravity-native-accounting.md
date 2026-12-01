@@ -31,8 +31,9 @@ Prefer individual attempt usage when retries exist; remove generation/step
 mirrors by stable identities. Preserve distinct attempts. Use typed timestamps,
 never file modification times or arbitrary context-window bytes.
 
-Resolve native product metadata before source filtering: trajectory source 17
-is CLI and 1 is IDE. A copied database retains product ownership. Canonical
+The original two-reader implementation resolves native product metadata before
+source filtering: trajectory source 17 is CLI and 1 is treated as IDE within
+that discovery scope. The standalone App also writes 1 (see below). Canonical
 paths handle aliases; request identities handle copies. Replay complete product
 groups, observing SQLite WAL changes. Stage reads before atomically resetting
 and replacing selected groups. Incomplete input and cancellation preserve old
@@ -68,3 +69,62 @@ Trellis task; other operating systems must not be called live-verified.
 - `.trellis/tasks/09-19-upstream-antigravity-token-statistics/research/sanitized-native-usage.json`
 - `tests/sync/sources/antigravity.rs` and the shared parser's unit tests
 - Store transaction rollback and remote accounting regression tests
+
+## Standalone App evidence, December 2026
+
+Google documents three product roots and the CLI's interactive import of App
+history. llmusage uses `GEMINI_CLI_HOME` as a replacement for its default
+`~/.gemini` base when probing all three regular conversation directories.
+The upstream App was observed at its default root. Its behavior with that
+override remains unverified. [Product roots](https://antigravity.google/docs/hooks#common-input-fields)
+and [CLI import](https://antigravity.google/docs/cli/commands/resume/).
+
+| Root under the base | Observed `trajectory_meta.source` | Attribution evidence and boundary |
+| --- | --- | --- |
+| `antigravity/conversations` | 1 (`CASCADE_CLIENT`) | The App's installed language server held a DB created during the running App process's lifetime. Its parent was the independent Antigravity App. The sampled generation and step agree on request identities and usage. |
+| `antigravity-ide/conversations` | 1 | Same enum, separate IDE control. A 1 moved or copied across products needs ownership evidence. |
+| `antigravity-cli/conversations` | 17 (`CLI`), 0 (`UNSPECIFIED`) | A 17 sample carries usage. Six 0 DBs had no chargeable generation or step. Zero provides no native product identity. |
+| `antigravity/conversations` | 22 (`VSCODE`) | One DB had chargeable usage and the CLI index referenced the App data directory. Its calling product is unresolved. Preserve this boundary even though the bytes decode. |
+| Any root | Unknown or mixed | The path and filename locate a snapshot. Neither establishes the origin of every request within it. Preserve unresolved history pending attribution evidence. |
+
+The [stripped SQLite row fixtures and independent expectations](../../tests/fixtures/antigravity-app-native.json)
+come from Windows with App 2.36.0, CLI 1.5.20 and IDE 2.9.0 installed.
+Historical control files can predate the installed binary. The live App sample
+was held by that version's process. Each DB was opened with `mode=ro`,
+`PRAGMA query_only=ON` and a single read transaction over `trajectory_meta`,
+`gen_metadata.data` and `steps.metadata`. The live App DB had a nonempty WAL.
+The comparison with the CLI index used only conversation IDs and
+`app_data_dir` in memory. Exports retain fixture-local aliases, shifted typed
+times rounded to seconds, public model names/enums and token fields.
+
+To replay a sample, insert the decoded base64 values at their listed indices
+in those two metadata tables, and insert its source enum into
+`trajectory_meta.source`. The generation's field 1 wraps chat metadata.
+Chat fields 4/17 and step fields 9/28 carry primary/retry usage, with each
+retry's field 2 carrying its own usage. Sum the distinct attempts and compare
+with the fixture's `expected_attempts`. For `app_live`, model enum 1535
+has 18,100 fresh input, 37,091 cache read, zero cache creation, 804 thinking
+and 1,171 visible output tokens. Output subtotal is 1,975 and total is 57,166.
+Both metadata rows carry the same message, response and provider IDs (usage
+fields 7/11/12). The event time comes from step field 8. A positive cache
+creation value (usage field 4) remains descriptor-only for these samples.
+The earlier [native multi-attempt samples](../../tests/fixtures/antigravity-native-usage.json)
+show distinct charged retries and a direct subtotal sharing the first identity.
+
+**Clone coverage.** A per-DB transaction scan of 458 App, 181 CLI and 81 IDE
+databases compared nonempty identities from both metadata tables by field
+(7/11/12), including attempts. No same-field identity matched across roots;
+the scan completed for all listed files. The scans of different files were
+independent snapshots. The installed CLI's offline `conversations list`
+returned an empty list in a fresh profile. Native import uses the interactive
+Other tab. Isolation of that UI's credentials and running backend was
+unverified, so the native before-import, after-import and post-call trio is
+still missing. Real identity retention, ID rewriting and the owner of an
+unmatched inherited request remain open.
+
+The fixture's `constructed_replay` models a retained-identity prefix using
+the same stripped App request on both sides and one independent native CLI
+request appended to the copy. Its expected totals are 57,166 App, 32,821 CLI
+and 89,987 combined. Use this for a replay regression. Certifying the native
+clone format requires a versioned pair from the actual import plus a distinct
+post-import call.

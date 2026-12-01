@@ -239,6 +239,8 @@ llmusage source-status
 
 Prints parser-backed source and monitor-only platform status, grouped by host. Each host has one read-only lifecycle state: `never_contacted`, `unreachable`, or `idle`. `live` is a sync-event signal only.
 
+The desktop Antigravity App appears as `antigravity_app`. A missing conversation directory is unavailable. Detection reports a candidate for desktop attribution. A non-directory, a failed directory scan, or legacy `.pb` files alone produce an input-restricted explanation. The probe uses `$GEMINI_CLI_HOME/antigravity/conversations` or `~/.gemini/antigravity/conversations` by default.
+
 ### `llmusage diagnostics`
 
 ```powershell
