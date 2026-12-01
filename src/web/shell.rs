@@ -136,7 +136,7 @@ fn html_shell(mode: &str) -> String {
 
     <div class="nav-label" id="nav-label-overview" data-i18n="shell.nav.label.overview">概览</div>
     <nav aria-labelledby="nav-label-overview">
-      <a href="#overview" class="active" data-target="overview">
+      <a href="#overview" class="active" aria-current="location" data-target="overview">
         <span class="nav-icon"><svg aria-hidden="true" class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></span>
         <span data-i18n="shell.nav.item.usage">用量概览</span>
       </a>
@@ -259,6 +259,11 @@ fn html_shell(mode: &str) -> String {
       <div class="hero">
         <div>
           <h1 class="hero-title" data-i18n-html="shell.hero.title.html">本地用量<span class="accent">概览</span></h1>
+          <p class="overview-reading" aria-live="polite">
+            <strong class="num" id="overview-total">—</strong>
+            <span data-i18n="shell.explorer.metric.tokens">总 Token</span>
+            <span id="overview-period"></span>
+          </p>
           <p class="hero-desc" data-i18n="shell.hero.desc">
             本地查看近期用量、成本估算和运行状态。所有数据存放在本机 SQLite 中，不依赖任何外部接口、不上报任何遥测，可放心断网使用。
           </p>

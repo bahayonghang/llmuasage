@@ -159,6 +159,32 @@ describe("Shell", () => {
     expect(names.indexOf("dashboard_interactive")).toBeLessThan(names.indexOf("home_overview"));
   });
 
+  it("places the applied custom dates, Token unit and USD basis beside the overview readings", async () => {
+    const user = userEvent.setup();
+    installInvoke();
+    render(<Shell />);
+    await user.click(await screen.findByTestId("range-custom"));
+    await user.type(screen.getByLabelText(COPY.zh.since), "2026-04-01");
+    await user.type(screen.getByLabelText(COPY.zh.until), "2026-04-04");
+    await waitFor(() => expect(screen.getByTestId("hero")).toHaveTextContent("2026-04-01 – 2026-04-04"));
+    expect(screen.getByTestId("hero")).toHaveTextContent(/12\s*Token/);
+    expect(screen.getByTestId("hero")).toHaveTextContent(/USD/);
+  });
+
+  it("marks the current section when a keyboard user follows a navigation link", async () => {
+    const user = userEvent.setup();
+    installInvoke();
+    render(<Shell />);
+    const overview = screen.getByTestId("nav-overview");
+    const quota = screen.getByTestId("nav-quota");
+    expect(overview).toHaveAttribute("aria-current", "location");
+    quota.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(quota).toHaveAttribute("aria-current", "location"));
+    expect(overview).not.toHaveAttribute("aria-current");
+    window.history.replaceState(null, "", window.location.pathname);
+  });
+
   it("switches sidebar copy between zh and en", async () => {
     const user = userEvent.setup();
     installInvoke();

@@ -93,6 +93,7 @@ export function SummaryCards({
           <div className={degraded ? "muted" : "kpi-value num"}>
             {degraded ? "—" : cardValue(summary, key)}
           </div>
+          {!degraded && key === "cost" && <div className="kpi-label">{copy.requestCostBasis}</div>}
         </div>
       ))}
       {degraded && reason ? (

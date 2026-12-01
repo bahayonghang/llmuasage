@@ -1,6 +1,6 @@
 import { isSingleDayRange } from '../load-state.js';
-import { UI_COPY } from '../copy.js';
-import { escapeHtml, formatDateTime } from '../data.js';
+import { UI_COPY, getShellCopy } from '../copy.js';
+import { escapeHtml, formatDateTime, formatNumber } from '../data.js';
 import { latestEvent } from './hero.js';
 
 export const HOME_PANELS = Object.freeze({
@@ -28,12 +28,15 @@ export function renderPanelFailure(section, state, support) {
 }
 
 function rangeDescription(raw, state) {
+  if (state.mode === 'snapshot' && !raw.resolved_range) return UI_COPY.hero.snapshotRange;
   const range = raw.resolved_range || state.filters || {};
   const { since, until } = range;
   if (since && until) return since === until ? since : `${since} – ${until}`;
   if (since) return `${UI_COPY.hero.from} ${since}`;
   if (until) return `${UI_COPY.hero.through} ${until}`;
-  return state.rangePreset === 'all' ? UI_COPY.hero.allTime : '';
+  return ['1d', '7d', '30d'].includes(state.rangePreset)
+    ? getShellCopy('shell.filters.range.' + state.rangePreset)
+    : UI_COPY.hero.allTime;
 }
 
 export function renderOverviewNotice(raw, state) {
@@ -43,6 +46,14 @@ export function renderOverviewNotice(raw, state) {
   const publicView = raw?.access?.mode === 'public_read_only';
   const snapshot = state.mode === 'snapshot';
   const coreReady = ['secondary_loading', 'complete'].includes(state.loadState?.phase);
+  if (coreReady && raw?.overview?.total) {
+    const total = document.getElementById('overview-total');
+    const period = document.getElementById('overview-period');
+    const value = formatNumber(raw.overview.total.total_tokens);
+    const range = rangeDescription(raw, state);
+    if (total && total.textContent !== value) total.textContent = value;
+    if (period && period.textContent !== range) period.textContent = range;
+  }
   const singleDay = isSingleDayRange(state);
   const settled = new Set(state.loadState?.settledSections || []);
   const empty = coreReady && raw?.overview?.total_events === 0 && !Object.keys(HOME_PANELS).some((section) => {

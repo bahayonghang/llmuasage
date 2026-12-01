@@ -49,6 +49,7 @@ import type {
   DailyTrendPoint,
   ExplorerPayload,
   ExplorerQueryState,
+  FilterDto,
   FilterState,
   HeatmapPoint,
   HomeOverviewPayload,
@@ -101,13 +102,19 @@ function lockHolderText(info: RuntimeInfoDto | null, copy: Copy): string {
 }
 
 export function Shell() {
+  const [currentSection, setCurrentSection] = useState(() => window.location.hash.slice(1) || "overview");
+  useEffect(() => {
+    const followLocation = () => setCurrentSection(window.location.hash.slice(1) || "overview");
+    window.addEventListener("hashchange", followLocation);
+    return () => window.removeEventListener("hashchange", followLocation);
+  }, []);
   const [locale, setLocale] = useState<Locale>("zh");
   const [theme, setTheme] = useState<ThemeName>("dark");
   const [autoRefreshMs, setAutoRefreshMs] = useState<AutoRefreshMs>(0);
   const [prefsReady, setPrefsReady] = useState(false);
   const [filter, setFilter] = useState<FilterState>(DEFAULT_FILTER);
   const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfoDto | null>(null);
-  const [snapshot, setSnapshot] = useState<InteractiveSnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<(InteractiveSnapshot & { appliedFilter: FilterDto }) | null>(null);
   const [slow, setSlow] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [job, setJob] = useState<JobSnapshot | null>(null);
@@ -176,8 +183,8 @@ export function Shell() {
         setLoadError(parsed.message);
         setSlow(false);
       },
-      onSnapshot: (generation, next) => {
-        setSnapshot(next);
+      onSnapshot: (generation, next, appliedFilter) => {
+        setSnapshot({ ...next, appliedFilter });
         setSlow(false);
         setLoadError(null);
         void loadSecondaryRef.current(generation);
@@ -408,7 +415,7 @@ export function Shell() {
   };
 
   return (
-    <div className="app" data-locale={locale}>
+    <div className="app" data-locale={locale} lang={locale === "zh" ? "zh-CN" : "en"}>
       <aside className="sidebar" data-testid="sidebar">
         <div className="brand">
           <div>
@@ -420,16 +427,16 @@ export function Shell() {
         </div>
         {(["overview", "distribution", "ops"] as const).map((group) => (
           <div key={group}>
-            <div className="nav-label">
+            <div className="nav-label" id={"nav-label-" + group}>
               {group === "overview"
                 ? copy.navGroupOverview
                 : group === "distribution"
                   ? copy.navGroupDistribution
                   : copy.navGroupOps}
             </div>
-            <nav>
+            <nav aria-labelledby={"nav-label-" + group}>
               {NAV_ITEMS.filter((item) => item.group === group).map((item) => (
-                <a key={item.id} href={`#${item.id}`} data-testid={`nav-${item.id}`}>
+                <a key={item.id} href={`#${item.id}`} aria-current={currentSection === item.id ? "location" : undefined} data-testid={`nav-${item.id}`}>
                   {copy[item.labelKey]}
                 </a>
               ))}
@@ -468,7 +475,7 @@ export function Shell() {
       </aside>
       <main>
         <div className="topbar">
-          <div>{copy.heroTitle}</div>
+          <div>{copy.brandSub} · llmusage</div>
           <div className="topbar-actions">
             <div className="seg" role="group" data-testid="auto-refresh">
               {AUTO_REFRESH_OPTIONS.map((interval) => (
@@ -604,6 +611,7 @@ export function Shell() {
           <div data-testid="core-blocks">
             <OverviewPanel
               overview={snapshot.overview}
+              period={snapshot.appliedFilter}
               copy={copy}
               summaryStatus={readSection<HomeOverviewPayload>(secondary, "home_overview").status}
               summary={readSection<HomeOverviewPayload>(secondary, "home_overview").payload?.summary ?? null}

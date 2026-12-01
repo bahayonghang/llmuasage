@@ -492,7 +492,7 @@ export function buildSummaryCards(homeOverview) {
     {
       label: cardCopy.cost,
       value: formatUsd(summary.total_cost_usd || 0),
-      sub: '',
+      sub: cardCopy.costBasis,
     },
     {
       label: cardCopy.activeDays,

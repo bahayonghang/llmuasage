@@ -1,6 +1,6 @@
 import { allocateRequestId, invokeCommand } from "../runtime/invoke";
 import { rangeToFilterDto, windowFromState } from "./filters";
-import type { FilterState, InteractiveSnapshot } from "./types";
+import type { FilterDto, FilterState, InteractiveSnapshot } from "./types";
 
 export const CORE_SLOW_MS = 2000;
 export const CORE_FAIL_MS = 6000;
@@ -13,7 +13,7 @@ export type LoadControllerDeps = {
   failMs?: number;
   onSlow?: (generation: number) => void;
   onFail?: (generation: number, error: unknown) => void;
-  onSnapshot?: (generation: number, snapshot: InteractiveSnapshot) => void;
+  onSnapshot?: (generation: number, snapshot: InteractiveSnapshot, filter: FilterDto) => void;
 };
 
 export type LoadController = {
@@ -89,7 +89,7 @@ export function createLoadController(deps: LoadControllerDeps = {}): LoadControl
           return null;
         }
         clearTimers();
-        deps.onSnapshot?.(generation, snapshot);
+        deps.onSnapshot?.(generation, snapshot, filter);
         return snapshot;
       } catch (error) {
         if (generation === controller.generation) {

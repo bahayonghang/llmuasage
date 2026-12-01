@@ -19,7 +19,7 @@ const UI_COPY_ZH = Object.freeze({
     noSync: '尚无成功同步', noUsage: '尚无用量记录', unavailable: '此只读视图未提供', snapshotMissing: '快照未记录',
     running: '同步进行中', failed: '同步失败', cancelled: '同步已取消', syncDetails: '查看同步详情',
     panelForbidden: '当前没有权限读取此面板。',
-    publicTitle: '用量概览', panelTimeout: '此面板读取超时', panelFailure: '暂时无法读取此面板', retry: '重试', allTime: '全部时间', from: '从', through: '截至',
+    snapshotRange: '导出范围', publicTitle: '用量概览', panelTimeout: '此面板读取超时', panelFailure: '暂时无法读取此面板', retry: '重试', allTime: '全部时间', from: '从', through: '截至',
     viewAll: '查看全部时间', adjustFilters: '可调整来源或模型筛选。', syncAction: '前往同步中心',
     emptyRange: '此范围没有用量记录', emptyDatabase: '还没有用量记录', emptyDatabaseHint: '同步后可在这里查看用量。',
     publicHint: '公开只读视图仅展示汇总用量。', snapshotHint: '此快照中没有匹配的用量记录。',
@@ -79,7 +79,7 @@ const UI_COPY_ZH = Object.freeze({
     summary: Object.freeze({
       sessions: '会话数', requests: '请求数', tokens: 'Token 用量', cost: '估算成本', activeDays: '活跃天数',
       cacheEfficiency: '缓存读取占比', platforms: '个来源', perSession: '次 / 会话', topPlatform: '用量最高来源',
-      currentRange: '当前筛选范围', cacheHint: '缓存读取 Token 占输入侧 Token 的比例', empty: '当前筛选范围暂无汇总数据。',
+      costBasis: 'USD · 按请求记录汇总', currentRange: '当前筛选范围', cacheHint: '缓存读取 Token 占输入侧 Token 的比例', empty: '当前筛选范围暂无汇总数据。',
       loading: '正在加载汇总数据…',
     }),
     heatmap: Object.freeze({
@@ -314,7 +314,7 @@ const UI_COPY_EN = Object.freeze({
     noSync: 'No successful sync yet', noUsage: 'No usage recorded', unavailable: 'Unavailable in this read-only view', snapshotMissing: 'Not recorded in this snapshot',
     running: 'Sync in progress', failed: 'Sync failed', cancelled: 'Sync cancelled', syncDetails: 'View sync details',
     panelForbidden: 'You do not have permission to read this panel.',
-    publicTitle: 'Usage overview', panelTimeout: 'This panel timed out', panelFailure: 'This panel could not load', retry: 'Retry', allTime: 'All time', from: 'From', through: 'Through',
+    snapshotRange: 'Exported range', publicTitle: 'Usage overview', panelTimeout: 'This panel timed out', panelFailure: 'This panel could not load', retry: 'Retry', allTime: 'All time', from: 'From', through: 'Through',
     viewAll: 'View all time', adjustFilters: 'Try adjusting the source or model filter.', syncAction: 'Open sync center',
     emptyRange: 'No usage in this range', emptyDatabase: 'No usage recorded yet', emptyDatabaseHint: 'Sync to see your usage here.',
     publicHint: 'This public read-only view shows aggregate usage only.', snapshotHint: 'This snapshot contains no matching usage.',
@@ -374,7 +374,7 @@ const UI_COPY_EN = Object.freeze({
     summary: Object.freeze({
       sessions: 'Sessions', requests: 'Requests', tokens: 'Token usage', cost: 'Estimated cost', activeDays: 'Active days',
       cacheEfficiency: 'Cache-read share', platforms: 'sources', perSession: 'per session', topPlatform: 'Top source',
-      currentRange: 'Current filter range', cacheHint: 'Share of input-side tokens served from cache', empty: 'No summary data in this filter range.',
+      costBasis: 'USD · From recorded requests', currentRange: 'Current filter range', cacheHint: 'Share of input-side tokens served from cache', empty: 'No summary data in this filter range.',
       loading: 'Loading summary data…',
     }),
     heatmap: Object.freeze({

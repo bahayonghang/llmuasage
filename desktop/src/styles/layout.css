@@ -9,16 +9,21 @@
 
 aside.sidebar {
   position: sticky;
-  top: 0;
-  height: 100vh;
+  top: 8px;
+  height: calc(100vh - 16px);
   width: 248px;
-  border-right: 1px solid var(--line);
-  background: var(--surface-2);
+  background: var(--sheet);
   display: flex;
   flex-direction: column;
-  padding: 22px 18px 20px;
+  padding: 16px 12px;
   min-width: 0;
   overflow: auto;
+  border: 1px solid var(--sheet-edge);
+  border-radius: 20px;
+  box-shadow: var(--sheet-shadow);
+  margin: 8px;
+  overflow-y: auto;
+  max-width: calc(100% - 16px);
 }
 
 .brand {
@@ -41,12 +46,10 @@ aside.sidebar {
 }
 
 .nav-label {
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 12px;
   color: var(--muted);
   font-weight: 600;
-  margin: 12px 0 6px;
+  margin: 6px 0 2px;
 }
 
 aside.sidebar nav {
@@ -59,17 +62,22 @@ nav a {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 4px 8px;
   border-radius: 8px;
   color: var(--ink-2);
   text-decoration: none;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 nav a:hover,
-nav a.active {
+nav a[aria-current='location'] {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+nav a[aria-current='location'] {
+  box-shadow: inset 3px 0 var(--accent);
+  font-weight: 600;
 }
 
 .sidebar-footer {
@@ -81,7 +89,7 @@ nav a.active {
 }
 
 .sidebar-meta {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   word-break: break-all;
 }
@@ -101,8 +109,8 @@ nav a.active {
 .toggle-btn,
 .btn {
   min-height: 32px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border: 1px solid var(--control-edge);
+  border-radius: 12px;
   background: var(--surface);
   color: var(--ink-2);
   padding: 5px 10px;
@@ -117,9 +125,18 @@ nav a.active {
 }
 
 .btn.primary {
-  background: var(--accent);
+  background-color: var(--accent);
+  color: var(--on-input);
   border-color: var(--accent);
-  color: var(--bg-surface);
+}
+
+.btn.primary:hover:not(:disabled) {
+  color: var(--on-input);
+  box-shadow: inset 0 0 0 1px var(--on-input);
+}
+
+button:active:not(:disabled) {
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .btn:disabled {
@@ -131,7 +148,7 @@ main {
   --dashboard-max: 1680px;
   width: min(100%, var(--dashboard-max));
   margin-inline: auto;
-  padding: 36px clamp(28px, 3vw, 56px) 80px;
+  padding: 24px clamp(16px, 2.5vw, 40px) 64px;
   min-width: 0;
 }
 
@@ -140,8 +157,8 @@ main {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding-bottom: 22px;
-  margin-bottom: 18px;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -159,9 +176,10 @@ main {
   align-items: end;
   padding: 14px;
   margin-bottom: 18px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  background: var(--sheet);
+  border: 1px solid var(--sheet-edge);
+  border-radius: 20px;
+  box-shadow: var(--sheet-shadow);
 }
 
 .filter-group {
@@ -170,10 +188,8 @@ main {
 }
 
 .filter-group label {
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   font-weight: 600;
 }
 
@@ -181,8 +197,8 @@ main {
 .filter-group select {
   width: 100%;
   min-height: 34px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
+  border-radius: 12px;
+  border: 1px solid var(--control-edge);
   background: var(--surface);
   color: var(--ink-2);
   padding: 7px 10px;
@@ -227,17 +243,17 @@ main {
 }
 
 .hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
-  gap: 28px;
-  margin-bottom: 18px;
+  display: block;
+  margin-bottom: 12px;
   min-width: 0;
 }
 
 .hero-title {
-  font-size: 32px;
+  font-size: clamp(22px, 2.2vw, 30px);
   font-weight: 600;
-  letter-spacing: -0.025em;
+  letter-spacing: normal;
+  line-height: 1.2;
+  margin-bottom: 8px;
 }
 
 .hero-title .accent {
@@ -245,50 +261,56 @@ main {
 }
 
 .kpi-grid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 8px;
-  margin-top: 14px;
+  margin-top: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 146px), 1fr));
 }
 
 .kpi {
-  min-width: 140px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
+  min-width: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--well);
+}
+
+.kpi-value small {
+  font: 500 12px var(--font-sans);
+  color: var(--muted);
 }
 
 .kpi-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
 .kpi-value {
-  font-size: 20px;
-  font-weight: 600;
+  font-size: clamp(20px, 2vw, 28px);
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .block {
   margin-bottom: 22px;
   padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
+  border: 1px solid var(--sheet-edge);
+  border-radius: 20px;
+  background: var(--sheet);
   min-width: 0;
+  box-shadow: var(--sheet-shadow);
 }
 
 .section-eyebrow {
-  font-size: 10.5px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font-size: 12px;
   color: var(--accent);
   font-weight: 600;
   margin-bottom: 6px;
 }
 
 .section-title {
-  font-size: 20px;
+  font-size: 16px;
   font-weight: 600;
   margin-bottom: 12px;
 }
@@ -357,7 +379,7 @@ main {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  margin: 12px 0 18px;
+  margin: 12px 0 0;
 }
 
 .six-cards .kpi {
@@ -553,6 +575,10 @@ main {
   }
 
   aside.sidebar {
+    margin: 0;
+    max-width: 100%;
+    border-radius: 0 0 16px 16px;
+    background: var(--sheet-solid);
     position: sticky;
     top: 0;
     z-index: 30;
@@ -579,8 +605,10 @@ main {
     display: flex;
     flex-direction: row;
     gap: 6px;
-    overflow-x: auto;
+    overflow: visible;
   }
+
+  aside.sidebar > div { flex: 0 0 auto; }
 
   nav a {
     flex: 0 0 auto;
@@ -611,4 +639,24 @@ main {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+/* Keep sticky navigation on the page scrollport while clipping horizontal overflow. */
+@supports (overflow: clip) {
+  .app { overflow-x: clip; }
+}
+
+@media (max-width: 720px) {
+  aside.sidebar a,
+  aside.sidebar button { min-height: 44px; }
+  @supports (backdrop-filter: blur(20px)) {
+    aside.sidebar {
+      background: var(--overlay);
+      backdrop-filter: blur(20px) saturate(1.15);
+    }
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  aside.sidebar { backdrop-filter: none; }
 }

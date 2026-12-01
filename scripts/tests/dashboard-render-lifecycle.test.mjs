@@ -1120,3 +1120,22 @@ test('ready-widget render lifecycle rejects stale results and waits for every se
     assert.equal(complete.phase, 'complete');
   }
 });
+
+test('overview reading pairs the exact filtered count with the period even in aggregate-only mode', async () => {
+  const { renderOverviewNotice } = await import('../../src/web/assets/render/overview.js');
+  const raw = {
+    ...minimalRaw(),
+    access: { mode: 'public_read_only' },
+    resolved_range: { since: '2026-04-01', until: '2026-04-04' },
+    overview: { total: { total_tokens: 2201 }, total_events: 96 },
+  };
+  const querySelector = document.querySelector;
+  document.querySelector = () => null;
+  try {
+    renderOverviewNotice(raw, { mode: 'live', loadState: { phase: 'complete' } });
+    assert.equal(getElement('overview-total').textContent, '2,201');
+    assert.match(getElement('overview-period').textContent, /2026-04-01.*2026-04-04/);
+  } finally {
+    document.querySelector = querySelector;
+  }
+});

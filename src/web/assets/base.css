@@ -1,33 +1,51 @@
-/*
- * ========================================================================
- * Design tokens: AgentsView neutral surfaces with a single blue accent
- * ========================================================================
- * The public semantic aliases remain stable for existing dashboard styles.
- * Theme switching continues to use the existing data-theme attribute.
- */
+/* Sky roles are also imported by the desktop entry point. Source and heat scales retain their identities. */
 :root,
 [data-theme='light'] {
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
-  --font-mono: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
+  --field-start: #e8f3ff;
+  --field-end: #e5f3e7;
+  --blob-start: #d2e7fe;
+  --blob-end: #cae5ce;
+  --blob-mid: #d6edee;
+  --sheet: rgba(255,255,255,.62);
+  --sheet-solid: rgba(255,255,255,.96);
+  --sheet-edge: rgba(255,255,255,.70);
+  --overlay: rgba(255,255,255,.82);
+  --well: rgba(36,48,58,.04);
+  --control-fill: rgba(36,48,58,.08);
+  --control-edge: rgba(36,48,58,.54);
+  --text-primary: #24303a;
+  --text-muted: #5c6b76;
+  --input: #1f6cb0;
+  --output: #317a45;
+  --on-input: #ffffff;
+  --input-wash: #ebf5ff;
+  --output-wash: #ebf8ec;
+  --good: #246447;
+  --warn: #784c08;
+  --danger: #9a343a;
+  --sheet-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 12px 40px -16px rgba(30,60,90,.14);
 
-  --bg-primary: #f5f6f8;
-  --bg-surface: #ffffff;
-  --bg-surface-hover: #f0f1f4;
-  --bg-inset: #ecedf2;
+  --font-sans: system-ui, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --logo-light: #fff;
+  --logo-dark: #14151a;
+  --font-mono: ui-monospace, Consolas, Menlo, monospace;
+
+  --bg-primary: var(--field-start);
+  --bg-surface: #fafcfe;
+  --bg-surface-hover: #edf3f8;
+  --bg-inset: #edf3f5;
   --border-default: #d8dae2;
   --border-muted: #e4e6ec;
-  --text-primary: #181b24;
-  --text-secondary: #555b6e;
-  --text-muted: #878ea0;
-  --accent-blue: #2563eb;
-  --accent-amber: #d97706;
+  --text-secondary: var(--text-muted);
+  --accent-blue: var(--input);
+  --accent-amber: var(--warn);
   --accent-purple: #7c3aed;
-  --accent-green: #059669;
-  --accent-red: #dc2626;
+  --accent-green: var(--output);
+  --accent-red: var(--danger);
   --accent-teal: #0891b2;
 
-  --source-claude: var(--accent-blue);
-  --source-codex: var(--accent-green);
+  --source-claude: #2563eb;
+  --source-codex: #059669;
   --source-opencode: var(--accent-purple);
   --source-kimi-code: #ec4899;
   --source-pi: #4f46e5;
@@ -36,7 +54,7 @@
   --source-antigravity: #7c3aed;
   --source-antigravity_ide: #4f46e5;
   --source-antigravity_app: #036c70;
-  --source-grok: var(--text-muted);
+  --source-grok: #878ea0;
 
   --chart-cat-1: #2a78d6;
   --chart-cat-2: #1baf7a;
@@ -59,20 +77,17 @@
   --ink-2: var(--text-secondary);
   --ink-strong: var(--text-primary);
   --muted: var(--text-muted);
-  --muted-2: color-mix(in srgb, var(--text-muted) 82%, var(--bg-surface));
+  --muted-2: var(--muted);
   --line: var(--border-default);
   --line-2: var(--border-muted);
   --accent: var(--accent-blue);
-  --accent-soft: color-mix(in srgb, var(--accent-blue) 12%, var(--bg-surface));
+  --accent-soft: var(--input-wash);
   --accent-deep: color-mix(in srgb, var(--accent-blue) 78%, var(--text-primary));
   --data-accent: var(--accent-blue);
   --data-accent-soft: color-mix(in srgb, var(--accent-blue) 12%, var(--bg-surface));
   --data-accent-deep: color-mix(in srgb, var(--accent-blue) 78%, var(--text-primary));
-  --good: var(--accent-green);
   --good-soft: color-mix(in srgb, var(--accent-green) 12%, var(--bg-surface));
-  --warn: var(--accent-amber);
   --warn-soft: color-mix(in srgb, var(--accent-amber) 14%, var(--bg-surface));
-  --danger: var(--accent-red);
   --danger-soft: color-mix(in srgb, var(--accent-red) 12%, var(--bg-surface));
   --pct-low-bg: color-mix(in srgb, var(--accent-green) 10%, var(--bg-surface));
   --kpi-featured-grad: var(--bg-surface);
@@ -96,24 +111,46 @@
 }
 
 [data-theme='dark'] {
-  --bg-primary: #0d0d12;
-  --bg-surface: #16161e;
-  --bg-surface-hover: #1f1f2a;
-  --bg-inset: #111116;
+  --field-start: #121a22;
+  --field-end: #0b1f10;
+  --blob-start: #1b2b3c;
+  --blob-end: #053616;
+  --blob-mid: #06292b;
+  --sheet: rgba(28,37,48,.60);
+  --sheet-solid: rgba(28,37,48,.96);
+  --sheet-edge: rgba(255,255,255,.08);
+  --overlay: rgba(30,40,52,.84);
+  --well: rgba(231,237,243,.04);
+  --control-fill: rgba(231,237,243,.08);
+  --control-edge: rgba(255,255,255,.36);
+  --text-primary: #e7edf3;
+  --text-muted: #a3afbd;
+  --input: #82c0ff;
+  --output: #7cd18f;
+  --on-input: #1c2530;
+  --input-wash: #233242;
+  --output-wash: #233527;
+  --good: #91dbac;
+  --warn: #f1c477;
+  --danger: #ffa9ae;
+  --sheet-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 12px 40px -16px rgba(0,0,0,.45);
+
+  --bg-primary: var(--field-start);
+  --bg-surface: #1c2530;
+  --bg-surface-hover: #2b3844;
+  --bg-inset: #27333e;
   --border-default: #333345;
   --border-muted: #2a2a3a;
-  --text-primary: #ececf1;
-  --text-secondary: #b4bcd0;
-  --text-muted: #8b93a8;
-  --accent-blue: #60a5fa;
-  --accent-amber: #fbbf24;
+  --text-secondary: var(--text-muted);
+  --accent-blue: var(--input);
+  --accent-amber: var(--warn);
   --accent-purple: #a78bfa;
-  --accent-green: #4ade80;
-  --accent-red: #f87171;
+  --accent-green: var(--output);
+  --accent-red: var(--danger);
   --accent-teal: #22d3ee;
 
-  --source-claude: var(--accent-blue);
-  --source-codex: var(--accent-green);
+  --source-claude: #60a5fa;
+  --source-codex: #4ade80;
   --source-opencode: var(--accent-purple);
   --source-kimi-code: #f472b6;
   --source-pi: #818cf8;
@@ -122,7 +159,7 @@
   --source-antigravity: #a78bfa;
   --source-antigravity_ide: #a5b4fc;
   --source-antigravity_app: #74d8ce;
-  --source-grok: var(--text-muted);
+  --source-grok: #8b93a8;
 
   --chart-cat-1: #3987e5;
   --chart-cat-2: #199e70;
@@ -145,20 +182,17 @@
   --ink-2: var(--text-secondary);
   --ink-strong: var(--text-primary);
   --muted: var(--text-muted);
-  --muted-2: color-mix(in srgb, var(--text-muted) 82%, var(--bg-surface));
+  --muted-2: var(--muted);
   --line: var(--border-default);
   --line-2: var(--border-muted);
   --accent: var(--accent-blue);
-  --accent-soft: color-mix(in srgb, var(--accent-blue) 14%, var(--bg-surface));
+  --accent-soft: var(--input-wash);
   --accent-deep: color-mix(in srgb, var(--accent-blue) 78%, var(--text-primary));
   --data-accent: var(--accent-blue);
   --data-accent-soft: color-mix(in srgb, var(--accent-blue) 14%, var(--bg-surface));
   --data-accent-deep: color-mix(in srgb, var(--accent-blue) 78%, var(--text-primary));
-  --good: var(--accent-green);
   --good-soft: color-mix(in srgb, var(--accent-green) 14%, var(--bg-surface));
-  --warn: var(--accent-amber);
   --warn-soft: color-mix(in srgb, var(--accent-amber) 14%, var(--bg-surface));
-  --danger: var(--accent-red);
   --danger-soft: color-mix(in srgb, var(--accent-red) 13%, var(--bg-surface));
   --pct-low-bg: color-mix(in srgb, var(--accent-green) 14%, var(--bg-surface));
   --kpi-featured-grad: var(--bg-surface);
@@ -179,19 +213,28 @@
 }
 
 html {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 html,
 body {
-  background: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-feature-settings: 'cv11', 'ss01';
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
-  line-height: 1.5;
+  line-height: 1.7;
   scroll-behavior: smooth;
   transition: background-color var(--transition-fast) ease, color var(--transition-fast) ease;
+}
+
+body {
+  min-height: 100vh;
+  background-color: var(--field-start);
+  background-image:
+    radial-gradient(ellipse at 6% 0%, color-mix(in srgb, var(--blob-start) 70%, transparent), transparent 70%),
+    radial-gradient(ellipse at 96% 82%, color-mix(in srgb, var(--blob-end) 70%, transparent), transparent 70%),
+    linear-gradient(160deg, var(--field-start), var(--field-end));
+  background-attachment: fixed;
 }
 
 .mono {
@@ -200,14 +243,11 @@ body {
 }
 
 .num {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
 /* Unified keyboard focus treatment for all interactive controls. */
-a:focus-visible,
-button:focus-visible,
-summary:focus-visible {
+:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;
 }
@@ -225,4 +265,20 @@ summary:focus-visible {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root[data-theme] {
+    --sheet: var(--bg-surface);
+    --well: var(--bg-inset);
+    --overlay: var(--bg-surface);
+    --sheet-shadow: none;
+    --sheet-edge: var(--control-edge);
+  }
+  body { background-image: none; }
+}
+
+@media (forced-colors: active) {
+  :focus-visible { outline-color: Highlight; }
+  [aria-current='location'] { border-inline-start: 3px solid Highlight; }
 }

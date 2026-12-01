@@ -35,7 +35,8 @@ export type Copy = {
   sync: string;
   cancelSync: string;
   heroTitle: string;
-  heroDesc: string;
+  bucketCostBasis: string;
+  requestCostBasis: string;
   kpiTotal: string;
   kpiDay: string;
   kpiCost: string;
@@ -197,7 +198,8 @@ export const COPY: Record<Locale, Copy> = {
     sync: "同步",
     cancelSync: "取消同步",
     heroTitle: "本地用量概览",
-    heroDesc: "核心块来自 dashboard_interactive。六张概览卡在核心绘制后加载。",
+    bucketCostBasis: "USD · 按时段汇总",
+    requestCostBasis: "USD · 按请求记录汇总",
     kpiTotal: "总用量",
     kpiDay: "近 24 小时",
     kpiCost: "估算成本",
@@ -357,7 +359,8 @@ export const COPY: Record<Locale, Copy> = {
     sync: "Sync",
     cancelSync: "Cancel sync",
     heroTitle: "Local usage overview",
-    heroDesc: "Core blocks come from dashboard_interactive. The six summary cards load after core paint.",
+    bucketCostBasis: "USD · Usage intervals",
+    requestCostBasis: "USD · Recorded requests",
     kpiTotal: "Total",
     kpiDay: "Last 24h",
     kpiCost: "Estimated cost",

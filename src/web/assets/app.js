@@ -884,7 +884,10 @@ function setupNavigation() {
 
   function setActive(id) {
     navLinks.forEach((a) => {
-      a.classList.toggle('active', a.dataset.target === id);
+      const current = a.dataset.target === id;
+      a.classList.toggle('active', current);
+      if (current) a.setAttribute('aria-current', 'location');
+      else a.removeAttribute('aria-current');
     });
   }
 
@@ -1929,6 +1932,10 @@ function setupLocaleToggle(_state) {
 
   btn.addEventListener('click', () => {
     setLocale(getLocale() === 'zh' ? 'en' : 'zh');
+    // Translated link widths can move the focused toggle outside the narrow rail.
+    if (document.activeElement === btn && window.matchMedia('(max-width: 720px)').matches) {
+      btn.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    }
   });
 }
 
