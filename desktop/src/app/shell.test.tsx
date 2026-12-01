@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { describe, expect, it, vi } from "vitest";
@@ -183,6 +183,20 @@ describe("Shell", () => {
     await waitFor(() => expect(quota).toHaveAttribute("aria-current", "location"));
     expect(overview).not.toHaveAttribute("aria-current");
     window.history.replaceState(null, "", window.location.pathname);
+  });
+
+  it("announces the visible section after scrolling without moving keyboard focus", async () => {
+    installInvoke();
+    render(<Shell />);
+    const sources = await screen.findByTestId("sources-panel");
+    const box = vi.spyOn(sources, "getBoundingClientRect").mockReturnValue(new DOMRect(280, 16, 800, 320));
+    const toggle = screen.getByTestId("theme-toggle");
+    toggle.focus();
+    fireEvent(window, new Event("scrollend"));
+    expect(screen.getByTestId("nav-sources")).toHaveAttribute("aria-current", "location");
+    expect(screen.getByTestId("nav-overview")).not.toHaveAttribute("aria-current");
+    expect(toggle).toHaveFocus();
+    box.mockRestore();
   });
 
   it("switches sidebar copy between zh and en", async () => {

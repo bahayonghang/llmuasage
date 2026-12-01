@@ -698,7 +698,14 @@ section.block {
 
 @media (max-width: 720px) {
   aside.sidebar a,
-  aside.sidebar button { min-height: 44px; }
+  aside.sidebar button,
+  .topbar-actions button,
+  .filter-actions button,
+  .filter-group input,
+  .filter-group select {
+    min-height: 44px;
+    min-width: 44px;
+  }
   @supports (backdrop-filter: blur(20px)) {
     aside.sidebar {
       background: var(--overlay);

@@ -59,7 +59,10 @@ describe("Sky theme", () => {
       ).join("\n");
       web.document.head.append(sheet);
       const apply = web.document.importNode(shell.querySelector<HTMLButtonElement>("#filters-apply")!, true);
-      web.document.body.append(apply);
+      const cancel = web.document.importNode(shell.querySelector<HTMLButtonElement>("#btn-sync")!, true);
+      cancel.disabled = false;
+      cancel.dataset.jobStatus = "running";
+      web.document.body.append(apply, cancel);
 
       render(<Shell />);
       const sync = await screen.findByTestId<HTMLButtonElement>("sync-button");
@@ -73,6 +76,8 @@ describe("Sky theme", () => {
         await waitFor(() => expect(document.documentElement.dataset.theme).toBe(theme));
         expect(roleValues(web, apply)).toEqual(expected);
         expect(roleValues(window, sync)).toEqual(expected);
+        const warningPair = theme === "dark" ? ["#f1c477", "#1c2530"] : ["#784c08", "#fafcfe"];
+        expect(roleValues(web, cancel).slice(-2)).toEqual(warningPair);
         if (theme === "dark") {
           toggle.focus();
           await user.keyboard("{Enter}");

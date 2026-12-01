@@ -207,7 +207,7 @@ nav a:hover .nav-icon {
 .status-times { position: relative; display: grid; gap: 12px; margin: 0; }
 .status-times > div { display: grid; grid-template-columns: minmax(62px, auto) minmax(0, 1fr); align-items: baseline; gap: 12px; }
 .status-times dt { color: var(--dark-muted); font-size: 12px; }
-.status-times dd { margin: 0; text-align: end; color: var(--dark-text); font: 500 15px/1.45 var(--font-mono); overflow-wrap: anywhere; }
+.status-times dd { margin: 0; text-align: end; color: var(--dark-text); font: 500 15px/1.45 var(--font-sans); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .sync-exception { position: relative; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--dark-muted); color: var(--dark-text); font-size: 12px; }
 .sync-exception a { color: inherit; display: inline-block; margin-inline-start: 6px; text-decoration: underline; }
 .overview-notice-content, .panel-retry { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
@@ -382,9 +382,9 @@ nav a:hover .nav-icon {
 }
 
 .btn-primary[data-job-status='running'] {
-  background: var(--warn);
+  background-color: var(--warn);
   border-color: var(--warn);
-  color: var(--dark);
+  color: var(--bg-surface);
 }
 
 .refresh-toggle {

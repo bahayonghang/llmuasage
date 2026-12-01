@@ -228,3 +228,27 @@ export function ratio(value, max) {
   if (!Number.isFinite(value) || !Number.isFinite(max) || max <= 0) return 0;
   return Math.max(0, Math.min(100, (value / max) * 100));
 }
+
+export function normalizeIsoDateValue(value) {
+  const parsed = parseIsoDate(value);
+  return parsed ? formatIsoDate(parsed) : null;
+}
+
+export function parseIsoDate(value) {
+  const raw = String(value || '').trim();
+  if (!/^\d{4}-\d{1,2}-\d{1,2}$/.test(raw)) return null;
+  const [year, month, day] = raw.split('-').map((part) => Number(part));
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return null;
+  }
+  return date;
+}
+
+export function formatIsoDate(date) {
+  const year = String(date.getUTCFullYear()).padStart(4, '0');
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}

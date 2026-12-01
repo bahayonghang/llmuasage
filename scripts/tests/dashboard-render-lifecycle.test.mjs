@@ -1126,15 +1126,34 @@ test('overview reading pairs the exact filtered count with the period even in ag
   const raw = {
     ...minimalRaw(),
     access: { mode: 'public_read_only' },
-    resolved_range: { since: '2026-04-01', until: '2026-04-04' },
     overview: { total: { total_tokens: 2201 }, total_events: 96 },
   };
+  const filters = { since: '2026-04-01', until: '2026-04-04' };
   const querySelector = document.querySelector;
   document.querySelector = () => null;
   try {
-    renderOverviewNotice(raw, { mode: 'live', loadState: { phase: 'complete' } });
+    renderOverviewNotice(raw, { mode: 'live', filters, loadState: { phase: 'complete' } });
     assert.equal(getElement('overview-total').textContent, '2,201');
     assert.match(getElement('overview-period').textContent, /2026-04-01.*2026-04-04/);
+    renderOverviewNotice(raw, { mode: 'live', loadState: { phase: 'core_pending' } });
+    assert.equal(getElement('overview-total').textContent, '2,201');
+    renderOverviewNotice(raw, { mode: 'live', loadState: { phase: 'error' } });
+    assert.equal(getElement('overview-total').textContent, '—');
+    assert.equal(getElement('overview-period').textContent, copy.UI_COPY.hero.error.title);
+    renderOverviewNotice(raw, { mode: 'live', filters, loadState: { phase: 'complete' } });
+    assert.equal(getElement('overview-total').textContent, '2,201');
+    const period = (data, state) => {
+      renderOverviewNotice(data, { loadState: { phase: 'complete' }, ...state });
+      return getElement('overview-period').textContent;
+    };
+    assert.equal(period(raw, { mode: 'live', filters: { since: '2026-02-31', until: '2026-04-04' } }),
+      copy.UI_COPY.hero.through + ' 2026-04-04');
+    assert.equal(period(raw, { mode: 'live', filters: { since: 'bad' }, rangePreset: 'custom', trendWindow: 'day' }),
+      copy.UI_COPY.hero.yesterdayToday);
+    const snapshot = { mode: 'snapshot', filters, rangePreset: '1d' };
+    assert.equal(period(raw, snapshot), copy.UI_COPY.hero.snapshotRange);
+    assert.equal(period({ ...raw, resolved_range: { since: null, until: null } }, snapshot), copy.UI_COPY.hero.allTime);
+    assert.equal(period({ ...raw, resolved_range: filters }, snapshot), '2026-04-01 – 2026-04-04');
   } finally {
     document.querySelector = querySelector;
   }

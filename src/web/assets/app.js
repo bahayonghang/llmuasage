@@ -1,3 +1,4 @@
+import { formatIsoDate, normalizeIsoDateValue, parseIsoDate } from './data/format.js';
 import { UI_COPY, getLocale, getShellCopy, onLocaleChange, setLocale } from './copy.js';
 import {
   buildContext,
@@ -60,7 +61,6 @@ const CUSTOM_RANGE_PRESET = 'custom';
 const VALID_RANGE_PRESETS = new Set(['1d', '7d', '30d', 'all', CUSTOM_RANGE_PRESET]);
 const RANGE_TO_TREND_WINDOW = Object.freeze({ '1d': 'day', '7d': 'week', '30d': 'month', all: 'all' });
 const TREND_WINDOW_TO_RANGE = Object.freeze({ day: '1d', week: '7d', month: '30d', all: 'all' });
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const AUTO_REFRESH_STORAGE_KEY = 'llmusage:autoRefreshMs';
 const VALID_AUTO_REFRESH_MS = new Set([0, 30000, 60000]);
 const SECONDARY_LOAD_CONCURRENCY = 2;
@@ -1051,29 +1051,6 @@ function setCustomRangeFromInputs(state) {
   );
   state.rangePreset = hasDate ? CUSTOM_RANGE_PRESET : DEFAULT_RANGE_PRESET;
   syncRangePresetControls(state);
-}
-
-function normalizeIsoDateValue(value) {
-  const parsed = parseIsoDate(value);
-  return parsed ? formatIsoDate(parsed) : null;
-}
-
-function parseIsoDate(value) {
-  const raw = String(value || '').trim();
-  if (!ISO_DATE_PATTERN.test(raw)) return null;
-  const [year, month, day] = raw.split('-').map((part) => Number(part));
-  const date = new Date(Date.UTC(year, month - 1, day));
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
-    return null;
-  }
-  return date;
-}
-
-function formatIsoDate(date) {
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(date.getUTCDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
 }
 
 function utcMonthStart(date) {

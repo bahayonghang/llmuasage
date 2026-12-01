@@ -104,9 +104,42 @@ function lockHolderText(info: RuntimeInfoDto | null, copy: Copy): string {
 export function Shell() {
   const [currentSection, setCurrentSection] = useState(() => window.location.hash.slice(1) || "overview");
   useEffect(() => {
-    const followLocation = () => setCurrentSection(window.location.hash.slice(1) || "overview");
+    let anchor = window.location.hash.slice(1);
+    const followLocation = () => {
+      anchor = window.location.hash.slice(1);
+      setCurrentSection(anchor || "overview");
+    };
+    const followViewport = () => {
+      const destination = anchor && document.getElementById(anchor);
+      anchor = "";
+      if (destination) {
+        const bounds = destination.getBoundingClientRect();
+        if (bounds.top < window.innerHeight && bounds.bottom > 0) {
+          setCurrentSection(destination.id);
+          return;
+        }
+      }
+      // Read once after scrolling settles, including when the last section
+      // cannot reach the top. Updating the indicator does not move focus.
+      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
+      const readingLine = atEnd ? window.innerHeight : window.innerHeight / 4;
+      let nearestTop = -Infinity;
+      let section = "overview";
+      for (const { id } of NAV_ITEMS) {
+        const bounds = document.getElementById(id)?.getBoundingClientRect();
+        if (bounds && bounds.height > 0 && bounds.top <= readingLine && bounds.top > nearestTop) {
+          nearestTop = bounds.top;
+          section = id;
+        }
+      }
+      setCurrentSection(section);
+    };
     window.addEventListener("hashchange", followLocation);
-    return () => window.removeEventListener("hashchange", followLocation);
+    window.addEventListener("scrollend", followViewport);
+    return () => {
+      window.removeEventListener("hashchange", followLocation);
+      window.removeEventListener("scrollend", followViewport);
+    };
   }, []);
   const [locale, setLocale] = useState<Locale>("zh");
   const [theme, setTheme] = useState<ThemeName>("dark");

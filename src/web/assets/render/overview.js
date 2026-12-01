@@ -1,3 +1,4 @@
+import { normalizeIsoDateValue } from '../data/format.js';
 import { isSingleDayRange } from '../load-state.js';
 import { UI_COPY, getShellCopy } from '../copy.js';
 import { escapeHtml, formatDateTime, formatNumber } from '../data.js';
@@ -30,13 +31,21 @@ export function renderPanelFailure(section, state, support) {
 function rangeDescription(raw, state) {
   if (state.mode === 'snapshot' && !raw.resolved_range) return UI_COPY.hero.snapshotRange;
   const range = raw.resolved_range || state.filters || {};
-  const { since, until } = range;
+  const since = normalizeIsoDateValue(range.since);
+  const until = normalizeIsoDateValue(range.until);
   if (since && until) return since === until ? since : `${since} – ${until}`;
   if (since) return `${UI_COPY.hero.from} ${since}`;
   if (until) return `${UI_COPY.hero.through} ${until}`;
-  return ['1d', '7d', '30d'].includes(state.rangePreset)
-    ? getShellCopy('shell.filters.range.' + state.rangePreset)
-    : UI_COPY.hero.allTime;
+  if (raw.resolved_range) return UI_COPY.hero.allTime;
+  // Public responses omit resolved bounds. With no usable explicit dates the server
+  // falls back to the request's range or trend window.
+  const preset = state.rangePreset === 'custom' ? state.trendWindow : state.rangePreset;
+  switch (preset) {
+    case '1d': case 'day': return UI_COPY.hero.yesterdayToday;
+    case '7d': case 'week': return getShellCopy('shell.filters.range.7d');
+    case '30d': case 'month': return getShellCopy('shell.filters.range.30d');
+    default: return UI_COPY.hero.allTime;
+  }
 }
 
 export function renderOverviewNotice(raw, state) {
@@ -46,11 +55,13 @@ export function renderOverviewNotice(raw, state) {
   const publicView = raw?.access?.mode === 'public_read_only';
   const snapshot = state.mode === 'snapshot';
   const coreReady = ['secondary_loading', 'complete'].includes(state.loadState?.phase);
-  if (coreReady && raw?.overview?.total) {
+  if (coreReady || state.loadState?.phase === 'error') {
     const total = document.getElementById('overview-total');
     const period = document.getElementById('overview-period');
-    const value = formatNumber(raw.overview.total.total_tokens);
-    const range = rangeDescription(raw, state);
+    const tokens = raw?.overview?.total?.total_tokens;
+    const readable = coreReady && Number.isFinite(tokens);
+    const value = readable ? formatNumber(tokens) : '—';
+    const range = readable ? rangeDescription(raw, state) : copy.error.title;
     if (total && total.textContent !== value) total.textContent = value;
     if (period && period.textContent !== range) period.textContent = range;
   }
