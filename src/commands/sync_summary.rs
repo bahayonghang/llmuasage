@@ -122,11 +122,7 @@ pub(crate) fn format_summary_lines_with_notices(
         gap,
     );
 
-    let mut lines = vec![styled(
-        Style::new().bold(),
-        text("Sync finished:", "同步完成："),
-        color,
-    )];
+    let mut lines = vec![summary_title(notices, color)];
     if rebuild {
         lines.push(
             text(
@@ -244,7 +240,10 @@ fn diagnostic_lines(
         }
         lines.extend(parse_issue_lines(stats, color, sample_basenames));
     }
-    for notice in notices.iter().filter(|notice| notice.source().is_none()) {
+    for notice in notices
+        .iter()
+        .filter(|notice| notice.source().is_none() && !matches!(notice, RunNotice::Cancelled))
+    {
         lines.extend(notice_lines(notice, color));
     }
     if !not_detected.is_empty() {
@@ -263,6 +262,21 @@ fn diagnostic_lines(
         );
     }
     lines
+}
+
+fn summary_title(notices: &[RunNotice], color: bool) -> String {
+    let title = if notices
+        .iter()
+        .any(|notice| matches!(notice, RunNotice::Cancelled))
+    {
+        text(
+            "Sync cancelled. Completed writes were kept.",
+            "同步已取消，已提交的数据已保留。",
+        )
+    } else {
+        text("Sync finished:", "同步完成：")
+    };
+    styled(Style::new().bold(), title, color)
 }
 
 /// Which table the final summary shows.
@@ -380,11 +394,7 @@ pub(crate) fn format_sync_report(
             notices,
         ),
         SummaryDetail::Usage => {
-            let mut lines = vec![styled(
-                Style::new().bold(),
-                text("Sync finished:", "同步完成："),
-                color,
-            )];
+            let mut lines = vec![summary_title(notices, color)];
             if rebuild {
                 lines.push(
                     text(
@@ -2013,6 +2023,29 @@ mod tests {
             assert!(text.contains("written"), "{text}");
             assert!(text.contains("Not detected: opencode"), "{text}");
         });
+    }
+
+    #[test]
+    fn cancelled_sync_summarizes_preserved_writes_in_both_detail_modes() {
+        for language in [Language::English, Language::Chinese] {
+            i18n::with_language(language, || {
+                for detail in [SummaryDetail::Usage, SummaryDetail::Pipeline] {
+                    let lines = format_sync_report(
+                        &summary(),
+                        false,
+                        false,
+                        WIDE,
+                        &HashMap::new(),
+                        &[RunNotice::Cancelled],
+                        detail,
+                        None,
+                    );
+                    let cancelled = language.select("Sync cancelled", "同步已取消");
+                    assert!(lines[0].starts_with(cancelled));
+                    assert_eq!(lines.join("\n").matches(cancelled).count(), 1);
+                }
+            });
+        }
     }
 
     #[test]

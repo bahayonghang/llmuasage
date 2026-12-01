@@ -925,15 +925,26 @@ mod tests {
                         Language::English
                     },
                     || {
+                        let events_slow = || {
+                            tracing::warn!(
+                                event_code = "store.mod.02",
+                                operation = "pricing_recompute",
+                                phase = "events",
+                                processed_events = 70000u64,
+                                total_events = 399560u64,
+                                elapsed_ms = 31100u64,
+                                from_version = "public-0123456789abcdef0123456789abcdef",
+                                "定价重算仍在进行"
+                            )
+                        };
+                        events_slow();
+                        let _human = install_stderr_sink(Arc::new(|_| Ok(())));
+                        events_slow();
                         tracing::warn!(
-                            event_code = "store.mod.02",
-                            operation = "pricing_recompute",
-                            phase = "events",
-                            processed_events = 70000u64,
-                            total_events = 399560u64,
-                            elapsed_ms = 31100u64,
-                            from_version = "public-0123456789abcdef0123456789abcdef",
-                            "定价重算仍在进行"
+                            event_code = "store.mod.05",
+                            phase = "bucket_reconcile",
+                            elapsed_ms = 31_100_u64,
+                            "定价汇总桶对账耗时超过预期"
                         );
                     },
                 )
@@ -945,7 +956,22 @@ mod tests {
             );
             assert!(console.ends_with('\n') && !console.contains('\u{1b}'));
             assert!(!console.contains("0123456789abcdef") && !console.contains("phase="));
-            let document: Value = serde_json::from_slice(&file.0.lock().unwrap()).unwrap();
+            assert_eq!(console.lines().count(), 1, "{console}");
+            let bytes = file.0.lock().unwrap();
+            let records: Vec<Value> = serde_json::Deserializer::from_slice(&bytes)
+                .into_iter()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            assert_eq!(records.len(), 3);
+            for (record, code) in
+                records
+                    .iter()
+                    .zip(["store.mod.02", "store.mod.02", "store.mod.05"])
+            {
+                assert_eq!(record["level"], "WARN");
+                assert_eq!(record["fields"]["event_code"], code);
+            }
+            let document = &records[0];
             assert_eq!(document["level"], "WARN");
             assert_eq!(document["fields"]["message"], "定价重算仍在进行");
             assert_eq!(

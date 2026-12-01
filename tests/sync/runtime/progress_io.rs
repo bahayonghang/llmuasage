@@ -1,4 +1,5 @@
 use super::*;
+use crate::Fixture;
 
 #[test]
 fn legacy_warning_keeps_human_lines_and_json_stdout_separate() -> Result<()> {
@@ -348,6 +349,69 @@ fn sync_failure_command(
         .env("LLMUSAGE_LOG", "error")
         .env("RUST_LOG", "off");
     command
+}
+
+#[test]
+fn human_sync_preserves_import_results_on_summary_failure_and_reports_pricing_write_failure()
+-> Result<()> {
+    let fixture = Fixture::new()?;
+    let root = fixture.home.join("data");
+    llmusage::runtime::preferences::write(&root, llmusage::common::i18n::Language::English)?;
+    fixture.seed_codex(
+        "rollout-pricing.jsonl",
+        42,
+        &chrono::Utc::now().to_rfc3339(),
+    )?;
+    let sync = || {
+        sync_failure_command(&root, &fixture.home, "codex")
+            .env("CODEX_HOME", &fixture.codex_home)
+            .env("LLMUSAGE_LOG", "warn")
+            .env("RUST_LOG", "warn")
+            .output()
+    };
+    assert!(sync()?.status.success());
+
+    let paths = AppPaths::with_root(root.clone())?;
+    let store = Store::new(&paths)?;
+    let conn = store.open_connection()?;
+    assert_eq!(
+        conn.execute("UPDATE usage_bucket_30m SET model=CAST(x'ff' AS TEXT)", [])?,
+        1
+    );
+    let output = sync()?;
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout)?;
+    assert!(
+        stdout.starts_with("Sync finished:") && stdout.contains("written"),
+        "{stdout}"
+    );
+    assert!(String::from_utf8(output.stderr)?.contains("Usage summary unavailable"));
+    let logs = read_recent_log_entries(&paths, 100, Some("warn"), None)?;
+    assert!(
+        logs.iter()
+            .any(|entry| entry.level == "WARN" && entry.fields["event_code"] == "commands.sync.05")
+    );
+
+    conn.execute_batch(
+        "UPDATE usage_bucket_30m SET model='gpt-5';
+        CREATE TRIGGER reject_price BEFORE UPDATE OF cost_with_cache_usd ON usage_event
+        BEGIN SELECT RAISE(ABORT, 'fixture price write failed'); END;",
+    )?;
+    store.set_meta_value("pricing_catalog_version", "static-v1")?;
+    let output = sync()?;
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(
+        stderr.contains("fixture price write failed") && !stderr.contains("orphan buckets removed"),
+        "{stderr}"
+    );
+    assert!(
+        read_recent_log_entries(&paths, 100, Some("error"), None)?
+            .iter()
+            .any(|entry| entry.level == "ERROR" && entry.fields["event_code"] == "store.mod.07")
+    );
+    Ok(())
 }
 
 #[test]
