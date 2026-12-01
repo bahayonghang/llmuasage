@@ -815,6 +815,11 @@ pub const EVENTS: &[EventTemplate] = &[
         chinese: "刷新价格来源失败；使用回退价格目录",
     },
     EventTemplate {
+        code: "sync.pricing_refresh.02",
+        english: "pricing source refresh failed; using cached copy",
+        chinese: "刷新价格来源失败；继续使用本地缓存",
+    },
+    EventTemplate {
         code: "web.mod.01",
         english: "Dashboard query orphan settled",
         chinese: "看板遗留查询已结束",

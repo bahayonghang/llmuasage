@@ -40,7 +40,13 @@ pub const LITELLM_PRICING_URL: &str =
     "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 pub const MODELS_DEV_URL: &str = "https://models.dev/api.json";
 pub const CACHE_TTL_SECS: u64 = 3600;
+/// TCP/TLS connect budget for one pricing request attempt.
 pub const FETCH_TIMEOUT_SECS: u64 = 10;
+/// Whole-request budget (headers plus body) for one attempt.
+pub const FETCH_TOTAL_TIMEOUT_SECS: u64 = 60;
+/// Attempts per source; transport failures and 5xx responses are retried.
+const FETCH_ATTEMPTS: u32 = 2;
+const FETCH_RETRY_DELAY: Duration = Duration::from_secs(1);
 pub const CACHE_LITELLM_FILE: &str = "pricing-cache-litellm.json";
 pub const CACHE_MODELS_DEV_FILE: &str = "pricing-cache-models-dev.json";
 
@@ -115,41 +121,88 @@ pub enum CacheStatus {
     Missing,
 }
 
-pub fn check_cache(path: &Path, now: u64) -> CacheStatus {
+fn check_cache_with_saved_at(path: &Path, now: u64) -> (CacheStatus, Option<u64>) {
     if let Some(env) = read_cache(path) {
-        if env.saved_at > now {
+        let saved_at = Some(env.saved_at);
+        let status = if env.saved_at > now {
             CacheStatus::Stale(env.body)
         } else if now - env.saved_at <= CACHE_TTL_SECS {
             CacheStatus::Fresh(env.body)
         } else {
             CacheStatus::Stale(env.body)
-        }
+        };
+        (status, saved_at)
     } else {
-        CacheStatus::Missing
+        (CacheStatus::Missing, None)
     }
+}
+
+/// Formats an error with its full `source()` chain. reqwest reports every
+/// body-read failure as "error decoding response body"; the real cause
+/// (timeout, reset, decompression) is only in the chain.
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(inner) = cause {
+        text.push_str(": ");
+        text.push_str(&inner.to_string());
+        cause = inner.source();
+    }
+    text
 }
 
 pub async fn fetch_production(url: &str) -> std::result::Result<String, String> {
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
+        .connect_timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
+        .timeout(Duration::from_secs(FETCH_TOTAL_TIMEOUT_SECS))
         .build()
-        .map_err(|e| format!("failed to build HTTP client: {e}"))?;
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| format!("HTTP request to {url} failed: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!(
-            "HTTP request to {url} returned status {}",
-            resp.status()
+        .map_err(|e| format!("failed to build HTTP client: {}", error_chain(&e)))?;
+    let mut last_error = String::new();
+    for attempt in 1..=FETCH_ATTEMPTS {
+        if attempt > 1 {
+            tokio::time::sleep(FETCH_RETRY_DELAY).await;
+        }
+        match fetch_once(&client, url).await {
+            Ok(body) => return Ok(body),
+            Err((error, retryable)) => {
+                last_error = if attempt > 1 {
+                    format!("{error} (after {attempt} attempts)")
+                } else {
+                    error
+                };
+                if !retryable {
+                    break;
+                }
+            }
+        }
+    }
+    Err(last_error)
+}
+
+/// One attempt. The flag marks failures worth retrying.
+async fn fetch_once(
+    client: &reqwest::Client,
+    url: &str,
+) -> std::result::Result<String, (String, bool)> {
+    let resp = client.get(url).send().await.map_err(|e| {
+        (
+            format!("HTTP request to {url} failed: {}", error_chain(&e)),
+            true,
+        )
+    })?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err((
+            format!("HTTP request to {url} returned status {status}"),
+            status.is_server_error(),
         ));
     }
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| format!("failed to read HTTP body from {url}: {e}"))?;
-    Ok(body)
+    resp.text().await.map_err(|e| {
+        (
+            format!("failed to read HTTP body from {url}: {}", error_chain(&e)),
+            true,
+        )
+    })
 }
 
 async fn do_fetch(options: &SyncRunOptions, url: &str) -> std::result::Result<String, String> {
@@ -673,6 +726,58 @@ fn warn_pricing_fallback(source: &str, detail: &str) {
     );
 }
 
+fn warn_pricing_cached(source: &str, detail: &str, cache_age_hours: u64) {
+    tracing::warn!(
+        event_code = "sync.pricing_refresh.02",
+        source = source,
+        cache_age_hours = cache_age_hours,
+        detail = detail,
+        "pricing source refresh failed; using cached copy"
+    );
+}
+
+/// One public pricing table: its cache file, URL, and usability check.
+struct PricingSource<'a> {
+    name: &'static str,
+    url: &'static str,
+    cache_path: &'a Path,
+    usable: fn(&str) -> bool,
+}
+
+/// Returns the body to assemble for one source: a fresh cache, a successful
+/// fetch (which refreshes the cache), or the stale cache when the fetch fails.
+async fn resolve_pricing_source(
+    options: &SyncRunOptions,
+    has_network: bool,
+    now: u64,
+    source: PricingSource<'_>,
+) -> Option<String> {
+    let (status, saved_at) = check_cache_with_saved_at(source.cache_path, now);
+    let previous = match status {
+        CacheStatus::Fresh(body) => return Some(body),
+        CacheStatus::Stale(body) => Some(body),
+        CacheStatus::Missing => None,
+    };
+    if !has_network {
+        return previous;
+    }
+    let detail = match do_fetch(options, source.url).await {
+        Ok(body) if (source.usable)(&body) => {
+            let _ = write_cache(source.cache_path, now, &body);
+            return Some(body);
+        }
+        Ok(_) => "returned no usable pricing rows".to_string(),
+        Err(err) => err,
+    };
+    match (&previous, saved_at) {
+        (Some(_), Some(saved_at)) => {
+            warn_pricing_cached(source.name, &detail, now.saturating_sub(saved_at) / 3600);
+        }
+        _ => warn_pricing_fallback(source.name, &detail),
+    }
+    previous
+}
+
 /// Refreshes pricing catalogs according to tokscale 1-hour cache rules.
 pub async fn refresh_pricing_if_needed(store: &Store, options: &SyncRunOptions) -> Result<()> {
     let now = SystemTime::now()
@@ -683,100 +788,33 @@ pub async fn refresh_pricing_if_needed(store: &Store, options: &SyncRunOptions) 
     let litellm_cache_path = store.paths.root_dir.join(CACHE_LITELLM_FILE);
     let models_dev_cache_path = store.paths.root_dir.join(CACHE_MODELS_DEV_FILE);
 
-    let litellm_cache_status = check_cache(&litellm_cache_path, now);
-    let models_dev_cache_status = check_cache(&models_dev_cache_path, now);
-
     let has_network = options.pricing_fetcher.is_some() || is_live_refresh_enabled();
 
-    // 1. Resolve LiteLLM body
-    let litellm_body = match litellm_cache_status {
-        CacheStatus::Fresh(body) => Some(body),
-        CacheStatus::Stale(prev_body) => {
-            if has_network {
-                match do_fetch(options, LITELLM_PRICING_URL).await {
-                    Ok(body) if has_usable_litellm_rows(&body) => {
-                        let _ = write_cache(&litellm_cache_path, now, &body);
-                        Some(body)
-                    }
-                    Ok(_) => {
-                        warn_pricing_fallback("LiteLLM", "returned no usable pricing rows");
-                        Some(prev_body)
-                    }
-                    Err(err) => {
-                        warn_pricing_fallback("LiteLLM", &err);
-                        Some(prev_body)
-                    }
-                }
-            } else {
-                Some(prev_body)
-            }
-        }
-        CacheStatus::Missing => {
-            if has_network {
-                match do_fetch(options, LITELLM_PRICING_URL).await {
-                    Ok(body) if has_usable_litellm_rows(&body) => {
-                        let _ = write_cache(&litellm_cache_path, now, &body);
-                        Some(body)
-                    }
-                    Ok(_) => {
-                        warn_pricing_fallback("LiteLLM", "returned no usable pricing rows");
-                        None
-                    }
-                    Err(err) => {
-                        warn_pricing_fallback("LiteLLM", &err);
-                        None
-                    }
-                }
-            } else {
-                None
-            }
-        }
-    };
-
-    // 2. Resolve models.dev body
-    let models_dev_body = match models_dev_cache_status {
-        CacheStatus::Fresh(body) => Some(body),
-        CacheStatus::Stale(prev_body) => {
-            if has_network {
-                match do_fetch(options, MODELS_DEV_URL).await {
-                    Ok(body) if has_usable_models_dev_rows(&body) => {
-                        let _ = write_cache(&models_dev_cache_path, now, &body);
-                        Some(body)
-                    }
-                    Ok(_) => {
-                        warn_pricing_fallback("models.dev", "returned no usable pricing rows");
-                        Some(prev_body)
-                    }
-                    Err(err) => {
-                        warn_pricing_fallback("models.dev", &err);
-                        Some(prev_body)
-                    }
-                }
-            } else {
-                Some(prev_body)
-            }
-        }
-        CacheStatus::Missing => {
-            if has_network {
-                match do_fetch(options, MODELS_DEV_URL).await {
-                    Ok(body) if has_usable_models_dev_rows(&body) => {
-                        let _ = write_cache(&models_dev_cache_path, now, &body);
-                        Some(body)
-                    }
-                    Ok(_) => {
-                        warn_pricing_fallback("models.dev", "returned no usable pricing rows");
-                        None
-                    }
-                    Err(err) => {
-                        warn_pricing_fallback("models.dev", &err);
-                        None
-                    }
-                }
-            } else {
-                None
-            }
-        }
-    };
+    // Both sources are independent; fetch them concurrently.
+    let (litellm_body, models_dev_body) = tokio::join!(
+        resolve_pricing_source(
+            options,
+            has_network,
+            now,
+            PricingSource {
+                name: "LiteLLM",
+                url: LITELLM_PRICING_URL,
+                cache_path: &litellm_cache_path,
+                usable: has_usable_litellm_rows,
+            },
+        ),
+        resolve_pricing_source(
+            options,
+            has_network,
+            now,
+            PricingSource {
+                name: "models.dev",
+                url: MODELS_DEV_URL,
+                cache_path: &models_dev_cache_path,
+                usable: has_usable_models_dev_rows,
+            },
+        ),
+    );
 
     // If both sources have no usable cache or response, keep embedded catalog
     if litellm_body.is_none() && models_dev_body.is_none() {
@@ -1032,6 +1070,79 @@ mod tests {
         // Active catalog remains embedded static-v3
         let active = store.active_pricing_catalog().expect("active");
         assert_eq!(active.version, "static-v3");
+    }
+
+    #[test]
+    fn error_chain_keeps_nested_causes() {
+        #[derive(Debug)]
+        struct Outer(std::io::Error);
+        impl std::fmt::Display for Outer {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("error decoding response body")
+            }
+        }
+        impl std::error::Error for Outer {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+        let error = Outer(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "operation timed out",
+        ));
+        assert_eq!(
+            error_chain(&error),
+            "error decoding response body: operation timed out"
+        );
+    }
+
+    #[tokio::test]
+    async fn stale_cache_survives_fetch_failure_and_reports_age() {
+        let temp = TempDir::new().expect("tempdir");
+        let cache = temp.path().join(CACHE_LITELLM_FILE);
+        let previous = sample_litellm_fixture();
+        let now = 10 * 3600 + 5;
+        write_cache(&cache, 5, &previous).expect("write stale cache");
+        assert_eq!(
+            check_cache_with_saved_at(&cache, now),
+            (CacheStatus::Stale(previous.clone()), Some(5))
+        );
+
+        let options = SyncRunOptions {
+            pricing_fetcher: Some(mock_pricing_fetcher(|_| async move {
+                Err("failed to read HTTP body: operation timed out".to_string())
+            })),
+            ..Default::default()
+        };
+        let body = resolve_pricing_source(
+            &options,
+            true,
+            now,
+            PricingSource {
+                name: "LiteLLM",
+                url: LITELLM_PRICING_URL,
+                cache_path: &cache,
+                usable: has_usable_litellm_rows,
+            },
+        )
+        .await;
+        assert_eq!(body.as_deref(), Some(previous.as_str()));
+        assert_eq!(read_cache(&cache).expect("cache kept").saved_at, 5);
+
+        let missing = temp.path().join("missing.json");
+        let body = resolve_pricing_source(
+            &options,
+            true,
+            now,
+            PricingSource {
+                name: "LiteLLM",
+                url: LITELLM_PRICING_URL,
+                cache_path: &missing,
+                usable: has_usable_litellm_rows,
+            },
+        )
+        .await;
+        assert!(body.is_none());
     }
 
     #[tokio::test]

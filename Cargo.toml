@@ -95,6 +95,7 @@ reqwest = { version = "0.13", default-features = false, features = [
     "rustls",
     "json",
     "http2",
+    "gzip",
 ] }
 tempfile = { version = "3.27.0", optional = true }
 chrono-tz = { version = "0.10.4", features = ["case-insensitive"] }
