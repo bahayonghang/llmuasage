@@ -163,12 +163,40 @@ describe("Shell", () => {
     const user = userEvent.setup();
     installInvoke();
     render(<Shell />);
-    await user.click(await screen.findByTestId("range-custom"));
+    const custom = await screen.findByTestId("range-custom");
+    custom.focus();
+    await user.keyboard("{Enter}");
+    expect(custom).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("range-all")).toHaveAttribute("aria-pressed", "false");
     await user.type(screen.getByLabelText(COPY.zh.since), "2026-04-01");
     await user.type(screen.getByLabelText(COPY.zh.until), "2026-04-04");
     await waitFor(() => expect(screen.getByTestId("hero")).toHaveTextContent("2026-04-01 – 2026-04-04"));
     expect(screen.getByTestId("hero")).toHaveTextContent(/12\s*Token/);
     expect(screen.getByTestId("hero")).toHaveTextContent(/USD/);
+  });
+
+  it("retains previous readings and retries the selected range after a core query failure", async () => {
+    const user = userEvent.setup();
+    installInvoke();
+    const installed = invokeMock.getMockImplementation()!;
+    let failNext = false;
+    invokeMock.mockImplementation(async (command, args, options) => {
+      if (command === "dashboard_interactive" && failNext) {
+        failNext = false;
+        throw new Error("Fixture unavailable");
+      }
+      return installed(command, args, options);
+    });
+    render(<Shell />);
+    await screen.findByTestId("hero");
+    failNext = true;
+    await user.click(screen.getByTestId("range-7d"));
+    expect(await screen.findByTestId("core-failed")).toHaveTextContent("Fixture unavailable");
+    expect(screen.getByTestId("hero")).toHaveTextContent(/12\s*Token/);
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(screen.queryByTestId("core-failed")).toBeNull());
+    expect(screen.getByTestId("range-7d")).toHaveAttribute("aria-pressed", "true");
+    expect(interactiveCalls().at(-1)?.[1]).toMatchObject({ request: { window: "week" } });
   });
 
   it("marks the current section when a keyboard user follows a navigation link", async () => {

@@ -52,4 +52,3 @@ design-atlas 以 `DESIGN.md`、app 范围扫描 `src/web/assets`，结果为 3 �
 | `cargo test --locked --all-features --test query logs:: -- --test-threads=1` | 3 项通过，包括大小写相近的 canonical ID、标签包含另一 ID、缺少会话元数据的事件键 |
 | `cargo test --locked --all-features --lib web::tests:: -- --test-threads=1` | 113 项通过，1 项按仓库设置忽略 |
 | `cargo test --locked --all-features --test sync jobs -- --test-threads=1` | 8 项通过 |
-

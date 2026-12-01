@@ -57,6 +57,7 @@ export type Copy = {
   secondaryLoading: string;
   quotaPlaceholder: string;
   exportCsv: string;
+  autoRefresh: string;
   autoRefreshOff: string;
   autoRefresh30: string;
   autoRefresh60: string;
@@ -97,6 +98,7 @@ export type Copy = {
   diagnosticsEmpty: string;
   loadSlow: string;
   loadFailed: string;
+  retry: string;
   emptyRows: string;
   sixCardsLoading: string;
   cardsDegraded: string;
@@ -226,6 +228,7 @@ export const COPY: Record<Locale, Copy> = {
     secondaryLoading: "次级面板稍后加载。",
     quotaPlaceholder: "额度页由 ops-quota 填充。",
     exportCsv: "导出 CSV",
+    autoRefresh: "自动刷新",
     autoRefreshOff: "关闭刷新",
     autoRefresh30: "30秒",
     autoRefresh60: "60秒",
@@ -266,6 +269,7 @@ export const COPY: Record<Locale, Copy> = {
     diagnosticsEmpty: "暂无诊断数据",
     loadSlow: "核心查询较慢…",
     loadFailed: "核心查询失败",
+    retry: "重试",
     emptyRows: "暂无数据",
     sixCardsLoading: "概览六卡加载中",
     cardsDegraded: "概览六卡不可用",
@@ -393,6 +397,7 @@ export const COPY: Record<Locale, Copy> = {
     secondaryLoading: "Secondary panels load later.",
     quotaPlaceholder: "Quota data is filled by ops-quota.",
     exportCsv: "Export CSV",
+    autoRefresh: "Auto-refresh",
     autoRefreshOff: "Refresh off",
     autoRefresh30: "30s",
     autoRefresh60: "60s",
@@ -433,6 +438,7 @@ export const COPY: Record<Locale, Copy> = {
     diagnosticsEmpty: "No diagnostics",
     loadSlow: "Core query is slow…",
     loadFailed: "Core query failed",
+    retry: "Retry",
     emptyRows: "No data",
     sixCardsLoading: "Summary cards loading",
     cardsDegraded: "Summary cards unavailable",
