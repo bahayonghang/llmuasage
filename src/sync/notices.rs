@@ -20,6 +20,7 @@ pub(crate) enum RunNotice {
     LegacySkipped {
         source: SourceKind,
         retained: usize,
+        grok_inputs: Option<crate::parsers::grok::rebuild::GrokInputs>,
     },
     RecoveryOffered {
         source: SourceKind,

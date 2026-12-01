@@ -161,7 +161,7 @@ is the compatibility baseline when reference implementations disagree.
   terminals, without `--json-events`, `--rebuild`, or `--recent-days`, the user
   may explicitly accept data loss for `antigravity` or `antigravity_ide`. Only
   confirmed products are rebuilt via staged unbounded snapshot in the same
-  process, without calling `reset_sources_for_rebuild`.
+  process, without pre-resetting any source.
 - Ordinary sync ignores `--allow-lossy-rebuild` passed on the CLI; only explicit
   `--rebuild` or the interactive Antigravity prompt confirmation can enable
   lossy rebuild.
@@ -182,7 +182,22 @@ is the compatibility baseline when reference implementations disagree.
   parser fan-out boundaries from the same parser collection. Ordinary parser
   sources use the source reset path. Antigravity CLI/IDE/App bypass pre-reset and
   use `SyncWriter::commit_antigravity_snapshot(shards, rebuild)` after staging.
-  Both paths preserve parserless events, buckets, behavior facts, cursors and
+  Grok also bypasses pre-reset. Explicit unbounded rebuild stages validated
+  local sessions, rechecks their inventory and full content digests, then
+  commits the source reset, events, buckets, cursor/file membership and
+  accounting marker in one fenced transaction. A failed commit or failed
+  validation keeps the preceding Grok snapshot. Loss consent accepts missing
+  inputs and uncovered history, including an entirely missing root.
+  In a full rebuild Grok publishes before the batch reset of ordinary parsers;
+  its refusal leaves other sources intact. Historical v3 prompt ids are
+  matched to replayed completions by original key, timestamp, model and token
+  channels, including duplicate prompt ids. A proven inherited-only fork can
+  produce zero local events. A known turn missing from otherwise present
+  inputs blocks the replacement. A bounded rebuild selects the incremental
+  Grok reader for current/empty sources without resetting history, advancing
+  full cursors or certifying a version. It refuses migration of legacy Grok
+  before beginning any source reset.
+  These paths preserve parserless events, buckets, behavior facts, cursors and
   source-file state; the native snapshot also preserves unattributed hooks.
 - `Store::reset_usage_data` is a low-level global reset surface. Command-level
   full rebuild must not call it because it has no parser capability boundary.

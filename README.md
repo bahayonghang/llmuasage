@@ -183,6 +183,7 @@ llmusage codex-tracer --rebuild
 - `llmusage sync --recent-days N` imports only the latest UTC event window (`1..=3650`) without advancing full-history cursors; `--parallelism` accepts `1..=32`.
 - Bounded ordinary sync also skips+warns for legacy sources. It must not reset full history.
 - `llmusage sync --rebuild` refuses lossy rebuilds unless you also pass `--allow-lossy-rebuild`.
+- Grok keeps older usage queryable during ordinary sync. Restore the original `~/.grok/sessions` tree or set `GROK_HOME` to its parent, then run `llmusage sync --rebuild --source grok`. A complete replay replaces local Grok history and its accounting marker in one transaction.
 - `llmusage sync --rebuild --source antigravity` stages native input before atomically repairing CLI parser history; hook-era rows are retained with a historical-accounting warning. Use `--source antigravity_ide` for IDE. Ordinary sync preserves older accounting and asks for explicit repair, unless confirmed via the interactive terminal prompt.
 - `llmusage serve` keeps and shows existing data plus the accounting warning. It does not implicit-rebuild. A broken legacy source does not stop dashboard startup.
 - Ordinary sync ignores CLI `--allow-lossy-rebuild` because it does not rebuild automatically. Use the interactive prompt for Antigravity or `llmusage sync --rebuild --source <source>` explicitly; add `--allow-lossy-rebuild` only when you accept clearing unrebuildable history.

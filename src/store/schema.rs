@@ -286,7 +286,7 @@ impl Store {
         {
             return Ok(false);
         }
-        if source.is_antigravity() {
+        if source == SourceKind::Grok || source.is_antigravity() {
             return Ok(self.host_source_event_count(super::LOCAL_HOST_ID, source)? > 0);
         }
         let conn = self.open_connection()?;
@@ -296,6 +296,15 @@ impl Store {
             |row| row.get(0),
         )?;
         Ok(rows > 0)
+    }
+
+    /// Grok attributes usage to session directories (its sidecars have separate paths).
+    pub(crate) fn grok_history_paths(&self) -> Result<std::collections::HashSet<String>> {
+        let conn = self.open_connection()?;
+        let mut stmt = conn.prepare("SELECT DISTINCT COALESCE(source_path_hash, '') FROM usage_event WHERE host_id = ?1 AND source = 'grok'")?;
+        Ok(stmt
+            .query_map([super::LOCAL_HOST_ID], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
     }
 
     /// Marks a source only after its parser/store sync completes successfully.

@@ -2207,3 +2207,6 @@ fn claude_line(
     })
     .to_string()
 }
+
+#[path = "grok_rebuild.rs"]
+mod grok_rebuild;

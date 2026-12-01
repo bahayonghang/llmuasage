@@ -38,6 +38,14 @@ impl SourceFileListing {
             .collect()
     }
 
+    fn record_grok_inventory_error(&mut self, path: &Path, error: &std::io::Error) {
+        let detail = format!("{}: {error}", path.display());
+        self.push_inventory_error(
+            format!("Grok source file inventory error: {detail}"),
+            InventoryIssue::ExternalIo { detail },
+        );
+    }
+
     fn push_inventory_error(&mut self, canonical: String, fact: InventoryIssue) {
         self.inventory_facts.push((self.errors.len(), fact));
         self.errors.push(canonical);
@@ -144,71 +152,36 @@ fn list_grok_session_files_under(root: PathBuf) -> SourceFileListing {
         root: root.clone(),
         ..SourceFileListing::default()
     };
-    if !root.exists() {
-        return listing;
-    }
-
-    let workspace_dirs = match std::fs::read_dir(&root) {
-        Ok(entries) => entries,
-        Err(error) => {
-            listing.push_inventory_error(
-                format!("source file inventory error: {error}"),
-                InventoryIssue::ExternalIo {
-                    detail: error.to_string(),
-                },
-            );
-            return listing;
-        }
-    };
-    for workspace_entry in workspace_dirs {
-        let workspace_entry = match workspace_entry {
-            Ok(entry) => entry,
-            Err(error) => {
-                listing.push_inventory_error(
-                    format!("source file inventory error: {error}"),
-                    InventoryIssue::ExternalIo {
-                        detail: error.to_string(),
-                    },
-                );
-                continue;
-            }
-        };
-        if !workspace_entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            continue;
-        }
-        let session_dirs = match std::fs::read_dir(workspace_entry.path()) {
-            Ok(entries) => entries,
-            Err(error) => {
-                listing.push_inventory_error(
-                    format!("source file inventory error: {error}"),
-                    InventoryIssue::ExternalIo {
-                        detail: error.to_string(),
-                    },
-                );
-                continue;
-            }
-        };
-        for session_entry in session_dirs {
-            let session_entry = match session_entry {
-                Ok(entry) => entry,
-                Err(error) => {
-                    listing.push_inventory_error(
-                        format!("source file inventory error: {error}"),
-                        InventoryIssue::ExternalIo {
-                            detail: error.to_string(),
-                        },
-                    );
-                    continue;
+    fn dirs(path: &Path, listing: &mut SourceFileListing, root: bool) -> Vec<PathBuf> {
+        let mut dirs = Vec::new();
+        match std::fs::read_dir(path) {
+            Err(error) if root && error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => listing.record_grok_inventory_error(path, &error),
+            Ok(entries) => {
+                for entry in entries {
+                    let entry = entry.and_then(|entry| Ok((entry.file_type()?, entry.path())));
+                    match entry {
+                        Ok((kind, path)) if kind.is_dir() => dirs.push(path),
+                        Ok(_) => {}
+                        Err(error) => listing.record_grok_inventory_error(path, &error),
+                    }
                 }
-            };
-            if !session_entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                continue;
             }
-            let session_dir = session_entry.path();
+        }
+        dirs
+    }
+    for workspace in dirs(&root, &mut listing, true) {
+        for session in dirs(&workspace, &mut listing, false) {
             for file_name in GROK_SIDECAR_NAMES {
-                let sidecar = session_dir.join(file_name);
-                if sidecar.is_file() {
-                    listing.paths.push(sidecar);
+                let path = session.join(file_name);
+                match std::fs::metadata(&path) {
+                    Ok(meta) if meta.is_file() => listing.paths.push(path),
+                    Ok(_) => listing.record_grok_inventory_error(
+                        &path,
+                        &std::io::Error::other("expected a regular Grok sidecar file"),
+                    ),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => listing.record_grok_inventory_error(&path, &error),
                 }
             }
         }

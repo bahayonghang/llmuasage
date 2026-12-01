@@ -14,15 +14,23 @@ pub(crate) struct RebuildRisk {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub(crate) enum FailureKind {
-    LossyRebuild { risks: Vec<RebuildRisk> },
+    LossyRebuild {
+        risks: Vec<RebuildRisk>,
+    },
+    GrokCoverage {
+        inputs: crate::parsers::grok::rebuild::GrokInputs,
+    },
     OmpBeforePiSplit,
-    UnsupportedRebuild { source: SourceKind },
+    UnsupportedRebuild {
+        source: SourceKind,
+    },
 }
 
 impl FailureKind {
     pub(crate) fn code(&self) -> &'static str {
         match self {
             Self::LossyRebuild { .. } => "lossy_rebuild",
+            Self::GrokCoverage { .. } => "grok_coverage",
             Self::OmpBeforePiSplit => "omp_before_pi_split",
             Self::UnsupportedRebuild { .. } => "unsupported_rebuild",
         }

@@ -92,8 +92,8 @@ pub enum Commands {
         /// Rebuild usage rows and buckets from local source files/DBs.
         #[arg(long)]
         rebuild: bool,
-        /// Allow `--rebuild` to delete imported usage when original source
-        /// files are missing. Without this, lossy rebuilds are refused.
+        /// Allow `--rebuild` to discard history whose inputs are missing or outside
+        /// discovery. Grok still requires readable, complete, stable replay inputs.
         #[arg(long, requires = "rebuild")]
         allow_lossy_rebuild: bool,
         /// Restrict sync to one local source.
