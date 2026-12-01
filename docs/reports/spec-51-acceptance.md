@@ -100,6 +100,21 @@ cargo test --locked --all-features --test sync progress_io -- --test-threads=1
 just ci
 ```
 
-在 `93d85de` 的首次 `just ci` 中，Rust 库测试通过 1,051 项、忽略 19 项，旧账分组文案断言 `neutral_notice_projection_pairs_sources_counts_actions_and_original_details` 失败 1 项，门禁在此停止。后续集成点的重跑结果见 [#60](https://github.com/bahayonghang/llmuasage/issues/60)。
+在 `93d85de` 的首次 `just ci` 中，Rust 库测试通过 1,051 项、忽略 19 项，旧账分组文案断言 `neutral_notice_projection_pairs_sources_counts_actions_and_original_details` 失败 1 项。修正 TUI 重复显示来源和该断言后，`9d9ac51` 的完整 `just ci` 通过。最终交付点的门禁记录见 [#60](https://github.com/bahayonghang/llmuasage/issues/60)。
+
+## 全量评审后的复测
+
+在 `e8b45ad` 的 Windows 二进制上重新运行上述 12 组入口，全部通过。另用六个隔离场景复核 Standards 和 Spec 评审发现。以下数字来自实际 CLI 子进程、只读查账和同一批次的运行回执。
+
+| 场景 | 修复前 | 修复后 |
+| --- | --- | --- |
+| 34 条旧上下文记录缺掉末尾 33 条，余下 JSON 行仍合法 | 默认重建成功，剩 1 条、15 token，标记升为 4 | 默认重建拒绝，保留 34 条、510 token、标记 3 |
+| 缺失一个无用量辅助文件，仍存在的完成事件文件少两轮 | 授权有损重建后剩 32 条、33,600 token | 即使带 `--allow-lossy-rebuild` 也拒绝，保留 34 条、35,700 token、标记 2 |
+| 100 token 上下文估算之后出现 15 token 精确完成事件 | 七日窗口同步显示 115 | 窗口同步不会相加，随后完整同步为 1 条、15 token |
+| 新库第一次进行七日有界重建，随后追加第二轮 | 普通同步误跳过，仍为 1 条、15 token | 普通同步能继续至 2 条、30 token；完整同步后标记为 4 |
+| 看似空的逐轮账本缺少有效 `turnCount` | 既有 15 token 被清零 | 旧行仍可查，保持 15 token |
+| Windows 独占打开桌面 App 候选数据库后再释放 | 两次 `source-status` 均称已检测到候选根 | 独占时显示输入受限，释放后显示已检测到候选根 |
+
+Grok 两类无损拒绝和显式有损边界、上下文升级、窗口后继续读取的常驻回归位于 [Grok 重建测试](../../tests/sync/grok_rebuild.rs)。App 探测使用只读打开；已有三端去重与核账数字保持一致。
 
 来源夹具位于 `tests/fixtures/antigravity-app-native.json` 和 `tests/fixtures/grok-build-1.0.45-usage.json`。中英文 README、首次同步、CLI 参考及 Trellis 的语言、显示、来源同步、日志和计数契约已更新。上述原生交互仅在 Windows 控制台核验，其他 OS 和终端模拟器未作实机验收。[首次同步（中）](../zh/guide/first-sync.md) · [First sync（英）](../guide/first-sync.md) · [CLI 参考（中）](../zh/reference/cli.md) · [CLI reference（英）](../reference/cli.md)
