@@ -281,7 +281,7 @@ async fn run_once_locked_with_remote_source(
         }
     }
     let mut skipped_legacy = if options.rebuild {
-        reset_for_rebuild(store, options, &parser_sources, &remote_outcome.contacted)?;
+        preflight_rebuild(store, options, &parser_sources, &remote_outcome.contacted)?;
         BTreeSet::new()
     } else {
         let legacy = legacy_token_accounting_sources_for(store, &parser_sources)?;
@@ -827,7 +827,9 @@ async fn run_once_locked_with_remote_source(
                 continue;
             }
             // These sources already certified their version in the usage transaction.
-            if (options.rebuild && source.source == SourceKind::Grok) || source.source.is_antigravity() {
+            if (options.rebuild && source.source == SourceKind::Grok)
+                || source.source.is_antigravity()
+            {
                 continue;
             }
             if registry::source_descriptor(source.source)
@@ -973,32 +975,27 @@ fn stored_events_for_source(store: &Store, source: SourceKind) -> Result<usize> 
     stored_event_count(store, Some(source))
 }
 
-fn reset_for_rebuild(
+fn preflight_rebuild(
     store: &Store,
     options: &SyncRunOptions,
     parser_sources: &[SourceKind],
     contacted: &BTreeSet<String>,
 ) -> Result<()> {
-    let rebuild_sources = rebuild_sources(options.source, parser_sources)?;
+    let mut rebuild_sources = rebuild_sources(options.source, parser_sources)?;
     if rebuild_sources.contains(&SourceKind::Grok) {
-        anyhow::ensure!(
-            options.recent_days.is_none(),
-            "Full Grok rebuild requires the complete history; remove --recent-days"
-        );
-        crate::parsers::grok::rebuild::inspect_inputs(store)?
-            .validate(options.allow_lossy_rebuild)?;
+        if options.recent_days.is_some() {
+            anyhow::ensure!(
+                !store.has_legacy_token_accounting(SourceKind::Grok)?,
+                "Legacy Grok history requires a complete rebuild; remove --recent-days"
+            );
+            // Current Grok uses bounded incremental parsing, without a reset.
+            rebuild_sources.retain(|source| *source != SourceKind::Grok);
+        } else {
+            crate::parsers::grok::rebuild::inspect_inputs(store)?
+                .validate(options.allow_lossy_rebuild)?;
+        }
     }
-    assert_lossless_rebuild(store, options, &rebuild_sources, contacted)?;
-    let pre_reset_sources = rebuild_sources
-        .into_iter()
-        .filter(|source| *source != SourceKind::Grok && !source.is_antigravity())
-        .collect::<Vec<_>>();
-    reset_sources_for_rebuild(store, &pre_reset_sources)
-}
-
-fn reset_sources_for_rebuild(store: &Store, sources: &[SourceKind]) -> Result<()> {
-    store.reset_for_sources(sources, LOCAL_HOST_ID)?;
-    Ok(())
+    assert_lossless_rebuild(store, options, &rebuild_sources, contacted)
 }
 
 fn exclude_legacy_sources_from_write_set(

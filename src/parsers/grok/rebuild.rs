@@ -110,14 +110,15 @@ pub(crate) async fn run(
             file,
             digest: &mut digest,
         };
-        validate_file(reader, path, cancel).with_context(|| {
-            format!(
-                "Grok input failed validation: {}; restore the complete original file",
+        validate_file(reader, path, cancel).map_err(|error| {
+            anyhow::anyhow!(
+                "Grok input failed validation ({}): {error:#}; restore the complete original file",
                 path.display()
             )
         })?;
         fingerprints.insert(path.clone(), <[u8; 32]>::from(digest.finalize()));
     }
+    let fingerprints = std::sync::Arc::new(fingerprints);
     let file_count = listing.paths.len();
     emit_progress(
         &mut progress,
@@ -133,17 +134,39 @@ pub(crate) async fn run(
             .or_default()
             .push(path);
     }
+    let legacy = store.has_legacy_token_accounting(SourceKind::Grok)?;
+    let mut missing_parents = HashSet::new();
+    if allow_loss {
+        let paths = store
+            .source_files()
+            .tracked_paths(SourceKind::Grok, LOCAL_HOST_ID)?;
+        let cursors = store
+            .cursors()
+            .load_file_cursors(SourceKind::Grok, LOCAL_HOST_ID)?;
+        for raw in paths.into_iter().chain(cursors.into_keys()) {
+            let path = PathBuf::from(raw);
+            if !fingerprints.contains_key(&path)
+                && let Some(parent) = path.parent()
+            {
+                missing_parents.insert(parent.to_path_buf());
+            }
+        }
+    }
     let mut shard = SyncShard::new(SourceKind::Grok);
     let (_, counter) = FileProgress::new();
     let mut bytes_scanned = 0;
     for (session_dir, files) in sessions {
         let task_cancel = cancel.clone();
         let counter = counter.clone();
-        let had_usage = history_paths.contains(&hash_string(&session_dir.to_string_lossy()));
+        let path_hash = hash_string(&session_dir.to_string_lossy());
+        let had_usage = history_paths.contains(&path_hash);
+        let accepted_missing = missing_parents.contains(&session_dir);
         let plan = GrokSessionPlan {
             session_dir,
             files,
-            had_history: false,
+            had_history: had_usage,
+            verify_legacy_keys: legacy && had_usage,
+            verified_inputs: Some(fingerprints.clone()),
         };
         let output = task::spawn_blocking(move || parse_grok_session(plan, counter, task_cancel))
             .await?
@@ -161,10 +184,14 @@ pub(crate) async fn run(
             output.cursors.iter().all(|c| c.offset == c.file_size),
             "Grok input has an incomplete record; retry after the file is complete"
         );
-        ensure!(
-            allow_loss || !had_usage || !output.events.is_empty(),
-            "Grok session with stored usage has no replayable usage; restore its original inputs or explicitly accept --allow-lossy-rebuild"
-        );
+        if had_usage && !accepted_missing {
+            let previous = store.source_files().grok_session_usage(&path_hash)?;
+            ensure!(
+                (!output.events.is_empty() || output.attributed_to_parent)
+                    && ledger::covers_history(&output, &previous, false),
+                "Grok input no longer covers stored turns; restore the complete session before rebuilding"
+            );
+        }
         bytes_scanned += output.bytes_scanned;
         shard.events.extend(output.events);
         shard.cursors.extend(output.cursors);
@@ -178,9 +205,9 @@ pub(crate) async fn run(
             && current.paths.iter().eq(fingerprints.keys()),
         "Grok inputs changed during replay; retry when the session files are stable"
     );
-    for (path, original) in fingerprints {
+    for (path, original) in fingerprints.iter() {
         ensure!(
-            fingerprint(&path, cancel)? == original,
+            fingerprint(path, cancel)? == *original,
             "Grok input changed during replay: {}; retry after the session finishes",
             path.display()
         );
@@ -201,6 +228,39 @@ pub(crate) async fn run(
         write_ms: committed.write_ms,
         ..Default::default()
     })
+}
+
+/// Check the bytes actually consumed by the parser. A transient replacement
+/// restored before the final inventory check must not publish a different replay.
+pub(super) struct ReplayFile {
+    file: File,
+    check: Option<(Sha256, [u8; 32])>,
+}
+
+impl ReplayFile {
+    pub(super) fn open(path: &Path, expected: Option<&[u8; 32]>) -> std::io::Result<Self> {
+        Ok(Self {
+            file: File::open(path)?,
+            check: expected.map(|value| (Sha256::new(), *value)),
+        })
+    }
+}
+
+impl Read for ReplayFile {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.file.read(buf)?;
+        if let Some((digest, expected)) = &mut self.check {
+            digest.update(&buf[..n]);
+            if n == 0 && !buf.is_empty() && <[u8; 32]>::from(digest.clone().finalize()) != *expected
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Grok input changed during replay",
+                ));
+            }
+        }
+        Ok(n)
+    }
 }
 
 // Bind the digest to the bytes that passed structural validation. Reading remains

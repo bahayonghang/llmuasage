@@ -7,6 +7,7 @@ use tracing::info;
 use super::{SourceParser, SourceSyncStats, SyncEvent};
 use crate::{
     domain::source_diagnostics::SourceIssues,
+    models::SourceKind,
     store::{LOCAL_HOST_ID, Store, SyncRunWriter},
 };
 
@@ -119,10 +120,26 @@ async fn drive_with_rebuild_inner(
         .filter(|source| source.is_antigravity())
         .collect::<Vec<_>>();
     let mut antigravity_finished = false;
-    for parser in ctx.parsers {
+    // Grok must finish replay validation and publication before an unrelated
+    // source is cleared: a refused full rebuild must leave those rows intact.
+    let mut parsers: Vec<_> = ctx.parsers.iter().collect();
+    let mut pre_reset = Vec::new();
+    if rebuild {
+        parsers.sort_by_key(|parser| parser.source() != SourceKind::Grok);
+        pre_reset = parsers
+            .iter()
+            .map(|p| p.source())
+            .filter(|source| *source != SourceKind::Grok && !source.is_antigravity())
+            .collect();
+    }
+    for parser in parsers {
         if ctx.cancel.is_cancelled() {
             emit(ctx.sender.as_deref_mut(), SyncEvent::Cancelled).await?;
             break;
+        }
+        if parser.source() != SourceKind::Grok && !pre_reset.is_empty() {
+            ctx.store.reset_for_sources(&pre_reset, LOCAL_HOST_ID)?;
+            pre_reset.clear();
         }
         let is_antigravity = parser.source().is_antigravity();
         if is_antigravity && antigravity_finished {
@@ -158,7 +175,7 @@ async fn drive_with_rebuild_inner(
             .await?;
             source_issues.extend(result.source_issues);
             result.stats
-        } else if rebuild && parser.source() == SourceKind::Grok {
+        } else if rebuild && ctx.recent_cutoff.is_none() && parser.source() == SourceKind::Grok {
             vec![
                 super::grok::rebuild::run(
                     ctx.store,

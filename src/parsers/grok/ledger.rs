@@ -146,7 +146,7 @@ pub(super) fn verify_completions(
 /// distinguished from an incomplete snapshot.
 pub(super) fn covers_history(
     output: &GrokSessionOutput,
-    previous: &[(String, UsageTokens)],
+    previous: &[crate::store::StoredGrokTurn],
     bounded: bool,
 ) -> bool {
     let current: HashMap<_, _> = output
@@ -155,7 +155,18 @@ pub(super) fn covers_history(
         .map(|row| (&row.event_key, &row.tokens))
         .collect();
     let prefix = format!("grok:{}:", output.session_id);
-    for (key, before) in previous {
+    for old in previous {
+        let key = &old.key;
+        let before = &old.tokens;
+        if !bounded
+            && output.legacy_completions.get(key).is_some_and(|event| {
+                event.tokens == old.tokens
+                    && event.event_at == old.event_at
+                    && event.model == old.model
+            })
+        {
+            continue;
+        }
         let kind = key
             .strip_prefix(&prefix)
             .and_then(|suffix| suffix.split_once(':'))

@@ -49,12 +49,15 @@ struct GrokSessionPlan {
     session_dir: PathBuf,
     files: Vec<PathBuf>,
     had_history: bool,
+    verify_legacy_keys: bool,
+    verified_inputs: Option<std::sync::Arc<BTreeMap<PathBuf, [u8; 32]>>>,
 }
 
 #[derive(Debug, Default)]
 struct GrokSessionOutput {
     events: Vec<UsageEvent>,
     attributed_to_parent: bool,
+    legacy_completions: HashMap<String, UsageEvent>,
     ledger_snapshot: bool,
     session_id: String,
     covered_updates: HashMap<String, UsageTokens>,
@@ -68,6 +71,7 @@ struct GrokSessionOutput {
 
 #[derive(Debug, Default)]
 struct UpdatesParseResult {
+    legacy_completions: HashMap<String, UsageEvent>,
     completion_windows: HashMap<String, (i64, i64)>,
     invalid_identity: bool,
     events: Vec<UsageEvent>,
@@ -237,6 +241,8 @@ async fn sync_grok(
             session_dir,
             files,
             had_history: known.is_some_and(|paths| !paths.is_empty()),
+            verify_legacy_keys: false,
+            verified_inputs: None,
         });
     }
 
@@ -423,12 +429,18 @@ fn parse_grok_session(
         );
     }
 
+    let expected = |path: &Path| {
+        plan.verified_inputs
+            .as_ref()
+            .and_then(|inputs| inputs.get(path))
+    };
     let mut sidecar_issues = ParseIssues::default();
     let summary = decisions.get("summary.json").and_then(|decision| {
         read_json_sidecar(
             &decision.snapshot.path,
             &hash_string(&decision.snapshot.path.to_string_lossy()),
             &mut sidecar_issues,
+            expected(&decision.snapshot.path),
         )
     });
     let signals = decisions.get("signals.json").and_then(|decision| {
@@ -436,6 +448,7 @@ fn parse_grok_session(
             &decision.snapshot.path,
             &hash_string(&decision.snapshot.path.to_string_lossy()),
             &mut sidecar_issues,
+            expected(&decision.snapshot.path),
         )
     });
     let summary_timestamp_ms = summary
@@ -462,6 +475,8 @@ fn parse_grok_session(
             summary_timestamp_ms,
             summary.as_ref(),
             signals.as_ref(),
+            plan.verify_legacy_keys,
+            expected(&decision.snapshot.path),
             &cancel,
         )?;
         if usage.cancelled {
@@ -477,6 +492,7 @@ fn parse_grok_session(
                 project.as_ref(),
                 &fallback_model,
                 summary_timestamp_ms,
+                expected(&decision.snapshot.path),
                 &cancel,
             )?
         } else {
@@ -492,6 +508,7 @@ fn parse_grok_session(
     output.parse_issues.merge(sidecar_issues);
     output.parse_issues.merge(updates.parse_issues);
     output.events = updates.events;
+    output.legacy_completions = updates.legacy_completions;
     if let Some(decision) = ledger {
         if summary.as_ref().is_some_and(|value| !value.is_object()) {
             output.parse_issues.record(
@@ -505,7 +522,9 @@ fn parse_grok_session(
         output.ledger_snapshot = true;
         let path = &decision.snapshot.path;
         let file_hash = hash_string(&path.to_string_lossy());
-        if let Some(value) = read_json_sidecar(path, &file_hash, &mut output.parse_issues) {
+        if let Some(value) =
+            read_json_sidecar(path, &file_hash, &mut output.parse_issues, expected(path))
+        {
             let rows = ledger::events(
                 &value,
                 &session,
@@ -646,10 +665,11 @@ fn parse_updates_file(
     project: Option<&ProjectInfo>,
     fallback_model: &str,
     fallback_timestamp_ms: i64,
+    expected: Option<&[u8; 32]>,
     cancel: &CancellationToken,
 ) -> Result<UpdatesParseResult> {
-    let file = File::open(path)?;
-    let mut reader = BoundedJsonlReader::new(file, 0)?;
+    let file = rebuild::ReplayFile::open(path, expected)?;
+    let mut reader = BoundedJsonlReader::from_read(file);
     let mut result = UpdatesParseResult::default();
     let mut current_model = fallback_model.to_string();
     let mut last_total = None;
@@ -769,10 +789,12 @@ fn parse_turn_usage(
     fallback_timestamp_ms: i64,
     summary: Option<&Value>,
     signals: Option<&Value>,
+    verify_legacy_keys: bool,
+    expected: Option<&[u8; 32]>,
     cancel: &CancellationToken,
 ) -> Result<UpdatesParseResult> {
-    let file = File::open(path)?;
-    let mut reader = BoundedJsonlReader::new(file, 0)?;
+    let file = rebuild::ReplayFile::open(path, expected)?;
+    let mut reader = BoundedJsonlReader::from_read(file);
     let mut result = UpdatesParseResult::default();
     let mut usage_issues = ParseIssues::default();
     let mut used_keys = HashMap::<String, usize>::new();
@@ -850,6 +872,16 @@ fn parse_turn_usage(
             ) else {
                 return Ok(JsonlRecordDisposition::Ignored);
             };
+            if verify_legacy_keys {
+                // Version 3 numbered every accepted completion, even exact mirrors.
+                let index = result.legacy_completions.len();
+                let prompt = prompt_id_from_update(update).unwrap_or_else(|| format!("-:{index}"));
+                let mut key = format!("grok:{session_id}:usage:{prompt}");
+                while result.legacy_completions.contains_key(&key) {
+                    key = format!("{key}-:{index}");
+                }
+                result.legacy_completions.insert(key, event.clone());
+            }
             if let Some(index) = used_keys.get(&event.event_key) {
                 let previous = &result.events[*index];
                 if previous.tokens != event.tokens
@@ -1015,10 +1047,15 @@ fn model_from_summary(value: &Value) -> Option<String> {
     string_at(value, &["current_model_id"]).or_else(|| string_at(value, &["model_id"]))
 }
 
-fn read_json_sidecar(path: &Path, path_hash: &str, issues: &mut ParseIssues) -> Option<Value> {
+fn read_json_sidecar(
+    path: &Path,
+    path_hash: &str,
+    issues: &mut ParseIssues,
+    expected: Option<&[u8; 32]>,
+) -> Option<Value> {
     use std::io::Read;
     let mut bytes = Vec::new();
-    let read = File::open(path).and_then(|file| {
+    let read = rebuild::ReplayFile::open(path, expected).and_then(|file| {
         file.take(DEFAULT_MAX_JSONL_RECORD_BYTES as u64 + 1)
             .read_to_end(&mut bytes)
     });
@@ -1283,6 +1320,7 @@ pub(super) fn bounded_contract_parse(path: &Path) -> Result<(ParseIssues, u64, b
         None,
         UNKNOWN_MODEL,
         0,
+        None,
         &CancellationToken::new(),
     )?;
     Ok((result.parse_issues, result.end_offset, result.cancelled))
@@ -1330,6 +1368,8 @@ mod tests {
                 session_dir,
                 files,
                 had_history: false,
+                verify_legacy_keys: false,
+                verified_inputs: None,
             },
             FileProgress::new().1,
             CancellationToken::new(),
@@ -1494,7 +1534,7 @@ mod tests {
         ));
         fs::write(&path, bytes).expect("write oversized sidecar");
         let mut issues = ParseIssues::default();
-        assert!(read_json_sidecar(&path, "hash", &mut issues).is_none());
+        assert!(read_json_sidecar(&path, "hash", &mut issues, None).is_none());
         assert_eq!(issues.oversized_lines, 1);
         assert_eq!(issues.malformed_lines, 0);
     }
@@ -1505,7 +1545,7 @@ mod tests {
         let path = temp.path().join("signals.json");
         fs::write(&path, "{not-json").expect("write bad sidecar");
         let mut issues = ParseIssues::default();
-        assert!(read_json_sidecar(&path, "hash", &mut issues).is_none());
+        assert!(read_json_sidecar(&path, "hash", &mut issues, None).is_none());
         assert_eq!(issues.malformed_lines, 1);
         assert_eq!(issues.oversized_lines, 0);
     }

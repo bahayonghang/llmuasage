@@ -87,6 +87,13 @@ pub struct SourceFileStore<'a> {
     store: &'a Store,
 }
 
+pub(crate) struct StoredGrokTurn {
+    pub key: String,
+    pub tokens: UsageTokens,
+    pub event_at: String,
+    pub model: String,
+}
+
 impl<'a> SourceFileStore<'a> {
     pub(super) fn new(store: &'a Store) -> Self {
         Self { store }
@@ -115,20 +122,22 @@ impl<'a> SourceFileStore<'a> {
     }
 
     /// Certified local turns used to guard a Grok session replay against incomplete snapshots.
-    pub(crate) fn grok_session_usage(&self, path_hash: &str) -> Result<Vec<(String, UsageTokens)>> {
+    pub(crate) fn grok_session_usage(&self, path_hash: &str) -> Result<Vec<StoredGrokTurn>> {
         if self.store.emit_only() {
             return Ok(Vec::new());
         }
         let conn = self.store.open_connection()?;
         let mut stmt = conn.prepare(
             "SELECT substr(event_key, length(host_id) + 2), input_tokens, cache_read_tokens, cache_creation_tokens,
-                    output_tokens, reasoning_output_tokens, total_tokens
+                    output_tokens, reasoning_output_tokens, total_tokens, event_at, model
              FROM usage_event WHERE source = 'grok' AND host_id = 'local' AND source_path_hash = ?1",
         )?;
         let rows = stmt.query_map([path_hash], |row| {
-            Ok((
-                row.get(0)?,
-                UsageTokens {
+            Ok(StoredGrokTurn {
+                key: row.get(0)?,
+                event_at: row.get(7)?,
+                model: row.get(8)?,
+                tokens: UsageTokens {
                     input_tokens: row.get(1)?,
                     cache_read_tokens: row.get(2)?,
                     cache_creation_tokens: row.get(3)?,
@@ -136,7 +145,7 @@ impl<'a> SourceFileStore<'a> {
                     reasoning_output_tokens: row.get(5)?,
                     total_tokens: row.get(6)?,
                 },
-            ))
+            })
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)

@@ -28,6 +28,13 @@ async fn damaged_grok_input_cannot_replace_34_old_rows() -> Result<()> {
     assert_grok_totals(&app.paths.db_path, 34, 510)?;
     store.set_meta_value("token_accounting_version.grok", "2")?;
     let old = source_history_snapshot(&store, SourceKind::Grok)?;
+    fixture.seed_codex("rollout-other.jsonl", 17, "2026-04-22T00:00:00Z")?;
+    let codex = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Codex),
+        ..Default::default()
+    };
+    commands::sync::run_once_with_options(&app, &store, 0, &codex, None).await?;
+    let other = source_history_snapshot(&store, SourceKind::Codex)?;
     fixture.append_grok_updates("old", "broken json\n")?;
     let rebuild = commands::sync::SyncRunOptions {
         rebuild: true,
@@ -37,6 +44,15 @@ async fn damaged_grok_input_cannot_replace_34_old_rows() -> Result<()> {
         .await
         .expect_err("reject damaged Grok replay");
     assert!(error.to_string().contains("Grok"), "{error}");
+    let full = commands::sync::SyncRunOptions {
+        source: None,
+        ..rebuild
+    };
+    let error = commands::sync::run_once_with_options(&app, &store, 0, &full, None)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("Grok"), "{error}");
+    assert_eq!(source_history_snapshot(&store, SourceKind::Codex)?, other);
     assert_eq!(source_history_snapshot(&store, SourceKind::Grok)?, old);
     assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(2));
     Ok(())
@@ -188,7 +204,7 @@ async fn grok_commit_failure_rolls_back_then_full_rebuild_replays_local_inputs()
         CREATE TRIGGER reject_grok_commit AFTER UPDATE ON meta WHEN NEW.key='token_accounting_version.grok'
            BEGIN INSERT INTO fixture_child VALUES (1); END;")?;
     let old = source_history_snapshot(&store, SourceKind::Grok)?;
-    fixture.seed_grok("old", &turns(4, 100), None, None)?;
+    fixture.seed_grok("old", &turns(35, 15), None, None)?;
     options.rebuild = true;
     for source in [Some(SourceKind::Grok), None] {
         options.source = source;
@@ -204,7 +220,10 @@ async fn grok_commit_failure_rolls_back_then_full_rebuild_replays_local_inputs()
     }
     conn.execute("DROP TRIGGER reject_grok_commit", [])?;
     commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
-    assert_eq!(store.host_source_event_count("local", SourceKind::Grok)?, 4);
+    assert_eq!(
+        store.host_source_event_count("local", SourceKind::Grok)?,
+        35
+    );
     assert_eq!(
         store.host_source_event_count("devbox", SourceKind::Grok)?,
         1
@@ -218,7 +237,7 @@ async fn grok_commit_failure_rolls_back_then_full_rebuild_replays_local_inputs()
                 [],
                 |row| row.get::<_, i64>(0)
             )?,
-            400
+            525
         );
     }
     assert_eq!(
@@ -295,5 +314,144 @@ async fn grok_rebuild_rejects_incomplete_present_inputs_even_with_loss_consent()
     assert!(err.to_string().contains("--recent-days"), "{err}");
     assert_eq!(source_history_snapshot(&store, SourceKind::Grok)?, old);
     assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(2));
+    Ok(())
+}
+
+#[tokio::test]
+async fn grok_rebuild_checks_legacy_turn_identities_before_certification() -> Result<()> {
+    let fixture = GrokFixture::new()?;
+    let full = turns(34, 15);
+    fixture.seed_grok("old", &full, None, None)?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let mut options = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Grok),
+        ..Default::default()
+    };
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    let conn = store.open_connection()?;
+    for i in 1..=34 {
+        let v3 = format!("local:grok:old:usage:p{i}");
+        assert_eq!(
+            conn.execute(
+                "UPDATE usage_event SET event_key=?1 WHERE event_key=?2",
+                [&v3, &format!("{v3}:{}", 1_700_000_000_000_i64 + i * 1000)]
+            )?,
+            1
+        );
+    }
+    store.set_meta_value("token_accounting_version.grok", "3")?;
+    let old = source_history_snapshot(&store, SourceKind::Grok)?;
+    fixture.seed_grok("old", &turns(33, 15), None, None)?;
+    options.rebuild = true;
+    let error = commands::sync::run_once_with_options(&app, &store, 0, &options, None)
+        .await
+        .expect_err("truncated but valid input discarded one historical turn");
+    assert!(error.to_string().contains("Grok"), "{error}");
+    assert_eq!(source_history_snapshot(&store, SourceKind::Grok)?, old);
+    assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(3));
+    fixture.seed_grok("old", &full, None, None)?;
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_grok_totals(&app.paths.db_path, 34, 510)?;
+    assert_eq!(
+        store.token_accounting_version(SourceKind::Grok)?,
+        Some(expected_token_accounting_version(SourceKind::Grok))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn grok_correct_root_restores_coverage_and_loss_consent_replays_remaining_inputs()
+-> Result<()> {
+    let fixture = GrokFixture::new()?;
+    let original = fixture.seed_grok("old", &turns(34, 15), Some("{}"), None)?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let mut options = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Grok),
+        ..Default::default()
+    };
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    store.set_meta_value("token_accounting_version.grok", "3")?;
+    let old = source_history_snapshot(&store, SourceKind::Grok)?;
+    let alternate = fixture.home.join("alternate-grok");
+    fixture.seed_grok_under(&alternate, "other", &turns(1, 20), None, None)?;
+    unsafe {
+        std::env::set_var("GROK_HOME", &alternate);
+    }
+    options.rebuild = true;
+    let error = commands::sync::run_once_with_options(&app, &store, 0, &options, None)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("outside=2"), "{error}");
+    assert_eq!(source_history_snapshot(&store, SourceKind::Grok)?, old);
+    unsafe {
+        std::env::remove_var("GROK_HOME");
+    }
+    fs::remove_file(original.join("updates.jsonl"))?;
+    fixture.seed_grok("survivor", &turns(2, 20), None, None)?;
+    let error = commands::sync::run_once_with_options(&app, &store, 0, &options, None)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("missing=1"), "{error}");
+    assert_eq!(source_history_snapshot(&store, SourceKind::Grok)?, old);
+    options.allow_lossy_rebuild = true;
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_grok_totals(&app.paths.db_path, 2, 40)?;
+    assert_eq!(
+        store.token_accounting_version(SourceKind::Grok)?,
+        Some(expected_token_accounting_version(SourceKind::Grok))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn bounded_full_rebuild_keeps_current_grok_history_and_syncs_other_sources() -> Result<()> {
+    let fixture = GrokFixture::new()?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let now = chrono::Utc::now();
+    fixture.seed_codex("rollout-recent.jsonl", 42, &now.to_rfc3339())?;
+    let window = commands::sync::SyncRunOptions {
+        rebuild: true,
+        recent_days: Some(7),
+        ..Default::default()
+    };
+    commands::sync::run_once_with_options(&app, &store, 0, &window, None).await?;
+    assert_eq!(
+        store.host_source_event_count("local", SourceKind::Codex)?,
+        1
+    );
+    assert_eq!(store.token_accounting_version(SourceKind::Grok)?, None);
+    fixture.seed_grok("old", &turns(34, 15), None, None)?;
+    let grok = commands::sync::SyncRunOptions {
+        source: Some(SourceKind::Grok),
+        ..Default::default()
+    };
+    commands::sync::run_once_with_options(&app, &store, 0, &grok, None).await?;
+    let old = source_history_snapshot(&store, SourceKind::Grok)?;
+    let recent = grok_turn_usage_line(
+        "today",
+        now.timestamp_millis(),
+        r#"{"inputTokens":10,"outputTokens":5,"totalTokens":15}"#,
+    );
+    fixture.append_grok_updates("old", &recent)?;
+    commands::sync::run_once_with_options(&app, &store, 0, &window, None).await?;
+    assert_grok_totals(&app.paths.db_path, 35, 525)?;
+    assert_eq!(
+        source_history_snapshot(&store, SourceKind::Grok)?.cursors,
+        old.cursors
+    );
+    assert_eq!(
+        store.token_accounting_version(SourceKind::Grok)?,
+        Some(expected_token_accounting_version(SourceKind::Grok))
+    );
+    assert_eq!(
+        store.host_source_event_count("local", SourceKind::Codex)?,
+        1
+    );
     Ok(())
 }
