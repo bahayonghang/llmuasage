@@ -27,8 +27,5 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico", "icons/icon.png"]
-  },
-  "plugins": {
-    "single-instance": {}
   }
 }

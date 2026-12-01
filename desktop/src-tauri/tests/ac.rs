@@ -277,14 +277,12 @@ fn ac7_convert_sync_rebuild_stays_false() {
 }
 
 #[test]
-fn ac8_single_instance_plugin_configured() -> anyhow::Result<()> {
+fn ac8_single_instance_plugin_accepts_its_startup_configuration() -> anyhow::Result<()> {
     let conf_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json");
     let conf: Value = serde_json::from_str(&fs::read_to_string(conf_path)?)?;
     assert_eq!(conf["identifier"], "com.bahayonghang.llmusage");
-    assert!(
-        conf["plugins"].get("single-instance").is_some(),
-        "tauri.conf.json must enable the single-instance plugin"
-    );
+    // The builder registers this plugin in Rust; its startup config deserializes to unit.
+    serde_json::from_value::<()>(conf["plugins"]["single-instance"].clone())?;
     Ok(())
 }
 
