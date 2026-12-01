@@ -574,3 +574,24 @@ sync 默认汇总改为从数据库读取最近 7 天（本地时间）用量，
 ### Status
 
 [OK] **Completed**
+
+
+## Session 86: 终端同步体验与 Antigravity、Grok 数据源修复规划
+<!-- trellis-session: v=3 fp=66cdfebab9255fc1 -->
+
+**Date**: 2026-12-01
+**Task**: 终端同步体验与 Antigravity、Grok 数据源修复规划
+**Branch**: `dev`
+
+### Summary
+
+已发布并由维护者确认范围的 GitHub spec #51，子票 #52–#60；研究笔记记录产品归属、逐轮账本证据与待验证版本。本轮为规划阶段。
+Topics: [.trellis/research/antigravity-grok-client-usage.md](../../research/antigravity-grok-client-usage.md)
+
+### Git Commits
+
+(No associated commits)
+
+### Next Steps
+
+- 按 #51 的原生子票依赖实施，真实验收结果留在 #60。
