@@ -423,6 +423,7 @@ fn parse_issue_status_lines_with_basenames(
         },
         false,
         basenames,
+        super::sync_summary::SummaryDetail::Pipeline,
     )
 }
 

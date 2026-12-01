@@ -332,7 +332,16 @@ unchanged, and let the human adapter choose its language.
   App or IDE root. The monitor still reports inaccessible roots and .pb-only
   desktop directories as restricted inputs. A copied 1 in CLI and enum 22 have unresolved ownership.
   For established CLI/IDE sources, absent or unspecified native metadata
-  retains root fallback. App requires native evidence. Mixed product metadata
+  retains root fallback. A recognized empty database contributes zero tokens and
+  no attribution diagnostic. For each database supplying a committed request
+  whose product depends solely on its directory, record one accounting anomaly
+  with reason `product_metadata_absent_root_attribution`, database path hash,
+  and offset 0. Apply native mirror resolution, source selection and the time
+  window first. The human usage view explains the attribution once per product.
+  Verbose and source-status show a representative basename when available.
+  Native Antigravity samples retain one example per kind and reason within
+  the eight-sample cap. The class counters include every occurrence.
+  App requires native evidence. Mixed product metadata
   remains a conflict. See [ADR 0017](../../../../docs/adr/0017-antigravity-native-accounting.md#three-product-replay).
 - Native generation usage can aggregate all `retry_infos`: prefer usable
   attempt records and deduplicate generation/step mirrors. Do not sum the

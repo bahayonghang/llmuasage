@@ -507,11 +507,18 @@ pub(super) fn event_key(identity: &str) -> String {
     format!("antigravity-request:{}", hash_string(identity))
 }
 
+pub(super) struct NormalizedUsage {
+    pub events: Vec<UsageEvent>,
+    /// Canonical request key -> chosen database hash, only when every mirror
+    /// lacked native product evidence.
+    pub directory_attribution: HashMap<String, String>,
+}
+
 pub(super) fn normalize(
     mut observations: Vec<Observation>,
     issues: &mut HashMap<SourceKind, ParseIssues>,
     mut observe_alias: impl FnMut(SourceKind, &str),
-) -> Result<Vec<UsageEvent>> {
+) -> Result<NormalizedUsage> {
     // Strong observations come first, making a message-only observation that
     // could belong to multiple retries fail explicitly rather than join them.
     observations.sort_by(|a, b| {
@@ -572,6 +579,7 @@ pub(super) fn normalize(
 
     let mut resolver = ProjectResolver::default();
     let mut events = Vec::new();
+    let mut directory_attribution = HashMap::new();
     for (mut group, ids) in groups.into_iter().zip(identities) {
         if group.is_empty() {
             continue;
@@ -696,8 +704,12 @@ pub(super) fn normalize(
             .workspace
             .as_deref()
             .and_then(|path| resolver.resolve(path).ok().flatten());
+        let key = event_key(&identity);
+        if !group.iter().any(|observation| observation.product_proven) {
+            directory_attribution.insert(key.clone(), chosen.path_hash.clone());
+        }
         events.push(UsageEvent {
-            event_key: event_key(&identity),
+            event_key: key,
             source,
             provider_label: String::new(),
             model,
@@ -725,7 +737,10 @@ pub(super) fn normalize(
         });
     }
     events.sort_by(|a, b| a.event_key.cmp(&b.event_key));
-    Ok(events)
+    Ok(NormalizedUsage {
+        events,
+        directory_attribution,
+    })
 }
 
 #[derive(Debug)]

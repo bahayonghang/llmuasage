@@ -69,7 +69,9 @@ fn database(dir: &TempDir, name: &str) -> (PathBuf, Connection) {
 }
 fn events(path: &Path) -> Vec<crate::models::UsageEvent> {
     let file = read_file(path, SourceKind::Antigravity, &CancellationToken::new()).unwrap();
-    normalize(file.observations, &mut HashMap::new(), |_, _| {}).unwrap()
+    normalize(file.observations, &mut HashMap::new(), |_, _| {})
+        .unwrap()
+        .events
 }
 
 fn preflight_listing(path: &Path, source: SourceKind) -> FamilyInputs {
@@ -618,7 +620,9 @@ fn sanitized_native_samples_match_independent_six_channel_oracle() {
             other => panic!("unexpected fixture root {other}"),
         };
         let decoded = read_file(&path, root, &CancellationToken::new()).unwrap();
-        let parsed = normalize(decoded.observations, &mut HashMap::new(), |_, _| {}).unwrap();
+        let parsed = normalize(decoded.observations, &mut HashMap::new(), |_, _| {})
+            .unwrap()
+            .events;
         let empty = Vec::new();
         let records = sample["oracle_usage_records"].as_array().unwrap_or(&empty);
         let has_attempts = records.iter().any(|row| {
@@ -775,7 +779,9 @@ fn copied_databases_keep_native_product_and_count_once() {
     let copied = read_file(&copy, SourceKind::AntigravityIde, &CancellationToken::new()).unwrap();
     assert_eq!(copied.source, SourceKind::Antigravity);
     original.extend(copied.observations);
-    let parsed = normalize(original, &mut HashMap::new(), |_, _| {}).unwrap();
+    let parsed = normalize(original, &mut HashMap::new(), |_, _| {})
+        .unwrap()
+        .events;
     assert_eq!(parsed.len(), 1);
     assert_eq!(parsed[0].source, SourceKind::Antigravity);
 }
@@ -958,7 +964,9 @@ fn native_product_overrides_a_root_only_copy() {
             .unwrap()
             .observations,
     );
-    let parsed = normalize(observations, &mut HashMap::new(), |_, _| {}).unwrap();
+    let normalized = normalize(observations, &mut HashMap::new(), |_, _| {}).unwrap();
+    assert!(normalized.directory_attribution.is_empty());
+    let parsed = normalized.events;
     assert_eq!(parsed.len(), 1);
     assert_eq!(parsed[0].source, SourceKind::AntigravityIde);
 }
