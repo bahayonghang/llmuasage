@@ -330,6 +330,9 @@ unchanged, and let the human adapter choose its language.
   when set. `.pb`, old/backup roots, credentials, RPC and transcript bodies
   are outside this reader. Verified trajectory source metadata determines
   product ownership (17 CLI, 1 IDE), even when a DB is copied across roots.
+  A lone `0` (protobuf unspecified, seen in real CLI databases) counts as
+  absent product metadata and uses root attribution; a mixed set stays a
+  conflict.
   Resolve identities across both roots before applying source filters.
 - Native generation usage can aggregate all `retry_infos`: prefer usable
   attempt records and deduplicate generation/step mirrors. Do not sum the
@@ -843,6 +846,18 @@ pub use crate::sync::DefaultSyncExecutor as CommandSyncExecutor;
   whitespace allowed) is recovered with no issue; a `token_count` prefix that
   cannot be parsed stays oversized. Peek-none (unclassified junk) stays
   oversized, not skipped. The stable skip reason is `oversized_non_usage_record`.
+- Pi, Oh My Pi, and Cindy classify an oversized prefix with
+  `parsers::json_prefix`, which keeps only object members whose values end
+  inside the 4 MiB prefix and never guesses a truncated value. A prefix proving
+  a non-`message` type or a non-`assistant` role is skipped with
+  `oversized_non_usage_record`. An assistant prefix holding a complete
+  `message.usage` (Oh My Pi writes `usage` before the large `providerPayload`)
+  is recovered through the normal ingest path with the record start offset, so
+  its `event_key` equals the unbounded parse. Members cut by the limit are
+  dropped; tool evidence survives only when `content` is complete. Anything
+  else stays oversized. This recovery does not bump the token-accounting
+  version (existing rows keep their meaning); lines already behind a cursor are
+  backfilled with `llmusage sync --rebuild --source omp` (or `pi`/`cindy`).
 - ZCode `error`/`cancelled` rows are skipped. The unfinished reason is
   `zcode_unfinished:{status}:{error_type}` where status is
   `error`/`cancelled`/`other` and `error_type` comes from
@@ -858,6 +873,12 @@ pub use crate::sync::DefaultSyncExecutor as CommandSyncExecutor;
   code carries an affected-path count, UTC observation time, and product-group
   scope. `discovery_incomplete` also covers inaccessible or invalid roots.
   A metadata access error remains a blocker even with lossy rebuild consent.
+  A non-record decoder failure (`metadata_unreadable`) emits
+  `parsers.antigravity.02` with a closed `reason` (`metadata_sqlite_busy`,
+  `metadata_sqlite_error`, `metadata_decode_error`), the full cause chain, and
+  `path_hash`. It adds no malformed sample: source faults stay separate from
+  record counts, and the persisted source issue stays free of text. SQLite
+  busy/locked reads retry three times with 250/500/750 ms backoff first.
   A source failure must not create a fabricated malformed record. Actual row
   decode and timestamp errors retain their record-level diagnostics. Neither
   failure class may reset imported events or advance the file cursor. An output

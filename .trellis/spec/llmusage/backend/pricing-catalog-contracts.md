@@ -189,7 +189,14 @@
   Usage is not uploaded.
 - Each source has its own cache under the runtime root. A successful cache no
   older than 3600 seconds is not requested. A missing cache, an older cache, or
-  a future timestamp is fetched once with a bounded timeout.
+  a future timestamp is fetched with a bounded budget: gzip transfer, 10 s
+  connect timeout, 60 s total per attempt, and one retry after 1 s for
+  transport errors and 5xx (4xx is not retried). Both sources are fetched
+  concurrently. Error detail carries the full `source()` chain because reqwest
+  reports every body failure as "error decoding response body".
+- With a previous cache, a failed refresh warns `sync.pricing_refresh.02`
+  ("using cached copy") with `cache_age_hours`; without one it warns
+  `sync.pricing_refresh.01` ("using fallback catalog").
 - Failure, timeout, or an unusable document leaves that source's previous cache
   untouched. If both sources have no usable cache, keep the active catalog,
   which is the embedded catalog on a cold start. Do not fail the sync.

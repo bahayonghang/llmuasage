@@ -19,6 +19,9 @@
 - Stop Antigravity usage decoding when coverage checks block every selected product. Distinguish missing tracked paths from existing paths outside discovery and access failures, while preserving imported history.
 - Reduce repeated event scans during multi-path replay by selecting an existing index with bounded row probes. Keep the original query plan for a single distinct path. Preserve host isolation, transaction order, accounting, and the existing database schema.
 - Align Local timezone regression tests with system IANA daylight-saving rules, and make UTC dashboard fixtures request UTC explicitly.
+- Recover Pi / Oh My Pi / Cindy assistant usage from records larger than the 4 MiB JSONL limit when `usage` sits inside the bounded prefix (Oh My Pi appends a large `providerPayload` after it). Oversized non-assistant records now count as skipped instead of oversized faults. Backfill existing history with `llmusage sync --rebuild --source omp`.
+- Show why an Antigravity database failed with `metadata_unreadable`: the sync warning and `llmusage logs --level warn` now carry a closed reason and the full cause. Retry SQLite busy/locked reads before blocking the product group. Treat a trajectory product enum of `0` (unspecified, written by some Antigravity CLI databases) as absent metadata instead of a conflict, so those databases no longer freeze both Antigravity products.
+- Make pricing refresh more reliable: request gzip, use a 10 s connect / 60 s total budget with one retry, fetch LiteLLM and models.dev concurrently, and report the underlying network cause. A failed refresh that keeps a cached copy now says so with the cache age instead of claiming a fallback catalog.
 
 ## 1.4.0 - 2026-09-26
 
