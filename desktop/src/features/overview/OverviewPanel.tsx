@@ -19,7 +19,7 @@ export function OverviewPanel({
   summaryReason,
 }: {
   overview: OverviewPayload;
-  period: Pick<FilterDto, "since" | "until">;
+  period: Pick<FilterDto, "since" | "until" | "source" | "model">;
   copy: Copy;
   summaryStatus?: SecondarySectionStatus;
   summary?: HomeOverviewSummary | null;
@@ -37,7 +37,7 @@ export function OverviewPanel({
           <h1 className="hero-title">
             {copy.heroTitle}
           </h1>
-          <p className="muted">{periodLabel}</p>
+          <p className="muted applied-scope">{[periodLabel, period.source || copy.allSources, period.model].filter(Boolean).join(" · ")}</p>
           <div className="kpi-grid">
             <div className="kpi">
               <div className="kpi-label">{copy.kpiTotal}</div>
