@@ -271,6 +271,15 @@ async fn run_once_locked_with_remote_source(
 
     // Ordinary sync must not reset or parse legacy sources: mixing new
     // accounting into kept rows is forbidden. Cancel after detect still skips.
+    if options.rebuild && options.recent_days.is_some() {
+        for &source in parser_sources.iter().filter(|s| s.is_antigravity()) {
+            if store.has_legacy_token_accounting(source)? {
+                anyhow::bail!(
+                    "Legacy Antigravity history requires a complete rebuild; run `llmusage sync --rebuild --source {source}` without `--recent-days`"
+                );
+            }
+        }
+    }
     let mut skipped_legacy = if options.rebuild {
         reset_for_rebuild(store, options, &parser_sources, &remote_outcome.contacted)?;
         BTreeSet::new()
@@ -286,9 +295,7 @@ async fn run_once_locked_with_remote_source(
         legacy.into_iter().collect()
     };
 
-    let antigravity_selected = options
-        .source
-        .is_none_or(|s| s == SourceKind::Antigravity || s == SourceKind::AntigravityIde);
+    let antigravity_selected = options.source.is_none_or(SourceKind::is_antigravity);
 
     let antigravity_coverage = if antigravity_selected && !options.rebuild {
         Some(crate::parsers::check_antigravity_coverage(store)?)
@@ -509,10 +516,7 @@ async fn run_once_locked_with_remote_source(
         total_inserted += source.events_inserted;
         source.stored_events = stored_events_for_source(store, source.source)?;
         stored_queries += 1;
-        let native_antigravity = matches!(
-            source.source,
-            SourceKind::Antigravity | SourceKind::AntigravityIde
-        );
+        let native_antigravity = source.source.is_antigravity();
         let mut legacy_accounting =
             native_antigravity && store.has_legacy_token_accounting(source.source)?;
         let mut accounting_warning = if legacy_accounting {
@@ -552,13 +556,15 @@ async fn run_once_locked_with_remote_source(
                     RunNotice::Coverage {
                         source: source.source,
                         coverage: cov.clone(),
-                        interactive: options.interactive_terminal,
+                        interactive: options.interactive_terminal
+                            && source.source != SourceKind::AntigravityApp,
                         windowed: options.recent_days.is_some(),
                         kept: prompt_attempted && !accepted_antigravity.contains(&source.source),
                     },
                 );
                 let notice = if cov.can_prompt_for_loss() {
-                    let is_interactive = options.interactive_terminal;
+                    let is_interactive =
+                        options.interactive_terminal && source.source != SourceKind::AntigravityApp;
                     let has_window = options.recent_days.is_some();
                     let user_chose_keep =
                         prompt_attempted && !accepted_antigravity.contains(&source.source);
@@ -629,10 +635,7 @@ async fn run_once_locked_with_remote_source(
                 grok_inputs,
             },
         );
-        let native_antigravity = matches!(
-            *source,
-            SourceKind::Antigravity | SourceKind::AntigravityIde
-        );
+        let native_antigravity = source.is_antigravity();
         let (files_processed, notice) = if native_antigravity {
             if let Some(coverage_map) = &antigravity_coverage {
                 if let Some(cov) = coverage_map.get(source) {
@@ -644,13 +647,15 @@ async fn run_once_locked_with_remote_source(
                             RunNotice::Coverage {
                                 source: *source,
                                 coverage: cov.clone(),
-                                interactive: options.interactive_terminal,
+                                interactive: options.interactive_terminal
+                                    && *source != SourceKind::AntigravityApp,
                                 windowed: options.recent_days.is_some(),
                                 kept: prompt_attempted && !accepted_antigravity.contains(source),
                             },
                         );
                         let notice = if recoverable {
-                            let is_interactive = options.interactive_terminal;
+                            let is_interactive = options.interactive_terminal
+                                && *source != SourceKind::AntigravityApp;
                             let has_window = options.recent_days.is_some();
                             let user_chose_keep =
                                 prompt_attempted && !accepted_antigravity.contains(source);
@@ -821,13 +826,8 @@ async fn run_once_locked_with_remote_source(
             {
                 continue;
             }
-            // These snapshots already certified their version in the usage transaction.
-            if (options.rebuild && source.source == SourceKind::Grok)
-                || matches!(
-                    source.source,
-                    SourceKind::Antigravity | SourceKind::AntigravityIde
-                )
-            {
+            // These sources already certified their version in the usage transaction.
+            if (options.rebuild && source.source == SourceKind::Grok) || source.source.is_antigravity() {
                 continue;
             }
             if registry::source_descriptor(source.source)
@@ -851,13 +851,11 @@ async fn run_once_locked_with_remote_source(
             if skipped_legacy.contains(&source.source) {
                 continue;
             }
-            if matches!(
-                source.source,
-                SourceKind::Antigravity | SourceKind::AntigravityIde
-            ) && (source.last_error.is_some()
-                || source_issues
-                    .get(&source.source)
-                    .is_some_and(|issues| !issues.is_empty()))
+            if source.source.is_antigravity()
+                && (source.last_error.is_some()
+                    || source_issues
+                        .get(&source.source)
+                        .is_some_and(|issues| !issues.is_empty()))
             {
                 continue;
             }
@@ -993,12 +991,7 @@ fn reset_for_rebuild(
     assert_lossless_rebuild(store, options, &rebuild_sources, contacted)?;
     let pre_reset_sources = rebuild_sources
         .into_iter()
-        .filter(|source| {
-            !matches!(
-                source,
-                SourceKind::Grok | SourceKind::Antigravity | SourceKind::AntigravityIde
-            )
-        })
+        .filter(|source| *source != SourceKind::Grok && !source.is_antigravity())
         .collect::<Vec<_>>();
     reset_sources_for_rebuild(store, &pre_reset_sources)
 }

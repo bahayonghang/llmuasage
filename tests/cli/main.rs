@@ -326,6 +326,7 @@ impl Default for SeedEvent<'_> {
     }
 }
 
+mod antigravity_app;
 mod language;
 mod language_catalog;
 mod language_commands;

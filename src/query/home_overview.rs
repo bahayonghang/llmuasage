@@ -62,6 +62,7 @@ pub struct HomeOverviewSeriesItem {
     pub codex: HomeOverviewPlatformStats,
     pub antigravity: HomeOverviewPlatformStats,
     pub antigravity_ide: HomeOverviewPlatformStats,
+    pub antigravity_app: HomeOverviewPlatformStats,
     pub opencode: HomeOverviewPlatformStats,
 }
 
@@ -359,6 +360,7 @@ fn load_home_series(
             "codex" => item.codex = stats,
             "antigravity" => item.antigravity = stats,
             "antigravity_ide" => item.antigravity_ide = stats,
+            "antigravity_app" => item.antigravity_app = stats,
             "opencode" => item.opencode = stats,
             _ => {}
         }

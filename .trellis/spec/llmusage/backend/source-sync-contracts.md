@@ -218,7 +218,7 @@ unchanged, and let the human adapter choose its language.
   `cindy` for official Cindy profile `pi-agent-home/sessions`.
   Overlapping canonical paths belong to `pi`, then `omp`. Grok Build uses `grok`
   for direct sidecars under `~/.grok/sessions/*/*/` or `GROK_HOME/sessions`.
-- Registered passive parsers are Codex, Claude, OpenCode, Antigravity CLI/IDE, Kimi
+- Registered passive parsers are Codex, Claude, OpenCode, Antigravity CLI/IDE/App, Kimi
   Code, Pi, Oh My Pi, Cindy, Grok Build, ZCode, and DeepSeek Harness.
 - Monitor descriptors live outside parser promotion and report detection status,
   candidate roots, and parser availability.
@@ -324,22 +324,16 @@ unchanged, and let the human adapter choose its language.
   `historical_only`, never `passive_ready` or `passive_no_data`. Historical
   events remain queryable and dashboard filters remain valid, but sync writes
   no new events.
-- The independent Antigravity App monitor probes `antigravity/conversations`
-  under the same llmusage base. An invalid or inaccessible root and legacy
-  `.pb`-only input produce a restricted-input explanation. The native ownership
-  evidence and clone limits are recorded in [ADR 0017](../../../../docs/adr/0017-antigravity-native-accounting.md#standalone-app-evidence-december-2026).
-- Antigravity CLI (`antigravity`) and IDE (`antigravity_ide`) share a native
-  SQLite decoder. Discover only `.gemini/antigravity-cli/conversations/*.db`
-  and `.gemini/antigravity-ide/conversations/*.db`, under `GEMINI_CLI_HOME`
-  when set. `.pb`, old/backup roots, credentials, RPC and transcript bodies
-  are outside this reader. Verified trajectory source metadata determines
-  product ownership within these two reader roots (17 CLI, 1 treated as IDE).
-  The standalone App also writes 1, which cannot identify an IDE call across
-  all three products.
-  A lone `0` (protobuf unspecified, seen in real CLI databases) counts as
-  absent product metadata and uses root attribution; a mixed set stays a
-  conflict.
-  Resolve identities across both roots before applying source filters.
+- Antigravity CLI (`antigravity`), IDE (`antigravity_ide`) and App
+  (`antigravity_app`) share a read-only decoder under the Gemini base.
+  Read regular `conversations/*.db` in the `antigravity-cli`,
+  `antigravity-ide` and `antigravity` directories. Resolve cross-root identities
+  before applying filters. CLI uses enum 17. Enum 1 requires the regular
+  App or IDE root. The monitor still reports inaccessible roots and .pb-only
+  desktop directories as restricted inputs. A copied 1 in CLI and enum 22 have unresolved ownership.
+  For established CLI/IDE sources, absent or unspecified native metadata
+  retains root fallback. App requires native evidence. Mixed product metadata
+  remains a conflict. See [ADR 0017](../../../../docs/adr/0017-antigravity-native-accounting.md#three-product-replay).
 - Native generation usage can aggregate all `retry_infos`: prefer usable
   attempt records and deduplicate generation/step mirrors. Do not sum the
   aggregate with attempts or merge unrelated requests by token amounts/time.
@@ -349,16 +343,16 @@ unchanged, and let the human adapter choose its language.
   transactions, observe DB and WAL changes, and stage complete group output
   before a fenced commit. Missing/unreadable/malformed members or cancellation
   preserve prior group events and cursors. Cross-product ownership changes
-  require an unbounded run selecting both products, committed together.
+  require an unbounded run selecting all three products, committed together.
   Bounded imports never reset historical groups or advance full cursors.
-- Antigravity checks tracked-input coverage after both-root discovery and
+- Antigravity checks tracked-input coverage after family discovery and
   bounded fingerprinting. If every selected product is blocked, return before
   opening usage tables or decoding observations. Discovery and fingerprint
   costs remain; do not claim zero I/O. Partial blocking retains cross-root
   decoding and native ownership/identity resolution. A failure limited to an
   unselected historical product is not sufficient to block selected products.
-  An inaccessible root with unknown contents may contain either product and
-  blocks both groups conservatively.
+  An inaccessible root with unknown contents may contain any product and
+  blocks the family conservatively.
 - `source_files::list_matching_files` retains initial root metadata errors
   in `SourceFileListing.errors`. Only `NotFound` produces an empty successful
   listing; other errors and non-directory roots remain failures. A successful
@@ -608,7 +602,7 @@ unchanged, and let the human adapter choose its language.
   injected callback must not be called or flip the notice.
 - Existing tracked input absent from current discovery -> explain the coverage
   gap without claiming physical deletion; preserve the affected history.
-- Antigravity root discovery/access failure -> preserve both product groups,
+- Antigravity root discovery/access failure -> preserve all Antigravity groups,
   including when only the other product was selected. Explicit lossy rebuild
   must not turn access failure into an empty successful snapshot.
 

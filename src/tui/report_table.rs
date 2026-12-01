@@ -1403,6 +1403,7 @@ fn source_color(source: SourceKind) -> Color {
         SourceKind::Opencode => Color::Green,
         SourceKind::Antigravity => Color::Blue,
         SourceKind::AntigravityIde => Color::DarkBlue,
+        SourceKind::AntigravityApp => Color::Magenta,
         SourceKind::KimiCode => Color::Yellow,
         SourceKind::Pi => Color::Red,
         SourceKind::Omp => Color::DarkMagenta,

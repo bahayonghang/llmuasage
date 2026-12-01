@@ -2,7 +2,7 @@
 
 Retrieved: 2026-08-23
 
-The `antigravity_ide` route (`antigravity_ide.svg`) reuses the embedded `antigravity.svg` product wordmark, with the same attribution and SHA-256 below. CLI and IDE badges use distinct registry-provided names.
+The `antigravity_ide.svg` and `antigravity_app.svg` routes reuse the embedded `antigravity.svg` product wordmark, with the same attribution and SHA-256 below. CLI, IDE and App badges use distinct registry-provided names.
 
 These marks identify the corresponding third-party source next to the registry-provided product name. They do not imply endorsement, sponsorship, partnership, or joint branding. Product and company names, logos, and trademarks remain the property of their respective owners.
 

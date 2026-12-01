@@ -4,7 +4,7 @@
 
 > **命名说明：** crate 与二进制文件名为 `llmusage`；GitHub 仓库名为 `llmuasage`（多一个 `a`）。托管文档的链接使用仓库拼写。
 
-本地优先的 AI CLI 用量分析工具。`llmusage` 会被动读取本机 Codex、Claude Code、OpenCode、Kimi Code、Pi、Oh My Pi、Grok Build、ZCode、Antigravity CLI/IDE 和 DeepSeek Harness 的本地记录，并写入本地 SQLite；随后提供命令行报表、终端 Dashboard、浏览器 Dashboard 和离线 HTML 导出，默认不上传本地用量。`dash` 的 Usage 页会用本机已有 CLI 凭证读取订阅额度。
+本地优先的 AI CLI 用量分析工具。`llmusage` 会被动读取本机 Codex、Claude Code、OpenCode、Kimi Code、Pi、Oh My Pi、Grok Build、ZCode、Antigravity CLI、IDE、App 和 DeepSeek Harness 的本地记录，并写入本地 SQLite；随后提供命令行报表、终端 Dashboard、浏览器 Dashboard 和离线 HTML 导出，默认不上传本地用量。`dash` 的 Usage 页会用本机已有 CLI 凭证读取订阅额度。
 
 > 当前 crate 版本：`2.1.0`。
 
@@ -75,7 +75,7 @@ OpenCode 同步同时支持旧版 SQLite 表和 v2 的 `session_message` 记录�
 | Claude | Claude Code project JSONL |
 | OpenCode | OpenCode 本地 SQLite 用量库 |
 | Antigravity CLI / IDE | `~/.gemini/antigravity-cli/conversations/*.db` / `~/.gemini/antigravity-ide/conversations/*.db`（可用 `GEMINI_CLI_HOME` 指定 `.gemini` 根）；分别使用 `antigravity` / `antigravity_ide`，被动读取 SQLite，保留 hook 历史 |
-| Antigravity 桌面 App | `source-status` 探测 `~/.gemini/antigravity/conversations`（可用 `GEMINI_CLI_HOME` 指定基目录）。桌面用量归属尚待验证。 |
+| Antigravity 桌面 App | 独立来源 `antigravity_app` 从 `~/.gemini/antigravity/conversations/*.db` 读取已验证的用量。保留身份的跨端副本只计一次。 |
 | Kimi Code | `~/.kimi-code/sessions/**/wire.jsonl`（或 `KIMI_CODE_HOME`），只读取 turn-scoped `usage.record` |
 | Pi | `~/.pi/agent/sessions/**/*.jsonl`（或 `PI_AGENT_DIR`），来源 id 为 `pi` |
 | Oh My Pi | `~/.omp/agent/sessions/**/*.jsonl`，来源 id 为 `omp`。路径重叠时归 `pi`。普通 `sync` 会保留存量 `pi` 行并跳过 `pi` 写入；修复入口是 `sync --rebuild --source pi`。后续 provider/project/成本/行为回填使用 `sync --rebuild --source omp`。 |

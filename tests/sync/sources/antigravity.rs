@@ -74,7 +74,7 @@ fn antigravity_record_faults_and_source_failures_preserve_history() -> Result<()
         ("timestamp_nanos", Some("invalid_generation_metadata")),
         ("missing_timestamp", Some("missing_usage_timestamp")),
         ("output_checksum", Some("output_channel_mismatch")),
-        ("changed_product_wire", None),
+        ("changed_product_wire", Some("invalid_generation_metadata")),
         ("prepare_failure", None),
     ] {
         let fixture = Fixture::new()?;
@@ -164,7 +164,7 @@ fn antigravity_record_faults_and_source_failures_preserve_history() -> Result<()
             } else {
                 assert!(issues.samples.is_empty(), "{case}");
             }
-            let code = if reason.is_some() || case == "changed_product_wire" { "incomplete_snapshot" } else { "metadata_unreadable" };
+            let code = if reason.is_some() { "incomplete_snapshot" } else { "metadata_unreadable" };
             assert!(blocked.sources[0].last_error.as_ref().unwrap().contains(code), "{case}");
             assert_eq!(antigravity_persisted_snapshot(&store)?, before, "{case}");
             assert_eq!(store.token_accounting_version(SourceKind::Antigravity)?, Some(2), "{case}");

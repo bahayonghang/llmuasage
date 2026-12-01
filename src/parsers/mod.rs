@@ -27,7 +27,7 @@ mod writer_benchmark;
 pub mod zcode;
 
 pub use crate::models::{InsertedUsage, ParseIssueKind, ParseIssueSample, ParseIssues};
-pub use antigravity::{AntigravityIdeParser, AntigravityParser};
+pub use antigravity::{AntigravityAppParser, AntigravityIdeParser, AntigravityParser};
 pub(crate) use antigravity::{
     check_antigravity_coverage, format_antigravity_blocked_notice, format_antigravity_notice,
     sync_antigravity_family,

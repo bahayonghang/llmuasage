@@ -1,4 +1,4 @@
-//! Passive CLI and IDE SQLite readers, with one atomic replay group per product.
+//! Passive CLI, IDE and App SQLite readers, with one atomic replay group per product.
 //!
 //! Native ModelUsageStats uses #1 as a model enum, #2 fresh input, #4 cache
 //! write, #5 cache read, #9 thinking and #10 visible output. The decoder reads
@@ -27,9 +27,14 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-const FAMILY: [SourceKind; 2] = [SourceKind::Antigravity, SourceKind::AntigravityIde];
+const FAMILY: [SourceKind; 3] = [
+    SourceKind::Antigravity,
+    SourceKind::AntigravityIde,
+    SourceKind::AntigravityApp,
+];
 pub struct AntigravityParser;
 pub struct AntigravityIdeParser;
+pub struct AntigravityAppParser;
 
 macro_rules! parser {
     ($parser:ty, $source:expr) => {
@@ -67,6 +72,7 @@ macro_rules! parser {
 }
 parser!(AntigravityParser, SourceKind::Antigravity);
 parser!(AntigravityIdeParser, SourceKind::AntigravityIde);
+parser!(AntigravityAppParser, SourceKind::AntigravityApp);
 
 pub(super) fn group_hash(source: SourceKind) -> String {
     hash_string(&format!("antigravity-snapshot:{source}"))
@@ -86,6 +92,8 @@ fn snapshot(path: &Path) -> Result<FileCursor> {
         .as_nanos()
         .min(i64::MAX as u128) as i64;
     let mut digest = Sha256::new();
+    // Recheck two-reader cursors once: enum 1 can also identify the App.
+    digest.update(b"antigravity-three-product-ownership-v1");
     // WAL size/time plus its header and tail catch appended frames and reused
     // WAL generations even when the main database has not changed.
     for file_path in [
@@ -198,25 +206,12 @@ impl AntigravityProductCoverage {
 pub(crate) fn check_antigravity_coverage(
     store: &Store,
 ) -> Result<HashMap<SourceKind, AntigravityProductCoverage>> {
-    check_antigravity_coverage_with_inputs(
-        store,
-        [
-            (
-                SourceKind::Antigravity,
-                source_files::list_antigravity_conversation_files(),
-            ),
-            (
-                SourceKind::AntigravityIde,
-                source_files::list_antigravity_ide_conversation_files(),
-            ),
-        ],
-        |path| std::fs::metadata(path),
-    )
+    check_antigravity_coverage_with_inputs(store, family_listings(), |path| std::fs::metadata(path))
 }
 
 pub(crate) fn check_antigravity_coverage_with_inputs(
     store: &Store,
-    listings: [(SourceKind, source_files::SourceFileListing); 2],
+    listings: [(SourceKind, source_files::SourceFileListing); FAMILY.len()],
     metadata: impl Fn(&Path) -> std::io::Result<std::fs::Metadata>,
 ) -> Result<HashMap<SourceKind, AntigravityProductCoverage>> {
     let mut cursors: HashMap<SourceKind, HashMap<String, FileCursor>> = HashMap::new();
@@ -403,13 +398,30 @@ pub(crate) fn format_antigravity_blocked_notice(coverage: &AntigravityProductCov
     format!("group writes skipped; {detail}; restore access and retry sync")
 }
 
+fn family_listings() -> [(SourceKind, source_files::SourceFileListing); FAMILY.len()] {
+    [
+        (
+            SourceKind::Antigravity,
+            source_files::list_antigravity_conversation_files(),
+        ),
+        (
+            SourceKind::AntigravityIde,
+            source_files::list_antigravity_ide_conversation_files(),
+        ),
+        (
+            SourceKind::AntigravityApp,
+            source_files::list_antigravity_app_conversation_files(),
+        ),
+    ]
+}
+
 struct FamilyInputs {
     started: Instant,
-    listings: [(SourceKind, source_files::SourceFileListing); 2],
+    listings: [(SourceKind, source_files::SourceFileListing); FAMILY.len()],
     metadata: fn(&Path) -> std::io::Result<std::fs::Metadata>,
 }
 
-/// The driver invokes this once for the selected Antigravity family. Both
+/// The driver invokes this once for the selected Antigravity family. All three
 /// roots are inspected before filtering so copied artifacts retain ownership.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn sync_antigravity_family(
@@ -435,16 +447,7 @@ pub(crate) async fn sync_antigravity_family(
         progress,
         FamilyInputs {
             started,
-            listings: [
-                (
-                    SourceKind::Antigravity,
-                    source_files::list_antigravity_conversation_files(),
-                ),
-                (
-                    SourceKind::AntigravityIde,
-                    source_files::list_antigravity_ide_conversation_files(),
-                ),
-            ],
+            listings: family_listings(),
             metadata: |path| std::fs::metadata(path),
         },
     )
@@ -505,6 +508,7 @@ async fn sync_family_with_inputs(
     }
     let mut files = Vec::new();
     let mut discovered = HashSet::new();
+    let mut shared_paths = HashSet::new();
     let mut discovered_by_root: HashMap<SourceKind, usize> = HashMap::new();
     let mut failed = HashSet::new();
     for (source, listing) in inputs.listings {
@@ -515,7 +519,7 @@ async fn sync_family_with_inputs(
             Err(error) => error.kind() != std::io::ErrorKind::NotFound,
         };
         if listing.error_summary().is_some() || root_failed {
-            // An unseen database can belong to either product or carry a
+            // An unseen database can belong to any product or carry a
             // stronger identity. Root names do not prove product ownership.
             for owner in FAMILY {
                 record_failure(
@@ -530,6 +534,7 @@ async fn sync_family_with_inputs(
         }
         for path in listing.paths {
             if !discovered.insert(path.clone()) {
+                shared_paths.insert(path);
                 continue;
             }
             *discovered_by_root.entry(source).or_default() += 1;
@@ -644,6 +649,7 @@ async fn sync_family_with_inputs(
         });
     }
     let mut decoded = Vec::new();
+    let mut unresolved_history = HashSet::new();
     let mut new_cursors: HashMap<SourceKind, Vec<FileCursor>> = HashMap::new();
     let mut issues: HashMap<SourceKind, ParseIssues> = HashMap::new();
     // Do blocking SQLite reads off the async executor, one consistent transaction
@@ -701,6 +707,28 @@ async fn sync_family_with_inputs(
                         failed.insert(owner);
                         record_failure(&mut stats, &mut source_issues, owner, code, 1);
                     }
+                    continue;
+                }
+                // Canonical aliases give a single snapshot, but no unique
+                // directory evidence for enum 1 or unspecified metadata.
+                if parsed.unresolved
+                    || (shared_paths.contains(&file.path)
+                        && (parsed.root_attribution || parsed.source != SourceKind::Antigravity))
+                {
+                    issues.entry(root_source).or_default().record(
+                        root_source,
+                        &hash_string(&file.path.to_string_lossy()),
+                        0,
+                        ParseIssueKind::Skipped,
+                        "unresolved_product_metadata",
+                    );
+                    for owner in FAMILY {
+                        if tracked[&owner].contains(&file.path) {
+                            unresolved_history.insert(owner);
+                        }
+                    }
+                    // Leave this fingerprint unadvanced so the next sync checks
+                    // whether product evidence has become available.
                     continue;
                 }
                 if parsed.root_attribution {
@@ -763,7 +791,32 @@ async fn sync_family_with_inputs(
     // Product metadata makes sibling groups independent. If a failed group had
     // any known copied identity in the successful group's history, the transfer
     // check below blocks that write as well.
-    let events = match decode::normalize(decoded, &mut issues) {
+    let old_owners = if store.emit_only() {
+        HashMap::new()
+    } else {
+        let connection = store.open_connection()?;
+        let mut existing = connection.prepare(
+            "SELECT event_key, source FROM usage_event WHERE host_id='local' AND source IN ('antigravity','antigravity_ide','antigravity_app') AND COALESCE(source_path_hash,'')<>''")?;
+        existing
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<HashMap<_, _>>>()?
+    };
+    // A newly available response ID can replace a stored provider/message ID
+    // as the canonical key. A filtered run must not insert that request twice.
+    let mut previous_aliases = HashSet::new();
+    let events = match decode::normalize(decoded, &mut issues, |source, alias| {
+        if !old_owners.is_empty() {
+            let key = format!("local:{}", decode::event_key(alias));
+            if old_owners
+                .get(&key)
+                .is_some_and(|owner| owner != source.as_str())
+            {
+                previous_aliases.insert(key);
+            }
+        }
+    }) {
         Ok(events) => events,
         Err(_) => {
             for stat in &mut stats {
@@ -785,47 +838,51 @@ async fn sync_family_with_inputs(
             });
         }
     };
-    let old_owners = if store.emit_only() {
-        HashMap::new()
-    } else {
-        let connection = store.open_connection()?;
-        let mut existing = connection.prepare(
-            "SELECT event_key, source FROM usage_event WHERE host_id='local' AND source IN ('antigravity','antigravity_ide') AND COALESCE(source_path_hash,'')<>''")?;
-        existing
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
-            .collect::<rusqlite::Result<HashMap<_, _>>>()?
-    };
-    let mut transferred_sources = HashSet::new();
-    for event in &events {
-        let old = old_owners.get(&format!("local:{}", event.event_key));
-        if let Some(old) = old
-            && old != event.source.as_str()
-        {
-            if selected_sources.len() != 2 || recent_cutoff.is_some() || !failed.is_empty() {
-                bail!(
-                    "Antigravity request ownership changed; run an unfiltered full sync to transfer CLI/IDE history atomically"
-                );
-            }
-            transferred_sources.extend(FAMILY);
+    // An old two-product run could have attributed a CLI-root enum 1 to
+    // IDE. Release such a group's membership only if every attributed row
+    // is independently reproduced, with the same native channels.
+    for source in unresolved_history {
+        if !history_reproduced(store, source, &events)? {
+            failed.insert(source);
+            record_failure(
+                &mut stats,
+                &mut source_issues,
+                source,
+                SourceIssueCode::IncompleteSnapshot,
+                1,
+            );
         }
     }
-    if recent_cutoff.is_some() {
-        let current_keys: HashSet<_> = events
-            .iter()
-            .map(|event| format!("local:{}", event.event_key))
-            .collect();
-        if old_owners.iter().any(|(key, source)| {
+    let current_keys: HashSet<_> = events
+        .iter()
+        .map(|event| format!("local:{}", event.event_key))
+        .collect();
+    let transfer = previous_aliases
+        .iter()
+        .any(|key| !current_keys.contains(key))
+        || events.iter().any(|event| {
+            old_owners
+                .get(&format!("local:{}", event.event_key))
+                .is_some_and(|old| old != event.source.as_str())
+        });
+    if transfer
+        && (selected_sources.len() != FAMILY.len() || recent_cutoff.is_some() || !failed.is_empty())
+    {
+        bail!(
+            "Antigravity request ownership changed; run an unfiltered full sync to transfer Antigravity family history atomically"
+        );
+    }
+    if recent_cutoff.is_some()
+        && old_owners.iter().any(|(key, source)| {
             selected_sources
                 .iter()
                 .any(|selected| selected.as_str() == source)
                 && !current_keys.contains(key)
-        }) {
-            bail!(
-                "Antigravity request identities changed; run a full sync before importing a bounded window"
-            );
-        }
+        })
+    {
+        bail!(
+            "Antigravity request identities changed; run a full sync before importing a bounded window"
+        );
     }
 
     let mut shards = Vec::new();
@@ -848,7 +905,7 @@ async fn sync_family_with_inputs(
             .collect();
         let needs_replay = rebuild
             || recent_cutoff.is_some()
-            || transferred_sources.contains(&stat.source)
+            || transfer
             || old_keys != current_keys
             || member_cursors.len() != cursors[&stat.source].len()
             || member_cursors.iter().any(|cursor| {
@@ -929,6 +986,44 @@ async fn sync_family_with_inputs(
     })
 }
 
+fn history_reproduced(
+    store: &Store,
+    source: SourceKind,
+    events: &[crate::models::UsageEvent],
+) -> Result<bool> {
+    let current: HashMap<_, _> = events
+        .iter()
+        .map(|e| (e.event_key.as_str(), &e.tokens))
+        .collect();
+    let conn = store.open_connection()?;
+    let mut statement = conn.prepare(
+        "SELECT event_key, input_tokens, cache_read_tokens, cache_creation_tokens,
+                output_tokens, reasoning_output_tokens, total_tokens FROM usage_event
+         WHERE host_id='local' AND source=?1 AND COALESCE(source_path_hash,'')<>''",
+    )?;
+    let mut rows = statement.query([source.as_str()])?;
+    while let Some(row) = rows.next()? {
+        let key: String = row.get(0)?;
+        let Some(tokens) = key.strip_prefix("local:").and_then(|id| current.get(id)) else {
+            return Ok(false);
+        };
+        let channels = [
+            tokens.input_tokens,
+            tokens.cache_read_tokens,
+            tokens.cache_creation_tokens,
+            tokens.output_tokens,
+            tokens.reasoning_output_tokens,
+            tokens.total_tokens,
+        ];
+        for (index, expected) in channels.into_iter().enumerate() {
+            if row.get::<_, i64>(index + 1)? != expected {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// Bounded retries for a database another process holds busy or locked.
 const BUSY_RETRY_ATTEMPTS: u32 = 3;
 const BUSY_RETRY_STEP: std::time::Duration = std::time::Duration::from_millis(250);
@@ -997,7 +1092,7 @@ fn failed_file_owners(
         .filter(|source| tracked[source].contains(path))
         .collect();
     if known.is_empty() {
-        // An unreadable newly discovered DB could be a copy belonging to either
+        // An unreadable newly discovered DB could be a copy belonging to any
         // product. Do not certify another product's incomplete ownership scan.
         FAMILY.to_vec()
     } else {

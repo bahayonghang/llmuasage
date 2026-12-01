@@ -102,6 +102,18 @@ pub const SOURCE_DESCRIPTORS: &[SourceDescriptor] = &[
         privacy: PrivacyClass::LocalDatabase,
     },
     SourceDescriptor {
+        kind: SourceKind::AntigravityApp,
+        stable_id: "antigravity_app",
+        aliases: &[],
+        display_name: "Antigravity App",
+        capabilities: SourceCapabilities {
+            parser: true,
+            passive_probe: true,
+        },
+        quality: UsageQuality::Precise,
+        privacy: PrivacyClass::LocalDatabase,
+    },
+    SourceDescriptor {
         kind: SourceKind::KimiCode,
         stable_id: "kimi_code",
         aliases: &[],

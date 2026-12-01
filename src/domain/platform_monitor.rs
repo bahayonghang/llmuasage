@@ -240,17 +240,17 @@ pub const PLATFORM_MONITORS: &[PlatformMonitorDescriptor] = &[
     PlatformMonitorDescriptor {
         platform_id: "antigravity_app",
         display_name: "Antigravity App",
-        source_kind: None,
+        source_kind: Some(SourceKind::AntigravityApp),
         roots: &[MonitorRoot::EnvOrHome {
             env: "GEMINI_CLI_HOME",
             env_relative: "antigravity/conversations",
             home_relative: ".gemini/antigravity/conversations",
         }],
         artifact_patterns: &["*.db"],
-        parser_status: ParserSupportStatus::Planned,
-        quality: None,
+        parser_status: ParserSupportStatus::Registered,
+        quality: Some(UsageQuality::Precise),
         privacy: PrivacyClass::LocalDatabase,
-        next_action: "monitor only; desktop usage attribution is under verification",
+        next_action: "passively reads verified desktop SQLite usage; unresolved product metadata is skipped",
     },
     PlatformMonitorDescriptor {
         platform_id: "antigravity_ide",

@@ -3637,6 +3637,7 @@ mod tests {
                 "agent-logos/opencode.svg",
                 "agent-logos/antigravity.svg",
                 "agent-logos/antigravity_ide.svg",
+                "agent-logos/antigravity_app.svg",
                 "agent-logos/kimi_code.svg",
                 "agent-logos/pi.svg",
                 "agent-logos/omp.svg",
@@ -3698,6 +3699,10 @@ mod tests {
             ),
             (
                 "agent-logos/antigravity.svg",
+                "602ee69befdd1aa33902d5471a26d6b41c6da6ce7bd68994057cee23e3a35c19",
+            ),
+            (
+                "agent-logos/antigravity_app.svg",
                 "602ee69befdd1aa33902d5471a26d6b41c6da6ce7bd68994057cee23e3a35c19",
             ),
             (
@@ -6876,6 +6881,7 @@ mod tests {
             "opencode.svg",
             "antigravity.svg",
             "antigravity_ide.svg",
+            "antigravity_app.svg",
             "kimi_code.svg",
             "pi.svg",
             "omp.svg",

@@ -67,7 +67,7 @@ pub(crate) fn find_asset(path: &str) -> Option<&'static WebAsset> {
     ASSET_MANIFEST.iter().find(|asset| asset.path == path)
 }
 
-static ASSET_MANIFEST: [WebAsset; 49] = [
+static ASSET_MANIFEST: [WebAsset; 50] = [
     WebAsset {
         path: "base.css",
         content_type: "text/css; charset=utf-8",
@@ -304,6 +304,12 @@ static ASSET_MANIFEST: [WebAsset; 49] = [
     },
     WebAsset {
         path: "agent-logos/antigravity_ide.svg",
+        content_type: "image/svg+xml",
+        body: include_str!("agent-logos/antigravity.svg"),
+        etag: OnceLock::new(),
+    },
+    WebAsset {
+        path: "agent-logos/antigravity_app.svg",
         content_type: "image/svg+xml",
         body: include_str!("agent-logos/antigravity.svg"),
         etag: OnceLock::new(),

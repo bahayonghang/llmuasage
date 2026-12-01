@@ -180,7 +180,7 @@ is the compatibility baseline when reference implementations disagree.
   compatibility framework, or optional config flags.
 - A no-source full rebuild derives its preflight, reset, marker-clear, and
   parser fan-out boundaries from the same parser collection. Ordinary parser
-  sources use the source reset path. Antigravity CLI/IDE bypass pre-reset and
+  sources use the source reset path. Antigravity CLI/IDE/App bypass pre-reset and
   use `SyncWriter::commit_antigravity_snapshot(shards, rebuild)` after staging.
   Grok also bypasses pre-reset. Explicit unbounded rebuild stages validated
   local sessions, rechecks their inventory and full content digests, then
@@ -269,6 +269,12 @@ Never enable `--allow-lossy-rebuild` automatically.
 ## 6. Tests Required
 
 - Parser unit tests assert exact integer channel values and total fallbacks.
+- A bounded explicit rebuild cannot certify a legacy Antigravity product. The
+  engine rejects it before resetting any selected source.
+- The Windows App 2.36.0 fixture has 18,100 fresh input, 37,091 cache reads,
+  zero cache creation, 804 reasoning and 1,171 visible output, totaling 57,166.
+  Its retained-ID replay adds only the independent 32,821-token CLI request.
+  Native import ID retention remains unverified. [ADR 0017](../../../../docs/adr/0017-antigravity-native-accounting.md#three-product-replay)
 - Antigravity's sanitized native fixture test asserts every channel against
   an independent descriptor-based oracle. Labeled constructed tests cover
   positive cache creation and thinking-only/visible-only output; do not claim

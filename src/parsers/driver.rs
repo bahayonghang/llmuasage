@@ -7,7 +7,6 @@ use tracing::info;
 use super::{SourceParser, SourceSyncStats, SyncEvent};
 use crate::{
     domain::source_diagnostics::SourceIssues,
-    models::SourceKind,
     store::{LOCAL_HOST_ID, Store, SyncRunWriter},
 };
 
@@ -117,7 +116,7 @@ async fn drive_with_rebuild_inner(
         .parsers
         .iter()
         .map(|parser| parser.source())
-        .filter(|source| matches!(source, SourceKind::Antigravity | SourceKind::AntigravityIde))
+        .filter(|source| source.is_antigravity())
         .collect::<Vec<_>>();
     let mut antigravity_finished = false;
     for parser in ctx.parsers {
@@ -125,10 +124,7 @@ async fn drive_with_rebuild_inner(
             emit(ctx.sender.as_deref_mut(), SyncEvent::Cancelled).await?;
             break;
         }
-        let is_antigravity = matches!(
-            parser.source(),
-            SourceKind::Antigravity | SourceKind::AntigravityIde
-        );
+        let is_antigravity = parser.source().is_antigravity();
         if is_antigravity && antigravity_finished {
             continue;
         }

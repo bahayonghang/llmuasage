@@ -21,6 +21,9 @@ pub enum SourceKind {
     /// Google Antigravity IDE local `conversations/*.db` artifacts.
     #[value(name = "antigravity_ide")]
     AntigravityIde,
+    /// Google Antigravity App local `conversations/*.db` artifacts.
+    #[value(name = "antigravity_app")]
+    AntigravityApp,
     /// Kimi Code local `wire.jsonl` session artifacts.
     #[value(name = "kimi_code")]
     KimiCode,
@@ -53,6 +56,7 @@ impl SourceKind {
             Self::Opencode => "opencode",
             Self::Antigravity => "antigravity",
             Self::AntigravityIde => "antigravity_ide",
+            Self::AntigravityApp => "antigravity_app",
             Self::KimiCode => "kimi_code",
             Self::Pi => "pi",
             Self::Omp => "omp",
@@ -61,6 +65,13 @@ impl SourceKind {
             Self::Zcode => "zcode",
             Self::DeepseekHarness => "deepseek_harness",
         }
+    }
+
+    pub(crate) const fn is_antigravity(self) -> bool {
+        matches!(
+            self,
+            Self::Antigravity | Self::AntigravityIde | Self::AntigravityApp
+        )
     }
 
     /// Parses the lowercase identifier produced by [`Self::as_str`].
