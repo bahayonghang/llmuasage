@@ -27,24 +27,29 @@ pub fn run(root: &std::path::Path, code: Option<&str>) -> Result<()> {
         )?
     };
     if let Some(choice) = choice {
-        preferences::write(root, choice).with_context(|| {
-            Diagnostic::new(
-                format!(
-                    "Could not save CLI language to {}",
-                    root.join(preferences::SETTINGS_FILE).display()
-                ),
-                format!(
-                    "无法保存 CLI 语言到 {}",
-                    root.join(preferences::SETTINGS_FILE).display()
-                ),
-            )
-        })?;
-        println!(
-            "{} {}",
-            choice.select("CLI language saved:", "已保存 CLI 语言："),
-            choice.code()
-        );
+        save(root, choice)?;
     }
+    Ok(())
+}
+
+pub(super) fn save(root: &std::path::Path, choice: Language) -> Result<()> {
+    preferences::write(root, choice).with_context(|| {
+        Diagnostic::new(
+            format!(
+                "Could not save CLI language to {}",
+                root.join(preferences::SETTINGS_FILE).display()
+            ),
+            format!(
+                "无法保存 CLI 语言到 {}",
+                root.join(preferences::SETTINGS_FILE).display()
+            ),
+        )
+    })?;
+    println!(
+        "{} {}",
+        choice.select("CLI language saved:", "已保存 CLI 语言："),
+        choice.code()
+    );
     Ok(())
 }
 

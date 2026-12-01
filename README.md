@@ -42,7 +42,7 @@ follows the mutable `dev` branch and is not a verified stable release.
 `--check` / `-c` contacts the official repository to resolve refs and prints the
 plan, but never starts Cargo.
 
-The CLI defaults to English. Save Simplified Chinese with `llmusage lang zh` (or `zh-CN`), or switch back with `llmusage lang en`; this works before `init`. Help, argument errors, human results, console logs, and new `dash`/`tui` sessions follow that setting. Add `--zh` to any help invocation (`llmusage --help --zh`, `llmusage -h --zh`, `llmusage help --zh`, or `llmusage <COMMAND> --help --zh`) to select Chinese for that help invocation only. See the [language reference](./docs/reference/cli.md#interface-language).
+The CLI defaults to Simplified Chinese when a profile has no language preference. Open `llmusage setting` to choose with the arrow keys, or run `llmusage setting language en` for English. The saved choice survives upgrades. You can also use `llmusage lang en|zh|zh-CN` before or after `init`. Help, argument errors, human results, console logs, and new `dash`/`tui` sessions follow that setting. Add `--zh` to any help invocation (`llmusage --help --zh`, `llmusage -h --zh`, `llmusage help --zh`, or `llmusage <COMMAND> --help --zh`) to select Chinese for that help invocation only. See the [language reference](./docs/reference/cli.md#interface-language).
 
 The runtime lives under `~/.llmusage/` by default, with precedence `--home <PATH>` > `LLMUSAGE_HOME` > default. Language preferences are saved in that root's `cli-settings.json`, so profiles are independent. `clean` uses explicit `--home` or the default root and ignores `LLMUSAGE_HOME`.
 Structured runtime logs are local-only NDJSON shards at `~/.llmusage/logs/llmusage.ndjson.*`. Control file logging with `LLMUSAGE_LOG=off|error|warn|info|debug|trace` (default: `warn`); `RUST_LOG` continues to control console stderr logging. Shards rotate at 10 MiB while the process is running and retain at most 30 MiB, seven files, and seven days.
@@ -50,6 +50,7 @@ Structured runtime logs are local-only NDJSON shards at `~/.llmusage/logs/llmusa
 ## Fast path
 
 ```powershell
+llmusage setting language en
 llmusage init
 llmusage sync
 llmusage
@@ -93,9 +94,9 @@ Machines upgraded from a release that installed hooks or plugins should run `llm
 ## Common commands
 
 ```powershell
-llmusage lang
-llmusage lang zh
-llmusage lang en
+llmusage setting
+llmusage setting language en
+llmusage setting language zh
 llmusage daily --source codex --since 20260501 --until 20260518
 llmusage weekly --sections daily,monthly --no-cost
 llmusage codex daily --since 2026-05-01 --until 2026-05-18
@@ -178,7 +179,7 @@ llmusage codex-tracer --rebuild
 - Ordinary `llmusage sync` defaults to keeping legacy token-accounting history, skipping writes, and warning that repair is explicit `llmusage sync --rebuild --source <source>`. When stdin, stdout, and stderr are all terminals, with no `--json-events`, `--rebuild`, or `--recent-days`, users can explicitly accept loss for `antigravity` or `antigravity_ide` to rebuild that product in the same run; all other legacy sources remain skipped. Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP) use this ordinary-sync vs explicit-rebuild split.
 - Normal `llmusage sync` keeps imported usage when original source files are missing.
 - Sync diagnostics distinguish source failures from malformed records, skipped records, and incomplete token accounting. Record diagnostics show at most eight samples per source and report the number omitted. File-level `SKIPPED` in the `sync --verbose` pipeline table has a separate meaning.
-- `llmusage sync` ends with the last seven days of tokens and estimated cost, grouped by date with one row per source (the same numbers as `llmusage daily`); `llmusage sync --verbose` shows the per-source pipeline table (files, events, bytes, timings) instead.
+- `llmusage sync` ends with the last seven days of tokens and estimated cost, grouped by date and source. Token counts use decimal `k/m/b` after summing. Use `llmusage daily --json` for exact counts. `llmusage sync --verbose` shows the per-source pipeline table (files, events, bytes, timings) instead.
 - Antigravity checks tracked-input coverage before usage decoding. When every selected product is blocked, sync preserves history and returns without decoding usage. The check still discovers and fingerprints files. A tracked path outside current discovery is reported separately from a physically missing file.
 - `llmusage sync --recent-days N` imports only the latest UTC event window (`1..=3650`) without advancing full-history cursors; `--parallelism` accepts `1..=32`.
 - Bounded ordinary sync also skips+warns for legacy sources. It must not reset full history.

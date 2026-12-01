@@ -5,6 +5,7 @@ This page describes the CLI for version `2.1.0`. Top-level help uses a compact t
 ## Top-level help
 
 ```powershell
+llmusage setting language en
 llmusage help
 llmusage --help
 llmusage -h
@@ -16,21 +17,23 @@ llmusage help --zh
 
 ## Interface language
 
-### `llmusage lang [en|zh|zh-CN]`
+### `llmusage setting [language en|zh|zh-CN]`
 
 ```powershell
-llmusage lang
-llmusage lang zh
-llmusage lang en
+llmusage setting
+llmusage setting language en
+llmusage setting language zh-CN
 llmusage --home .\work-profile lang zh-CN
 llmusage --home .\work-profile daily --help
 ```
 
-English is the default, regardless of system locale. `en` and `zh` are the saved language codes; `zh-CN` is an alias saved as `zh`. This setting covers CLI help, argument errors, human command/report/console text, supported log replay, and new `dash`/`tui` sessions. Commands, flags, enum values, reason codes, units, model names, and user data retain their original values.
+Simplified Chinese is the default for new profiles and older profiles with no language preference. A saved English preference takes precedence over the system locale. `en` and `zh` are the saved language codes; `zh-CN` is an alias saved as `zh`. This setting covers CLI help, argument errors, human command/report/console text, supported log replay, and new `dash`/`tui` sessions. Commands, flags, enum values, reason codes, units, model names, and user data retain their original values.
 
-Preferences live in `<runtime-root>/cli-settings.json`. Root precedence is explicit `--home` > `LLMUSAGE_HOME` > `~/.llmusage`, so each profile has its own language. `clean` retains its exception: explicit `--home` or the default root, ignoring `LLMUSAGE_HOME`. Reading preferences, help, version, argument errors, and non-interactive `lang` do not create the root, logs, or database. Missing settings use English; invalid or unreadable settings fall back to English with a repair diagnostic and are not rewritten on read.
+Preferences live in `<runtime-root>/cli-settings.json`. Root precedence is explicit `--home` > `LLMUSAGE_HOME` > `~/.llmusage`, so each profile has its own language. `clean` retains its exception: explicit `--home` or the default root, ignoring `LLMUSAGE_HOME`. Reading preferences, help, version, argument errors, and non-interactive `setting` or `lang` do not create the root, logs, or database. If the settings file is invalid or unreadable, the CLI prints one Chinese repair diagnostic and leaves the file intact.
 
-`lang` needs no initialization, database, or worker lock. When stdin, stdout, and stderr are all terminals, it offers `English` / `中文（简体）`; empty input, `q`/`Q`, or EOF cancels without saving. Otherwise it prints the current language and explicit setting commands without reading stdin. Explicit `lang en|zh|zh-CN` saves the choice; a failed save reports an error and preserves the old complete file.
+When stdin, stdout, and stderr are terminals, `llmusage setting` shows the current interface language. Move the `>` marker between **简体中文** and **English** with the arrow keys. Enter saves, and Esc or q cancels. Redirect any stream to print the current value and copyable commands without waiting for input. `setting language` and `lang` save to the same profile and confirm in the new language.
+
+The compatible `lang` command needs no initialization, database, or worker lock. When stdin, stdout, and stderr are all terminals, it offers `English` / `中文（简体）`; empty input, `q`/`Q`, or EOF cancels without saving. Otherwise it prints the current language and explicit setting commands without reading stdin. Explicit `lang en|zh|zh-CN` saves the choice; a failed save reports an error and preserves the old complete file.
 
 Each CLI invocation reads the setting once. A running terminal dashboard keeps its startup language; exit and reopen after a change. There is no live TUI language menu. Browser/desktop dashboards and exported HTML keep their independent language behavior. JSON/NDJSON/SSH/HTTP payloads and persisted diagnostics/file logs remain canonical; external errors and historical logs without supported presentation metadata may retain original detail. `--locale` is a separate report compatibility value, not an interface-language switch.
 
@@ -193,7 +196,7 @@ Human stderr reports catalog versions, processed/total events, bucket reconcilia
 
 Set `LLMUSAGE_LOG=info` for structured pricing start/reconcile/finish file records, or `debug` for throttled page progress. The default `warn` file level records one liveness warning if repricing continues beyond 30 seconds; terminal progress remains visible at every file-log level.
 
-By default the human stdout summary shows the last seven local days (today included) from the database, using the same query, window, and timezone as `llmusage daily`, so its `TOTAL` equals `llmusage daily --json` totals at that moment. Columns are `Date`, `Source`, `Input`, `Output`, `Cache Create`, `Cache Read`, `Total Tokens`, and `Cost (USD)`. Dates run newest first with the date only on a day's first row, sources are sorted by cost, a `(total)` row follows any day with more than one source, dividers separate days, and `TOTAL` covers the window. `--source` limits it to one source. A trailing `*` marks rows with unpriced events (cost is a lower bound). An empty week prints `No usage in the last 7 days.`; other ranges use `llmusage daily --since/--until`. A final line digests this run (files, events seen, events written including re-imported ones, bytes, parse/write time); undetected sources share one `Not detected:` line. If the usage query fails, sync still succeeds and prints `Usage summary unavailable` on stderr. Startup stderr folds schema migrations into one `✓ Database schema upgraded to vN (…)` line and hides lock acquisition under one second. On a narrow terminal the cache columns are hidden before any number would be cut. Repair hints print commands without quotes or trailing punctuation so they can be copied as-is.
+By default the human stdout summary shows the last seven local days (today included) from the database, using the same query, window, and timezone as `llmusage daily`, and sums the exact integers available from `llmusage daily --json`. Columns are `Date`, `Source`, `Input`, `Output`, `Cache Create`, `Cache Read`, `Total Tokens`, and `Cost (USD)`. Dates run newest first with the date only on a day's first row, sources are sorted by cost, a `Subtotal` row follows any day with more than one source, dividers separate days, and `TOTAL` covers the window. `--source` limits it to one source. A trailing `*` marks rows with unpriced events (cost is a lower bound). An empty week prints `No usage in the last 7 days.`; other ranges use `llmusage daily --since/--until`. A final line digests this run (files, events seen, events written including re-imported ones, bytes, parse/write time); undetected sources share one `Not detected:` line. If the usage query fails, sync still succeeds and prints `Usage summary unavailable` on stderr. Startup stderr folds schema migrations into one `✓ Database schema upgraded to vN (…)` line and hides lock acquisition under one second. The five token columns abbreviate values of 1,000 or more with decimal `k/m/b` and up to two fractional digits. For example, 999,999 displays as `1m`. Only source names have accent colors. Subtotals use the terminal foreground and the weekly total is bold below a divider. Redirecting stdout or setting `NO_COLOR` or `LLMUSAGE_NO_COLOR` gives plain text. Narrow terminals hide both cache columns before shortening source names. Numeric cells keep their full displayed value. Repair hints print commands without quotes or trailing punctuation so they can be copied as-is.
 
 With `--verbose` (not combinable with `--json-events`), the summary is instead one closed grid with ten columns: `SOURCE`, `FILES`, `CHANGED`, `SKIPPED`, `SEEN`, `COMMITTED`, `STORED`, `BYTES`, `PARSE`, and `WRITE`. It has an outer frame, vertical cell borders, a header separator, one row per source, and a separator before `TOTAL`; labels follow `lang`. Completed progress remains on stderr and is not repeated as permanent success lines. Diagnostics appear after the bottom border, grouped by source with faults separated from record/accounting information. Protected or blocked sources show `COMMITTED = 0`, retained `STORED`, `CHANGED = 0`, `BYTES = 0`, `WRITE = 0`, and `FILES` showing the discovered file count from read-only coverage. `skipped` is derived from existing cursor/fingerprint evidence for file-backed sources and from the OpenCode SQLite high-water cursor for DB-backed sync. `committed` is the newly inserted event delta after SQLite dedupe. Redirected output has no ANSI escapes, and narrow terminals use compact headers without truncating numeric values; full numbers can still exceed a very narrow terminal. See the [captured fixture example](../guide/first-sync#import-all-sources).
 

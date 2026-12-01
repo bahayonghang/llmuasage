@@ -16,21 +16,23 @@ llmusage help --zh
 
 ## 界面语言
 
-### `llmusage lang [en|zh|zh-CN]`
+### `llmusage setting [language en|zh|zh-CN]`
 
 ```powershell
-llmusage lang
-llmusage lang zh
-llmusage lang en
+llmusage setting
+llmusage setting language en
+llmusage setting language zh-CN
 llmusage --home .\work-profile lang zh-CN
 llmusage --home .\work-profile daily --help
 ```
 
-默认语言为英语，不受系统语言影响。保存的语言代码为 `en`、`zh`；`zh-CN` 是别名，保存时规范化为 `zh`。此设置控制 CLI 帮助、参数错误、人读命令/报表/控制台文字、受支持的日志回放，以及新启动的 `dash`/`tui`。命令、参数名、枚举值、原因码、单位、模型名和用户数据保持原值。
+新 profile 和未设置语言的旧 profile 默认显示简体中文。已保存的英语偏好优先于系统语言。保存的语言代码为 `en`、`zh`；`zh-CN` 是别名，保存时规范化为 `zh`。此设置控制 CLI 帮助、参数错误、人读命令/报表/控制台文字、受支持的日志回放，以及新启动的 `dash`/`tui`。命令、参数名、枚举值、原因码、单位、模型名和用户数据保持原值。
 
-偏好位于 `<runtime-root>/cli-settings.json`。根目录优先级为显式 `--home` > `LLMUSAGE_HOME` > `~/.llmusage`，因此各 profile 语言独立。`clean` 保留既有例外：使用显式 `--home` 或默认目录，忽略 `LLMUSAGE_HOME`。读取偏好、帮助、版本、参数错误和非交互 `lang` 不创建根目录、日志或数据库。设置缺失时使用英语；设置损坏或不可读时回退英语并显示修复诊断，读取不会改写文件。
+偏好位于 `<runtime-root>/cli-settings.json`。根目录优先级为显式 `--home` > `LLMUSAGE_HOME` > `~/.llmusage`，因此各 profile 语言独立。`clean` 保留既有例外：使用显式 `--home` 或默认目录，忽略 `LLMUSAGE_HOME`。读取偏好、帮助、版本、参数错误和非交互 `setting`、`lang` 不创建根目录、日志或数据库。设置损坏或不可读时，CLI 用中文显示一次修复提示，读取后保留原文件。
 
-`lang` 无需初始化、数据库或 worker lock。stdin、stdout、stderr 都是终端时，显示 `English` / `中文（简体）` 选单；空输入、`q`/`Q` 或 EOF 取消且不保存。否则只显示当前语言和显式设置命令，不读取 stdin。显式 `lang en|zh|zh-CN` 保存选择；保存失败会报错并保留旧文件的完整内容。
+stdin、stdout、stderr 都是终端时，`llmusage setting` 显示当前界面语言。用方向键将 `>` 移到 **简体中文** 或 **English**，Enter 保存，Esc 或 q 取消。重定向任一路时，它只打印当前值和可复制的命令，立即退出。`setting language` 与 `lang` 写入同一份偏好，保存成功后用目标语言确认。
+
+兼容命令 `lang` 无需初始化、数据库或 worker lock。stdin、stdout、stderr 都是终端时，显示 `English` / `中文（简体）` 选单；空输入、`q`/`Q` 或 EOF 取消且不保存。否则只显示当前语言和显式设置命令，不读取 stdin。显式 `lang en|zh|zh-CN` 保存选择；保存失败会报错并保留旧文件的完整内容。
 
 每次 CLI 调用读取一次设置。已运行的终端看板保持启动时语言，修改后需退出重开，不提供运行中的语言菜单。浏览器/桌面看板及导出 HTML 的语言保持独立。JSON/NDJSON/SSH/HTTP payload、持久化诊断和文件日志保持原始规范值；外部错误和缺少受支持展示元数据的历史日志可能保留原文。`--locale` 是独立的报表兼容值，不是界面语言开关。
 
@@ -195,7 +197,7 @@ OpenCode 同时支持旧版 `message`／`session` 表和 v2 的 `session_message
 
 设置 `LLMUSAGE_LOG=info` 可记录结构化的定价开始/对账/完成文件日志，`debug` 还会记录节流后的页进度。默认 `warn` 级别会在重算持续超过 30 秒时记录一次存活告警；终端进度不受文件日志级别影响。
 
-默认的人读 stdout 摘要从数据库读取最近 7 个本地自然日（含今天）的用量，查询、时间窗和时区与 `llmusage daily` 相同，因此其合计等于同一时刻 `llmusage daily --json` 的 totals。列为日期、来源、输入、输出、缓存写入、缓存读取、总 Token、费用 (USD)。日期倒序，日期只写在当日第一行；来源按费用排序；当日有多个来源时追加 `（小计）` 行；日期之间有分隔线；`合计` 覆盖整个时间窗。`--source` 只统计该来源。费用后带 `*` 表示该行含未定价事件（费用为下限）。最近一周无用量时输出 `最近 7 天没有用量。`；其他时间范围用 `llmusage daily --since/--until`。最后一行概括本轮同步（文件、读取事件、含重新导入的写入事件、读取量、解析/写库耗时）；未检测到的来源合并为一行 `未检测到：`。用量查询失败时同步仍成功，并在 stderr 输出 `用量汇总不可用`。启动阶段 stderr 会把 schema 迁移合并为一行 `✓ 数据库 schema 已升级到 vN（…）`，获取锁不足 1 秒时不输出。窄终端会先隐藏缓存列，绝不截断数字。修复提示中的命令不带引号或句末标点，可直接复制。
+默认的人读 stdout 摘要从数据库读取最近 7 个本地自然日（含今天）的用量，查询、时间窗和时区与 `llmusage daily` 相同，合计按 `llmusage daily --json` 中的精确整数求和。列为日期、来源、输入、输出、缓存写入、缓存读取、总 Token、费用 (USD)。日期倒序，日期只写在当日第一行；来源按费用排序；当日有多个来源时追加 `小计` 行；日期之间有分隔线；`合计` 覆盖整个时间窗。`--source` 只统计该来源。费用后带 `*` 表示该行含未定价事件（费用为下限）。最近一周无用量时输出 `最近 7 天没有用量。`；其他时间范围用 `llmusage daily --since/--until`。最后一行概括本轮同步（文件、读取事件、含重新导入的写入事件、读取量、解析/写库耗时）；未检测到的来源合并为一行 `未检测到：`。用量查询失败时同步仍成功，并在 stderr 输出 `用量汇总不可用`。启动阶段 stderr 会把 schema 迁移合并为一行 `✓ 数据库 schema 已升级到 vN（…）`，获取锁不足 1 秒时不输出。五个 Token 列的数值从 1,000 起使用十进制 `k/m/b`，最多保留两位小数，例如 999,999 显示为 `1m`。仅来源名使用强调色。小计使用默认前景色，全周合计在分隔线下加粗。重定向 stdout 或设置 `NO_COLOR`、`LLMUSAGE_NO_COLOR` 时输出纯文本。窄终端先折叠两列缓存，再缩短来源名，数字保持完整。修复提示中的命令不带引号或句末标点，可直接复制。
 
 加 `--verbose`（不可与 `--json-events` 同用）时，摘要改为一张十列闭合线框表：来源、文件、变更、跳过、读取事件、新增事件、库存事件、读取量、解析、写入（英语为 `SOURCE`、`FILES`、`CHANGED`、`SKIPPED`、`SEEN`、`COMMITTED`、`STORED`、`BYTES`、`PARSE`、`WRITE`）。它有外框、竖线、表头分隔和合计前分隔，每个来源一行；标签跟随 `lang`。已完成进度留在 stderr，不再成为重复的永久成功行。诊断只在底边框后按来源输出，来源故障与记录/accounting 信息分开。被保护或阻断的来源显示新增事件 0、保留的库存事件、变更 0、读取量 0、写入 0，文件列为只读覆盖发现的文件数。`skipped` 对文件型来源来自现有 cursor/fingerprint 证据，对 OpenCode 这种 DB 来源来自 SQLite 高水位 cursor；`committed` 是 SQLite 去重后本次新增写入数。重定向输出不含 ANSI，窄终端使用紧凑表头且不截断数值；完整数值仍可能超出极窄终端。参见[实际夹具输出示例](../guide/first-sync#导入所有来源)。
 

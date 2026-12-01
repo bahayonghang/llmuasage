@@ -503,19 +503,25 @@ unchanged, and let the human adapter choose its language.
   with local timezone, `unified_report::apply_daily_default`, and the sync's
   `--source`, calls `reports::load_daily_reports_by_source`, and pivots into
   `WindowUsage { since, until, days }` (newest day first, sources by cost
-  desc). Its `TOTAL` must equal `llmusage daily --json` totals at that moment;
+  desc). Its raw `TOTAL` must equal `llmusage daily --json` totals at that moment;
   never build it from `inserted_usage`, which double-counts replayed files.
   Columns: Date / Source / Input / Output / Cache Create / Cache Read / Total
-  Tokens / Cost (USD); date only on a day's first row, a `(total)` row only for
+  Tokens / Cost (USD); date only on a day's first row, a `Subtotal` / `小计` row only for
   days with 2+ sources, `├┼┤` between days and before `TOTAL`, `*` for rows with
   `notes.unpriced`. Empty window → `No usage in the last 7 days.` and no table.
   A query failure must not fail sync: warn (`commands.sync.04`), print
   `Usage summary unavailable` on stderr, and keep the digest and diagnostics.
   The dim digest line reports this run (files, seen, written, bytes,
   parse/write); absent-only sources share one `Not detected:` line. Narrow
-  terminals shrink only the Source label, then hide both cache columns with a
-  note; numbers are never cut. `SourceSyncStats.inserted_usage` stays an
-  additive `#[serde(default)]` wire field accumulated by the writer for rows
+  terminals hide both cache columns with a note before shortening source names.
+  Keep the three Antigravity products distinguishable even in plain text.
+  All five token columns sum original integers before rendering lowercase
+  decimal `k/m/b` to at most two decimal places, with rollover into the next
+  unit. Source names reuse the report palette, subtotals use the terminal
+  foreground, and the weekly total uses bold default foreground below a rule.
+  Piped stdout, `NO_COLOR`, or `LLMUSAGE_NO_COLOR` gives plain text.
+  `SourceSyncStats.inserted_usage` stays an additive `#[serde(default)]`
+  wire field accumulated by the writer for rows
   `INSERT OR IGNORE` actually inserted (`--emit-shards` leaves it zero).
 - Human repair hints print the command bare (no backticks, no trailing
   punctuation) so a copied line runs as-is.

@@ -13,6 +13,8 @@ use crate::common::i18n::Language;
 pub const SETTINGS_FILE: &str = "cli-settings.json";
 pub const LOCK_FILE: &str = "cli-settings.lock";
 
+const PROFILE_DEFAULT: Language = Language::Chinese;
+
 #[derive(Debug)]
 pub struct Preferences {
     pub language: Language,
@@ -29,6 +31,20 @@ pub enum PreferenceDiagnostic {
 }
 
 impl PreferenceDiagnostic {
+    pub(crate) fn warning(&self, root: &Path, language: Language) -> String {
+        format!(
+            "{} {}. {} {}: {}",
+            language.select("Cannot read CLI language settings at", "无法读取 CLI 语言设置："),
+            root.join(SETTINGS_FILE).display(),
+            language.select(
+                "Using Simplified Chinese. Repair with `llmusage setting language en` or `llmusage setting language zh`.",
+                "已使用简体中文。请用 `llmusage setting language en` 或 `llmusage setting language zh` 修复。"
+            ),
+            language.select("Original detail", "原始详情"),
+            self.render(language)
+        )
+    }
+
     pub fn render(&self, language: Language) -> String {
         match self {
             Self::Read(error) => error.to_string(),
@@ -53,7 +69,7 @@ pub fn read(root: &Path) -> Preferences {
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Language::English);
+                return Ok(PROFILE_DEFAULT);
             }
             Err(error) => return Err(PreferenceDiagnostic::Read(error)),
         };
@@ -62,7 +78,7 @@ pub fn read(root: &Path) -> Preferences {
             .as_object()
             .ok_or(PreferenceDiagnostic::ExpectedObject)?;
         match object.get("language") {
-            None => Ok(Language::English),
+            None => Ok(PROFILE_DEFAULT),
             Some(Value::String(code)) => {
                 Language::parse(code).ok_or(PreferenceDiagnostic::InvalidLanguage)
             }
@@ -75,7 +91,7 @@ pub fn read(root: &Path) -> Preferences {
             diagnostic: None,
         },
         Err(error) => Preferences {
-            language: Language::English,
+            language: PROFILE_DEFAULT,
             diagnostic: Some(error),
         },
     }

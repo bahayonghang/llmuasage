@@ -175,20 +175,7 @@ pub async fn run_args(args: Vec<OsString>) -> Result<()> {
     };
     let result = i18n::scope(language, async move {
         if let Some(diagnostic) = preferences.diagnostic {
-            eprintln!(
-                "{} {}. {} {}: {}",
-                language.select(
-                    "Cannot read CLI language settings at",
-                    "无法读取 CLI 语言设置："
-                ),
-                paths.root_dir.join(preferences::SETTINGS_FILE).display(),
-                language.select(
-                    "Using English; repair with `llmusage lang en` or `llmusage lang zh`.",
-                    "请使用 `llmusage lang en` 或 `llmusage lang zh` 修复。"
-                ),
-                language.select("Original detail", "原始详情"),
-                diagnostic.render(language)
-            );
+            eprintln!("{}", diagnostic.warning(&paths.root_dir, language));
         }
         let mut parse_args = args;
         // One-shot Chinese override applies only when a real help route is selected.
@@ -218,8 +205,14 @@ pub async fn run_args(args: Vec<OsString>) -> Result<()> {
             }
         };
         let cli = Cli::from_arg_matches(&matches)?;
-        if let Some(Commands::Lang { ref language }) = cli.command {
-            return super::lang::run(&paths.root_dir, language.as_deref());
+        match &cli.command {
+            Some(Commands::Lang { language }) => {
+                return super::lang::run(&paths.root_dir, language.as_deref());
+            }
+            Some(Commands::Setting { command }) => {
+                return super::setting::run(&paths.root_dir, command.as_ref());
+            }
+            _ => {}
         }
         let app = if clean {
             runtime::logging::init_cli_stderr_logging(language)?;

@@ -42,7 +42,7 @@ fn language_is_persistent_normalized_and_profile_isolated() -> Result<()> {
     let b = temp.path().join("B");
     let initial = invoke(&a, &["--help"])?;
     assert!(initial.status.success());
-    assert!(stdout(&initial).contains("Common commands:"));
+    assert!(stdout(&initial).contains("常用命令："));
     assert!(!a.exists());
     let saved = invoke(&a, &["lang", "zh-CN"])?;
     assert!(saved.status.success(), "{saved:?}");
@@ -55,12 +55,53 @@ fn language_is_persistent_normalized_and_profile_isolated() -> Result<()> {
         "zh"
     );
     assert!(stdout(&invoke(&a, &["--help"])?).contains("常用命令："));
-    assert!(stdout(&invoke(&b, &["--help"])?).contains("Common commands:"));
+    assert!(stdout(&invoke(&b, &["--help"])?).contains("常用命令："));
     assert!(!b.exists());
     assert!(invoke(&a, &["lang", "en"])?.status.success());
     assert!(stdout(&invoke(&a, &["--help"])?).contains("Common commands:"));
     assert!(!a.join("logs").exists());
     assert!(!a.join("llmusage.db").exists());
+    fs::create_dir(&b)?;
+    let legacy = b.join(preferences::SETTINGS_FILE);
+    fs::write(&legacy, br#"{"theme":"old"}"#)?;
+    assert!(stdout(&invoke(&b, &["--help"])?).contains("常用命令："));
+    assert!(stderr(&invoke(&b, &["--unknown"])?).contains("错误:"));
+    assert_eq!(fs::read(&legacy)?, br#"{"theme":"old"}"#);
+    Ok(())
+}
+
+#[test]
+fn settings_and_lang_share_a_profile_and_report_success_in_the_saved_language() -> Result<()> {
+    let temp = TempDir::new()?;
+    let home = temp.path().join("new profile");
+    let shown = invoke(&home, &["setting"])?;
+    assert!(shown.status.success(), "{shown:?}");
+    let text = stdout(&shown);
+    assert!(text.contains("当前 CLI 语言： zh"));
+    for code in ["en", "zh"] {
+        assert!(text.contains(&format!("llmusage setting language {code}")));
+    }
+    assert!(!home.exists());
+    let saved = invoke(&home, &["setting", "language", "en"])?;
+    assert!(saved.status.success());
+    assert!(stdout(&saved).contains("CLI language saved: en"));
+    assert!(stdout(&invoke(&home, &["lang"])?).contains("Current CLI language: en"));
+    let saved = invoke(&home, &["lang", "zh-CN"])?;
+    assert!(saved.status.success());
+    assert!(stdout(&invoke(&home, &["setting"])?).contains("当前 CLI 语言： zh"));
+    let path = home.join(preferences::SETTINGS_FILE);
+    fs::write(&path, br#"{"language":"en","unknown":[42]}"#)?;
+    let saved = invoke(&home, &["setting", "language", "zh-CN"])?;
+    assert!(stdout(&saved).contains("已保存 CLI 语言： zh"));
+    let bytes = fs::read(&path)?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+    assert_eq!(value, serde_json::json!({"language":"zh","unknown":[42]}));
+    assert!(
+        !invoke(&home, &["setting", "language", "ja"])?
+            .status
+            .success()
+    );
+    assert_eq!(fs::read(path)?, bytes);
     Ok(())
 }
 
@@ -86,6 +127,8 @@ fn help_version_parser_and_noninteractive_lang_never_create_root() -> Result<()>
         vec!["daily", "--since", "no"],
         vec!["remote", "add"],
         vec!["lang"],
+        vec!["setting"],
+        vec!["setting", "language", "--help"],
     ] {
         let root = temp.path().join("absent");
         let output = invoke(&root, &args)?;
@@ -224,13 +267,8 @@ fn malformed_preferences_warn_once_without_overwriting_and_unknown_code_does_not
     fs::write(&settings, b"{broken")?;
     let output = invoke(temp.path(), &["--help"])?;
     assert!(output.status.success());
-    assert!(stdout(&output).contains("Common commands:"));
-    assert_eq!(
-        stderr(&output)
-            .matches("Cannot read CLI language settings")
-            .count(),
-        1
-    );
+    assert!(stdout(&output).contains("常用命令："));
+    assert_eq!(stderr(&output).matches("无法读取 CLI 语言设置").count(), 1);
     assert_eq!(fs::read(&settings)?, b"{broken");
     let output = invoke(temp.path(), &["lang", "ja"])?;
     assert_eq!(output.status.code(), Some(1));
@@ -513,7 +551,7 @@ fn explicit_home_environment_home_and_clean_exception_are_isolated() -> Result<(
     let environment_root = temp.path().join("environment");
     let explicit_root = temp.path().join("explicit");
     fs::create_dir_all(&user_home)?;
-    preferences::write(&environment_root, Language::Chinese)?;
+    preferences::write(&environment_root, Language::English)?;
     let output = super::test_process::llmusage_command()
         .arg("--help")
         .env("HOME", &user_home)
@@ -521,7 +559,7 @@ fn explicit_home_environment_home_and_clean_exception_are_isolated() -> Result<(
         .env("LLMUSAGE_HOME", &environment_root)
         .output()
         .context("spawn environment help")?;
-    assert!(stdout(&output).contains("常用命令："));
+    assert!(stdout(&output).contains("Common commands:"));
     let output = super::test_process::llmusage_command()
         .args(["--help", "--home"])
         .arg(&explicit_root)
@@ -530,7 +568,7 @@ fn explicit_home_environment_home_and_clean_exception_are_isolated() -> Result<(
         .env("LLMUSAGE_HOME", &environment_root)
         .output()
         .context("spawn explicit help")?;
-    assert!(stdout(&output).contains("Common commands:"));
+    assert!(stdout(&output).contains("常用命令："));
     // The fake env home must not affect clean's settings or its no-create root.
     let output = super::test_process::llmusage_command()
         .args(["clean", "--help"])
@@ -539,7 +577,7 @@ fn explicit_home_environment_home_and_clean_exception_are_isolated() -> Result<(
         .env("LLMUSAGE_HOME", &environment_root)
         .output()
         .context("spawn clean help")?;
-    assert!(stdout(&output).contains("Usage:"));
+    assert!(stdout(&output).contains("用法："));
     assert!(!default_root.exists());
     assert!(!explicit_root.exists());
     Ok(())
@@ -551,13 +589,8 @@ fn unreadable_settings_fall_back_without_creating_other_files() -> Result<()> {
     fs::create_dir(temp.path().join(preferences::SETTINGS_FILE))?;
     let output = invoke(temp.path(), &["--help"])?;
     assert!(output.status.success());
-    assert!(stdout(&output).contains("Common commands:"));
-    assert_eq!(
-        stderr(&output)
-            .matches("Cannot read CLI language settings")
-            .count(),
-        1
-    );
+    assert!(stdout(&output).contains("常用命令："));
+    assert_eq!(stderr(&output).matches("无法读取 CLI 语言设置").count(), 1);
     assert_eq!(fs::read_dir(temp.path())?.count(), 1);
     Ok(())
 }

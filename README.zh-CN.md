@@ -40,7 +40,7 @@ llmusage update dev
 经过稳定发布验证的版本。`--check` / `-c` 会联网解析官方 refs 并打印计划，
 但绝不启动 Cargo。
 
-CLI 默认使用英语。用 `llmusage lang zh`（或 `zh-CN`）保存简体中文，用 `llmusage lang en` 切回英语；无需先运行 `init`。帮助、参数错误、人读结果、控制台日志与新启动的 `dash`/`tui` 都跟随此设置。任意帮助命令加上 `--zh`（如 `llmusage --help --zh`、`llmusage -h --zh`、`llmusage help --zh`、`llmusage <COMMAND> --help --zh`）可仅让本次帮助临时使用中文。详见[界面语言参考](./docs/zh/reference/cli.md#界面语言)。
+未设置语言的 profile 默认使用简体中文。运行 `llmusage setting` 用方向键选择界面语言，或用 `llmusage setting language en` 直接保存英语。升级时会保留已选语言。`llmusage lang en|zh|zh-CN` 仍可使用，两条命令都可在 `init` 前运行。帮助、参数错误、人读结果、控制台日志与新启动的 `dash`/`tui` 都跟随此设置。任意帮助命令加上 `--zh`（如 `llmusage --help --zh`、`llmusage -h --zh`、`llmusage help --zh`、`llmusage <COMMAND> --help --zh`）可仅让本次帮助临时使用中文。详见[界面语言参考](./docs/zh/reference/cli.md#界面语言)。
 
 默认运行时目录是 `~/.llmusage/`，优先级为 `--home <PATH>` > `LLMUSAGE_HOME` > 默认目录。语言偏好保存在该根目录的 `cli-settings.json`，不同 profile 互不影响。`clean` 使用显式 `--home` 或默认目录，忽略 `LLMUSAGE_HOME`。
 结构化运行日志只写本地 NDJSON 分片：`~/.llmusage/logs/llmusage.ndjson.*`。文件日志可用 `LLMUSAGE_LOG=off|error|warn|info|debug|trace` 控制（默认 `warn`）；`RUST_LOG` 继续只控制控制台 stderr 日志。分片在进程运行期间达到 10 MiB 即轮转，总量最多保留 30 MiB、7 个文件和 7 天。
@@ -91,9 +91,9 @@ Kimi Code、Pi、Oh My Pi、Cindy、ZCode、Antigravity CLI、DeepSeek Harness �
 ## 常用命令
 
 ```powershell
-llmusage lang
-llmusage lang zh
-llmusage lang en
+llmusage setting
+llmusage setting language en
+llmusage setting language zh
 llmusage daily --source codex --since 20260501 --until 20260518
 llmusage weekly --sections daily,monthly --no-cost
 llmusage codex daily --since 2026-05-01 --until 2026-05-18
@@ -176,7 +176,7 @@ llmusage codex-tracer --rebuild
 - 普通 `llmusage sync` 默认不会重建旧版 token accounting 来源。它会保留该来源已有的 event、raw、bucket、turn、tool、cursor、source_file 数据，跳过该来源本轮写入，并在表后提示修复入口是 `llmusage sync --rebuild --source <source>`。唯一例外是 stdin、stdout、stderr 都是终端，且没有 `--json-events`、`--rebuild` 或 `--recent-days` 时，用户可明确接受 `antigravity` 或 `antigravity_ide` 丢失并在本轮重建；其余旧记账来源保持跳过。Claude Code、Codex、Grok Build、Kimi Code、Oh My Pi（OMP）均按普通同步与显式重建隔离。
 - 普通 `llmusage sync` 遇到原始源文件缺失时会保留已导入 usage。
 - sync 诊断分别显示来源故障、格式错误记录、跳过记录和不完整 token accounting。每个来源最多显示 8 个记录样本，并标明未展示数量。`sync --verbose` 管线明细表的 `SKIPPED` 单独统计文件跳过数。
-- `llmusage sync` 结束时输出最近 7 天的 token 与估算费用，按日期分组、每个来源一行（与 `llmusage daily` 数字一致）；`llmusage sync --verbose` 改为显示按来源的管线明细（文件、事件、字节、耗时）。
+- `llmusage sync` 结束时输出最近 7 天的 token 与估算费用，按日期和来源分组。Token 先求和再以十进制 `k/m/b` 缩写，可用 `llmusage daily --json` 查看精确整数。`llmusage sync --verbose` 改为显示按来源的管线明细（文件、事件、字节、耗时）。
 - Antigravity 在解码 usage 前检查已跟踪输入的覆盖情况。所有选中产品均受阻时，同步保留历史并提前返回，不解码 usage；仍执行文件发现和 fingerprint。当前发现范围不包含的已跟踪路径与物理缺失文件分别报告。
 - `llmusage sync --recent-days N` 只导入最近的 UTC 事件窗口（`1..=3650`），且不推进全历史 cursor；`--parallelism` 合法范围为 `1..=32`。
 - bounded 普通 sync 同样对 legacy 来源 skip+warn，不得清空全历史。

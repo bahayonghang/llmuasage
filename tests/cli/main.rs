@@ -123,6 +123,15 @@ impl ReportCliFixture {
         })
     }
 
+    fn english() -> Result<Self> {
+        let fixture = Self::new()?;
+        llmusage::runtime::preferences::write(
+            &fixture.paths.root_dir,
+            llmusage::common::i18n::Language::English,
+        )?;
+        Ok(fixture)
+    }
+
     fn seed_event(&self, event: SeedEvent<'_>) -> Result<()> {
         let conn = Connection::open(&self.paths.db_path)?;
         conn.execute(

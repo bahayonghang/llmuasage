@@ -27,6 +27,7 @@ pub mod remote;
 pub mod report_args;
 pub mod serve;
 pub mod session;
+pub mod setting;
 pub mod source_status;
 pub mod status;
 pub mod statusline;
@@ -61,6 +62,11 @@ pub enum Commands {
     /// Choose English or simplified Chinese for CLI and TUI text.
     Lang {
         language: Option<String>,
+    },
+    /// Open settings for the current CLI and TUI profile.
+    Setting {
+        #[command(subcommand)]
+        command: Option<setting::SettingCommand>,
     },
     /// Show daily token/cost usage. This is also the default command.
     Daily(report_args::DailyArgs),
@@ -361,6 +367,7 @@ where
 pub async fn dispatch(app: AppContext, cli: Cli) -> Result<()> {
     match cli.command {
         Some(Commands::Lang { language }) => lang::run(&app.paths.root_dir, language.as_deref()),
+        Some(Commands::Setting { command }) => setting::run(&app.paths.root_dir, command.as_ref()),
         None => run_logged(&app, "daily", daily::run(&app, cli.default_daily)).await,
         Some(Commands::Daily(args)) => run_logged(&app, "daily", daily::run(&app, args)).await,
         Some(Commands::Monthly(args)) => {

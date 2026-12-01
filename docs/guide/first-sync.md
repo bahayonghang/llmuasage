@@ -2,39 +2,44 @@
 
 `llmusage sync` imports local usage into SQLite. Report commands do not auto-sync, so run sync when the database is stale.
 
-The interface defaults to English. Optionally run `llmusage lang zh` (`zh-CN` is an alias) before `init`, or `llmusage lang en` to switch back. The saved choice belongs to the current runtime root and also applies to new `dash`/`tui` sessions; reopen a running TUI after changing it. See [interface language](../reference/cli#interface-language) for profile selection and non-interactive behavior. Browser and desktop dashboard language remain independent.
+Profiles without a saved language start in Simplified Chinese. For the English output shown below, run `llmusage setting language en` in the same profile. You can also open `llmusage setting` and choose English with the arrow keys and Enter. The saved choice belongs to the current runtime root and also applies to new `dash`/`tui` sessions; reopen a running TUI after changing it. See [interface language](../reference/cli#interface-language) for profile selection and non-interactive behavior. Browser and desktop dashboard language remain independent.
 
 ## Import all sources
 
 ```powershell
+llmusage setting language en
 llmusage sync
 ```
 
 Human progress is written to stderr. Startup is condensed: schema migrations collapse into one `✓ Database schema upgraded to vN (…)` line, and the worker-lock line appears only when acquiring it took at least one second. Completed progress lines are cleared instead of being repeated above the summary.
 
-The final stdout summary shows the last seven local days of usage (today included), read from the database after the sync, with the same query, window, and timezone as `llmusage daily`. A repeat sync with nothing new still shows the whole week. The date is in the left column, newest first; under each date there is one row per source, sorted by cost, and a `(total)` row when the date has more than one source. A divider separates the dates, and `TOTAL` covers the window. `sync --source X` limits the table to that source. A `*` after a cost means the row includes events without a catalog price, so the cost is a lower bound. A week without usage prints `No usage in the last 7 days.` instead of a table. For other ranges, use `llmusage daily --since/--until`.
+The final stdout summary shows the last seven local days of usage (today included), read from the database after the sync, with the same query, window, and timezone as `llmusage daily`. A repeat sync with nothing new still shows the whole week. The date is in the left column, newest first; under each date there is one row per source, sorted by cost, and a `Subtotal` row when the date has more than one source. A divider separates the dates, and `TOTAL` covers the window. `sync --source X` limits the table to that source. A `*` after a cost means the row includes events without a catalog price, so the cost is a lower bound. A week without usage prints `No usage in the last 7 days.` instead of a table. For other ranges, use `llmusage daily --since/--until`.
 
 Below the table, one line digests this run: files, events seen, events written, bytes read, and parse/write time. "Written" includes events re-imported from changed files. Undetected sources share one `Not detected:` line before the diagnostics. If the usage query fails, the sync still succeeds: stderr gets one `Usage summary unavailable` line and stdout keeps the digest and diagnostics.
 
-This is actual stdout from an isolated Codex fixture with one event on each of two days, imported with `llmusage --home <temporary-profile> sync --source codex` in an English profile. It is not real user usage. The Chinese guide shows the same fixture in a separate Chinese profile. Dates and timings vary between runs:
+This excerpt comes from repeating `llmusage sync` on an isolated profile with Codex, Claude and Grok records. The run wrote zero new events. For the same dates, `llmusage daily --json` reported exactly 16,804,288 tokens across the three sources (`16.8m` below). On December 1 the three displayed input counts add up to 22.4k, while the exact sum of 22,408 rounds to `22.41k`.
 
 ```text
 Sync finished:
-Usage · last 7 days (2026-10-15 → 2026-10-21, local time)
-┌────────────┬────────┬────────┬────────┬──────────────┬────────────┬──────────────┬────────────┐
-│ Date       │ Source │  Input │ Output │ Cache Create │ Cache Read │ Total Tokens │ Cost (USD) │
-├────────────┼────────┼────────┼────────┼──────────────┼────────────┼──────────────┼────────────┤
-│ 2026-10-21 │ codex  │  4,000 │  1,500 │            0 │      8,000 │       13,500 │      $0.02 │
-├────────────┼────────┼────────┼────────┼──────────────┼────────────┼──────────────┼────────────┤
-│ 2026-10-20 │ codex  │ 10,000 │  4,200 │            0 │     20,000 │       34,200 │      $0.06 │
-├────────────┼────────┼────────┼────────┼──────────────┼────────────┼──────────────┼────────────┤
-│ TOTAL      │        │ 14,000 │  5,700 │            0 │     28,000 │       47,700 │      $0.08 │
-└────────────┴────────┴────────┴────────┴──────────────┴────────────┴──────────────┴────────────┘
+Usage · last 7 days (2026-11-25 → 2026-12-01, local time)
+┌────────────┬──────────┬────────┬────────┬──────────────┬────────────┬──────────────┬────────────┐
+│ Date       │ Source   │  Input │ Output │ Cache Create │ Cache Read │ Total Tokens │ Cost (USD) │
+├────────────┼──────────┼────────┼────────┼──────────────┼────────────┼──────────────┼────────────┤
+│ 2026-12-01 │ claude   │     1k │     2k │           1k │        999 │           5k │      $0.04 │
+│            │ codex    │     1k │    999 │            0 │        500 │         2.5k │      $0.01 │
+│            │ grok     │  20.4k │   1.7k │            0 │      13.6k │        35.7k │     $0.00* │
+│            │ Subtotal │ 22.41k │   4.7k │           1k │      15.1k │       43.21k │     $0.05* │
+├────────────┼──────────┼────────┼────────┼──────────────┼────────────┼──────────────┼────────────┤
+│ 2026-11-30 │ codex    │ 15.76m │     1m │            0 │          0 │       16.76m │     $29.70 │
+├────────────┼──────────┼────────┼────────┼──────────────┼────────────┼──────────────┼────────────┤
+│ TOTAL      │          │ 15.78m │     1m │           1k │      15.1k │        16.8m │    $29.75* │
+└────────────┴──────────┴────────┴────────┴──────────────┴────────────┴──────────────┴────────────┘
+* Includes unpriced events; cost is a lower bound.
 Other ranges: llmusage daily --since YYYYMMDD --until YYYYMMDD
-2 files scanned (2 changed, 0 skipped) · 2 events seen · 2 written · 868 B · parse 13ms · write 1ms · details: --verbose
+5 files scanned (0 changed, 5 skipped) · 0 events seen · 0 written · 0 B · parse 24ms · write 0ms · details: --verbose
 ```
 
-Redirected output contains no ANSI control sequences. On a narrow terminal only the source label shrinks; if the table still does not fit, the two cache columns are hidden with a note, and numeric cells are never truncated.
+The five token columns use decimal `k/m/b` from 1,000, with at most two fractional digits. Each subtotal and the weekly total are rounded after summing raw counts. Run `llmusage daily --json` for the exact integers. Source names have stable colors. Subtotals use the default foreground and the weekly total is bold below a divider. Redirection, `NO_COLOR`, or `LLMUSAGE_NO_COLOR` produces plain text. Narrow terminals hide both cache columns before shortening source names. Numeric cells remain intact.
 
 ### Pipeline details (`--verbose`)
 
