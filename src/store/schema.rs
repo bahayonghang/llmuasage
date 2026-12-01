@@ -54,7 +54,7 @@ pub const TOKEN_ACCOUNTING_VERSION: u32 = 2;
 pub const fn expected_token_accounting_version(source: SourceKind) -> u32 {
     match source {
         SourceKind::Codex => 3,
-        SourceKind::Grok => 3,
+        SourceKind::Grok => 4,
         SourceKind::Pi => 3,
         SourceKind::Antigravity | SourceKind::AntigravityIde => 3,
         SourceKind::Claude

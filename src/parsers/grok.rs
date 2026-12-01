@@ -38,6 +38,8 @@ use crate::{
     util::{bucket_start_from_rfc3339, hash_string},
 };
 
+mod ledger;
+
 const UNKNOWN_MODEL: &str = "grok-unknown";
 const EPOCH_RFC3339: &str = "1970-01-01T00:00:00+00:00";
 
@@ -51,6 +53,10 @@ struct GrokSessionPlan {
 #[derive(Debug, Default)]
 struct GrokSessionOutput {
     events: Vec<UsageEvent>,
+    attributed_to_parent: bool,
+    ledger_snapshot: bool,
+    session_id: String,
+    covered_updates: HashMap<String, UsageTokens>,
     cursors: Vec<FileCursor>,
     reset_path_hashes: Vec<String>,
     seen_file_paths: Vec<String>,
@@ -61,6 +67,8 @@ struct GrokSessionOutput {
 
 #[derive(Debug, Default)]
 struct UpdatesParseResult {
+    completion_windows: HashMap<String, (i64, i64)>,
+    invalid_identity: bool,
     events: Vec<UsageEvent>,
     parse_issues: ParseIssues,
     end_offset: u64,
@@ -280,6 +288,21 @@ async fn sync_grok(
             if cancel.is_cancelled() || output.cancelled {
                 break 'batches;
             }
+            if let Some(path_hash) = output.reset_path_hashes.first() {
+                let previous = store.source_files().grok_session_usage(path_hash)?;
+                if !ledger::covers_history(&output, &previous, recent_cutoff.is_some()) {
+                    output.parse_issues.record(
+                        SourceKind::Grok,
+                        path_hash,
+                        0,
+                        ParseIssueKind::Malformed,
+                        "grok_previous_turn_missing_or_changed",
+                    );
+                    output.events.clear();
+                    output.cursors.clear();
+                    output.reset_path_hashes.clear();
+                }
+            }
             if let Some(cutoff) = recent_cutoff.as_ref() {
                 output.events.retain(|event| {
                     crate::parsers::timestamp_in_recent_window(&event.event_at, Some(cutoff))
@@ -367,6 +390,7 @@ fn parse_grok_session(
 
     let mut decisions = BTreeMap::new();
     let mut output = GrokSessionOutput {
+        session_id: session_id.clone(),
         reset_path_hashes: plan
             .had_history
             .then_some(session_hash.clone())
@@ -425,6 +449,7 @@ fn parse_grok_session(
         .or(summary_model)
         .unwrap_or_else(|| UNKNOWN_MODEL.to_string());
 
+    let ledger = decisions.get("usage.json");
     let updates = if let Some(decision) = decisions.get("updates.jsonl") {
         let usage = parse_turn_usage(
             &decision.snapshot.path,
@@ -442,7 +467,7 @@ fn parse_grok_session(
             output.cancelled = true;
             return Ok(output);
         }
-        if usage.events.is_empty() {
+        if usage.events.is_empty() && !usage.invalid_identity && ledger.is_none() {
             parse_updates_file(
                 &decision.snapshot.path,
                 &hash_string(&decision.snapshot.path.to_string_lossy()),
@@ -466,8 +491,72 @@ fn parse_grok_session(
     output.parse_issues.merge(sidecar_issues);
     output.parse_issues.merge(updates.parse_issues);
     output.events = updates.events;
-
-    if !updates.from_turn_usage
+    if let Some(decision) = ledger {
+        if summary.as_ref().is_some_and(|value| !value.is_object()) {
+            output.parse_issues.record(
+                SourceKind::Grok,
+                &session_hash,
+                0,
+                ParseIssueKind::Malformed,
+                "grok_session_summary",
+            );
+        }
+        output.ledger_snapshot = true;
+        let path = &decision.snapshot.path;
+        let file_hash = hash_string(&path.to_string_lossy());
+        if let Some(value) = read_json_sidecar(path, &file_hash, &mut output.parse_issues) {
+            let rows = ledger::events(
+                &value,
+                &session,
+                project.as_ref(),
+                &fallback_model,
+                &file_hash,
+                &mut output.parse_issues,
+            );
+            match rows.and_then(|rows| {
+                ledger::verify_completions(&rows, &output.events, &updates.completion_windows)?;
+                Ok(rows)
+            }) {
+                Ok(rows) => {
+                    output.covered_updates.extend(
+                        output
+                            .events
+                            .iter()
+                            .map(|event| (event.event_key.clone(), event.tokens.clone())),
+                    );
+                    output.events = rows;
+                }
+                Err(reason) => output.parse_issues.record(
+                    SourceKind::Grok,
+                    &file_hash,
+                    0,
+                    ParseIssueKind::Malformed,
+                    reason,
+                ),
+            }
+        }
+        if let Some(update) = decisions.get("updates.jsonl")
+            && updates.end_offset != update.snapshot.file_size
+        {
+            output.parse_issues.record(
+                SourceKind::Grok,
+                &file_hash,
+                0,
+                ParseIssueKind::Malformed,
+                "grok_partial_updates",
+            );
+        }
+    }
+    if updates.invalid_identity
+        || ((ledger.is_some() || (plan.had_history && updates.from_turn_usage))
+            && output.parse_issues.total() > 0)
+    {
+        output.events.clear();
+        output.reset_path_hashes.clear();
+        return Ok(output);
+    }
+    if ledger.is_none()
+        && !updates.from_turn_usage
         && let Some(signals) = signals.as_ref()
     {
         let updates_total = output.events.iter().fold(0i64, |total, event| {
@@ -500,6 +589,24 @@ fn parse_grok_session(
         }
     }
 
+    if let Some(summary) = summary.as_ref()
+        && let Err(reason) = ledger::retain_owned_turns(
+            summary,
+            ledger.is_some() || updates.from_turn_usage,
+            &mut output,
+        )
+    {
+        output.parse_issues.record(
+            SourceKind::Grok,
+            &session_hash,
+            0,
+            ParseIssueKind::Skipped,
+            reason,
+        );
+        output.events.clear();
+        output.reset_path_hashes.clear();
+        return Ok(output);
+    }
     let final_model = output
         .events
         .last()
@@ -667,8 +774,7 @@ fn parse_turn_usage(
     let mut reader = BoundedJsonlReader::new(file, 0)?;
     let mut result = UpdatesParseResult::default();
     let mut usage_issues = ParseIssues::default();
-    let mut used_keys = HashSet::new();
-    let mut usage_index = 0usize;
+    let mut used_keys = HashMap::<String, usize>::new();
 
     let status = reader.read_json_records(
         SourceKind::Grok,
@@ -716,14 +822,23 @@ fn parse_turn_usage(
                 );
             }
             let model = resolve_usage_model(parsed.model, &value, summary, signals, fallback_model);
-            let prompt_id = prompt_id_from_update(get_path(&value, &["params", "update"]));
-            let mut event_key = match prompt_id.as_deref() {
-                Some(id) => format!("grok:{session_id}:usage:{id}"),
-                None => format!("grok:{session_id}:usage:-:{usage_index}"),
+            let update = get_path(&value, &["params", "update"]);
+            let actual_time = extract_timestamp_ms(&value);
+            let event_key = if let Some(id) = string_at(&value, &["params", "_meta", "eventId"]) {
+                format!("grok:{session_id}:event:{id}")
+            } else if let (Some(id), Some(time)) = (prompt_id_from_update(update), actual_time) {
+                format!("grok:{session_id}:usage:{id}:{time}")
+            } else {
+                result.invalid_identity = true;
+                usage_issues.record(
+                    SourceKind::Grok,
+                    path_hash,
+                    record.start_offset,
+                    ParseIssueKind::Malformed,
+                    "grok_completion_identity",
+                );
+                return Ok(JsonlRecordDisposition::Ignored);
             };
-            while used_keys.contains(&event_key) {
-                event_key = format!("{event_key}-:{usage_index}");
-            }
             let Some(event) = build_event(
                 event_key,
                 model,
@@ -734,10 +849,36 @@ fn parse_turn_usage(
             ) else {
                 return Ok(JsonlRecordDisposition::Ignored);
             };
-            used_keys.insert(event.event_key.clone());
+            if let Some(index) = used_keys.get(&event.event_key) {
+                let previous = &result.events[*index];
+                if previous.tokens != event.tokens
+                    || previous.model != event.model
+                    || previous.event_at != event.event_at
+                {
+                    result.invalid_identity = true;
+                    usage_issues.record(
+                        SourceKind::Grok,
+                        path_hash,
+                        record.start_offset,
+                        ParseIssueKind::Malformed,
+                        "grok_completion_conflict",
+                    );
+                }
+                return Ok(JsonlRecordDisposition::Ignored);
+            }
+            if let Some(end) = actual_time {
+                let elapsed = update
+                    .and_then(|v| v.get("elapsed_ms"))
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    .max(0);
+                result
+                    .completion_windows
+                    .insert(event.event_key.clone(), (end.saturating_sub(elapsed), end));
+            }
+            used_keys.insert(event.event_key.clone(), result.events.len());
             result.last_model = Some(event.model.clone());
             result.events.push(event);
-            usage_index = usage_index.saturating_add(1);
             Ok(JsonlRecordDisposition::Accepted)
         },
     )?;
@@ -874,8 +1015,23 @@ fn model_from_summary(value: &Value) -> Option<String> {
 }
 
 fn read_json_sidecar(path: &Path, path_hash: &str, issues: &mut ParseIssues) -> Option<Value> {
-    let metadata = std::fs::metadata(path).ok()?;
-    if metadata.len() > DEFAULT_MAX_JSONL_RECORD_BYTES as u64 {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    let read = File::open(path).and_then(|file| {
+        file.take(DEFAULT_MAX_JSONL_RECORD_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+    });
+    if read.is_err() {
+        issues.record(
+            SourceKind::Grok,
+            path_hash,
+            0,
+            ParseIssueKind::Malformed,
+            "grok_unreadable_sidecar",
+        );
+        return None;
+    }
+    if bytes.len() > DEFAULT_MAX_JSONL_RECORD_BYTES {
         issues.record(
             SourceKind::Grok,
             path_hash,
@@ -885,10 +1041,7 @@ fn read_json_sidecar(path: &Path, path_hash: &str, issues: &mut ParseIssues) -> 
         );
         return None;
     }
-    match std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-    {
+    match serde_json::from_slice::<Value>(&bytes).ok() {
         Some(value) => Some(value),
         None => {
             issues.record(
@@ -1469,8 +1622,14 @@ mod tests {
                 .sum::<i64>(),
             1100
         );
-        assert_eq!(output.events[0].event_key, "grok:session-1:usage:p1");
-        assert_eq!(output.events[1].event_key, "grok:session-1:usage:p2");
+        assert_eq!(
+            output.events[0].event_key,
+            "grok:session-1:usage:p1:1700000001000"
+        );
+        assert_eq!(
+            output.events[1].event_key,
+            "grok:session-1:usage:p2:1700000002000"
+        );
         assert!(
             output
                 .events
@@ -1592,8 +1751,14 @@ mod tests {
         );
         let output = parse_session(session_dir);
         assert_eq!(output.events.len(), 2);
-        assert_eq!(output.events[0].event_key, "grok:session-1:usage:p1");
-        assert_eq!(output.events[1].event_key, "grok:session-1:usage:p1-:1");
+        assert_eq!(
+            output.events[0].event_key,
+            "grok:session-1:usage:p1:1700000001000"
+        );
+        assert_eq!(
+            output.events[1].event_key,
+            "grok:session-1:usage:p1:1700000002000"
+        );
     }
 
     #[tokio::test]

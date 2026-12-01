@@ -25,7 +25,11 @@ use std::{collections::HashSet, path::Path};
 use rusqlite::{Connection, Transaction, params};
 use serde::Serialize;
 
-use crate::{error::Result, models::SourceKind, util::now_utc};
+use crate::{
+    error::Result,
+    models::{SourceKind, UsageTokens},
+    util::now_utc,
+};
 
 use super::Store;
 
@@ -105,6 +109,34 @@ impl<'a> SourceFileStore<'a> {
         )?;
         let rows = stmt.query_map(params![source.as_str(), host_id], |row| {
             row.get::<_, String>(0)
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    /// Certified local turns used to guard a Grok session replay against incomplete snapshots.
+    pub(crate) fn grok_session_usage(&self, path_hash: &str) -> Result<Vec<(String, UsageTokens)>> {
+        if self.store.emit_only() {
+            return Ok(Vec::new());
+        }
+        let conn = self.store.open_connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT substr(event_key, length(host_id) + 2), input_tokens, cache_read_tokens, cache_creation_tokens,
+                    output_tokens, reasoning_output_tokens, total_tokens
+             FROM usage_event WHERE source = 'grok' AND host_id = 'local' AND source_path_hash = ?1",
+        )?;
+        let rows = stmt.query_map([path_hash], |row| {
+            Ok((
+                row.get(0)?,
+                UsageTokens {
+                    input_tokens: row.get(1)?,
+                    cache_read_tokens: row.get(2)?,
+                    cache_creation_tokens: row.get(3)?,
+                    output_tokens: row.get(4)?,
+                    reasoning_output_tokens: row.get(5)?,
+                    total_tokens: row.get(6)?,
+                },
+            ))
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)

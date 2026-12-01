@@ -36,7 +36,7 @@
 
 `SyncShard` 是 parser/writer 边界。Parser 不直接写 SQLite。
 
-重复 sync 工作通过每个来源自己的 cursor 避免。Codex、Claude、Kimi Code、Pi、Oh My Pi 和 Grok Build 会在重解析前比较文件大小、mtime、头部 fingerprint、尾部签名和 offset；OpenCode 会比较 DB 身份和 message 高水位 cursor。Kimi 只导入 turn-scoped `usage.record`；Pi 读取 `~/.pi/agent/sessions`（或 `PI_AGENT_DIR`）记为 `pi`，Oh My Pi 读取 `~/.omp/agent/sessions` 记为 `omp`，Cindy 读取正式 profile 的 `pi-agent-home/sessions` 记为 `cindy`，共用一份解析实现，路径重叠归 `pi`，其次归 `omp`。两者以上游 total 为权威，并把 reasoning 保持为独立诊断通道。Grok 只扫描会话根 sidecar，任一 sidecar 变化时整体重放会话，把 `turn_completed.usage` 写成 precise 事件（无 usage 时回退 total-only），成本保持 unpriced。Sync stats 会把未变化工作显示为 skipped，把变化 artifact 显示为 parsed，把本次新增写入显示为 committed，把数据库持久总量显示为 stored events。
+重复 sync 工作通过每个来源自己的 cursor 避免。Codex、Claude、Kimi Code、Pi、Oh My Pi 和 Grok Build 会在重解析前比较文件大小、mtime、头部 fingerprint、尾部签名和 offset；OpenCode 会比较 DB 身份和 message 高水位 cursor。Kimi 只导入 turn-scoped `usage.record`；Pi 读取 `~/.pi/agent/sessions`（或 `PI_AGENT_DIR`）记为 `pi`，Oh My Pi 读取 `~/.omp/agent/sessions` 记为 `omp`，Cindy 读取正式 profile 的 `pi-agent-home/sessions` 记为 `cindy`，共用一份解析实现，路径重叠归 `pi`，其次归 `omp`。两者以上游 total 为权威，并把 reasoning 保持为独立诊断通道。Grok 只扫描会话根 sidecar，任一 sidecar 变化时整体重放会话，核对 1.0.45 逐轮账本与完成事件（旧会话可回退为总量近似值），成本保持 unpriced。Sync stats 会把未变化工作显示为 skipped，把变化 artifact 显示为 parsed，把本次新增写入显示为 committed，把数据库持久总量显示为 stored events。
 
 ## Codex Tracer sidecar
 

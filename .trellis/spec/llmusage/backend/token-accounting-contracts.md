@@ -14,7 +14,7 @@ is the compatibility baseline when reference implementations disagree.
   `usage_bucket_30m.total_tokens` -> query/UI `total_tokens`.
 - Version metadata:
   `meta('token_accounting_version.codex') = '3'`;
-  `meta('token_accounting_version.grok') = '3'`;
+  `meta('token_accounting_version.grok') = '4'`;
   `meta('token_accounting_version.pi') = '3'`;
   `meta('token_accounting_version.antigravity') = '3'` and
   `meta('token_accounting_version.antigravity_ide') = '3'`; Claude, OpenCode,
@@ -108,7 +108,12 @@ is the compatibility baseline when reference implementations disagree.
   `source_reported` rows and still folds persisted costs into buckets.
   Historical cost backfill is `sync --rebuild --source omp`; do not bump the
   token-accounting version for this cost path.
-- Grok maps each `turn_completed` `params.update.usage` object to one event.
+- Grok prefers the source-verified 1.0.45 `usage.json` numbered turn ledger.
+  `session.totalTokens` and `turnCount` check completeness. Each `turns[]`
+  row carries the delta and `endedAt`. The primary model identifies the row.
+  Count its channels once. Verify a mixed session against completed usage;
+  defer conflicts. An older event-only session maps each uniquely identified
+  `turn_completed` `params.update.usage` object to one event.
   `totalTokens` is authoritative; if it is missing, fall back to
   `inputTokens + outputTokens`. `inputTokens` is cache-inclusive: subtract
   `cachedReadTokens` and `cacheCreationTokens` with saturating clamp to 0.
@@ -197,7 +202,7 @@ is the compatibility baseline when reference implementations disagree.
 | Persisted or remote source diagnostics contain a source failure and zero record faults | Retain the failure and refuse clean repair certification; `ParseIssues::total() == 0` alone is insufficient |
 | Parserless source | Do not invent a marker or token normalization |
 | Persisted Codex marker is `2` | Treat only Codex as legacy; ordinary sync skips it; explicit rebuild repairs it |
-| Persisted Grok marker is `2` | Treat Grok as legacy; ordinary sync skips it; explicit rebuild repairs it |
+| Persisted Grok marker is `2` or `3` | Treat Grok as legacy; ordinary sync skips it; explicit rebuild repairs it |
 | Persisted Claude/OpenCode marker is `2` | Treat it as current |
 | Persisted Pi marker is `2` | Treat Pi as legacy; ordinary sync skips it; explicit `sync --rebuild --source pi` repairs it |
 | Persisted Kimi Code/Omp/ZCode/DeepSeek Harness marker is `2` | Treat it as current |
@@ -274,7 +279,7 @@ Never enable `--allow-lossy-rebuild` automatically.
 - Codex parser tests cover both replay markers, cumulative baseline retention,
   pending-tool clearing, malformed-line tolerance, and ordinary same-second
   events that must remain.
-- Accounting marker tests assert Codex `3`, Grok `3`, Pi `3`, Claude/OpenCode/Omp `2`, old
+- Accounting marker tests assert Codex `3`, Grok `4`, Pi `3`, Claude/OpenCode/Omp `2`, old
   Codex/Grok/Pi `2` remaining legacy under ordinary sync, and successful
   explicit guarded rebuild.
 - `tests/sync/accounting.rs` covers all three sources, copied/streaming
@@ -366,7 +371,9 @@ let total = meta_total_tokens.max(signals.context_tokens_used);
 ### Correct
 
 ```rust
-if session_has_turn_completed_usage {
+if session_has_verified_ledger {
+    emit_owned_numbered_turns();
+} else if session_has_turn_completed_usage {
     emit_one_event_per_usage_object();
 } else {
     fallback_total_only_meta_and_signals();
