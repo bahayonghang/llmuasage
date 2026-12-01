@@ -69,6 +69,7 @@ llmusage sync --source claude
 llmusage sync --source opencode
 llmusage sync --source antigravity
 llmusage sync --source antigravity_ide
+llmusage sync --source antigravity_app
 llmusage sync --source kimi_code
 llmusage sync --source pi
 llmusage sync --source omp
@@ -76,7 +77,7 @@ llmusage sync --source grok
 # gemini 不再作为来源 id；gemini-* 模型名保持不变
 ```
 
-合法来源与 `cargo run -- --help` 一致：`codex`、`claude`、`opencode`、`antigravity`、`antigravity_ide`、`kimi_code`、`pi`、`omp`、`cindy`、`grok`。`gemini` 不再作为来源 id；`gemini-*` 仍只是模型名前缀。
+合法来源与 `cargo run -- --help` 一致：`codex`、`claude`、`opencode`、`antigravity`、`antigravity_ide`、`antigravity_app`、`kimi_code`、`pi`、`omp`、`cindy`、`grok`。`gemini` 不再作为来源 id；`gemini-*` 仍只是模型名前缀。
 
 Kimi Code 读取 `~/.kimi-code/sessions/**/wire.jsonl`（或 `KIMI_CODE_HOME/sessions`），只导入显式 turn-scoped `usage.record`。它分别映射非缓存输入、输出、cache read 与 cache creation，保留 `kimi-code/k3` 等原始模型名，并忽略聚合、零 token、非 turn 和损坏记录。
 

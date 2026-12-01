@@ -178,6 +178,7 @@ nav a:hover .nav-icon {
 }
 
 .agent-badge[data-source='antigravity'] .agent-badge-logo-frame,
+.agent-badge[data-source='antigravity_app'] .agent-badge-logo-frame,
 .agent-badge[data-source='antigravity_ide'] .agent-badge-logo-frame {
   flex-basis: 52px;
   width: 52px;
@@ -1967,6 +1968,7 @@ nav a:hover .nav-icon {
 .source-row .src-name[data-source='omp'] { color: var(--source-omp); }
 .source-row .src-name[data-source='cindy'] { color: var(--source-cindy); }
 .source-row .src-name[data-source='antigravity'] { color: var(--source-antigravity); }
+.source-row .src-name[data-source='antigravity_app'] { color: var(--source-antigravity_app); }
 .source-row .src-name[data-source='antigravity_ide'] { color: var(--source-antigravity_ide); }
 .source-row .src-name[data-source='grok'] { color: var(--source-grok); }
 

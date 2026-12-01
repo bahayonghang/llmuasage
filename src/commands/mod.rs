@@ -82,6 +82,8 @@ pub enum Commands {
     Antigravity(focused::SourceReportArgs),
     /// Show Antigravity IDE daily, weekly, monthly, or session usage.
     AntigravityIde(focused::SourceReportArgs),
+    /// Show Antigravity App daily, weekly, monthly, or session usage.
+    AntigravityApp(focused::SourceReportArgs),
     /// Print a single statusline-friendly usage summary.
     Statusline(report_args::StatuslineArgs),
     /// Bootstrap the local runtime and database.
@@ -406,6 +408,14 @@ pub async fn dispatch(app: AppContext, cli: Cli) -> Result<()> {
                 &app,
                 "antigravity-ide",
                 focused::run(&app, SourceKind::AntigravityIde, args.command),
+            )
+            .await
+        }
+        Some(Commands::AntigravityApp(args)) => {
+            run_logged(
+                &app,
+                "antigravity-app",
+                focused::run(&app, SourceKind::AntigravityApp, args.command),
             )
             .await
         }

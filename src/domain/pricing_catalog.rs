@@ -755,6 +755,7 @@ pub(crate) fn native_sources(model_id: &str, provider: Option<&str>) -> Vec<Stri
         return vec![
             "antigravity".to_string(),
             "antigravity_ide".to_string(),
+            "antigravity_app".to_string(),
             "opencode".to_string(),
         ];
     }

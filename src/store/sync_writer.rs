@@ -811,10 +811,8 @@ impl SyncRunWriter {
     ) -> Result<Vec<ShardCommitStats>> {
         let mut selected = HashSet::new();
         for shard in &shards {
-            if !matches!(
-                shard.source,
-                SourceKind::Antigravity | SourceKind::AntigravityIde
-            ) || !selected.insert((shard.source, shard.host_id.clone()))
+            if !shard.source.is_antigravity()
+                || !selected.insert((shard.source, shard.host_id.clone()))
             {
                 return Err(LlmusageError::ConfigInvalid {
                     detail: "Antigravity snapshots require one shard per selected Antigravity source and host".to_string(),

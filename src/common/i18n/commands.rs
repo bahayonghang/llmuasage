@@ -933,7 +933,7 @@ pub(crate) fn platform_action(id: &str, canonical: &str) -> String {
         return canonical.into();
     }
     match id {
-        "antigravity_app" => "仅监测；桌面用量归属尚待验证".into(),
+        "antigravity_app" => "被动读取已验证的桌面 SQLite 用量；跳过归属未明的数据库".into(),
         "antigravity" => "被动读取 CLI conversations/*.db 用量元数据；不支持加密 .pb 文件".into(),
         "antigravity_ide" => {
             "被动读取 IDE conversations/*.db 用量元数据；不支持加密 .pb 文件或未经验证的旧版根路径"

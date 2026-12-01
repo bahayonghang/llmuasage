@@ -4,7 +4,7 @@
 
 > **Naming note:** the crate and binary are `llmusage`; the GitHub repository is `llmuasage` (extra `a`). Links to the hosted docs use the repo spelling.
 
-Local-first usage analytics for AI coding CLIs. `llmusage` passively reads local Codex, Claude Code, OpenCode, Kimi Code, Pi, Oh My Pi, Grok Build, ZCode, Antigravity CLI and IDE, and DeepSeek Harness artifacts into SQLite, then renders reports, terminal and browser dashboards, and offline HTML exports without upload. The `dash` Usage tab also reads already-present CLI credentials and requests provider quota APIs.
+Local-first usage analytics for AI coding CLIs. `llmusage` passively reads local Codex, Claude Code, OpenCode, Kimi Code, Pi, Oh My Pi, Grok Build, ZCode, Antigravity CLI, IDE and App, and DeepSeek Harness artifacts into SQLite, then renders reports, terminal and browser dashboards, and offline HTML exports without upload. The `dash` Usage tab also reads already-present CLI credentials and requests provider quota APIs.
 
 > Current crate version: `2.1.0`.
 
@@ -77,7 +77,7 @@ OpenCode sync supports both the legacy SQLite tables and OpenCode v2 `session_me
 | Claude        | Claude Code project JSONL                                                                                                                                             |
 | OpenCode      | OpenCode local SQLite usage database                                                                                                                                  |
 | Antigravity CLI / IDE | `~/.gemini/antigravity-cli/conversations/*.db` / `~/.gemini/antigravity-ide/conversations/*.db` (`GEMINI_CLI_HOME` overrides the `.gemini` root); separate `antigravity` / `antigravity_ide` passive SQLite sources, with hook history retained |
-| Antigravity App | `source-status` probes `~/.gemini/antigravity/conversations` (or the `GEMINI_CLI_HOME` base). Desktop attribution is under verification. |
+| Antigravity App | The `antigravity_app` source reads verified usage from `~/.gemini/antigravity/conversations/*.db`. Copies with matching native request identities count once. |
 | Kimi Code     | `~/.kimi-code/sessions/**/wire.jsonl` (or `KIMI_CODE_HOME`), turn-scoped `usage.record` rows only                                                                    |
 | Pi            | `~/.pi/agent/sessions/**/*.jsonl` (or `PI_AGENT_DIR`) as source `pi`                                                                                                |
 | Oh My Pi      | `~/.omp/agent/sessions/**/*.jsonl` as source `omp`. Overlapping paths belong to `pi`. Ordinary `sync` keeps legacy `pi` rows and skips `pi` writes; repair is `sync --rebuild --source pi`. Later provider/project/cost/behavior backfill uses `sync --rebuild --source omp`. |

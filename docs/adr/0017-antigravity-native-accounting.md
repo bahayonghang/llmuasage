@@ -128,3 +128,29 @@ request appended to the copy. Its expected totals are 57,166 App, 32,821 CLI
 and 89,987 combined. Use this for a replay regression. Certifying the native
 clone format requires a versioned pair from the actual import plus a distinct
 post-import call.
+
+## Three-product replay
+
+`antigravity_app` shares the v3 native decoder and atomic writer with CLI and
+IDE. Enum 1 is accepted in the regular App or IDE root. In the CLI root it
+cannot identify the original product. App-root missing or unspecified product
+metadata and enum 22 are unresolved. A new unresolved file produces a skipped
+diagnostic and keeps no completed cursor. While it remains unresolved the
+family may reread unchanged inputs on the next sync. A previously tracked owner
+keeps its history unless independent inputs reproduce every attributed request
+and all six token values. Unknown/mixed enums, inaccessible inputs, conflicting
+product evidence and inconsistent counts retain the existing failure guards.
+
+In a supported App-to-CLI replay, a matching native response or provider ID,
+equal token channels, an enum-1 App original and an enum-17 CLI continuation
+establish the inherited request's App ownership. Independent CLI attempts count
+under CLI. Equal timestamps or token counts cannot establish a copy. The reader
+checks old two-product cursors once after upgrade. Changing the owner of a
+persisted request requires an unbounded sync selecting all three products;
+the store resets the affected groups before inserting their winners together.
+A provider/message ID previously used as a stored key also participates in
+this transfer check when a stronger response ID becomes available.
+An unfiltered ordinary sync suffices for current v3 history. Legacy accounting
+and hook-era history keep their existing repair and retention rules.
+
+Filtered CLI and IDE shard streams retain their IDs, v3 accounting and event shape. The existing protocol-2 guard rejects an unknown source in a header, so a pre-App receiver must be upgraded for an all-source stream from an App-aware sender.

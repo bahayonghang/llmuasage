@@ -87,7 +87,7 @@ Dashboard filters map to the shared `QueryFilter` used by the Rust query layer.
 
 | Filter | Meaning |
 | --- | --- |
-| `source` | `codex`, `claude`, `opencode`, `antigravity`, `antigravity_ide`, `kimi_code`, `pi`, `omp`, or `grok` |
+| `source` | `codex`, `claude`, `opencode`, `antigravity`, `antigravity_ide`, `antigravity_app`, `kimi_code`, `pi`, `omp`, or `grok` |
 | `model` | Exact model string from normalized events |
 | `since` / `until` | Date range for dashboard queries |
 | `window` | Quick window such as day/week/month/all |
@@ -95,7 +95,7 @@ Dashboard filters map to the shared `QueryFilter` used by the Rust query layer.
 
 The URL preserves filters so a refreshed page or shared local URL keeps the same view.
 
-Antigravity CLI and IDE passively read native `conversations/*.db` through separate `antigravity` and `antigravity_ide` sources and one shared decoder. Hook-era rows are retained with a historical-accounting warning. Ordinary sync does not mix old accounting; successful explicit rebuild replaces parser history. `.pb` files are unsupported.
+Antigravity CLI, IDE and App passively read native `conversations/*.db` through separate `antigravity`, `antigravity_ide` and `antigravity_app` sources and one shared decoder. Hook-era rows are retained with a historical-accounting warning. Ordinary sync does not mix old accounting; successful explicit rebuild replaces parser history. `.pb` files are unsupported.
 
 Usage analysis adds its own query controls on top of the shared filters:
 

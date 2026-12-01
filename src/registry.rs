@@ -8,8 +8,9 @@ use crate::{
         source_descriptor::{self, SourceDescriptor},
     },
     parsers::{
-        AntigravityIdeParser, AntigravityParser, ClaudeParser, CodexParser, DeepseekHarnessParser,
-        GrokParser, KimiCodeParser, OpencodeParser, PiFormatParser, SourceParser, ZcodeParser,
+        AntigravityAppParser, AntigravityIdeParser, AntigravityParser, ClaudeParser, CodexParser,
+        DeepseekHarnessParser, GrokParser, KimiCodeParser, OpencodeParser, PiFormatParser,
+        SourceParser, ZcodeParser,
     },
 };
 
@@ -21,6 +22,7 @@ pub fn registered_parsers() -> Vec<Box<dyn SourceParser>> {
         Box::new(OpencodeParser),
         Box::new(AntigravityParser),
         Box::new(AntigravityIdeParser),
+        Box::new(AntigravityAppParser),
         Box::new(KimiCodeParser),
         Box::new(PiFormatParser::pi()),
         Box::new(PiFormatParser::omp()),

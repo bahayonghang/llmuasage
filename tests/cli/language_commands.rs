@@ -2,7 +2,7 @@ use super::*;
 use llmusage::{common::i18n::Language, runtime::preferences};
 use std::process::{Output, Stdio};
 
-fn invoke(
+pub(super) fn invoke(
     fixture: &ReportCliFixture,
     language: Language,
     args: &[&str],
@@ -74,8 +74,8 @@ fn source_status_detects_antigravity_app_separately() -> Result<()> {
     assert!(missing.contains("antigravity_app: status=unavailable"));
     fs::create_dir_all(base.join("antigravity/conversations"))?;
     let detected = status()?;
-    assert!(detected.contains("antigravity_app: status=detected parser=planned"));
-    assert!(!detected.contains("Source status antigravity_app:"));
+    assert!(detected.contains("antigravity_app: status=detected parser=registered"));
+    assert!(detected.contains("Source status antigravity_app:"));
     Ok(())
 }
 
@@ -91,11 +91,11 @@ fn source_status_explains_restricted_antigravity_app_input() -> Result<()> {
         let result = invoke(&fixture, language, &["source-status"], "off")?;
         checked(&result);
         let status = out(&result);
+        let expected = language.select("input restricted", "输入受限");
         let app = status
             .lines()
-            .find(|line| line.contains("antigravity_app"))
+            .find(|line| line.contains("antigravity_app") && line.contains(expected))
             .unwrap();
-        let expected = language.select("input restricted", "输入受限");
         assert!(app.contains(expected), "{app}");
         assert!(!app.contains(fixture.home.to_string_lossy().as_ref()));
     }

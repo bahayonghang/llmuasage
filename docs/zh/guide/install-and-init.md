@@ -58,6 +58,7 @@ llmusage init
 | Cindy | 正式 `Cindy` / `CindyGlobal` profile 的 `pi-agent-home/sessions` JSONL | 被动 parser（`cindy`） |
 | Grok Build | 会话根目录 sidecar | 被动 parser（`precise`，`unpriced`） |
 | Antigravity CLI / IDE | `~/.gemini/antigravity-cli/conversations/*.db` / `~/.gemini/antigravity-ide/conversations/*.db`（`GEMINI_CLI_HOME` 指定 `.gemini` 根） | 独立 `antigravity` / `antigravity_ide` 被动来源；保留 hook 历史 |
+| Antigravity App | `~/.gemini/antigravity/conversations/*.db` | 独立来源 `antigravity_app`，读取归属已验证的原生请求。 |
 | ZCode | `cli/db/db.sqlite` 的 `model_usage` completed 行 | 被动 parser |
 | DeepSeek Harness | `sessions/**/session.jsonl(.zstd)` | 被动 parser |
 

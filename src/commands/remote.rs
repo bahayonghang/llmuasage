@@ -162,6 +162,7 @@ fn remove(app: &AppContext, label: &str, delete_usage: bool, yes: bool) -> Resul
             SourceKind::Opencode,
             SourceKind::Antigravity,
             SourceKind::AntigravityIde,
+            SourceKind::AntigravityApp,
             SourceKind::KimiCode,
             SourceKind::Pi,
             SourceKind::Omp,

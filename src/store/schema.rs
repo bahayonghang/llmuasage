@@ -56,7 +56,7 @@ pub const fn expected_token_accounting_version(source: SourceKind) -> u32 {
         SourceKind::Codex => 3,
         SourceKind::Grok => 4,
         SourceKind::Pi => 3,
-        SourceKind::Antigravity | SourceKind::AntigravityIde => 3,
+        SourceKind::Antigravity | SourceKind::AntigravityIde | SourceKind::AntigravityApp => 3,
         SourceKind::Claude
         | SourceKind::Opencode
         | SourceKind::KimiCode
@@ -286,7 +286,7 @@ impl Store {
         {
             return Ok(false);
         }
-        if matches!(source, SourceKind::Antigravity | SourceKind::AntigravityIde) {
+        if source.is_antigravity() {
             return Ok(self.host_source_event_count(super::LOCAL_HOST_ID, source)? > 0);
         }
         let conn = self.open_connection()?;
