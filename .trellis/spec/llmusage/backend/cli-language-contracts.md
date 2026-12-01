@@ -60,6 +60,9 @@ final output and returns `ExitCode` normally so guards unwind.
 - Explicit writes use `<root>/cli-settings.json` and independent fs4 OS lock
   `<root>/cli-settings.lock`. Recover sibling residue, then read/update/write
   under that lock using existing `write_file_atomic` without integration audit.
+  Saving the stored canonical language preserves the existing document bytes.
+  Windows retries a sharing violation or failure to remove the replaced file
+  for a bounded interval.
   Preserve unknown JSON object members. Explicit save may replace malformed
   JSON, but must propagate real read failures and preserve old complete bytes
   on write/replace failure. No DB/worker-lock dependency.

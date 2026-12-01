@@ -18,6 +18,8 @@ Enter 保存   Esc/q 取消
 
 按 ↓、Enter 得到 `CLI language saved: en`，重启后帮助显示 `Common commands:`，终端看板显示 `Overview`。↓ 后按 Esc 或 q 不写偏好，Ctrl+D/Z 取消。单独重定向 stdin、stdout、stderr 均给出脚本命令。保存写入被拒时，原文件逐字节相同。常规保存前后的 Win32 输入模式、输出模式、光标大小与可见性均为 `[503,7,[25,1]]`，关闭回显和 VT 后也恢复原状态。`setting language en|zh` 与 `lang` 共用偏好。[设置验收](https://github.com/bahayonghang/llmuasage/issues/52#issuecomment-7309617139)
 
+Windows 全量门禁曾多次在保存设置时报告 `ReplaceFileW` 错误 1175。用独立进程拒绝删除共享可复现错误 32，短暂占用后释放时保存成功，持续占用时命令退出 1 并逐字节保留原文件，释放后再次保存成功。
+
 七日表在中、英文各覆盖 116 列浅底有色、116 列深底有色、60 列深底有色、116 列浅底 `NO_COLOR` 四组。读取原生控制台字符及属性后，三种来源色可区分，小计为默认前景、周合计加粗，无色时所有数据行使用默认属性。旧版浅底三种来源的属性都为 240，周合计含固定亮黄 254。60 列的新版中文实际输出节选如下。[七日表验收](https://github.com/bahayonghang/llmuasage/issues/54#issuecomment-7309483841)
 
 ```text

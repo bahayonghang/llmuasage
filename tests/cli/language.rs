@@ -368,6 +368,50 @@ fn failed_settings_lock_keeps_old_document_and_reports_no_success() -> Result<()
     Ok(())
 }
 
+#[cfg(windows)]
+#[test]
+fn settings_writer_survives_a_transient_delete_sharing_conflict() -> Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+    let temp = TempDir::new()?;
+    let settings = temp.path().join(preferences::SETTINGS_FILE);
+    let original = br#"{"language":"en","other":7}"#;
+    fs::write(&settings, original)?;
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .open(&settings)?;
+    let mut writer = super::test_process::llmusage_command()
+        .arg("--home")
+        .arg(temp.path())
+        .args(["setting", "language", "zh"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let pending = temp.path().join(".cli-settings.json.llmusage-pending");
+    while !pending.exists() && writer.try_wait()?.is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let reached_replace = pending.exists();
+    std::thread::sleep(Duration::from_millis(80));
+    let before_release = fs::read(&settings);
+    drop(reader);
+    let saved = writer.wait_with_output()?;
+    assert!(saved.status.success(), "{}", stderr(&saved));
+    assert!(
+        reached_replace,
+        "writer did not reach the prepared replacement"
+    );
+    assert_eq!(before_release?, original);
+    let document: serde_json::Value = serde_json::from_slice(&fs::read(settings)?)?;
+    assert_eq!(document, serde_json::json!({"language":"zh","other":7}));
+    assert!(!pending.exists());
+    Ok(())
+}
+
 #[test]
 fn concurrent_settings_writers_are_serialized_without_worker_lock() -> Result<()> {
     let temp = TempDir::new()?;
@@ -600,20 +644,24 @@ fn unreadable_settings_fall_back_without_creating_other_files() -> Result<()> {
 fn denied_atomic_replace_preserves_old_settings_then_recovers() -> Result<()> {
     use std::os::windows::fs::OpenOptionsExt;
     let temp = TempDir::new()?;
-    preferences::write(temp.path(), Language::English)?;
     let path = temp.path().join(preferences::SETTINGS_FILE);
-    let old = fs::read(&path)?;
+    let old = br#"{"other":7, "language":"en"}"#;
+    fs::write(&path, old)?;
     // Deny DELETE sharing so the actual ReplaceFileW fails with the old file intact.
     let blocker = fs::OpenOptions::new()
         .read(true)
         .share_mode(1)
         .open(&path)?;
-    let output = invoke(temp.path(), &["lang", "zh"])?;
+    let same = invoke(temp.path(), &["setting", "language", "en"])?;
+    assert!(same.status.success(), "{}", stderr(&same));
+    assert_eq!(fs::read(&path)?, old);
+    let output = invoke(temp.path(), &["setting", "language", "zh"])?;
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(fs::read(&path)?, old);
     assert!(!stdout(&output).contains("已保存"));
     drop(blocker);
-    preferences::write(temp.path(), Language::Chinese)?;
+    let saved = invoke(temp.path(), &["setting", "language", "zh"])?;
+    assert!(saved.status.success(), "{}", stderr(&saved));
     assert_eq!(preferences::read(temp.path()).language, Language::Chinese);
     assert!(
         !temp

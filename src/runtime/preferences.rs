@@ -119,6 +119,9 @@ pub fn write(root: &Path, language: Language) -> Result<()> {
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
         .and_then(|value| value.as_object().cloned())
         .unwrap_or_else(Map::new);
+    if object.get("language").and_then(Value::as_str) == Some(language.code()) {
+        return Ok(());
+    }
     object.insert("language".into(), Value::String(language.code().into()));
     crate::integrations::write_file_atomic(&path, serde_json::to_vec_pretty(&object)?)?;
     Ok(())

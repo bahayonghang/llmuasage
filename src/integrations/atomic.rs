@@ -451,23 +451,52 @@ fn replace_file(temp: &Path, target: &Path) -> std::io::Result<()> {
         .encode_wide()
         .chain(std::iter::once(0))
         .collect::<Vec<_>>();
-    // SAFETY: both paths are valid, NUL-terminated UTF-16 buffers that remain
-    // alive for the call. Optional pointers are null as required by Win32.
-    let replaced = unsafe {
-        ReplaceFileW(
-            target_wide.as_ptr(),
-            temp_wide.as_ptr(),
-            ptr::null(),
-            REPLACEFILE_WRITE_THROUGH,
-            ptr::null(),
-            ptr::null(),
-        )
+    retry_windows_replace(|| {
+        // SAFETY: both NUL-terminated UTF-16 buffers live across every attempt.
+        let replaced = unsafe {
+            ReplaceFileW(
+                target_wide.as_ptr(),
+                temp_wide.as_ptr(),
+                ptr::null(),
+                REPLACEFILE_WRITE_THROUGH,
+                ptr::null(),
+                ptr::null(),
+            )
+        };
+        if replaced == 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    })
+}
+
+#[cfg(windows)]
+fn retry_windows_replace(mut replace: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    use windows_sys::Win32::Foundation::{
+        ERROR_SHARING_VIOLATION, ERROR_UNABLE_TO_REMOVE_REPLACED,
     };
-    if replaced == 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
-        Ok(())
+
+    let mut result = replace();
+    // ReplaceFileW retains both names for 32 and 1175. Other failures, notably
+    // 1176/1177, may have moved or removed the target and need normal recovery.
+    // https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-replacefilew
+    for millis in [10, 20, 40, 80, 160, 320] {
+        let code = result
+            .as_ref()
+            .err()
+            .and_then(std::io::Error::raw_os_error)
+            .map(|code| code as u32);
+        if !matches!(
+            code,
+            Some(ERROR_SHARING_VIOLATION | ERROR_UNABLE_TO_REMOVE_REPLACED)
+        ) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(millis));
+        result = replace();
     }
+    result
 }
 
 #[cfg(not(windows))]
@@ -544,6 +573,29 @@ pub fn recover_and_cleanup_residue(target: &Path) -> Result<bool> {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_replace_retries_only_the_two_supported_native_errors() {
+        // Sharing conflicts also have a real-handle subprocess test. Exercise
+        // 1175 deterministically and ensure partial replacements never retry.
+        for (code, expected_attempts) in [(32, 2), (1175, 2), (1176, 1), (1177, 1), (5, 1)] {
+            let mut attempts = 0;
+            let result = retry_windows_replace(|| {
+                attempts += 1;
+                if attempts == 1 {
+                    Err(std::io::Error::from_raw_os_error(code))
+                } else {
+                    Ok(())
+                }
+            });
+            assert_eq!(attempts, expected_attempts, "native error {code}");
+            assert_eq!(
+                result.err().and_then(|error| error.raw_os_error()),
+                (expected_attempts == 1).then_some(code)
+            );
+        }
+    }
 
     fn assert_no_atomic_residue(directory: &Path) {
         let leftovers = fs::read_dir(directory)
