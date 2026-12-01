@@ -570,7 +570,7 @@ fn catalog_cli_applies_reports_and_resets_overlay_across_processes() -> Result<(
 
 #[test]
 fn source_status_command_executes_against_fresh_runtime() -> Result<()> {
-    let fixture = ReportCliFixture::new()?;
+    let fixture = ReportCliFixture::english()?;
     let output = fixture.output_with_env(
         &["source-status"],
         &[("LLMUSAGE_LOG", "off"), ("RUST_LOG", "off")],
@@ -587,7 +587,7 @@ fn source_status_command_executes_against_fresh_runtime() -> Result<()> {
 
 #[test]
 fn statusline_outputs_single_line_without_stdin() -> Result<()> {
-    let fixture = ReportCliFixture::new()?;
+    let fixture = ReportCliFixture::english()?;
     let output = fixture.output(&["statusline", "--no-cache"])?;
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8(output.stdout)?;

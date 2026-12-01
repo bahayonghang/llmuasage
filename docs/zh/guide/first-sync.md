@@ -2,7 +2,7 @@
 
 `llmusage sync` 会把本地用量导入 SQLite。报表命令不会自动 sync；数据库过旧时需要先同步。
 
-界面默认使用英语。可在 `init` 前用 `llmusage lang zh`（别名 `zh-CN`）保存中文，或用 `llmusage lang en` 切回英语。选择属于当前运行时根目录，也适用于新启动的 `dash`/`tui`；已运行的 TUI 需退出重开。profile 选择与非交互行为见[界面语言](../reference/cli#界面语言)。浏览器和桌面看板语言保持独立。
+未设置语言的 profile 默认显示简体中文。运行 `llmusage setting` 后用方向键选择，按 Enter 保存，或在脚本中用 `llmusage setting language en` 切换为英语、`llmusage setting language zh` 切回中文。选择属于当前运行时根目录，也适用于新启动的 `dash`/`tui`；已运行的 TUI 需退出重开。profile 选择与非交互行为见[界面语言](../reference/cli#界面语言)。浏览器和桌面看板语言保持独立。
 
 ## 导入所有来源
 

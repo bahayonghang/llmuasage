@@ -43,8 +43,8 @@ theme::{vendor_style, vendor_fg, metric_cache_hit, metric_cost_per_million,
 - Panel and dialog code uses semantic theme accessors and centralized style
   constructors. `Color::*` is allowed in `theme.rs` and the independent CLI
   `report_table.rs`, not in panels or the source picker.
-- Interactive TUI copy follows the shared CLI profile language: English by
-  default, or simplified Chinese after `llmusage lang zh` (`zh-CN` is an alias).
+- Interactive TUI copy follows the shared CLI profile language: Simplified Chinese by
+  default, or English after `llmusage setting language en` or `llmusage lang en`.
   `dash` and the `tui` alias use the resolved Store root and one startup snapshot
   before raw mode. Reopen the TUI after a setting change; do not add a language
   menu, preference polling or locale-specific number formats. Browser/desktop

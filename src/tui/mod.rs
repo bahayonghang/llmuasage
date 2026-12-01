@@ -65,7 +65,7 @@ pub fn run_dashboard(store: &Store) -> Result<()> {
 fn with_startup_language<T>(root: &std::path::Path, run: impl FnOnce() -> T) -> T {
     let preferences = crate::runtime::preferences::read(root);
     if let Some(diagnostic) = &preferences.diagnostic {
-        eprintln!("{}", diagnostic.render(preferences.language));
+        eprintln!("{}", diagnostic.warning(root, preferences.language));
     }
     crate::common::i18n::with_language(preferences.language, run)
 }
@@ -907,7 +907,7 @@ mod tests {
         use crate::runtime::preferences;
         let temp = tempfile::TempDir::new()?;
         let missing = temp.path().join("missing");
-        with_startup_language(&missing, || assert_eq!(current(), Language::English));
+        with_startup_language(&missing, || assert_eq!(current(), Language::Chinese));
         assert!(!missing.exists(), "reading settings must not create a root");
         let root = temp.path().join("profile");
         preferences::write(&root, Language::Chinese)?;

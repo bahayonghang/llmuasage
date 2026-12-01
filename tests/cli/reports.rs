@@ -152,7 +152,7 @@ fn report_commands_emit_unified_camel_case_json_from_sqlite() -> Result<()> {
 
 #[test]
 fn weekly_command_uses_monday_periods_and_shared_agent_json() -> Result<()> {
-    let fixture = ReportCliFixture::new()?;
+    let fixture = ReportCliFixture::english()?;
     for (event_key, source, model, event_at, total_tokens) in [
         (
             "codex:weekly-monday:1",
@@ -230,7 +230,7 @@ fn weekly_command_uses_monday_periods_and_shared_agent_json() -> Result<()> {
 
 #[test]
 fn no_cost_projects_all_report_output_without_changing_tokens() -> Result<()> {
-    let fixture = ReportCliFixture::new()?;
+    let fixture = ReportCliFixture::english()?;
     for (event_key, source, model, event_at, total_tokens) in [
         (
             "codex:no-cost:1",
@@ -366,7 +366,7 @@ fn no_cost_projects_all_report_output_without_changing_tokens() -> Result<()> {
 
 #[test]
 fn sections_output_keeps_current_period_first_and_flattens_json() -> Result<()> {
-    let fixture = ReportCliFixture::new()?;
+    let fixture = ReportCliFixture::english()?;
     for (event_key, source, model, total_tokens) in [
         ("codex:sections:1", "codex", "gpt-5", 10),
         ("claude:sections:1", "claude", "claude-sonnet-4", 20),
@@ -470,7 +470,7 @@ fn sections_output_keeps_current_period_first_and_flattens_json() -> Result<()> 
 
 #[test]
 fn focused_source_reports_match_source_filters_without_comparison_fields() -> Result<()> {
-    let fixture = ReportCliFixture::new()?;
+    let fixture = ReportCliFixture::english()?;
     for (event_key, source, model, total_tokens) in [
         ("claude:focused:1", "claude", "claude-sonnet-4", 20),
         ("codex:focused:1", "codex", "gpt-5", 10),
@@ -728,7 +728,7 @@ fn daily_defaults_to_last_7_days_and_all_restores_history() -> Result<()> {
 
 #[test]
 fn report_date_filters_accept_iso_and_compact_forms_equivalently() -> Result<()> {
-    let fixture = ReportCliFixture::new()?;
+    let fixture = ReportCliFixture::english()?;
     fixture.seed_event(SeedEvent {
         event_key: "codex:date-format:1",
         source: "codex",
@@ -779,7 +779,7 @@ fn report_date_filters_accept_iso_and_compact_forms_equivalently() -> Result<()>
 #[test]
 fn daily_human_output_uses_aggregate_ccusage_style_columns_and_no_default_info_logs() -> Result<()>
 {
-    let fixture = ReportCliFixture::new()?;
+    let fixture = ReportCliFixture::english()?;
     let today = Utc::now().date_naive();
     let six_days_ago = today - Duration::days(6);
     let today_display = today.format("%Y-%m-%d").to_string();
@@ -949,7 +949,7 @@ fn report_commands_use_persisted_cost_columns() -> Result<()> {
 
 #[test]
 fn report_help_and_legacy_help_still_parse() -> Result<()> {
-    let fixture = ReportCliFixture::new()?;
+    let fixture = ReportCliFixture::english()?;
     for args in [
         vec!["--help"],
         vec!["-h"],
@@ -1068,7 +1068,7 @@ fn report_help_and_legacy_help_still_parse() -> Result<()> {
 
 #[test]
 fn host_filter_keeps_totals_consistent_and_lists_unknown_labels() -> Result<()> {
-    let fixture = ReportCliFixture::new()?;
+    let fixture = ReportCliFixture::english()?;
     fixture.upsert_host("devbox", "devbox")?;
     fixture.seed_event(SeedEvent {
         event_key: "local:codex:host-filter:1",

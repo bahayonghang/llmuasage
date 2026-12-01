@@ -2,11 +2,12 @@
 
 `llmusage sync` imports local usage into SQLite. Report commands do not auto-sync, so run sync when the database is stale.
 
-The interface defaults to English. Optionally run `llmusage lang zh` (`zh-CN` is an alias) before `init`, or `llmusage lang en` to switch back. The saved choice belongs to the current runtime root and also applies to new `dash`/`tui` sessions; reopen a running TUI after changing it. See [interface language](../reference/cli#interface-language) for profile selection and non-interactive behavior. Browser and desktop dashboard language remain independent.
+Profiles without a saved language start in Simplified Chinese. For the English output shown below, run `llmusage setting language en` in the same profile. You can also open `llmusage setting` and choose English with the arrow keys and Enter. The saved choice belongs to the current runtime root and also applies to new `dash`/`tui` sessions; reopen a running TUI after changing it. See [interface language](../reference/cli#interface-language) for profile selection and non-interactive behavior. Browser and desktop dashboard language remain independent.
 
 ## Import all sources
 
 ```powershell
+llmusage setting language en
 llmusage sync
 ```
 

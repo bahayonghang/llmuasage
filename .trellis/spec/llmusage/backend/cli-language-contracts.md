@@ -12,6 +12,7 @@ migration is owned by the relevant presentation contract.
 ### 2. Signatures
 
 ```text
+llmusage setting [language en|zh|zh-CN]
 llmusage lang [en|zh|zh-CN]
 common::i18n::Language::{English, Chinese}
 Language::{parse, code, select}
@@ -36,7 +37,7 @@ final output and returns `ExitCode` normally so guards unwind.
 
 ### 3. Contracts
 
-- Default language is English. Only `en`/`zh` are canonical; `zh-CN` normalizes
+- Profiles without a saved language start in Simplified Chinese. Explicit English persists across upgrades. Only `en`/`zh` are canonical; `zh-CN` normalizes
   to `zh`. `LANG`/`LC_*` and report `--locale` do not select UI language.
 - Root selection follows formal Clap: explicit global `--home` wins over
   `LLMUSAGE_HOME`, then `~/.llmusage`. `clean` retains its existing exception:
@@ -52,7 +53,7 @@ final output and returns `ExitCode` normally so guards unwind.
   that help output to Chinese only without writing preferences; standalone
   `--zh` without a help route remains rejected by Clap.
 - Preference reads never create root/logs/DB or acquire settings/worker locks.
-  Missing settings use English. Invalid/unreadable settings use English and
+  Missing settings or language keys use Simplified Chinese. Invalid/unreadable settings use Simplified Chinese and
   return a typed diagnostic; the caller renders it once in the selected
   language (including forced Chinese help). Known validation reasons translate;
   original OS/serde details may remain original. Reads never rewrite settings.
@@ -62,11 +63,16 @@ final output and returns `ExitCode` normally so guards unwind.
   Preserve unknown JSON object members. Explicit save may replace malformed
   JSON, but must propagate real read failures and preserve old complete bytes
   on write/replace failure. No DB/worker-lock dependency.
+- `setting` opens the keyboard selector only when all three streams are terminals.
+  Arrow keys move the visible focus between 简体中文 and English, Enter saves, and
+  Esc, q or EOF cancels. Restore terminal state on every exit. With any redirected
+  stream, show the current value and copyable commands without reading input.
+  `setting language` and `lang` share validation, storage and confirmation.
 - `lang` shows English/中文 choices only when all three streams are terminals.
   Otherwise report the current language and explicit commands without reading
   stdin. Empty input, q/Q and EOF cancel without writing. Unknown codes fail
   before writes; announce the target language only after successful save.
-- `help`, version, parser errors and read-only `lang` return before AppContext
+- `help`, version, parser errors and `setting`/`lang` return before AppContext
   logging initialization. Help/version exit 0; parse errors retain Clap's
   channel and code (normally 2); execution failures retain code 1. Clean uses
   stderr-only logging. Dispatch is boxed at the startup boundary to keep the
@@ -118,10 +124,10 @@ final output and returns `ExitCode` normally so guards unwind.
 
 | Condition | Required result |
 | --- | --- |
-| Missing settings, Chinese system locale | English; no files created by reads |
+| Missing language, any system locale | Simplified Chinese; no files created by reads |
 | `lang zh-CN`, then new invocation | Stored zh; Chinese help/text scope |
 | Corrupt settings + `--help --zh` / `help --zh` | Chinese help/repair reason once; bytes unchanged |
-| Non-TTY `lang` | Zero stdin reads; no write |
+| Non-TTY `setting` or `lang` | Zero stdin reads; no write |
 | Worker lock occupied | Language inspection/save remains independent |
 | Settings replacement denied | Nonzero result; no success message; old bytes complete |
 | Concurrent settings writers | Serialized recovery/read/replace; no stale rollback |

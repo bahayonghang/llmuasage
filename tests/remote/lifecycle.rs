@@ -386,6 +386,10 @@ fn json_events_emit_remote_host_started_finished_and_skipped() -> Result<()> {
 fn source_status_reports_three_host_states_and_omits_live() -> Result<()> {
     let fixture = Fixture::new()?;
     let app = fixture.app()?;
+    llmusage::runtime::preferences::write(
+        &app.paths.root_dir,
+        llmusage::common::i18n::Language::English,
+    )?;
     let store = Store::new(&app.paths)?;
     store.bootstrap()?;
     store.hosts().upsert(&ssh_host("fresh", "fresh"))?;
@@ -448,6 +452,10 @@ fn source_status_reports_three_host_states_and_omits_live() -> Result<()> {
 fn source_status_does_not_use_local_marker_for_remote_unknown() -> Result<()> {
     let fixture = Fixture::new()?;
     let app = fixture.app()?;
+    llmusage::runtime::preferences::write(
+        &app.paths.root_dir,
+        llmusage::common::i18n::Language::English,
+    )?;
     let store = Store::new(&app.paths)?;
     store.bootstrap()?;
     store.mark_current_token_accounting(SourceKind::Codex)?;
@@ -502,6 +510,10 @@ fn source_status_does_not_use_local_marker_for_remote_unknown() -> Result<()> {
 fn source_status_prints_legacy_for_old_remote_marker() -> Result<()> {
     let fixture = Fixture::new()?;
     let app = fixture.app()?;
+    llmusage::runtime::preferences::write(
+        &app.paths.root_dir,
+        llmusage::common::i18n::Language::English,
+    )?;
     let store = Store::new(&app.paths)?;
     store.bootstrap()?;
     store.mark_current_token_accounting(SourceKind::Codex)?;
