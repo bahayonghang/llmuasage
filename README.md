@@ -42,7 +42,7 @@ follows the mutable `dev` branch and is not a verified stable release.
 `--check` / `-c` contacts the official repository to resolve refs and prints the
 plan, but never starts Cargo.
 
-The CLI defaults to English. Save Simplified Chinese with `llmusage lang zh` (or `zh-CN`), or switch back with `llmusage lang en`; this works before `init`. Help, argument errors, human results, console logs, and new `dash`/`tui` sessions follow that setting. Add `--zh` to any help invocation (`llmusage --help --zh`, `llmusage -h --zh`, `llmusage help --zh`, or `llmusage <COMMAND> --help --zh`) to select Chinese for that help invocation only. See the [language reference](./docs/reference/cli.md#interface-language).
+The CLI defaults to Simplified Chinese when a profile has no language preference. Open `llmusage setting` to choose with the arrow keys, or run `llmusage setting language en` for English. The saved choice survives upgrades. You can also use `llmusage lang en|zh|zh-CN` before or after `init`. Help, argument errors, human results, console logs, and new `dash`/`tui` sessions follow that setting. Add `--zh` to any help invocation (`llmusage --help --zh`, `llmusage -h --zh`, `llmusage help --zh`, or `llmusage <COMMAND> --help --zh`) to select Chinese for that help invocation only. See the [language reference](./docs/reference/cli.md#interface-language).
 
 The runtime lives under `~/.llmusage/` by default, with precedence `--home <PATH>` > `LLMUSAGE_HOME` > default. Language preferences are saved in that root's `cli-settings.json`, so profiles are independent. `clean` uses explicit `--home` or the default root and ignores `LLMUSAGE_HOME`.
 Structured runtime logs are local-only NDJSON shards at `~/.llmusage/logs/llmusage.ndjson.*`. Control file logging with `LLMUSAGE_LOG=off|error|warn|info|debug|trace` (default: `warn`); `RUST_LOG` continues to control console stderr logging. Shards rotate at 10 MiB while the process is running and retain at most 30 MiB, seven files, and seven days.
@@ -50,6 +50,7 @@ Structured runtime logs are local-only NDJSON shards at `~/.llmusage/logs/llmusa
 ## Fast path
 
 ```powershell
+llmusage setting language en
 llmusage init
 llmusage sync
 llmusage
@@ -93,9 +94,9 @@ Machines upgraded from a release that installed hooks or plugins should run `llm
 ## Common commands
 
 ```powershell
-llmusage lang
-llmusage lang zh
-llmusage lang en
+llmusage setting
+llmusage setting language en
+llmusage setting language zh
 llmusage daily --source codex --since 20260501 --until 20260518
 llmusage weekly --sections daily,monthly --no-cost
 llmusage codex daily --since 2026-05-01 --until 2026-05-18

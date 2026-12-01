@@ -16,21 +16,23 @@ llmusage help --zh
 
 ## 界面语言
 
-### `llmusage lang [en|zh|zh-CN]`
+### `llmusage setting [language en|zh|zh-CN]`
 
 ```powershell
-llmusage lang
-llmusage lang zh
-llmusage lang en
+llmusage setting
+llmusage setting language en
+llmusage setting language zh-CN
 llmusage --home .\work-profile lang zh-CN
 llmusage --home .\work-profile daily --help
 ```
 
-默认语言为英语，不受系统语言影响。保存的语言代码为 `en`、`zh`；`zh-CN` 是别名，保存时规范化为 `zh`。此设置控制 CLI 帮助、参数错误、人读命令/报表/控制台文字、受支持的日志回放，以及新启动的 `dash`/`tui`。命令、参数名、枚举值、原因码、单位、模型名和用户数据保持原值。
+新 profile 和未设置语言的旧 profile 默认显示简体中文。已保存的英语偏好优先于系统语言。保存的语言代码为 `en`、`zh`；`zh-CN` 是别名，保存时规范化为 `zh`。此设置控制 CLI 帮助、参数错误、人读命令/报表/控制台文字、受支持的日志回放，以及新启动的 `dash`/`tui`。命令、参数名、枚举值、原因码、单位、模型名和用户数据保持原值。
 
-偏好位于 `<runtime-root>/cli-settings.json`。根目录优先级为显式 `--home` > `LLMUSAGE_HOME` > `~/.llmusage`，因此各 profile 语言独立。`clean` 保留既有例外：使用显式 `--home` 或默认目录，忽略 `LLMUSAGE_HOME`。读取偏好、帮助、版本、参数错误和非交互 `lang` 不创建根目录、日志或数据库。设置缺失时使用英语；设置损坏或不可读时回退英语并显示修复诊断，读取不会改写文件。
+偏好位于 `<runtime-root>/cli-settings.json`。根目录优先级为显式 `--home` > `LLMUSAGE_HOME` > `~/.llmusage`，因此各 profile 语言独立。`clean` 保留既有例外：使用显式 `--home` 或默认目录，忽略 `LLMUSAGE_HOME`。读取偏好、帮助、版本、参数错误和非交互 `setting`、`lang` 不创建根目录、日志或数据库。设置损坏或不可读时，CLI 用中文显示一次修复提示，读取后保留原文件。
 
-`lang` 无需初始化、数据库或 worker lock。stdin、stdout、stderr 都是终端时，显示 `English` / `中文（简体）` 选单；空输入、`q`/`Q` 或 EOF 取消且不保存。否则只显示当前语言和显式设置命令，不读取 stdin。显式 `lang en|zh|zh-CN` 保存选择；保存失败会报错并保留旧文件的完整内容。
+stdin、stdout、stderr 都是终端时，`llmusage setting` 显示当前界面语言。用方向键将 `>` 移到 **简体中文** 或 **English**，Enter 保存，Esc 或 q 取消。重定向任一路时，它只打印当前值和可复制的命令，立即退出。`setting language` 与 `lang` 写入同一份偏好，保存成功后用目标语言确认。
+
+兼容命令 `lang` 无需初始化、数据库或 worker lock。stdin、stdout、stderr 都是终端时，显示 `English` / `中文（简体）` 选单；空输入、`q`/`Q` 或 EOF 取消且不保存。否则只显示当前语言和显式设置命令，不读取 stdin。显式 `lang en|zh|zh-CN` 保存选择；保存失败会报错并保留旧文件的完整内容。
 
 每次 CLI 调用读取一次设置。已运行的终端看板保持启动时语言，修改后需退出重开，不提供运行中的语言菜单。浏览器/桌面看板及导出 HTML 的语言保持独立。JSON/NDJSON/SSH/HTTP payload、持久化诊断和文件日志保持原始规范值；外部错误和缺少受支持展示元数据的历史日志可能保留原文。`--locale` 是独立的报表兼容值，不是界面语言开关。
 

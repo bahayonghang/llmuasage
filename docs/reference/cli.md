@@ -5,6 +5,7 @@ This page describes the CLI for version `2.1.0`. Top-level help uses a compact t
 ## Top-level help
 
 ```powershell
+llmusage setting language en
 llmusage help
 llmusage --help
 llmusage -h
@@ -16,21 +17,23 @@ llmusage help --zh
 
 ## Interface language
 
-### `llmusage lang [en|zh|zh-CN]`
+### `llmusage setting [language en|zh|zh-CN]`
 
 ```powershell
-llmusage lang
-llmusage lang zh
-llmusage lang en
+llmusage setting
+llmusage setting language en
+llmusage setting language zh-CN
 llmusage --home .\work-profile lang zh-CN
 llmusage --home .\work-profile daily --help
 ```
 
-English is the default, regardless of system locale. `en` and `zh` are the saved language codes; `zh-CN` is an alias saved as `zh`. This setting covers CLI help, argument errors, human command/report/console text, supported log replay, and new `dash`/`tui` sessions. Commands, flags, enum values, reason codes, units, model names, and user data retain their original values.
+Simplified Chinese is the default for new profiles and older profiles with no language preference. A saved English preference takes precedence over the system locale. `en` and `zh` are the saved language codes; `zh-CN` is an alias saved as `zh`. This setting covers CLI help, argument errors, human command/report/console text, supported log replay, and new `dash`/`tui` sessions. Commands, flags, enum values, reason codes, units, model names, and user data retain their original values.
 
-Preferences live in `<runtime-root>/cli-settings.json`. Root precedence is explicit `--home` > `LLMUSAGE_HOME` > `~/.llmusage`, so each profile has its own language. `clean` retains its exception: explicit `--home` or the default root, ignoring `LLMUSAGE_HOME`. Reading preferences, help, version, argument errors, and non-interactive `lang` do not create the root, logs, or database. Missing settings use English; invalid or unreadable settings fall back to English with a repair diagnostic and are not rewritten on read.
+Preferences live in `<runtime-root>/cli-settings.json`. Root precedence is explicit `--home` > `LLMUSAGE_HOME` > `~/.llmusage`, so each profile has its own language. `clean` retains its exception: explicit `--home` or the default root, ignoring `LLMUSAGE_HOME`. Reading preferences, help, version, argument errors, and non-interactive `setting` or `lang` do not create the root, logs, or database. If the settings file is invalid or unreadable, the CLI prints one Chinese repair diagnostic and leaves the file intact.
 
-`lang` needs no initialization, database, or worker lock. When stdin, stdout, and stderr are all terminals, it offers `English` / `中文（简体）`; empty input, `q`/`Q`, or EOF cancels without saving. Otherwise it prints the current language and explicit setting commands without reading stdin. Explicit `lang en|zh|zh-CN` saves the choice; a failed save reports an error and preserves the old complete file.
+When stdin, stdout, and stderr are terminals, `llmusage setting` shows the current interface language. Move the `>` marker between **简体中文** and **English** with the arrow keys. Enter saves, and Esc or q cancels. Redirect any stream to print the current value and copyable commands without waiting for input. `setting language` and `lang` save to the same profile and confirm in the new language.
+
+The compatible `lang` command needs no initialization, database, or worker lock. When stdin, stdout, and stderr are all terminals, it offers `English` / `中文（简体）`; empty input, `q`/`Q`, or EOF cancels without saving. Otherwise it prints the current language and explicit setting commands without reading stdin. Explicit `lang en|zh|zh-CN` saves the choice; a failed save reports an error and preserves the old complete file.
 
 Each CLI invocation reads the setting once. A running terminal dashboard keeps its startup language; exit and reopen after a change. There is no live TUI language menu. Browser/desktop dashboards and exported HTML keep their independent language behavior. JSON/NDJSON/SSH/HTTP payloads and persisted diagnostics/file logs remain canonical; external errors and historical logs without supported presentation metadata may retain original detail. `--locale` is a separate report compatibility value, not an interface-language switch.
 

@@ -83,6 +83,10 @@ fn worker_lock_heartbeat_refreshes_existing_lease() -> Result<()> {
 fn status_renders_lock_holder() -> Result<()> {
     let fixture = Fixture::new()?;
     let app = AppContext::discover()?;
+    llmusage::runtime::preferences::write(
+        &app.paths.root_dir,
+        llmusage::common::i18n::Language::English,
+    )?;
     let store = Store::new(&app.paths)?;
     store.bootstrap()?;
     let _lock = store.acquire_worker_lock_with(Duration::from_millis(1), HolderKind::Cli)?;

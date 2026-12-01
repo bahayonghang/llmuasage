@@ -38,7 +38,11 @@ pub fn command_help(root: &clap::Command, path: &[String], language: Language) -
         .filter(|child| !child.is_hide_set() && child.get_name() != "help")
         .collect();
     if !subcommands.is_empty() {
-        output.push_str(" <COMMAND>");
+        output.push_str(if command.is_subcommand_required_set() {
+            " <COMMAND>"
+        } else {
+            " [COMMAND]"
+        });
     }
     output.push('\n');
     if !subcommands.is_empty() {
@@ -162,6 +166,8 @@ pub fn command_description(path: &[String], language: Language) -> Option<&'stat
             ("Show reports for this source", "显示该来源的用量报表")
         }
         "statusline" => ("Print a one-line usage summary", "输出单行用量摘要"),
+        "setting" => ("Open CLI and TUI settings", "打开 CLI 和 TUI 设置"),
+        "language" => ("Save the interface language", "保存界面语言"),
         "lang" => (
             "Choose English or simplified Chinese for CLI and TUI",
             "选择 CLI 和 TUI 的英语或简体中文",
@@ -707,8 +713,8 @@ const ENGLISH_COMMANDS: &[(&str, &str)] = &[
     ),
     ("codex-tracer", "Start the detailed Codex usage tracker."),
     (
-        "lang [en|zh]",
-        "Choose English or Simplified Chinese for CLI and TUI.",
+        "setting [language en|zh]",
+        "Open settings or save the CLI/TUI language (also: lang en|zh).",
     ),
     (
         "update [main|dev] / uninstall",
@@ -769,7 +775,10 @@ const CHINESE_COMMANDS: &[(&str, &str)] = &[
         "输出诊断、查询运行日志、检查磁盘占用或清理过期副本。",
     ),
     ("codex-tracer", "启动 Codex 详细用量跟踪器。"),
-    ("lang [en|zh]", "选择 CLI 和 TUI 的英语或简体中文。"),
+    (
+        "setting [language en|zh]",
+        "打开设置或保存 CLI/TUI 语言（也可用 lang en|zh）。",
+    ),
     (
         "update [main|dev] / uninstall",
         "更新稳定/开发版，或清理遗留 hook/plugin 与运行时。",
