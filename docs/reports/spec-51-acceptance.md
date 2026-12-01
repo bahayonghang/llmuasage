@@ -117,4 +117,10 @@ just ci
 
 Grok 两类无损拒绝和显式有损边界、上下文升级、窗口后继续读取的常驻回归位于 [Grok 重建测试](../../tests/sync/grok_rebuild.rs)。App 探测使用只读打开；已有三端去重与核账数字保持一致。
 
+`3381576` 继续覆盖了由基线程序实际生成的旧 profile，以及两种同轮判断。该二进制重新通过 12 组联合入口和上表六个场景。
+
+- 先用基线对空 Grok 根执行 `sync --source grok`，得到零行与标记 3。升级后加入一条近期和一条窗口外的完成事件，`sync --rebuild --recent-days 7` 得 1 条、15 token，保留标记 3。普通 `sync --source grok` 随后补齐为 2 条、30 token，标记升为 4。
+- 旧账有 100 token 上下文记录。在它之前十秒插入独立的 15 token 完成事件，默认显式重建退出 1，保住 100 和标记 3。正向对照先出现上下文、再出现同轮精确完成时，仅记精确的 15。
+- 原有 100 token 的上下文观测仍在，同一轮八秒后追加 150 的观测。默认显式重建退出 0，将该轮更新为 150 token、标记 4。
+
 来源夹具位于 `tests/fixtures/antigravity-app-native.json` 和 `tests/fixtures/grok-build-1.0.45-usage.json`。中英文 README、首次同步、CLI 参考及 Trellis 的语言、显示、来源同步、日志和计数契约已更新。上述原生交互仅在 Windows 控制台核验，其他 OS 和终端模拟器未作实机验收。[首次同步（中）](../zh/guide/first-sync.md) · [First sync（英）](../guide/first-sync.md) · [CLI 参考（中）](../zh/reference/cli.md) · [CLI reference（英）](../reference/cli.md)
