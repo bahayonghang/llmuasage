@@ -559,13 +559,77 @@ main {
 
 .quota-outputs {
   display: grid;
-  gap: 10px;
+  gap: 12px;
+}
+
+.quota-head,
+.quota-actions {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.quota-head .section-title {
+  margin: 0;
+}
+
+.quota-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.quota-source {
+  margin: 8px 0 12px;
+  font-size: 12px;
 }
 
 .quota-card {
-  border: 1px solid var(--line-2);
-  border-radius: 10px;
-  padding: 10px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--well);
+  overflow-wrap: anywhere;
+}
+
+.quota-card h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.quota-card p {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 4px 0;
+}
+
+.quota-windows {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-windows th,
+.quota-windows td {
+  text-align: start;
+  padding: 8px 4px;
+}
+
+.quota-windows thead th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.quota-windows tbody tr {
+  border-top: 1px solid var(--line);
+}
+
+.quota-windows tbody th {
+  font-weight: 500;
+}
+
+.quota-windows :is(th, td):nth-child(n + 2) {
+  text-align: end;
 }
 
 @media (max-width: 720px) {

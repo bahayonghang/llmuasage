@@ -131,6 +131,7 @@ llmusage export html --out .\llmusage-report
 ## 桌面应用
 
 Windows 桌面应用读取与 CLI 相同的本地用量数据库。
+在「额度」中可以按提供方查看每个窗口的剩余额度和重置时间。带时区的时间统一显示为 UTC。邮箱默认隐藏。应用优先读取有效的额度缓存，点击「刷新」会使用现有本地凭据重新查询提供方。
 
 ```powershell
 just tdev
