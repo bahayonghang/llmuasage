@@ -783,18 +783,7 @@ async fn sync_family_with_inputs(
     // Product metadata makes sibling groups independent. If a failed group had
     // any known copied identity in the successful group's history, the transfer
     // check below blocks that write as well.
-    let old_owners = if store.emit_only() {
-        HashMap::new()
-    } else {
-        let connection = store.open_connection()?;
-        let mut existing = connection.prepare(
-            "SELECT event_key, source FROM usage_event WHERE host_id='local' AND source IN ('antigravity','antigravity_ide','antigravity_app') AND COALESCE(source_path_hash,'')<>''")?;
-        existing
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
-            .collect::<rusqlite::Result<HashMap<_, _>>>()?
-    };
+    let old_owners = store.source_files().antigravity_event_owners()?;
     // A newly available response ID can replace a stored provider/message ID
     // as the canonical key. A filtered run must not insert that request twice.
     let mut previous_aliases = HashSet::new();
@@ -837,7 +826,10 @@ async fn sync_family_with_inputs(
     // IDE. Release such a group's membership only if every attributed row
     // is independently reproduced, with the same native channels.
     for source in unresolved_history {
-        if !history_reproduced(store, source, &events)? {
+        if !store
+            .source_files()
+            .antigravity_history_reproduced(source, &events)?
+        {
             failed.insert(source);
             record_failure(
                 &mut stats,
@@ -1000,44 +992,6 @@ async fn sync_family_with_inputs(
         stats,
         source_issues,
     })
-}
-
-fn history_reproduced(
-    store: &Store,
-    source: SourceKind,
-    events: &[crate::models::UsageEvent],
-) -> Result<bool> {
-    let current: HashMap<_, _> = events
-        .iter()
-        .map(|e| (e.event_key.as_str(), &e.tokens))
-        .collect();
-    let conn = store.open_connection()?;
-    let mut statement = conn.prepare(
-        "SELECT event_key, input_tokens, cache_read_tokens, cache_creation_tokens,
-                output_tokens, reasoning_output_tokens, total_tokens FROM usage_event
-         WHERE host_id='local' AND source=?1 AND COALESCE(source_path_hash,'')<>''",
-    )?;
-    let mut rows = statement.query([source.as_str()])?;
-    while let Some(row) = rows.next()? {
-        let key: String = row.get(0)?;
-        let Some(tokens) = key.strip_prefix("local:").and_then(|id| current.get(id)) else {
-            return Ok(false);
-        };
-        let channels = [
-            tokens.input_tokens,
-            tokens.cache_read_tokens,
-            tokens.cache_creation_tokens,
-            tokens.output_tokens,
-            tokens.reasoning_output_tokens,
-            tokens.total_tokens,
-        ];
-        for (index, expected) in channels.into_iter().enumerate() {
-            if row.get::<_, i64>(index + 1)? != expected {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
 }
 
 /// Bounded retries for a database another process holds busy or locked.

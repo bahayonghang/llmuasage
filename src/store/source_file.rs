@@ -20,7 +20,10 @@
 //! - any              + user mark  → deleted_by_user (cursor row also dropped)
 //! - deleted_by_user  + observed   → live (resurrect)
 
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use rusqlite::{Connection, Transaction, params};
 use serde::Serialize;
@@ -119,6 +122,60 @@ impl<'a> SourceFileStore<'a> {
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
+    }
+
+    /// Owners of local native Antigravity requests across the three products.
+    pub(crate) fn antigravity_event_owners(&self) -> Result<HashMap<String, String>> {
+        if self.store.emit_only() {
+            return Ok(HashMap::new());
+        }
+        let connection = self.store.open_connection()?;
+        let mut existing = connection.prepare(
+            "SELECT event_key, source FROM usage_event WHERE host_id='local' AND source IN ('antigravity','antigravity_ide','antigravity_app') AND COALESCE(source_path_hash,'')<>''")?;
+        Ok(existing
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<HashMap<_, _>>>()?)
+    }
+
+    /// Can every attributed local request be replayed with the stored channels?
+    pub(crate) fn antigravity_history_reproduced(
+        &self,
+        source: SourceKind,
+        events: &[crate::models::UsageEvent],
+    ) -> Result<bool> {
+        let current: HashMap<_, _> = events
+            .iter()
+            .map(|e| (e.event_key.as_str(), &e.tokens))
+            .collect();
+        let conn = self.store.open_connection()?;
+        let mut statement = conn.prepare(
+            "SELECT event_key, input_tokens, cache_read_tokens, cache_creation_tokens,
+                    output_tokens, reasoning_output_tokens, total_tokens FROM usage_event
+             WHERE host_id='local' AND source=?1 AND COALESCE(source_path_hash,'')<>''",
+        )?;
+        let mut rows = statement.query([source.as_str()])?;
+        while let Some(row) = rows.next()? {
+            let key: String = row.get(0)?;
+            let Some(tokens) = key.strip_prefix("local:").and_then(|id| current.get(id)) else {
+                return Ok(false);
+            };
+            let channels = [
+                tokens.input_tokens,
+                tokens.cache_read_tokens,
+                tokens.cache_creation_tokens,
+                tokens.output_tokens,
+                tokens.reasoning_output_tokens,
+                tokens.total_tokens,
+            ];
+            for (index, expected) in channels.into_iter().enumerate() {
+                if row.get::<_, i64>(index + 1)? != expected {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
     }
 
     /// Certified local turns used to guard a Grok session replay against incomplete snapshots.

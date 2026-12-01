@@ -551,33 +551,13 @@ async fn run_once_locked_with_remote_source(
                         || cov.discovery_incomplete
                 })
             {
-                notices::emit(
+                let notice = antigravity_coverage_notice(
+                    source.source,
+                    cov,
+                    options,
+                    prompt_attempted && !accepted_antigravity.contains(&source.source),
                     feedback,
-                    RunNotice::Coverage {
-                        source: source.source,
-                        coverage: cov.clone(),
-                        interactive: options.interactive_terminal
-                            && source.source != SourceKind::AntigravityApp,
-                        windowed: options.recent_days.is_some(),
-                        kept: prompt_attempted && !accepted_antigravity.contains(&source.source),
-                    },
                 );
-                let notice = if cov.can_prompt_for_loss() {
-                    let is_interactive =
-                        options.interactive_terminal && source.source != SourceKind::AntigravityApp;
-                    let has_window = options.recent_days.is_some();
-                    let user_chose_keep =
-                        prompt_attempted && !accepted_antigravity.contains(&source.source);
-                    crate::parsers::format_antigravity_notice(
-                        source.source,
-                        cov,
-                        is_interactive,
-                        has_window,
-                        user_chose_keep,
-                    )
-                } else {
-                    crate::parsers::format_antigravity_blocked_notice(cov)
-                };
                 source.last_error = Some(notice.clone());
                 source.files_processed = cov.discovered_count;
                 source.changed_files = 0;
@@ -642,33 +622,13 @@ async fn run_once_locked_with_remote_source(
                     let recoverable = cov.can_prompt_for_loss();
                     let blocked = cov.unreadable_count > 0 || cov.discovery_incomplete;
                     if recoverable || blocked {
-                        notices::emit(
+                        let notice = antigravity_coverage_notice(
+                            *source,
+                            cov,
+                            options,
+                            prompt_attempted && !accepted_antigravity.contains(source),
                             feedback,
-                            RunNotice::Coverage {
-                                source: *source,
-                                coverage: cov.clone(),
-                                interactive: options.interactive_terminal
-                                    && *source != SourceKind::AntigravityApp,
-                                windowed: options.recent_days.is_some(),
-                                kept: prompt_attempted && !accepted_antigravity.contains(source),
-                            },
                         );
-                        let notice = if recoverable {
-                            let is_interactive = options.interactive_terminal
-                                && *source != SourceKind::AntigravityApp;
-                            let has_window = options.recent_days.is_some();
-                            let user_chose_keep =
-                                prompt_attempted && !accepted_antigravity.contains(source);
-                            crate::parsers::format_antigravity_notice(
-                                *source,
-                                cov,
-                                is_interactive,
-                                has_window,
-                                user_chose_keep,
-                            )
-                        } else {
-                            crate::parsers::format_antigravity_blocked_notice(cov)
-                        };
                         if !cancel.is_cancelled() {
                             let issues = source_issues.entry(*source).or_default();
                             if cov.missing_count > 0 {
@@ -973,6 +933,33 @@ fn stored_event_count(store: &Store, source: Option<SourceKind>) -> Result<usize
 
 fn stored_events_for_source(store: &Store, source: SourceKind) -> Result<usize> {
     stored_event_count(store, Some(source))
+}
+
+/// Keep the canonical stored detail and the human-facing notice on the same decision.
+fn antigravity_coverage_notice(
+    source: SourceKind,
+    coverage: &crate::parsers::antigravity::AntigravityProductCoverage,
+    options: &SyncRunOptions,
+    kept: bool,
+    feedback: Option<NoticeSink<'_>>,
+) -> String {
+    let interactive = options.interactive_terminal && source != SourceKind::AntigravityApp;
+    let windowed = options.recent_days.is_some();
+    notices::emit(
+        feedback,
+        RunNotice::Coverage {
+            source,
+            coverage: coverage.clone(),
+            interactive,
+            windowed,
+            kept,
+        },
+    );
+    if coverage.can_prompt_for_loss() {
+        crate::parsers::format_antigravity_notice(source, coverage, interactive, windowed, kept)
+    } else {
+        crate::parsers::format_antigravity_blocked_notice(coverage)
+    }
 }
 
 fn preflight_rebuild(
