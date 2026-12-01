@@ -141,36 +141,140 @@ async fn empty_grok_ledger_cannot_replace_context_history() -> Result<()> {
 }
 
 #[tokio::test]
-async fn grok_first_window_keeps_full_replay_available() -> Result<()> {
+async fn grok_rebuild_needs_the_observed_context_before_its_completion() -> Result<()> {
+    let time = 1_700_000_010_000_i64;
+    for update in [
+        serde_json::json!({}),
+        serde_json::json!({"sessionUpdate":"user_message_chunk"}),
+    ] {
+        let fixture = GrokFixture::new()?;
+        let context = format!(
+            "{}\n",
+            serde_json::json!({"params":{"update":update,"_meta":{"totalTokens":100,"agentTimestampMs":time}}})
+        );
+        let dir = fixture.seed_grok("old", &context, None, None)?;
+        let app = AppContext::discover()?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        let mut options = commands::sync::SyncRunOptions {
+            source: Some(SourceKind::Grok),
+            ..Default::default()
+        };
+        commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+        store.set_meta_value("token_accounting_version.grok", "3")?;
+        assert_grok_totals(&app.paths.db_path, 1, 100)?;
+        let old = source_history_snapshot(&store, SourceKind::Grok)?;
+        options.rebuild = true;
+        let completion = |stamp| {
+            grok_turn_usage_line(
+                "p",
+                stamp,
+                r#"{"inputTokens":10,"outputTokens":5,"totalTokens":15}"#,
+            )
+        };
+        let earlier = completion(time - 10_000);
+        let same_time = completion(time);
+        for stream in [
+            format!("{earlier}{context}"),
+            format!("{same_time}{context}"),
+            format!("{context}{earlier}"),
+            format!("{same_time}{context}{same_time}"),
+        ] {
+            fs::write(dir.join("updates.jsonl"), stream)?;
+            commands::sync::run_once_with_options(&app, &store, 0, &options, None)
+                .await
+                .expect_err("a future context cannot own an earlier record");
+            assert_eq!(source_history_snapshot(&store, SourceKind::Grok)?, old);
+            assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(3));
+        }
+        fs::write(
+            dir.join("updates.jsonl"),
+            format!("{context}{}", completion(time + 1)),
+        )?;
+        commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+        assert_grok_totals(&app.paths.db_path, 1, 15)?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn grok_rebuild_can_extend_a_reproduced_context_turn() -> Result<()> {
     let fixture = GrokFixture::new()?;
-    let start = chrono::Utc::now().timestamp_millis() - 60_000;
-    let recent = grok_turn_usage_line(
-        "recent",
-        start,
-        r#"{"inputTokens":5,"outputTokens":2,"totalTokens":7}"#,
-    );
-    fixture.seed_grok("combined", &format!("{}{recent}", turns(1, 15)), None, None)?;
+    let start = 1_700_000_010_000;
+    let old = context_turns(1, start);
+    let dir = fixture.seed_grok("old", &old, None, None)?;
     let app = AppContext::discover()?;
     let store = Store::new(&app.paths)?;
     store.bootstrap()?;
-    let options = commands::sync::SyncRunOptions {
+    let mut options = commands::sync::SyncRunOptions {
         source: Some(SourceKind::Grok),
         ..Default::default()
     };
-    let window = commands::sync::SyncRunOptions {
-        source: options.source,
-        rebuild: true,
-        recent_days: Some(7),
-        ..Default::default()
-    };
-    commands::sync::run_once_with_options(&app, &store, 0, &window, None).await?;
-    assert_grok_totals(&app.paths.db_path, 1, 7)?;
-    assert_eq!(store.token_accounting_version(SourceKind::Grok)?, None);
     commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
-    assert_grok_totals(&app.paths.db_path, 2, 22)?;
+    store.set_meta_value("token_accounting_version.grok", "3")?;
+    options.rebuild = true;
+    let tail = format!(
+        r#"{{"params":{{"update":{{"sessionUpdate":"agent_message_chunk"}},"_meta":{{"totalTokens":150,"agentTimestampMs":{}}}}}}}"#,
+        start + 8_000
+    ) + "\n";
+    fs::write(dir.join("updates.jsonl"), &tail)?;
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None)
+        .await
+        .expect_err("a new maximum is insufficient");
+    assert_grok_totals(&app.paths.db_path, 1, 15)?;
+    fs::write(dir.join("updates.jsonl"), format!("{old}{tail}"))?;
+    commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+    assert_grok_totals(&app.paths.db_path, 1, 150)?;
     assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(4));
-    store.clear_token_accounting_version(SourceKind::Grok)?;
-    assert!(store.has_legacy_token_accounting(SourceKind::Grok)?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn grok_first_window_keeps_full_replay_available() -> Result<()> {
+    for initial_version in [None, Some(3)] {
+        let fixture = GrokFixture::new()?;
+        let start = chrono::Utc::now().timestamp_millis() - 60_000;
+        let recent = grok_turn_usage_line(
+            "recent",
+            start,
+            r#"{"inputTokens":5,"outputTokens":2,"totalTokens":7}"#,
+        );
+        fixture.seed_grok("combined", &format!("{}{recent}", turns(1, 15)), None, None)?;
+        let app = AppContext::discover()?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        if initial_version.is_some() {
+            store.set_meta_value("token_accounting_version.grok", "3")?;
+        }
+        let options = commands::sync::SyncRunOptions {
+            source: Some(SourceKind::Grok),
+            ..Default::default()
+        };
+        let window = commands::sync::SyncRunOptions {
+            source: options.source,
+            rebuild: true,
+            recent_days: Some(7),
+            ..Default::default()
+        };
+        commands::sync::run_once_with_options(&app, &store, 0, &window, None).await?;
+        assert_grok_totals(&app.paths.db_path, 1, 7)?;
+        assert_eq!(
+            store.token_accounting_version(SourceKind::Grok)?,
+            initial_version
+        );
+        commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+        assert_grok_totals(&app.paths.db_path, 2, 22)?;
+        assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(4));
+        store.set_meta_value("token_accounting_version.grok", "3")?;
+        let old = source_history_snapshot(&store, SourceKind::Grok)?;
+        commands::sync::run_once_with_options(&app, &store, 0, &window, None)
+            .await
+            .expect_err("the stale nonempty profile needs a full migration");
+        assert_eq!(source_history_snapshot(&store, SourceKind::Grok)?, old);
+        assert!(store.has_legacy_token_accounting(SourceKind::Grok)?);
+        store.clear_token_accounting_version(SourceKind::Grok)?;
+        assert!(store.has_legacy_token_accounting(SourceKind::Grok)?);
+    }
     Ok(())
 }
 

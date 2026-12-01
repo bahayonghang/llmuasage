@@ -50,7 +50,7 @@ struct GrokSessionPlan {
     files: Vec<PathBuf>,
     had_history: bool,
     verify_legacy_keys: bool,
-    verify_context: bool,
+    context_history: HashMap<usize, ContextObservation>,
     verified_inputs: Option<std::sync::Arc<BTreeMap<PathBuf, [u8; 32]>>>,
 }
 
@@ -60,7 +60,7 @@ struct GrokSessionOutput {
     attributed_to_parent: bool,
     legacy_completions: HashMap<String, UsageEvent>,
     precise: bool,
-    context_evidence: HashMap<String, UsageEvent>,
+    verified_context: HashSet<usize>,
     session_id: String,
     covered_updates: HashMap<String, UsageTokens>,
     cursors: Vec<FileCursor>,
@@ -83,7 +83,15 @@ struct UpdatesParseResult {
     last_model: Option<String>,
     cancelled: bool,
     from_turn_usage: bool,
+    observed_context_turns: HashSet<usize>,
     completed_context_turns: HashSet<usize>,
+}
+
+#[derive(Debug, Clone)]
+struct ContextObservation {
+    timestamp_ms: i64,
+    total: i64,
+    model: String,
 }
 
 #[derive(Debug)]
@@ -245,7 +253,7 @@ async fn sync_grok(
             files,
             had_history: known.is_some_and(|paths| !paths.is_empty()),
             verify_legacy_keys: false,
-            verify_context: false,
+            context_history: HashMap::new(),
             verified_inputs: None,
         });
     }
@@ -281,8 +289,9 @@ async fn sync_grok(
             } else {
                 Vec::new()
             };
-            plan.verify_context = recent_cutoff.is_none()
-                && ledger::has_context_history(&plan.session_dir, &previous);
+            if recent_cutoff.is_none() {
+                plan.context_history = ledger::context_history(&plan.session_dir, &previous);
+            }
             let counter = file_progress_counter.clone();
             let task_cancel = cancel.clone();
             tasks.push(task::spawn_blocking(move || {
@@ -308,8 +317,8 @@ async fn sync_grok(
             if cancel.is_cancelled() || output.cancelled {
                 break 'batches;
             }
-            if let Some(path_hash) = output.reset_path_hashes.first() {
-                if !ledger::covers_history(
+            if let Some(path_hash) = output.reset_path_hashes.first()
+                && !ledger::covers_history(
                     &output,
                     &previous,
                     if recent_cutoff.is_some() {
@@ -317,18 +326,18 @@ async fn sync_grok(
                     } else {
                         ledger::Replay::Incremental
                     },
-                ) {
-                    output.parse_issues.record(
-                        SourceKind::Grok,
-                        path_hash,
-                        0,
-                        ParseIssueKind::Malformed,
-                        "grok_previous_turn_missing_or_changed",
-                    );
-                    output.events.clear();
-                    output.cursors.clear();
-                    output.reset_path_hashes.clear();
-                }
+                )
+            {
+                output.parse_issues.record(
+                    SourceKind::Grok,
+                    path_hash,
+                    0,
+                    ParseIssueKind::Malformed,
+                    "grok_previous_turn_missing_or_changed",
+                );
+                output.events.clear();
+                output.cursors.clear();
+                output.reset_path_hashes.clear();
             }
             if let Some(cutoff) = recent_cutoff.as_ref() {
                 output.events.retain(|event| {
@@ -517,6 +526,7 @@ fn parse_grok_session(
                 project.as_ref(),
                 &fallback_model,
                 summary_timestamp_ms,
+                &plan.context_history,
                 expected(&decision.snapshot.path),
                 &cancel,
             )?
@@ -533,6 +543,7 @@ fn parse_grok_session(
     output.parse_issues.merge(sidecar_issues);
     output.parse_issues.merge(updates.parse_issues);
     output.precise = ledger.is_some() || updates.from_turn_usage;
+    output.verified_context = updates.observed_context_turns;
     output.events = updates.events;
     output.legacy_completions = updates.legacy_completions;
     if let Some(decision) = ledger {
@@ -601,7 +612,7 @@ fn parse_grok_session(
         return Ok(output);
     }
     if output.precise
-        && plan.verify_context
+        && !plan.context_history.is_empty()
         && !output.events.is_empty()
         && let Some(update) = decisions.get("updates.jsonl")
     {
@@ -616,6 +627,7 @@ fn parse_grok_session(
             project.as_ref(),
             &fallback_model,
             summary_timestamp_ms,
+            &plan.context_history,
             expected(&update.snapshot.path),
             &cancel,
         )?;
@@ -632,18 +644,17 @@ fn parse_grok_session(
                 Some((number.parse::<usize>().ok()?, row.event_at.as_str()))
             })
             .collect();
-        for row in context.events {
-            let index = row
-                .event_key
-                .rsplit(':')
-                .next()
-                .and_then(|s| s.parse().ok());
-            if index.is_some_and(|i| {
-                context.completed_context_turns.contains(&i)
-                    || i.checked_add(1).and_then(|n| ledger_turns.get(&n).copied())
-                        == Some(row.event_at.as_str())
-            }) {
-                output.context_evidence.insert(row.event_key.clone(), row);
+        for index in context.observed_context_turns {
+            let ledger_end = index
+                .checked_add(1)
+                .and_then(|number| ledger_turns.get(&number))
+                .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
+                .map(|end| end.timestamp_millis());
+            if context.completed_context_turns.contains(&index)
+                || (!updates.from_turn_usage
+                    && ledger_end == Some(plan.context_history[&index].timestamp_ms))
+            {
+                output.verified_context.insert(index);
             }
         }
     }
@@ -737,6 +748,7 @@ fn parse_updates_file(
     project: Option<&ProjectInfo>,
     fallback_model: &str,
     fallback_timestamp_ms: i64,
+    context_history: &HashMap<usize, ContextObservation>,
     expected: Option<&[u8; 32]>,
     cancel: &CancellationToken,
 ) -> Result<UpdatesParseResult> {
@@ -779,6 +791,10 @@ fn parse_updates_file(
                 {
                     result.events.push(event);
                 }
+                // A first explicit turn can reuse the provisional index of a
+                // standalone context estimate. Its evidence starts here.
+                result.observed_context_turns.remove(&turn_index);
+                result.completed_context_turns.remove(&turn_index);
                 active_turn = Some(ActiveTurn::new(
                     last_total.unwrap_or(0),
                     timestamp_ms,
@@ -788,19 +804,21 @@ fn parse_updates_file(
                 turn_index = turn_index.saturating_add(1);
             }
 
+            let index = active_turn.as_ref().map_or(0, |turn| turn.turn_index);
             if is_turn_completed(&value)
                 && get_path(&value, &["params", "update", "usage"])
                     .and_then(parse_turn_usage_object)
                     .is_some()
                 && let Some(key) = completion_key(&value, session_id)
                 && matched_completions.insert(key)
-                && active_turn
-                    .as_ref()
-                    .is_none_or(|turn| timestamp_ms >= turn.timestamp_ms)
+                && result.observed_context_turns.contains(&index)
+                && extract_timestamp_ms(&value).is_some_and(|end| {
+                    end >= active_turn
+                        .as_ref()
+                        .map_or(last_total_timestamp_ms, |turn| turn.timestamp_ms)
+                })
             {
-                result
-                    .completed_context_turns
-                    .insert(active_turn.as_ref().map_or(0, |turn| turn.turn_index));
+                result.completed_context_turns.insert(index);
             }
             let Some(total_tokens) = extract_total_tokens(&value) else {
                 return Ok(JsonlRecordDisposition::Ignored);
@@ -815,6 +833,8 @@ fn parse_updates_file(
                 }
                 Some(previous) => {
                     if active_turn.is_none() {
+                        result.observed_context_turns.remove(&turn_index);
+                        result.completed_context_turns.remove(&turn_index);
                         active_turn = Some(ActiveTurn::new(
                             previous,
                             timestamp_ms,
@@ -836,6 +856,20 @@ fn parse_updates_file(
                     last_total_timestamp_ms = timestamp_ms;
                     last_total = Some(total_tokens);
                 }
+            }
+            let (index, delta) = active_turn.as_ref().map_or((0, total_tokens), |turn| {
+                (
+                    turn.turn_index,
+                    total_tokens.saturating_sub(turn.baseline_total),
+                )
+            });
+            if let Some(old) = context_history.get(&index)
+                && last_total == Some(total_tokens)
+                && extract_timestamp_ms(&value) == Some(old.timestamp_ms)
+                && delta == old.total
+                && current_model == old.model
+            {
+                result.observed_context_turns.insert(index);
             }
             Ok(JsonlRecordDisposition::Accepted)
         },
@@ -1412,6 +1446,7 @@ pub(super) fn bounded_contract_parse(path: &Path) -> Result<(ParseIssues, u64, b
         None,
         UNKNOWN_MODEL,
         0,
+        &HashMap::new(),
         None,
         &CancellationToken::new(),
     )?;
@@ -1461,6 +1496,7 @@ mod tests {
                 files,
                 had_history: false,
                 verify_legacy_keys: false,
+                context_history: HashMap::new(),
                 verified_inputs: None,
             },
             FileProgress::new().1,

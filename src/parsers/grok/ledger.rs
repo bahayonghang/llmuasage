@@ -136,16 +136,38 @@ pub(super) fn verify_completions(
     Ok(())
 }
 
-pub(super) fn has_context_history(dir: &Path, previous: &[crate::store::StoredGrokTurn]) -> bool {
+pub(super) fn context_history(
+    dir: &Path,
+    previous: &[crate::store::StoredGrokTurn],
+) -> HashMap<usize, ContextObservation> {
     let Some(id) = dir.file_name().and_then(|name| name.to_str()) else {
-        return false;
+        return HashMap::new();
     };
     let prefix = format!("grok:{id}:");
-    previous.iter().any(|row| {
-        row.key
-            .strip_prefix(&prefix)
-            .is_some_and(|suffix| suffix.parse::<usize>().is_ok())
-    })
+    previous
+        .iter()
+        .filter_map(|row| {
+            let index = row.key.strip_prefix(&prefix)?.parse::<usize>().ok()?;
+            let total = row.tokens.total_tokens;
+            if row.tokens
+                != (UsageTokens {
+                    total_tokens: total,
+                    ..Default::default()
+                })
+            {
+                return None;
+            }
+            let time = DateTime::parse_from_rfc3339(&row.event_at).ok()?;
+            Some((
+                index,
+                ContextObservation {
+                    timestamp_ms: time.timestamp_millis(),
+                    total,
+                    model: row.model.clone(),
+                },
+            ))
+        })
+        .collect()
 }
 
 /// Only these event key shapes identify a particular input file. A sibling's
@@ -191,16 +213,18 @@ pub(super) fn covers_history(
         let key = &old.key;
         let before = &old.tokens;
         if !bounded
-            && output
-                .legacy_completions
-                .get(key)
-                .or_else(|| output.context_evidence.get(key))
-                .is_some_and(|event| {
-                    event.tokens == old.tokens
-                        && event.event_at == old.event_at
-                        && event.model == old.model
-                })
+            && output.legacy_completions.get(key).is_some_and(|event| {
+                event.tokens == old.tokens
+                    && event.event_at == old.event_at
+                    && event.model == old.model
+            })
         {
+            continue;
+        }
+        let context_index = key
+            .strip_prefix(&prefix)
+            .and_then(|suffix| suffix.parse::<usize>().ok());
+        if !bounded && context_index.is_some_and(|i| output.verified_context.contains(&i)) {
             continue;
         }
         let kind = key
@@ -214,7 +238,9 @@ pub(super) fn covers_history(
             let after = &row.tokens;
             if context
                 && replay == Replay::Rebuild
-                && (row.event_at != old.event_at || after.total_tokens < before.total_tokens)
+                && (row.event_at != old.event_at
+                    || after.total_tokens != before.total_tokens
+                    || row.model != old.model)
             {
                 return false;
             }

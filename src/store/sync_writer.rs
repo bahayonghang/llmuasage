@@ -1116,9 +1116,10 @@ impl SyncRunWriter {
                 // Make the provenance inseparable from the first local rows. A
                 // window must never relabel pre-existing markerless history.
                 tx.execute(
-                    "INSERT OR IGNORE INTO meta(key, value) SELECT ?1, ?2
+                    "INSERT INTO meta(key, value) SELECT ?1, ?2
                      WHERE NOT EXISTS (SELECT 1 FROM usage_event WHERE source='grok' AND host_id='local')
-                       AND NOT EXISTS (SELECT 1 FROM meta WHERE key=?3)",
+                       AND NOT EXISTS (SELECT 1 FROM meta WHERE key=?3 AND value=?2)
+                     ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                     rusqlite::params![
                         super::schema::GROK_WINDOW_VERSION,
                         super::expected_token_accounting_version(SourceKind::Grok).to_string(),

@@ -288,7 +288,6 @@ impl Store {
         let full = self.token_accounting_version(source)?;
         if full == Some(current)
             || (source == SourceKind::Grok
-                && full.is_none()
                 && self.meta_value(GROK_WINDOW_VERSION)?.as_deref() == Some(&current.to_string()))
         {
             return Ok(false);

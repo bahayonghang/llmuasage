@@ -177,7 +177,7 @@ pub(crate) async fn run(
             });
         }
         let plan = GrokSessionPlan {
-            verify_context: ledger::has_context_history(&session_dir, &previous),
+            context_history: ledger::context_history(&session_dir, &previous),
             session_dir,
             files,
             had_history: had_usage,
