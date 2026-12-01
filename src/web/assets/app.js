@@ -1104,7 +1104,7 @@ function ensureDatePickerPopover() {
   return popover;
 }
 
-function openDatePicker(input) {
+function openDatePicker(input, focusDay = true) {
   if (input.disabled) return;
   const selected = parseIsoDate(input.value) || localTodayAsUtcDate();
   closeDatePicker();
@@ -1115,7 +1115,7 @@ function openDatePicker(input) {
   datePickerState.month = utcMonthStart(selected);
   ensureDatePickerPopover().setAttribute('aria-label', input.labels[0].textContent);
   renderDatePicker();
-  focusCalendarDay();
+  if (focusDay) focusCalendarDay();
 }
 
 function closeDatePicker(returnFocus = false) {
@@ -1246,12 +1246,17 @@ function handleDatePickerClick(event) {
 function setupDateInputs(state) {
   if (state.mode === 'snapshot') return;
   document.querySelectorAll('[data-date-input]').forEach((input) => {
-    input.addEventListener('click', () => openDatePicker(input));
+    // Pointer users can type directly or choose a day. Keyboard opening enters the calendar.
+    input.addEventListener('click', () => openDatePicker(input, false));
+    input.addEventListener('input', () => {
+      if (document.activeElement === input) closeDatePicker();
+    });
     input.addEventListener('change', () => {
       const normalized = normalizeIsoDateValue(input.value);
       if (normalized) input.value = normalized;
     });
     input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' || event.key === 'Tab') closeDatePicker();
       if (event.key === 'ArrowDown' || event.key === 'Enter') {
         event.preventDefault();
         openDatePicker(input);
