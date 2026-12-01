@@ -207,7 +207,9 @@ export function renderCalendarHeatmap(context, state = {}) {
     ? renderDayStrip(rows, levels, copy, selectedDate)
     : renderWeekCalendar(rows, levels, copy, selectedDate);
 
-  container.innerHTML = `${widgetHead(copy, rangeNote)}${chart}${scaleHtml(copy)}<div class="chart-tooltip" hidden></div>`;
+  const zero = rows.every((row) => Number(row.total_tokens) === 0)
+    ? `<p class="statistics-note">${escapeHtml(UI_COPY.hero.recordedZero)}</p>` : '';
+  container.innerHTML = `${widgetHead(copy, rangeNote)}${zero}${chart}${scaleHtml(copy)}<div class="chart-tooltip" hidden></div>`;
   if (state.mode === 'snapshot') {
     container.querySelectorAll('[data-date]').forEach((cell) => cell.setAttribute('aria-disabled', 'true'));
   }

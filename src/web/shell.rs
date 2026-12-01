@@ -599,7 +599,7 @@ fn html_shell(mode: &str) -> String {
       <div class="section-head">
         <div>
           <h2 class="section-title" data-i18n="shell.cost.title">成本估算</h2>
-          <div class="section-desc" data-i18n="shell.cost.sub">基于公开计价表的本地估算。仅供参考，与账单存在差异。</div>
+          <div class="section-desc" data-i18n="shell.cost.sub">金额来自本地定价估算或来源报告，可能与账单有差异。</div>
         </div>
       </div>
 
