@@ -256,7 +256,8 @@ main {
 .date-picker-popover {
   position: fixed;
   z-index: 80;
-  width: min(340px, calc(100vw - 16px));
+  width: 340px;
+  max-width: calc(100% - 16px);
   max-height: calc(100dvh - 16px);
   overflow: auto;
   padding: 12px;
@@ -719,7 +720,7 @@ section.block {
 }
 
 @media (max-width: 720px) {
-  .date-picker-popover { width: min(360px, calc(100vw - 16px)); }
+  .date-picker-popover { width: 360px; }
   .date-picker-popover button { min-height: 44px; }
   .date-picker-nav, .date-picker-actions button { min-width: 44px; }
 }
