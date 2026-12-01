@@ -103,15 +103,15 @@ function lockHolderText(info: RuntimeInfoDto | null, copy: Copy): string {
 
 export function Shell() {
   const [currentSection, setCurrentSection] = useState(() => window.location.hash.slice(1) || "overview");
+  const pendingAnchor = useRef(window.location.hash.slice(1));
   useEffect(() => {
-    let anchor = window.location.hash.slice(1);
     const followLocation = () => {
-      anchor = window.location.hash.slice(1);
-      setCurrentSection(anchor || "overview");
+      pendingAnchor.current = window.location.hash.slice(1);
+      setCurrentSection(pendingAnchor.current || "overview");
     };
     const followViewport = () => {
-      const destination = anchor && document.getElementById(anchor);
-      anchor = "";
+      const destination = document.getElementById(pendingAnchor.current);
+      pendingAnchor.current = "";
       if (destination) {
         const bounds = destination.getBoundingClientRect();
         if (bounds.top < window.innerHeight && bounds.bottom > 0) {
@@ -469,7 +469,20 @@ export function Shell() {
             </div>
             <nav aria-labelledby={"nav-label-" + group}>
               {NAV_ITEMS.filter((item) => item.group === group).map((item) => (
-                <a key={item.id} href={`#${item.id}`} aria-current={currentSection === item.id ? "location" : undefined} data-testid={`nav-${item.id}`}>
+                <a
+                  key={item.id}
+                  href={"#" + item.id}
+                  aria-current={currentSection === item.id ? "location" : undefined}
+                  data-testid={"nav-" + item.id}
+                  onClick={(event) => {
+                    // Following the same fragment scrolls again without a hashchange event.
+                    if (event.currentTarget.hash === window.location.hash &&
+                        !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+                      pendingAnchor.current = item.id;
+                      setCurrentSection(item.id);
+                    }
+                  }}
+                >
                   {copy[item.labelKey]}
                 </a>
               ))}

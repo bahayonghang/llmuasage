@@ -199,6 +199,38 @@ describe("Shell", () => {
     box.mockRestore();
   });
 
+  it("keeps a reselected hash current when a shorter section also exposes the next heading", async () => {
+    window.history.replaceState(null, "", "#trends");
+    try {
+      const user = userEvent.setup();
+      installInvoke();
+      render(<Shell />);
+      const link = screen.getByTestId("nav-trends");
+      const trends = vi.spyOn(await screen.findByTestId("trends-panel"), "getBoundingClientRect");
+      const models = vi.spyOn(screen.getByTestId("models-panel"), "getBoundingClientRect");
+      trends.mockReturnValue(new DOMRect(0, 1400, 720, 175));
+      models.mockReturnValue(new DOMRect(0, 1597, 720, 450));
+      fireEvent(window, new Event("scrollend"));
+      expect(screen.getByTestId("nav-overview")).toHaveAttribute("aria-current", "location");
+
+      link.focus();
+      await user.keyboard("{Enter}");
+      trends.mockReturnValue(new DOMRect(0, 0, 720, 175));
+      models.mockReturnValue(new DOMRect(0, 197, 720, 450));
+      fireEvent(window, new Event("scrollend"));
+      expect(link).toHaveAttribute("aria-current", "location");
+      expect(link).toHaveFocus();
+      expect(window.location.hash).toBe("#trends");
+
+      trends.mockReturnValue(new DOMRect(0, -197, 720, 175));
+      models.mockReturnValue(new DOMRect(0, 0, 720, 450));
+      fireEvent(window, new Event("scrollend"));
+      expect(screen.getByTestId("nav-models")).toHaveAttribute("aria-current", "location");
+    } finally {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  });
+
   it("switches sidebar copy between zh and en", async () => {
     const user = userEvent.setup();
     installInvoke();
