@@ -287,10 +287,11 @@ function renderPrimaryDashboard(rawData) {
 
   renderPanel(
     'syncCommandCenter',
-    panelFingerprint('syncCommandCenter', rawData, { locale, extra: jobFingerprintPart(dashboardState?.activeJobSnapshot) }),
+    panelFingerprint('syncCommandCenter', rawData, { locale, extra: syncControlFingerprint(dashboardState) }),
     () => renderSyncCommandCenter(context, dashboardState),
   );
   renderDashboardHero(rawData, context, dashboardState);
+  renderActiveJobDiagnostic(dashboardState);
   renderPanel('trends', panelFingerprint('trends', rawData, { locale }), () => renderTrends(context));
   renderPanel(
     'models',
@@ -613,13 +614,28 @@ function isAbortError(error) {
   return error?.name === 'AbortError';
 }
 
+function syncControlFingerprint(state) {
+  return [jobFingerprintPart(state?.activeJobSnapshot), Boolean(state?.syncActionPending), state?.syncActionError || ''];
+}
+
+function renderActiveJobDiagnostic(state) {
+  const line = document.getElementById('sync-job-failure');
+  if (!line) return;
+  const job = state?.activeJobSnapshot;
+  const message = state?.mode !== 'snapshot' && state?.rawData?.access?.mode !== 'public_read_only'
+    && job?.status === 'failed' ? job.error : '';
+  line.textContent = message || '';
+  line.hidden = !message;
+}
+
 function refreshSyncCommandCenter(state = dashboardState) {
   if (!state?.rawData) return;
   const context = buildContext(state.rawData);
+  renderActiveJobDiagnostic(state);
   renderDashboardHero(state.rawData, context, state);
   renderPanel(
     'syncCommandCenter',
-    panelFingerprint('syncCommandCenter', state.rawData, { locale: getLocale(), extra: jobFingerprintPart(state.activeJobSnapshot) }),
+    panelFingerprint('syncCommandCenter', state.rawData, { locale: getLocale(), extra: syncControlFingerprint(state) }),
     () => renderSyncCommandCenter(context, state),
   );
 }
@@ -1799,7 +1815,8 @@ function updateSyncButton(state, snapshot = state.activeJobSnapshot) {
   const publicView = state.rawData?.access?.mode === 'public_read_only';
   btn.hidden = publicView;
   const running = ['running', 'cancelling'].includes(snapshot?.status);
-  btn.disabled = snapshotMode || publicView;
+  const locked = state.rawData?.sync_command_center?.safety?.worker_lock === 'busy';
+  btn.disabled = snapshotMode || publicView || state.syncActionPending || snapshot?.status === 'cancelling' || (locked && !running);
   const jobStatus = snapshot?.status || 'idle';
   if (btn.dataset.jobStatus !== jobStatus) {
     btn.dataset.jobStatus = jobStatus;
@@ -1853,37 +1870,34 @@ function setupSyncJob(state) {
   }
 
   btn.addEventListener('click', async () => {
+    if (btn.disabled || state.syncActionPending) return;
+    const cancelling = Boolean(state.activeJobId && state.activeJobSnapshot?.status === 'running');
+    state.syncActionError = '';
+    state.syncActionPending = true;
+    updateSyncButton(state);
+    refreshSyncCommandCenter(state);
     try {
-      if (state.activeJobId && state.activeJobSnapshot?.status === 'running') {
-        const payload = await postJson(`/api/jobs/${encodeURIComponent(state.activeJobId)}/cancel`, {});
-        state.activeJobSnapshot = payload.snapshot;
-        updateSyncButton(state, state.activeJobSnapshot);
-        refreshSyncCommandCenter(state);
-        return;
-      }
-
-      btn.disabled = true;
-      const payload = await postJson('/api/jobs', syncOptionsFromState(state));
-      state.activeJobId = payload.job_id;
+      const payload = cancelling
+        ? await postJson(`/api/jobs/${encodeURIComponent(state.activeJobId)}/cancel`, {})
+        : await postJson('/api/jobs', syncOptionsFromState(state));
+      state.activeJobId = payload.job_id || state.activeJobId;
       state.activeJobSnapshot = payload.snapshot;
-      updateSyncButton(state, state.activeJobSnapshot);
+    } catch (error) {
+      state.syncActionError = error.message || String(error);
+    } finally {
+      state.syncActionPending = false;
+      updateSyncButton(state);
       refreshSyncCommandCenter(state);
-
+    }
+    if (cancelling || state.syncActionError) return;
+    try {
       const terminal = await pollJobUntilTerminal(state, state.activeJobId);
-      updateSyncButton(state, terminal);
-      refreshSyncCommandCenter(state);
       if (terminal?.status === 'completed') {
         clearLiveRequestCache();
         await reloadDashboardAfterDataChange(state);
       }
     } catch (error) {
-      logger.error('同步任务失败', error);
-    } finally {
-      if (!['failed', 'cancelled'].includes(state.activeJobSnapshot?.status)) {
-        state.activeJobId = null;
-        state.activeJobSnapshot = null;
-      }
-      updateSyncButton(state);
+      state.syncActionError = error.message || String(error);
       refreshSyncCommandCenter(state);
     }
   });

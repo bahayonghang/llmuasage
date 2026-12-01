@@ -1,6 +1,6 @@
 import { UI_COPY } from '../copy.js';
 import { escapeHtml, fetchLogs, formatDateTime, formatNumber, formatUsd } from '../data.js';
-const view = { generation: 0, signature: '', session: '', rows: [], cursor: null, loading: false, error: false, raw: new Map() };
+const view = { generation: 0, signature: '', session: '', rows: [], cursor: null, loading: false, error: null, raw: new Map() };
 export function logsGenerationIsCurrent(currentGeneration, requestGeneration, currentSignature, requestSignature) { return currentGeneration === requestGeneration && currentSignature === requestSignature; }
 export function logsTimeContent(value) {
   const raw = String(value ?? '').trim();
@@ -32,10 +32,14 @@ function render(state) {
     const timeTitle = time.title ? ` title="${escapeHtml(time.title)}"` : '';
     return `<tr data-log-key="${escapeHtml(eventKey)}" tabindex="0" aria-expanded="false" aria-controls="${escapeHtml(rawId)}"><td class="logs-cell-time"><span class="logs-cell-clip"${timeTitle}>${escapeHtml(time.text)}</span></td><td class="logs-cell-source"><span class="agent-tag" data-source="${escapeHtml(row.source || '')}">${escapeHtml(row.source || '--')}</span></td>${clippedCell('logs-cell-model', logsTextContent(row.model))}${clippedCell('logs-cell-session', logsTextContent(row.session_label || row.session_id))}<td class="logs-cell-tokens num">${formatNumber(row.total_tokens || 0)}</td><td class="logs-cell-cost num">${formatUsd(row.cost_usd || 0)}</td>${clippedCell('logs-cell-project', logsTextContent(row.project_label))}</tr><tr class="log-raw-row" id="${escapeHtml(rawId)}" data-raw-for="${escapeHtml(eventKey)}" hidden><td colspan="7"><pre>${escapeHtml(view.raw.get(eventKey) || copy.rawLoading)}</pre></td></tr>`;
   }).join('');
-  const table = rows ? `<div class="logs-table-wrap"><table class="data-table logs-table"><thead><tr><th class="logs-col-time">${copy.time}</th><th class="logs-col-source">${copy.source}</th><th class="logs-col-model">${copy.model}</th><th class="logs-col-session">${copy.session}</th><th class="logs-col-tokens r">${copy.tokens}</th><th class="logs-col-cost r">${copy.cost}</th><th class="logs-col-project">${copy.project}</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty-state compact">${escapeHtml(view.error ? UI_COPY.hero.panelFailure : view.loading ? copy.loading : copy.empty)}</div>`;
-  root.innerHTML = `${filter}${table}${view.cursor ? `<button class="btn logs-more" type="button" data-load-more ${view.loading ? 'disabled' : ''}>${copy.more}</button>` : ''}`;
-  root.querySelector('[data-clear-session]')?.addEventListener('click', () => { view.session = ''; resetLogsViewer(state); void loadPage(state); });
-  root.querySelector('[data-load-more]')?.addEventListener('click', () => void loadPage(state, true));
+  const table = rows ? `<div class="logs-table-wrap"><table class="data-table logs-table"><thead><tr><th class="logs-col-time">${copy.time}</th><th class="logs-col-source">${copy.source}</th><th class="logs-col-model">${copy.model}</th><th class="logs-col-session">${copy.session}</th><th class="logs-col-tokens r">${copy.tokens}</th><th class="logs-col-cost r">${copy.cost}</th><th class="logs-col-project">${copy.project}</th></tr></thead><tbody>${rows}</tbody></table></div>` : view.error ? '' : `<div class="empty-state compact">${escapeHtml(view.loading ? copy.loading : copy.empty)}</div>`;
+  root.innerHTML = `${filter}${view.error ? `<p class="logs-error" role="alert">${escapeHtml(view.error)}</p>` : ''}${table}${view.cursor ? `<button class="btn logs-more" type="button" data-load-more ${view.loading ? 'disabled' : ''}>${copy.more}</button>` : ''}`;
+  root.querySelector('[data-clear-session]')?.addEventListener('click', () => {
+    view.session = '';
+    resetLogsViewer(state);
+    void loadPage(state, false, false, true);
+  });
+  root.querySelector('[data-load-more]')?.addEventListener('click', () => void loadPage(state, true, false, true));
   root.querySelectorAll('[data-log-key]').forEach((row) => {
     row.addEventListener('click', () => void toggleRaw(state, row.dataset.logKey));
     row.addEventListener('keydown', (event) => {
@@ -53,19 +57,28 @@ async function toggleRaw(state, eventKey) {
   row?.setAttribute('aria-expanded', String(!detail.hidden));
   if (detail.hidden || view.raw.has(eventKey)) return;
   const generation = view.generation;
-  const page = await state.enqueueSecondary(() => fetchLogs(state, { eventKey, cache: false, signal: state.rangeReloadController?.signal }), true).catch(() => null);
-  if (generation !== view.generation) return;
-  const raw = page?.records?.[0]?.raw_json || UI_COPY.sessionAnalytics.logs.rawUnavailable;
-  view.raw.set(eventKey, raw);
-  detail.querySelector('pre').textContent = raw;
+  try {
+    const page = await state.enqueueSecondary(() => fetchLogs(state, {
+      eventKey, session: view.session, cache: false, signal: state.rangeReloadController?.signal,
+    }), true);
+    if (generation !== view.generation) return;
+    const raw = page?.records?.[0]?.raw_json || UI_COPY.sessionAnalytics.logs.rawUnavailable;
+    view.raw.set(eventKey, raw);
+    detail.querySelector('pre').textContent = raw;
+  } catch (error) {
+    if (generation === view.generation && error?.name !== 'AbortError') {
+      detail.querySelector('pre').textContent = error.message || UI_COPY.hero.panelFailure;
+    }
+  }
 }
-async function loadPage(state, append = false, scheduled = false) {
+async function loadPage(state, append = false, scheduled = false, focusPage = false) {
   if (state.mode === 'snapshot' || !state.rawData || state.rawData.access?.mode === 'public_read_only' || view.loading) return;
   const nextSignature = signature(state);
   if (nextSignature !== view.signature) { view.signature = nextSignature; view.rows = []; view.cursor = null; view.raw.clear(); }
+  const firstNew = append ? view.rows.length : 0;
   const generation = ++view.generation;
   view.loading = true;
-  view.error = false;
+  view.error = null;
   render(state);
   try {
     const options = { session: view.session, cursor: append ? view.cursor : null, cache: false, signal: state.rangeReloadController?.signal };
@@ -75,14 +88,23 @@ async function loadPage(state, append = false, scheduled = false) {
     view.rows = append ? [...view.rows, ...(page.records || [])] : (page.records || []);
     view.cursor = page.next_cursor || null;
   } catch (error) {
-    if (generation === view.generation && error?.name !== 'AbortError') view.error = true;
+    if (generation === view.generation && error?.name !== 'AbortError') view.error = error.message || UI_COPY.hero.panelFailure;
     if (scheduled) throw error;
-  } finally { if (generation === view.generation) { view.loading = false; render(state); } }
+  } finally {
+    if (generation === view.generation) {
+      view.loading = false;
+      render(state);
+      if (focusPage && document.activeElement === document.body) {
+        const root = document.getElementById('logs-viewer');
+        (root.querySelectorAll('[data-log-key]')[firstNew] || root.querySelector('[data-load-more]'))?.focus();
+      }
+    }
+  }
 }
-export function resetLogsViewer(state) { view.generation += 1; view.signature = ''; view.rows = []; view.cursor = null; view.loading = false; view.error = false; view.raw.clear(); render(state); }
+export function resetLogsViewer(state) { view.generation += 1; view.signature = ''; view.rows = []; view.cursor = null; view.loading = false; view.error = null; view.raw.clear(); render(state); }
 export function loadInitialLogs(state) { return loadPage(state, false, true); }
 export function setupLogsViewer(state) {
   render(state);
   window.addEventListener('llmusage:session-select', (event) => { view.session = String(event.detail?.session || ''); resetLogsViewer(state); void loadPage(state); });
-  window.addEventListener('hashchange', () => { if (window.location.hash === '#logs') void loadPage(state); });
+  window.addEventListener('hashchange', () => { if (window.location.hash === '#logs' && !view.rows.length) void loadPage(state); });
 }

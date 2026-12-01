@@ -1158,3 +1158,11 @@ test('overview reading pairs the exact filtered count with the period even in ag
     document.querySelector = querySelector;
   }
 });
+
+test('sync center keeps cancelling disabled and reports command failure next to the action', () => {
+  const center = { syncCommandCenter: syncCenterPayload() };
+  syncCommandCenter.renderSyncCommandCenter(center, { activeJobSnapshot: { status: 'cancelling' } });
+  assert.match(getElement('sync-command-center').innerHTML, /data-sync-command-center-action="sync"[^>]+disabled/);
+  syncCommandCenter.renderSyncCommandCenter(center, { syncActionError: 'Synthetic command failed' });
+  assert.match(getElement('sync-command-center').innerHTML, /Synthetic command failed/);
+});
