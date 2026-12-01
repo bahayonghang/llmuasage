@@ -263,15 +263,15 @@ unchanged, and let the human adapter choose its language.
   reasoning diagnostic-only. `event_key` is `{source}:{hash}`.
 - Grok Build discovery uses exactly two `read_dir` levels for
   `sessions/<workspace>/<session>` and only joins the whitelisted direct
-  sidecars `updates.jsonl`, `signals.json`, `summary.json`, and optional
-  `events.jsonl`; it never uses recursive `WalkDir` discovery. Any sidecar
+  sidecars `updates.jsonl`, `signals.json`, `summary.json`, `events.jsonl`, and
+  `usage.json`; it never uses recursive `WalkDir` discovery. Any sidecar
   change reparses the complete session and resets one shared session path hash.
   A tracked missing sidecar preserves prior events and lets the ordinary
   source-file sweep plus lossy-rebuild guard own recovery until it returns.
-  The primary token path is each `sessionUpdate == "turn_completed"` record
-  with a usable `params.update.usage` object (one event per record). Sessions
-  with no usage keep the cumulative `_meta.totalTokens` plus signals
-  reconciliation fallback. Do not mix the two paths in one session.
+  A validated 1.0.45 ledger emits one event per owned numbered turn. Completed
+  updates must uniquely reconcile when both files exist. Partial or ambiguous
+  snapshots retain previous events and cursors. Legacy sessions without a
+  ledger read completed usage or the older total-only approximation.
 - OpenCode database replacement detection uses persisted message anchors
   `(last_time_created, last_processed_ids)`. Preserve all cursors when every
   anchor exists; if any anchor disappeared, reset message and part cursors.
@@ -324,12 +324,18 @@ unchanged, and let the human adapter choose its language.
   `historical_only`, never `passive_ready` or `passive_no_data`. Historical
   events remain queryable and dashboard filters remain valid, but sync writes
   no new events.
+- The independent Antigravity App monitor probes `antigravity/conversations`
+  under the same llmusage base. An invalid or inaccessible root and legacy
+  `.pb`-only input produce a restricted-input explanation. The native ownership
+  evidence and clone limits are recorded in [ADR 0017](../../../../docs/adr/0017-antigravity-native-accounting.md#standalone-app-evidence-december-2026).
 - Antigravity CLI (`antigravity`) and IDE (`antigravity_ide`) share a native
   SQLite decoder. Discover only `.gemini/antigravity-cli/conversations/*.db`
   and `.gemini/antigravity-ide/conversations/*.db`, under `GEMINI_CLI_HOME`
   when set. `.pb`, old/backup roots, credentials, RPC and transcript bodies
   are outside this reader. Verified trajectory source metadata determines
-  product ownership (17 CLI, 1 IDE), even when a DB is copied across roots.
+  product ownership within these two reader roots (17 CLI, 1 treated as IDE).
+  The standalone App also writes 1, which cannot identify an IDE call across
+  all three products.
   A lone `0` (protobuf unspecified, seen in real CLI databases) counts as
   absent product metadata and uses root attribution; a mixed set stays a
   conflict.

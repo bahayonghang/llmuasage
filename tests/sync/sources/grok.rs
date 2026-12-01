@@ -48,7 +48,7 @@ fn grok_session_replay_converges_and_protects_missing_sidecars() -> Result<()> {
                 .quality,
             llmusage::domain::source_descriptor::UsageQuality::Precise
         );
-        assert_eq!(expected_token_accounting_version(SourceKind::Grok), 3);
+        assert_eq!(expected_token_accounting_version(SourceKind::Grok), 4);
         assert_eq!(expected_token_accounting_version(SourceKind::Codex), 3);
         assert_eq!(
             source_capability_status(&app, &store, SourceKind::Grok)?,
@@ -330,7 +330,7 @@ fn grok_turn_usage_is_precise_idempotent_and_replays() -> Result<()> {
         assert_eq!(first.sources[0].events_inserted, 2);
         assert_grok_totals(&app.paths.db_path, 2, 1150)?;
         let rows = grok_event_rows(&app.paths.db_path)?;
-        assert_eq!(rows[0].event_key, "local:grok:session-usage:usage:p1");
+        assert_eq!(rows[0].event_key, "local:grok:session-usage:usage:p1:1700000001000");
         assert_eq!(rows[0].model, "grok-4.6-build");
         assert_eq!(rows[0].input_tokens, 600);
         assert_eq!(rows[0].cache_read_tokens, 400);
@@ -340,12 +340,12 @@ fn grok_turn_usage_is_precise_idempotent_and_replays() -> Result<()> {
         assert_eq!(rows[0].total_tokens, 1050);
         assert_eq!(rows[0].pricing_status, "unpriced");
         assert!(rows[0].provider_label.is_empty());
-        assert_eq!(rows[1].event_key, "local:grok:session-usage:usage:p2");
+        assert_eq!(rows[1].event_key, "local:grok:session-usage:usage:p2:1700000002000");
         assert_eq!(rows[1].total_tokens, 100);
         assert!(rows.iter().all(|row| !row.event_key.ends_with(":signals")));
         assert_eq!(
             store.token_accounting_version(SourceKind::Grok)?,
-            Some(3)
+            Some(4)
         );
 
         let second = commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
@@ -370,7 +370,7 @@ fn grok_turn_usage_is_precise_idempotent_and_replays() -> Result<()> {
 }
 
 #[test]
-fn grok_legacy_marker_2_is_skipped_on_ordinary_sync_until_explicit_rebuild() -> Result<()> {
+fn grok_legacy_marker_3_is_skipped_on_ordinary_sync_until_explicit_rebuild() -> Result<()> {
     let fixture = Fixture::new()?;
     let usage = r#"{"inputTokens":1000,"cachedReadTokens":400,"cacheCreationTokens":0,"outputTokens":50,"reasoningTokens":20,"totalTokens":1050,"modelUsage":{"grok-4.6-build":{}}}"#;
     fixture.seed_grok(
@@ -390,8 +390,8 @@ fn grok_legacy_marker_2_is_skipped_on_ordinary_sync_until_explicit_rebuild() -> 
             ..Default::default()
         };
         commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
-        assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(3));
-        store.set_meta_value("token_accounting_version.grok", "2")?;
+        assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(4));
+        store.set_meta_value("token_accounting_version.grok", "3")?;
         assert!(store.has_legacy_token_accounting(SourceKind::Grok)?);
 
         let (mut tx, mut rx) = tokio::sync::mpsc::channel(256);
@@ -400,7 +400,7 @@ fn grok_legacy_marker_2_is_skipped_on_ordinary_sync_until_explicit_rebuild() -> 
         while let Ok(event) = rx.try_recv() {
             events.push(event);
         }
-        assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(2));
+        assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(3));
         assert!(store.has_legacy_token_accounting(SourceKind::Grok)?);
         assert_grok_totals(&app.paths.db_path, 1, 1050)?;
         assert!(
@@ -424,7 +424,7 @@ fn grok_legacy_marker_2_is_skipped_on_ordinary_sync_until_explicit_rebuild() -> 
             None,
         )
         .await?;
-        assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(3));
+        assert_eq!(store.token_accounting_version(SourceKind::Grok)?, Some(4));
         assert!(!store.has_legacy_token_accounting(SourceKind::Grok)?);
         assert_grok_totals(&app.paths.db_path, 1, 1050)?;
         Ok::<_, anyhow::Error>(())
@@ -482,4 +482,206 @@ fn grok_fresh_import_with_record_fault_stamps_current_accounting() -> Result<()>
 
     fixture.restore_env();
     Ok(())
+}
+
+#[test]
+fn grok_ledger_turns_reach_daily_cli_once() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let session = fixture.grok_session_dir("ledger");
+    fs::create_dir_all(&session)?;
+    fs::write(
+        session.join("usage.json"),
+        include_str!("../../fixtures/grok-build-1.0.45-usage.json"),
+    )?;
+    let run = |args: &[&str]| -> Result<serde_json::Value> {
+        let output = test_process::llmusage_command()
+            .arg("--home")
+            .arg(fixture.home.join("isolated-llmusage"))
+            .args(args)
+            .env_remove("LLMUSAGE_HOME")
+            .env("LLMUSAGE_PRICING_REFRESH", "off")
+            .stdin(Stdio::null())
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+        if args[0] == "daily" {
+            Ok(serde_json::from_slice(&output.stdout)?)
+        } else {
+            Ok(serde_json::Value::Null)
+        }
+    };
+    for _ in 0..2 {
+        run(&["sync", "--source", "grok"])?;
+        let daily = run(&[
+            "daily",
+            "--source",
+            "grok",
+            "--json",
+            "--since",
+            "20260106",
+            "--until",
+            "20260106",
+            "--timezone",
+            "UTC",
+        ])?;
+        assert_eq!(daily["totals"]["totalTokens"], 1050, "{daily}");
+        assert_eq!(daily["totals"]["inputTokens"], 600);
+        assert_eq!(daily["totals"]["cacheReadTokens"], 400);
+        assert_eq!(daily["totals"]["outputTokens"], 50);
+    }
+    let second_day = run(&[
+        "daily",
+        "--source",
+        "grok",
+        "--json",
+        "--since",
+        "20260107",
+        "--until",
+        "20260107",
+        "--timezone",
+        "UTC",
+    ])?;
+    assert_eq!(second_day["totals"]["totalTokens"], 20);
+    assert_eq!(second_day["totals"]["inputTokens"], 12);
+    assert_eq!(second_day["totals"]["cacheCreationTokens"], 3);
+    let events = grok_event_rows(&fixture.home.join("isolated-llmusage/llmusage.db"))?;
+    assert_eq!(events.len(), 2);
+    assert_eq!(
+        (events[0].reasoning_tokens, events[1].reasoning_tokens),
+        (20, 1)
+    );
+    assert!(
+        events
+            .iter()
+            .all(|event| event.pricing_status == "unpriced" && event.model == "grok-build-test")
+    );
+    Ok(())
+}
+
+fn numbered_turn(number: u32, ended: &str, input: u64) -> serde_json::Value {
+    serde_json::json!({"turnNumber":number,"endedAt":ended,"inputTokens":input,
+        "outputTokens":2,"cachedReadTokens":0,"cacheCreationTokens":0,"reasoningTokens":1,
+        "totalTokens":input+2,"primaryModelId":"grok-test"})
+}
+
+fn write_ledger(session: &Path, turns: &[serde_json::Value], total: u64) -> Result<()> {
+    fs::create_dir_all(session)?;
+    let ledger = serde_json::json!({
+        "sessionId": session.file_name().unwrap().to_str().unwrap(),
+        "updatedAt": "2026-01-10T01:00:00Z",
+        "session":{"turnCount":turns.len(),"totalTokens":total},
+        "turns":turns
+    });
+    fs::write(session.join("usage.json"), serde_json::to_vec(&ledger)?)?;
+    Ok(())
+}
+
+#[test]
+fn grok_mixed_snapshot_conflicts_and_partial_rewrites_preserve_verified_turns() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let session = fixture.grok_session_dir("mixed");
+    let first = numbered_turn(1, "2026-01-10T01:00:00Z", 10);
+    let next = numbered_turn(2, "2026-01-10T02:00:00Z", 15);
+    // Native completion follows the ledger write. Replaying the same event ID
+    // twice still certifies just one numbered turn.
+    let complete = serde_json::json!({"params":{"update":{"sessionUpdate":"turn_completed","prompt_id":"p",
+        "elapsed_ms":3000,"usage":{"inputTokens":10,"outputTokens":2,"reasoningTokens":1,"totalTokens":12}},
+        "_meta":{"agentTimestampMs":1_768_006_801_000_i64,"eventId":"completed-1"}}});
+    let mirror = format!("{complete}\n{complete}\n");
+    write_ledger(&session, std::slice::from_ref(&first), 12)?;
+    fs::write(session.join("updates.jsonl"), &mirror)?;
+
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let app = AppContext::discover()?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        let options = commands::sync::SyncRunOptions {
+            source: Some(SourceKind::Grok),
+            ..Default::default()
+        };
+        let sync = || commands::sync::run_once_with_options(&app, &store, 0, &options, None);
+        sync().await?;
+        assert_grok_totals(&app.paths.db_path, 1, 12)?;
+        fs::write(
+            session.join("updates.jsonl"),
+            grok_turn_usage_line(
+                "p",
+                1_768_006_800_000,
+                r#"{"inputTokens":5000,"outputTokens":2,"reasoningTokens":1,"totalTokens":5002}"#,
+            ),
+        )?;
+        let bad = sync().await?;
+        assert!(
+            bad.sources[0].parse_issues.total() > 0,
+            "unreconciled completed usage must be reported"
+        );
+        assert_grok_totals(&app.paths.db_path, 1, 12)?;
+        fs::write(session.join("updates.jsonl"), &mirror)?;
+        write_ledger(&session, &[first.clone(), next.clone()], 29)?;
+        sync().await?;
+        assert_grok_totals(&app.paths.db_path, 2, 29)?;
+        // The same turn can be extended in place by an interjection.
+        let late = numbered_turn(2, "2026-01-10T03:00:00Z", 30);
+        write_ledger(&session, &[first.clone(), late], 44)?;
+        sync().await?;
+        assert_grok_totals(&app.paths.db_path, 2, 44)?;
+        for partial in [
+            r#"{"sessionId":"mixed","turns":["#,
+            r#"{"sessionId":"mixed","session":{"turnCount":0,"totalTokens":0},"turns":[]}"#,
+        ] {
+            fs::write(session.join("usage.json"), partial)?;
+            assert!(sync().await?.sources[0].parse_issues.total() > 0);
+            assert_grok_totals(&app.paths.db_path, 2, 44)?;
+        }
+        fs::write(session.join("updates.jsonl"), "")?;
+        write_ledger(&session, &[next], 17)?;
+        assert!(sync().await?.sources[0].parse_issues.total() > 0);
+        assert_grok_totals(&app.paths.db_path, 2, 44)?;
+        Ok::<_, anyhow::Error>(())
+    })
+}
+
+#[test]
+fn grok_fork_and_subagent_snapshots_count_only_own_billed_work() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let inherited = numbered_turn(1, "2026-01-10T00:00:00Z", 100);
+    let own = numbered_turn(2, "2026-01-11T00:00:00Z", 40);
+    write_ledger(
+        &fixture.grok_session_dir("parent"),
+        std::slice::from_ref(&inherited),
+        102,
+    )?;
+    let child = fixture.grok_session_dir("fork");
+    write_ledger(&child, &[inherited, own], 144)?;
+    fs::write(
+        child.join("summary.json"),
+        r#"{"session_kind":"fork","parent_session_id":"parent","forked_at":"2026-01-10T12:00:00Z"}"#,
+    )?;
+    let agent = fixture.grok_session_dir("worker");
+    write_ledger(&agent, &[numbered_turn(1, "2026-01-09T23:59:00Z", 5)], 7)?;
+    fs::write(
+        agent.join("summary.json"),
+        r#"{"session_kind":"subagent","parent_session_id":"parent"}"#,
+    )?;
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let app = AppContext::discover()?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        let options = commands::sync::SyncRunOptions {
+            source: Some(SourceKind::Grok),
+            ..Default::default()
+        };
+        for _ in 0..2 {
+            let result =
+                commands::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+            assert!(
+                result.sources[0]
+                    .parse_issues
+                    .samples
+                    .iter()
+                    .any(|s| s.reason == "grok_subagent_parent_accounting")
+            );
+            assert_grok_totals(&app.paths.db_path, 2, 144)?;
+        }
+        Ok(())
+    })
 }

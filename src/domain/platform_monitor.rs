@@ -238,6 +238,21 @@ pub const PLATFORM_MONITORS: &[PlatformMonitorDescriptor] = &[
         next_action: "passively reads CLI conversations/*.db usage metadata; encrypted .pb artifacts are unsupported",
     },
     PlatformMonitorDescriptor {
+        platform_id: "antigravity_app",
+        display_name: "Antigravity App",
+        source_kind: None,
+        roots: &[MonitorRoot::EnvOrHome {
+            env: "GEMINI_CLI_HOME",
+            env_relative: "antigravity/conversations",
+            home_relative: ".gemini/antigravity/conversations",
+        }],
+        artifact_patterns: &["*.db"],
+        parser_status: ParserSupportStatus::Planned,
+        quality: None,
+        privacy: PrivacyClass::LocalDatabase,
+        next_action: "monitor only; desktop usage attribution is under verification",
+    },
+    PlatformMonitorDescriptor {
         platform_id: "antigravity_ide",
         display_name: "Antigravity IDE",
         source_kind: Some(SourceKind::AntigravityIde),
@@ -320,6 +335,7 @@ pub const PLATFORM_MONITORS: &[PlatformMonitorDescriptor] = &[
             "*/*/signals.json",
             "*/*/summary.json",
             "*/*/events.jsonl",
+            "*/*/usage.json",
         ],
         parser_status: ParserSupportStatus::Registered,
         quality: Some(UsageQuality::Precise),
@@ -605,6 +621,7 @@ pub fn probe_registered_platforms() -> Vec<PlatformProbe> {
 #[derive(Debug, Clone)]
 pub(crate) struct PlatformProbeFact {
     pub(crate) labels: String,
+    pub(crate) input_restricted: bool,
 }
 
 pub(crate) fn probe_registered_platforms_with_facts() -> Vec<(PlatformProbe, PlatformProbeFact)> {
@@ -658,7 +675,13 @@ fn probe_platform_descriptor_with_facts(
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let detail = if detected.is_empty() {
+    let input_restricted = descriptor.platform_id == "antigravity_app"
+        && resolved_roots
+            .iter()
+            .any(|(_, path)| app_input_restricted(path));
+    let detail = if input_restricted {
+        format!("input restricted: check directory access and supported *.db files via {labels}")
+    } else if detected.is_empty() {
         format!("no candidate roots detected; checked {labels}")
     } else {
         format!("candidate roots detected via {labels}")
@@ -679,8 +702,33 @@ fn probe_platform_descriptor_with_facts(
             detail,
             next_action: descriptor.next_action,
         },
-        PlatformProbeFact { labels },
+        PlatformProbeFact {
+            labels,
+            input_restricted,
+        },
     )
+}
+
+fn app_input_restricted(root: &std::path::Path) -> bool {
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) => return error.kind() != std::io::ErrorKind::NotFound,
+    };
+    let mut legacy = false;
+    let mut database = false;
+    for entry in entries {
+        let Ok(entry) = entry else { return true };
+        let path = entry.path();
+        match path.extension().and_then(|extension| extension.to_str()) {
+            Some("db") => match path.metadata() {
+                Ok(metadata) if metadata.is_file() => database = true,
+                _ => return true,
+            },
+            Some("pb") => legacy = true,
+            _ => {}
+        }
+    }
+    legacy && !database
 }
 
 fn xdg_data_dir(home_dir: &std::path::Path) -> Option<PathBuf> {

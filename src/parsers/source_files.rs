@@ -9,11 +9,12 @@ use walkdir::WalkDir;
 use super::feedback::{self, InventoryDiagnostic, InventoryIssue, ParserFeedback};
 use crate::{models::SourceKind, util::resolve_home_dir};
 
-pub(crate) const GROK_SIDECAR_NAMES: [&str; 4] = [
+pub(crate) const GROK_SIDECAR_NAMES: [&str; 5] = [
     "updates.jsonl",
     "signals.json",
     "summary.json",
     "events.jsonl",
+    "usage.json",
 ];
 
 /// Result of enumerating a file-backed source's candidate files.
@@ -693,6 +694,7 @@ mod tests {
             "signals.json",
             "summary.json",
             "events.jsonl",
+            "usage.json",
         ] {
             fs::write(session.join(name), "{}").expect("write sidecar");
         }
@@ -721,7 +723,8 @@ mod tests {
                 "events.jsonl",
                 "signals.json",
                 "summary.json",
-                "updates.jsonl"
+                "updates.jsonl",
+                "usage.json"
             ]
         );
         assert!(
