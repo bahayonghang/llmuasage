@@ -248,7 +248,7 @@ describe("Shell", () => {
     installInvoke();
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("sync-button")).toBeInTheDocument());
-    expect(screen.getByTestId("sync-center")).toContainElement(screen.getByTestId("sync-center-action"));
+    expect(await screen.findByTestId("sync-center")).toContainElement(screen.getByTestId("sync-center-action"));
     await user.click(screen.getByTestId("range-7d"));
     await user.click(screen.getByTestId("sync-center-action"));
     await waitFor(() => {
