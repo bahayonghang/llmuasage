@@ -32,7 +32,7 @@ pub struct LogsQuery {
     pub include_total: bool,
     /// When true, include the opt-in raw archive JSON if present.
     pub include_raw_json: bool,
-    /// Exact source session id/canonical session id, or case-insensitive label substring.
+    /// Source-qualified canonical key, or an unqualified source session id / label substring.
     pub session: Option<String>,
     /// Exact event key for single-record detail mode.
     pub event_key: Option<String>,
@@ -304,12 +304,37 @@ fn apply_session_filter(filter: &mut super::filter::SqlFilter, session: Option<&
         return;
     };
     let identity = super::top_sessions::session_identity_sql("e");
+    // Top Sessions emits a source-qualified key. A label from another session
+    // may contain that entire key, so label search belongs to unqualified input.
+    if let Some((source, _)) = session.split_once(':')
+        && let Some(source) = crate::models::SourceKind::parse_id(&source.to_ascii_lowercase())
+    {
+        filter.push("e.source = ?", source.as_str().to_owned());
+        // Legacy callers also pass mixed-case keys. Prefer an exact identity when
+        // one exists, as Top Sessions groups case-sensitive source identifiers.
+        let other_identity = super::top_sessions::session_identity_sql("other");
+        filter.push_raw(format!(
+            "(({identity}) = ? COLLATE NOCASE AND (({identity}) = ? OR NOT EXISTS (
+                SELECT 1 FROM usage_event other WHERE other.source = ? AND ({other_identity}) = ?
+            )))"
+        ));
+        filter.push_value(SqlValue::Text(session.to_owned()));
+        filter.push_value(SqlValue::Text(session.to_owned()));
+        filter.push_value(SqlValue::Text(source.as_str().to_owned()));
+        filter.push_value(SqlValue::Text(session.to_owned()));
+        return;
+    }
+    // Rows without source session metadata can have their event key as the
+    // canonical identity. Check that key through its index before matching labels.
+    let other_identity = super::top_sessions::session_identity_sql("other");
     filter.push_raw(format!(
-        "(lower(COALESCE(e.session_id, '')) = lower(?) \
-         OR lower({identity}) = lower(?) \
-         OR instr(lower(COALESCE(e.session_label, '')), lower(?)) > 0)"
+        "(({identity}) = ? OR (
+            (lower(COALESCE(e.session_id, '')) = lower(?) OR lower({identity}) = lower(?)
+             OR instr(lower(COALESCE(e.session_label, '')), lower(?)) > 0)
+            AND NOT EXISTS (SELECT 1 FROM usage_event other WHERE other.event_key = ? AND ({other_identity}) = ?)
+        ))"
     ));
-    for _ in 0..3 {
+    for _ in 0..6 {
         filter.push_value(SqlValue::Text(session.to_string()));
     }
 }
