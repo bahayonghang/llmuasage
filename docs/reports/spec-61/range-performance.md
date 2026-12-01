@@ -1,6 +1,6 @@
 # Range selection feedback
 
-Measured 2026-12-01 on Windows 11 build 26300, Intel Core Ultra 9 275HX, Microsoft Edge 158.0.4370.45, local HTTP, and UTC fixture timestamps. Local dev baseline `8a7dc019a428d58af98319d62ac336860065c0a5`. The filter change was built from `ba20085d5b11b24f8d454946f02660f465d99c1e`, on top of the accepted overview baseline `25391240ecd3f921b44b029e12883809111d874b`. The debug CLI executable had SHA-256 `3856c72cba4f192c5d5cb0a8529197ccdf204fbdf8ec2b6b08dff15b5b4b84f0`.
+Measured 2026-12-01 on Windows 11 build 26300, Intel Core Ultra 9 275HX, Microsoft Edge 158.0.4370.45, local HTTP, and UTC fixture timestamps. Local dev baseline `8a7dc019a428d58af98319d62ac336860065c0a5`. The filter change was built from `e795f54cdb9dfec0b5ffc2ea94af1f155de8b36f`, on top of the accepted overview baseline `25391240ecd3f921b44b029e12883809111d874b`. The debug CLI executable had SHA-256 `0592f941686adfe6995eeae6996456772d9d4a7568b8b84bdcdef2b0060d2997`.
 
 ## Fixture and reproduction
 
@@ -25,10 +25,10 @@ Each column is one click-to-`aria-pressed` measurement from `browser.clicks[].fe
 
 | Round | 7d | 30d | all | 1d |
 | ---: | ---: | ---: | ---: | ---: |
-| 1 | 6.2 | 5.6 | 6.8 | 7.1 |
-| 2 | 6.8 | 5.3 | 7.1 | 6.8 |
-| 3 | 6.3 | 5.9 | 8.0 | 8.1 |
-| 4 | 6.2 | 5.6 | 6.9 | 6.4 |
-| 5 | 5.8 | 4.7 | 6.4 | 6.9 |
+| 1 | 4.8 | 3.7 | 4.9 | 5.1 |
+| 2 | 7.8 | 5.0 | 6.1 | 6.9 |
+| 3 | 6.3 | 5.0 | 6.4 | 6.8 |
+| 4 | 4.6 | 4.9 | 6.1 | 5.7 |
+| 5 | 6.5 | 5.0 | 5.5 | 6.3 |
 
-All 20 samples were present. The 19th value in ascending order was **8.0 ms**, within the **100 ms** budget. All five commands exited successfully. Separately, the worst recorded HTTP p95 across rounds and presets was 122.74 ms (400 ms budget), the largest measured interactive response was 6,934 bytes (128 KiB budget), and rapid switching settled on `all` in each round. Timing applies to the measured fixture and host.
+All 20 samples were present. The 19th value in ascending order was **6.9 ms**, within the **100 ms** budget. All five commands exited successfully. Separately, the worst recorded HTTP p95 across rounds and presets was 55.49 ms (400 ms budget), the largest measured interactive response was 7,404 bytes (128 KiB budget), and rapid switching settled on `all` in each round. Timing applies to the measured fixture and host.
