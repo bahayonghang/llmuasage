@@ -692,17 +692,6 @@ async fn sync_family_with_inputs(
                 source_issues,
             });
         }
-        // Canonical aliases provide a single database snapshot but no unique
-        // directory evidence for enum 1 or unspecified metadata.
-        let parsed = parsed.and_then(|db| {
-            if shared_paths.contains(&file.path)
-                && (db.root_attribution || db.source != SourceKind::Antigravity)
-            {
-                Err(decode::UnresolvedProduct.into())
-            } else {
-                Ok(db)
-            }
-        });
         match parsed {
             Ok(parsed) => {
                 let fingerprint_error = match snapshot(&file.path) {
@@ -718,6 +707,28 @@ async fn sync_family_with_inputs(
                         failed.insert(owner);
                         record_failure(&mut stats, &mut source_issues, owner, code, 1);
                     }
+                    continue;
+                }
+                // Canonical aliases give a single snapshot, but no unique
+                // directory evidence for enum 1 or unspecified metadata.
+                if parsed.unresolved
+                    || (shared_paths.contains(&file.path)
+                        && (parsed.root_attribution || parsed.source != SourceKind::Antigravity))
+                {
+                    issues.entry(root_source).or_default().record(
+                        root_source,
+                        &hash_string(&file.path.to_string_lossy()),
+                        0,
+                        ParseIssueKind::Skipped,
+                        "unresolved_product_metadata",
+                    );
+                    for owner in FAMILY {
+                        if tracked[&owner].contains(&file.path) {
+                            unresolved_history.insert(owner);
+                        }
+                    }
+                    // Leave this fingerprint unadvanced so the next sync checks
+                    // whether product evidence has become available.
                     continue;
                 }
                 if parsed.root_attribution {
@@ -739,22 +750,6 @@ async fn sync_family_with_inputs(
                     .entry(parsed.source)
                     .or_default()
                     .push(file.cursor);
-            }
-            Err(error) if error.is::<decode::UnresolvedProduct>() => {
-                issues.entry(root_source).or_default().record(
-                    root_source,
-                    &hash_string(&file.path.to_string_lossy()),
-                    0,
-                    ParseIssueKind::Skipped,
-                    "unresolved_product_metadata",
-                );
-                for owner in FAMILY {
-                    if tracked[&owner].contains(&file.path) {
-                        unresolved_history.insert(owner);
-                    }
-                }
-                // Leave this fingerprint unadvanced so the next sync checks
-                // whether product evidence has become available.
             }
             Err(error) => {
                 let record_error = error.downcast_ref::<decode::RecordFailure>();
@@ -877,17 +872,17 @@ async fn sync_family_with_inputs(
             "Antigravity request ownership changed; run an unfiltered full sync to transfer Antigravity family history atomically"
         );
     }
-    if recent_cutoff.is_some() {
-        if old_owners.iter().any(|(key, source)| {
+    if recent_cutoff.is_some()
+        && old_owners.iter().any(|(key, source)| {
             selected_sources
                 .iter()
                 .any(|selected| selected.as_str() == source)
                 && !current_keys.contains(key)
-        }) {
-            bail!(
-                "Antigravity request identities changed; run a full sync before importing a bounded window"
-            );
-        }
+        })
+    {
+        bail!(
+            "Antigravity request identities changed; run a full sync before importing a bounded window"
+        );
     }
 
     let mut shards = Vec::new();

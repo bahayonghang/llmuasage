@@ -44,6 +44,7 @@ pub(super) struct DecodedFile {
     pub source: SourceKind,
     pub observations: Vec<Observation>,
     pub root_attribution: bool,
+    pub unresolved: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -53,11 +54,6 @@ pub(super) struct RecordFailure {
     pub path_hash: String,
     pub reason: &'static str,
 }
-
-/// A readable product field whose origin the supported metadata cannot establish.
-#[derive(Debug, thiserror::Error)]
-#[error("unresolved Antigravity product metadata")]
-pub(super) struct UnresolvedProduct;
 
 pub(super) fn read_file(
     path: &Path,
@@ -182,15 +178,13 @@ pub(super) fn read_file(
     }
     // Read transaction keeps gen_metadata, steps and trajectory at one SQLite snapshot.
     connection.execute_batch("ROLLBACK")?;
-    if matches!(product, Product::Unresolved) {
-        return Err(UnresolvedProduct.into());
-    }
-    if source == SourceKind::AntigravityApp
-        && observations
-            .iter()
-            .any(|row| row.usage.identities.is_empty())
-    {
-        return Err(UnresolvedProduct.into());
+    let unresolved = matches!(product, Product::Unresolved)
+        || (source == SourceKind::AntigravityApp
+            && observations
+                .iter()
+                .any(|row| row.usage.identities.is_empty()));
+    if unresolved {
+        observations.clear();
     }
     let mut label_models: HashMap<String, BTreeSet<String>> = HashMap::new();
     let mut id_models: HashMap<u64, BTreeSet<String>> = HashMap::new();
@@ -237,6 +231,7 @@ pub(super) fn read_file(
         source,
         observations,
         root_attribution: matches!(product, Product::RootFallback),
+        unresolved,
     })
 }
 

@@ -135,7 +135,8 @@ post-import call.
 IDE. Enum 1 is accepted in the regular App or IDE root. In the CLI root it
 cannot identify the original product. App-root missing or unspecified product
 metadata and enum 22 are unresolved. A new unresolved file produces a skipped
-diagnostic and remains eligible for a later scan. A previously tracked owner
+diagnostic and keeps no completed cursor. While it remains unresolved the
+family may reread unchanged inputs on the next sync. A previously tracked owner
 keeps its history unless independent inputs reproduce every attributed request
 and all six token values. Unknown/mixed enums, inaccessible inputs, conflicting
 product evidence and inconsistent counts retain the existing failure guards.
