@@ -1869,6 +1869,12 @@ body:not([data-mode='snapshot']) .explorer-snapshot-note,
 }
 
 @media (max-width: 720px) {
+  .explorer-check,
+  .explorer-actions button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
   .explorer-series-chart-meta {
     align-items: flex-start;
     flex-direction: column;

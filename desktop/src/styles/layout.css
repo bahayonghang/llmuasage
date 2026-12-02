@@ -818,6 +818,7 @@ main {
   aside.sidebar button,
   .topbar-actions button,
   .quota-actions button,
+  .explorer-check,
   .range-presets button,
   .filter-group input,
   .filter-group select {
