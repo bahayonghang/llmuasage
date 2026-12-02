@@ -76,9 +76,16 @@ export type Copy = {
   logsRawUnavailable: string;
   quotaRefresh: string;
   quotaEmpty: string;
+  quotaNoWindows: string;
   quotaLoading: string;
   quotaFailed: string;
-  quotaCacheHit: string;
+  quotaCached: string;
+  quotaFresh: string;
+  quotaWindow: string;
+  quotaRemaining: string;
+  quotaResetsAt: string;
+  quotaUnspecifiedZone: string;
+  quotaEmailHidden: string;
   quotaShowEmail: string;
   quotaHideEmail: string;
   quotaPlan: string;
@@ -247,9 +254,16 @@ export const COPY: Record<Locale, Copy> = {
     logsRawUnavailable: "未保留原始记录。",
     quotaRefresh: "刷新",
     quotaEmpty: "无本地凭证，额度不可用。",
+    quotaNoWindows: "提供方未返回额度窗口。",
     quotaLoading: "正在读取额度…",
     quotaFailed: "额度读取失败",
-    quotaCacheHit: "缓存命中",
+    quotaCached: "已读取缓存",
+    quotaFresh: "已重新查询",
+    quotaWindow: "额度窗口",
+    quotaRemaining: "剩余额度",
+    quotaResetsAt: "重置时间",
+    quotaUnspecifiedZone: "时区未注明",
+    quotaEmailHidden: "[邮箱已隐藏]",
     quotaShowEmail: "显示邮箱",
     quotaHideEmail: "隐藏邮箱",
     quotaPlan: "方案",
@@ -416,9 +430,16 @@ export const COPY: Record<Locale, Copy> = {
     logsRawUnavailable: "Raw record was not retained.",
     quotaRefresh: "Refresh",
     quotaEmpty: "No local credentials, quota is unavailable.",
+    quotaNoWindows: "No quota windows reported.",
     quotaLoading: "Loading quota…",
     quotaFailed: "Quota fetch failed",
-    quotaCacheHit: "Cache hit",
+    quotaCached: "Read from cache",
+    quotaFresh: "Checked providers",
+    quotaWindow: "Window",
+    quotaRemaining: "Remaining",
+    quotaResetsAt: "Resets at",
+    quotaUnspecifiedZone: "time zone unspecified",
+    quotaEmailHidden: "[hidden email]",
     quotaShowEmail: "Show email",
     quotaHideEmail: "Hide email",
     quotaPlan: "Plan",
