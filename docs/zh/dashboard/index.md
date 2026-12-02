@@ -61,7 +61,7 @@ SSH 会话会自动跳过浏览器启动。
 
 ![llmusage 本地 Web Dashboard 概览](/screenshots/web-dashboard-overview.png)
 
-<small>截图来自 `llmusage serve` 启动的脱敏本地 fixture，不是真实用户数据。</small>
+<small>本地看板显示 2026 年 4 月 1 至 4 日（UTC）的 96 次合成请求，共 2,201 Token。</small>
 
 ## 首屏工作流
 
@@ -117,7 +117,7 @@ Token 用量构成以持久化的 `total_tokens` 为权威总量，分开展示�
 
 静态 HTML 导出会在 `snapshot.json` 中保存精简摘要、最多 366 天的热力图和每日序列。缺少这些键的旧快照会显示空态，不会导致页面报错。实时看板首次加载 `/api/dashboard`；范围切换、自动刷新和同步完成后的刷新使用 `scope=interactive` 并独立加载次级面板，因此慢查询或降级面板不会阻塞首屏。
 
-每周活跃时段会按浏览器 IANA 时区把 30 分钟桶折叠成周一优先的 `7 x 24` 网格；宽屏下它与每日活跃度并排，近 1 天则独占整行，中窄屏自动纵向排列。会话消耗排行使用横向条形图，并由服务端按 Token 用量、活跃时长和估算成本排序。每行只显示项目、已注册 Agent 名称和当前筛选范围内的首末事件时间，技术 session ID 不进入可视或无障碍标签；点击后仍用 canonical session 精确过滤事件日志。展开事件行时才按需读取保留的原始 JSON。事件日志仅在实时模式可用，沿用每页 50 条的游标分页。
+每周活跃时段会按浏览器 IANA 时区把 30 分钟桶折叠成周一优先的 `7 x 24` 网格；宽屏下它与每日活跃度并排，近 1 天则独占整行，中窄屏自动纵向排列。会话消耗排行使用横向条形图，并由服务端按 Token 用量、活跃时长和估算成本排序。每行只显示项目、已注册 Agent 名称和当前筛选范围内的首末事件时间，技术 session ID 不进入可视或无障碍标签；点击后仍用 canonical session 精确过滤事件日志。展开事件行时才按需读取保留的原始 JSON。事件日志仅在本地实时看板中提供，每页最多读取 20 条事件。点击「加载更多」会在现有行后追加下一页。Windows 桌面应用同样每页最多读取 20 条，翻页时用下一页替换当前行。
 
 ### 排行
 
@@ -195,7 +195,7 @@ llmusage export html --out .\llmusage-report
 维护文档截图时，用 dev-only 示例生成脱敏数据服务，避免使用真实用户数据：
 
 ```powershell
-cargo run --features testing --example docs_dashboard_serve -- --port 37421
+cargo run --features testing --example docs_dashboard_serve -- --port 37421 --rows 96
 ```
 
-然后以 `1440×1100` 捕获 `http://127.0.0.1:37421`，输出到 `docs/public/screenshots/web-dashboard-overview.png`。
+要复现截图中的会话数，按[样本说明](../../reports/spec-61/baseline.md)生成具名会话副本。在本地服务打开 `/?since=2026-04-01&until=2026-04-04&timezone=UTC`，选择英文和浅色主题，滚动到页面顶部。使用 100% 缩放、1440×1100 视口截图，保存为 `docs/public/screenshots/web-dashboard-overview.png`。

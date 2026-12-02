@@ -63,7 +63,7 @@ SSH sessions automatically skip browser launching.
 
 ![llmusage web dashboard overview](/screenshots/web-dashboard-overview.png)
 
-<small>Sanitized local fixture served by `llmusage serve`; not real user data.</small>
+<small>The local dashboard shows 2,201 tokens across 96 synthetic requests from April 1–4, 2026 (UTC).</small>
 
 ## First-screen workflow
 
@@ -152,7 +152,7 @@ ordering. Rows are labeled with project, registered agent name, and the first/
 last event time in the current filter range; technical session identifiers are
 kept out of visible and accessible labels. Selecting a row still opens Event Logs
 with its exact canonical session filter. Expanding an event fetches its retained
-raw JSON on demand. Event Logs are live-only and keep the existing 50-row cursor pagination.
+raw JSON on demand. Event Logs are available in the live local dashboard, which loads up to 20 events at a time. Choose **Load more** to append the next page. The Windows app also loads up to 20 events per page and replaces the current rows when you advance.
 
 ### Rankings
 
@@ -234,7 +234,7 @@ Live mode can start, poll, and cancel in-process sync jobs. Jobs share the same 
 Use the dev-only example when refreshing docs screenshots without real user data:
 
 ```powershell
-cargo run --features testing --example docs_dashboard_serve -- --port 37421
+cargo run --features testing --example docs_dashboard_serve -- --port 37421 --rows 96
 ```
 
-Then capture `http://127.0.0.1:37421` at `1440×1100` and write the result to `docs/public/screenshots/web-dashboard-overview.png`.
+Use the named-session copy described in the [fixture notes](../reports/spec-61/baseline.md) to reproduce the session counts. Open `/?since=2026-04-01&until=2026-04-04&timezone=UTC` on the local service, select English and the light theme, and scroll to the top. At 100% zoom and 1440×1100, capture the overview in `docs/public/screenshots/web-dashboard-overview.png`.

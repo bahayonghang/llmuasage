@@ -10,7 +10,7 @@
 
 ![llmusage 本地 Web Dashboard 概览](./docs/public/screenshots/web-dashboard-overview.png)
 
-<small>截图来自 `llmusage serve` 启动的脱敏本地 fixture，不是真实用户数据。</small>
+<small>本地看板显示 2026 年 4 月 1 至 4 日（UTC）的 96 次合成请求，共 2,201 Token。</small>
 
 ## 安装
 

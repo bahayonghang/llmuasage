@@ -44,7 +44,7 @@ features:
 
 ![llmusage web dashboard overview](/screenshots/web-dashboard-overview.png)
 
-<small>Sanitized local fixture served by `llmusage serve`; not real user data.</small>
+<small>The local dashboard shows 2,201 tokens across 96 synthetic requests from April 1–4, 2026 (UTC).</small>
 
 ## Current product surface
 

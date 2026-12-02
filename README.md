@@ -10,7 +10,7 @@ Local-first usage analytics for AI coding CLIs. `llmusage` passively reads local
 
 ![llmusage web dashboard overview](./docs/public/screenshots/web-dashboard-overview.png)
 
-<small>Dashboard screenshot uses a sanitized local fixture served by `llmusage serve`; it is not real user data.</small>
+<small>The local dashboard shows 2,201 tokens across 96 synthetic requests from April 1–4, 2026 (UTC).</small>
 
 ## Install
 
