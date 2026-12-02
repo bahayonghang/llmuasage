@@ -119,7 +119,7 @@ nav a[aria-current='location'] {
 }
 
 .toggle-btn:hover,
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled, [aria-disabled="true"]) {
   border-color: var(--accent);
   color: var(--accent);
 }
@@ -130,18 +130,22 @@ nav a[aria-current='location'] {
   border-color: var(--accent);
 }
 
-.btn.primary:hover:not(:disabled) {
+.btn.primary:hover:not(:disabled, [aria-disabled="true"]) {
   color: var(--on-input);
   box-shadow: inset 0 0 0 1px var(--on-input);
 }
 
-button:active:not(:disabled) {
+button:active:not(:disabled, [aria-disabled="true"]) {
   box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .btn:disabled {
   opacity: 0.62;
   cursor: not-allowed;
+}
+
+.btn[aria-disabled="true"] {
+  cursor: wait;
 }
 
 main {
@@ -743,7 +747,7 @@ main {
     margin: 0;
     max-width: 100%;
     border-radius: 0 0 16px 16px;
-    background: var(--sheet-solid);
+    background: var(--bg-surface);
     position: sticky;
     top: 0;
     z-index: 30;

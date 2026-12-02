@@ -58,17 +58,17 @@
 
   --chart-cat-1: #2a78d6;
   --chart-cat-2: #1baf7a;
-  --chart-cat-3: #eda100;
+  --chart-cat-3: #aa6800;
   --chart-cat-4: #008300;
   --chart-cat-5: #4a3aa7;
   --chart-cat-6: #e34948;
   --chart-cat-other: #898781;
 
   --hm-l0: var(--bg-inset);
-  --hm-l1: #9be9a8;
-  --hm-l2: #40c463;
-  --hm-l3: #30a14e;
-  --hm-l4: #216e39;
+  --hm-l1: #438b5b;
+  --hm-l2: #34794b;
+  --hm-l3: #24683d;
+  --hm-l4: #13542c;
 
   --bg: var(--bg-primary);
   --surface: var(--bg-surface);
@@ -170,8 +170,8 @@
   --chart-cat-other: #898781;
 
   --hm-l0: var(--bg-inset);
-  --hm-l1: #0e4429;
-  --hm-l2: #006d32;
+  --hm-l1: #438b5b;
+  --hm-l2: #439b59;
   --hm-l3: #26a641;
   --hm-l4: #39d353;
 

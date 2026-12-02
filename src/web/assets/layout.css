@@ -550,7 +550,7 @@ section.block {
     margin: 0;
     max-width: 100%;
     border-radius: 0 0 16px 16px;
-    background: var(--sheet-solid);
+    background: var(--bg-surface);
     position: sticky;
     top: 0;
     z-index: 30;

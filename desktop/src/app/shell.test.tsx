@@ -334,6 +334,39 @@ describe("Shell", () => {
     });
   });
 
+  it("keeps the sync action reachable during IPC and respects a later focus move", async () => {
+    const user = userEvent.setup();
+    const starting = deferred<void>();
+    const cancelling = deferred<boolean>();
+    installInvoke();
+    const original = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === "start_sync") await starting.promise;
+      if (command === "cancel_job") return cancelling.promise;
+      return original(command, args);
+    });
+    render(<Shell />);
+    const action = await screen.findByTestId("sync-center-action");
+    action.focus();
+    await user.keyboard("{Enter}{Enter}");
+    expect(action).toHaveAttribute("aria-disabled", "true");
+    expect(action).toBeEnabled();
+    expect(action).toHaveFocus();
+    expect(invokeMock.mock.calls.filter(([command]) => command === "start_sync")).toHaveLength(1);
+    starting.resolve();
+    await waitFor(() => expect(action).toHaveTextContent(COPY.zh.cancelSync));
+    expect(action).toHaveFocus();
+    await user.keyboard("{Enter}{Enter}");
+    expect(invokeMock.mock.calls.filter(([command]) => command === "cancel_job")).toHaveLength(1);
+    expect(action).toHaveFocus();
+    await user.tab();
+    const next = document.activeElement;
+    expect(next).not.toBe(action);
+    cancelling.resolve(true);
+    await waitFor(() => expect(screen.getByTestId("sync-running")).toHaveTextContent(COPY.zh.statusCancelling));
+    expect(document.activeElement).toBe(next);
+  });
+
   it("shows lock_busy with holder and disables sync", async () => {
     installInvoke(
       emptyInteractiveSnapshot(),

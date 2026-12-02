@@ -91,7 +91,10 @@ function dimensionValue(explorer, value) {
 
 function formatMetric(metric, value) {
   if (metric === 'attributed_cost_usd') {
-    return formatUsd(value);
+    const amount = finiteNumber(value);
+    if (amount > 0 && amount < 0.000001) return '<$0.000001';
+    if (amount !== 0 && Math.abs(amount) < 0.01) return `$${Number(amount.toPrecision(6))}`;
+    return formatUsd(amount);
   }
   if (metric === 'total_tokens') {
     return formatTokenAmount(value);
@@ -138,7 +141,7 @@ function renderBars(rows, explorer) {
   if (!rows.length) {
     return '';
   }
-  const max = Math.max(...rows.map((row) => Number(row?.value || 0)), 1);
+  const max = Math.max(...rows.map((row) => finiteNumber(row?.value)));
   return rows
     .slice(0, 10)
     .map((row) => {

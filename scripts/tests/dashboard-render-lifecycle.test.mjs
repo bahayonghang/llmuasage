@@ -556,6 +556,35 @@ test('a pending Explorer query never presents a zero cost or empty result as its
   assert.equal(getElement('explorer-rows').innerHTML, '');
 });
 
+test('Explorer compares sub-cent costs to the leading row and distinguishes them from zero', () => {
+  const rows = [
+    { key: 'claude', value: 0.004 },
+    { key: 'codex', value: 0.001 },
+    { key: 'other', value: 0.0000004, is_other: true },
+    { key: 'opencode', value: 0 },
+  ];
+  explorer.renderExplorer({ panels: { explorer: {
+    support: { level: 'normalized', supported: true },
+    metric: 'attributed_cost_usd',
+    group_by: 'source',
+    granularity: 'day',
+    totals: { value: 0.0050004 },
+    rows,
+    series: rows.map((row) => ({ ...row, bucket: '2026-04-01' })),
+  } } });
+
+  const bars = getElement('explorer-bars').innerHTML;
+  const widths = [...bars.matchAll(/width: ([\d.]+)%/g)].map((match) => Number(match[1]));
+  assert.deepEqual(widths.map((width) => Number(width.toFixed(2))), [100, 25, 0.01, 0]);
+  assert.match(getElement('explorer-summary').innerHTML, /\$0\.0050004</);
+  for (const id of ['explorer-bars', 'explorer-rows', 'explorer-series-chart', 'explorer-series-details']) {
+    const html = getElement(id).innerHTML;
+    for (const amount of ['$0.004', '$0.001', '&lt;$0.000001', '$0.00']) {
+      assert.ok(html.includes(amount + '<'), id + ' ' + amount);
+    }
+  }
+});
+
 test('Explorer identifies the missing fact and affected sources for partial and unavailable queries', () => {
   const unavailable = 'Current source scope has usage data, but no normalized turn facts are available for: claude, codex, opencode.';
   const partial = 'Omitted source(s) without normalized tool attribution facts: codex.';

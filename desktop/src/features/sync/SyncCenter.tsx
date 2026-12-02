@@ -13,11 +13,13 @@ export function SyncAction({ job, status, copy, pending, onAction, testId }: {
 }) {
   const running = job?.status === "running" || job?.status === "cancelling";
   const locked = status === "lock_busy" || status === "lock_lost";
+  const waiting = pending || job?.status === "cancelling";
   return (
     <button type="button" className={running ? "btn" : "btn primary"}
       data-testid={testId || (running ? "cancel-sync-button" : "sync-button")}
-      disabled={pending || job?.status === "cancelling" || (!running && locked)}
-      onClick={onAction}>
+      disabled={!running && locked}
+      aria-disabled={waiting || undefined}
+      onClick={waiting ? undefined : onAction}>
       {running ? copy.cancelSync : copy.sync}
     </button>
   );
