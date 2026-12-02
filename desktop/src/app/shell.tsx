@@ -153,6 +153,7 @@ export function Shell() {
   const [job, setJob] = useState<JobSnapshot | null>(null);
   const [syncPending, setSyncPending] = useState(false);
   const [syncError, setSyncError] = useState<DesktopCommandError | null>(null);
+  const [syncPollError, setSyncPollError] = useState<DesktopCommandError | null>(null);
   const [commandError, setCommandError] = useState<DesktopCommandError | null>(null);
   const [explorerQuery, setExplorerQuery] = useState<ExplorerQueryState>(DEFAULT_EXPLORER_QUERY);
   const [sessionsSort, setSessionsSort] = useState<"tokens" | "duration" | "cost">("tokens");
@@ -304,22 +305,31 @@ export function Shell() {
     if (!job || (job.status !== "running" && job.status !== "cancelling")) {
       return;
     }
+    let current = true;
+    let pending = false;
     const timer = window.setInterval(() => {
+      if (pending) return;
+      pending = true;
       void invokeCommand<JobSnapshot | null>("job_snapshot", { id: job.job_id }).then((next) => {
-        if (!next) {
-          return;
-        }
+        if (!current || !next) return;
+        setSyncPollError(null);
+        if (job.status === "cancelling" && next.status === "running") return;
         setJob(next);
         if (next.status !== "running" && next.status !== "cancelling") {
           void controllerRef.current.loadDashboardProgressive(filter);
         }
-      }).catch((cause) => setSyncError(normalizeInvokeError(cause)));
+      }).catch((cause) => {
+        if (current) setSyncPollError(normalizeInvokeError(cause));
+      }).finally(() => { pending = false; });
     }, 800);
-    return () => window.clearInterval(timer);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+    };
   }, [job, filter]);
 
   const status = deriveRuntimeStatus({
-    lastErrorCode: syncError?.code ?? commandError?.code,
+    lastErrorCode: syncError?.code ?? syncPollError?.code ?? commandError?.code,
     jobStatus: job?.status,
     lockPresent: Boolean(runtimeInfo?.lock) || snapshot?.sync_command_center.safety.worker_lock === "busy",
     lastRunStatus: snapshot?.sync_command_center.last_run?.status,
@@ -327,7 +337,7 @@ export function Shell() {
   const writesBlocked = status === "lock_lost" || status === "lock_busy";
   const running = job?.status === "running" || job?.status === "cancelling";
   const statusHolder =
-    syncError?.holder ?? commandError?.holder ??
+    syncError?.holder ?? syncPollError?.holder ?? commandError?.holder ??
     lockIdentity(runtimeInfo?.lock) ??
     snapshot?.sync_command_center.safety.worker_lock_holder;
 
@@ -351,6 +361,7 @@ export function Shell() {
     if (syncPending || job?.status === "cancelling" || (!running && writesBlocked)) return;
     setSyncPending(true);
     setSyncError(null);
+    if (!running) setSyncPollError(null);
     try {
       if (running && job) {
         const accepted = await invokeCommand<boolean>("cancel_job", { id: job.job_id });
@@ -724,7 +735,7 @@ export function Shell() {
               job={job}
               copy={copy}
               status={status}
-              error={syncError?.message}
+              error={syncError?.message ?? syncPollError?.message}
               action={<SyncAction {...syncActionProps} testId="sync-center-action" />}
               holder={statusHolder}
             />

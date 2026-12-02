@@ -334,6 +334,36 @@ describe("Shell", () => {
     });
   });
 
+  it.each([false, true])("clears a recovered status error and preserves a cancel error (%s)", async (cancelFails) => {
+    const user = userEvent.setup();
+    const completion = deferred<void>();
+    let polls = 0;
+    installInvoke();
+    const original = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === "cancel_job") throw new Error("Cancellation rejected");
+      if (command === "job_snapshot") {
+        if (++polls === 1) throw new Error("Status unavailable");
+        await completion.promise;
+        return { job_id: "job-1", status: "completed", finished_at: "2026-09-04T00:00:01Z" };
+      }
+      return original(command, args);
+    });
+    render(<Shell />);
+    const action = await screen.findByTestId("sync-center-action");
+    await user.click(action);
+    expect(await screen.findByText("Status unavailable", {}, { timeout: 3000 })).toBeVisible();
+    if (cancelFails) {
+      await user.click(action);
+      expect(await screen.findByText("Cancellation rejected")).toBeVisible();
+    }
+    completion.resolve();
+    await waitFor(() => expect(screen.getByTestId("status-label")).toHaveTextContent(COPY.zh.statusCompleted),
+      { timeout: 3000 });
+    expect(screen.queryByText("Status unavailable")).not.toBeInTheDocument();
+    if (cancelFails) expect(screen.getByText("Cancellation rejected")).toBeVisible();
+  });
+
   it("keeps the sync action reachable during IPC and respects a later focus move", async () => {
     const user = userEvent.setup();
     const starting = deferred<void>();
