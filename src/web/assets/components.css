@@ -2754,6 +2754,10 @@ svg.i {
 .top-session-fill.has-value { border-inline-end: 2px solid var(--data-accent-deep); }
 .top-session-value { min-width: 76px; color: var(--accent-blue); font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
 .logs-error { color: var(--danger); overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .sync-command-center-action .btn,
+  .sync-command-center-action .btn-primary { min-height: 44px; }
+}
 .logs-table .agent-tag { font-size: 12px; text-transform: none; opacity: 1; }
 .logs-session-filter { overflow-wrap: anywhere; flex-wrap: wrap; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .logs-table-wrap { max-height: min(640px, 70vh); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 8px; }
@@ -2771,6 +2775,12 @@ svg.i {
 .logs-cell-clip { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .logs-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .logs-table tbody tr[data-log-key] { cursor: pointer; }
+.logs-table tr[data-log-key]:focus .logs-cell-clip,
+.logs-table tr[aria-expanded='true'] .logs-cell-clip {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
 .logs-table tbody tr[data-log-key]:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
 .logs-table tbody tr[data-log-key][aria-expanded='true'] td { background: color-mix(in oklab, var(--accent-blue) 6%, var(--surface)); }
 .log-raw-row td { background: var(--bg-inset); }

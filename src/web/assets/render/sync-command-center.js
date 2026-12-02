@@ -457,6 +457,7 @@ export function renderSyncCommandCenter(context, state) {
   const actionId = focusedAction?.dataset.syncCommandCenterAction;
   const wasSummary = focusedAction?.tagName === 'SUMMARY';
   const previousDetails = host.querySelector?.('details');
+  const operationError = state?.syncActionError || state?.syncPollError;
   const headlineKey = center?.headline_key;
   const activityLabel = !center.current_job && center.safety?.worker_lock === 'available'
     ? getShellCopy('shell.sync.idle') : UI_COPY.sections.syncCenter.eyebrow;
@@ -489,7 +490,7 @@ export function renderSyncCommandCenter(context, state) {
       </div>
       ${state?.mode === 'snapshot' || state?.rawData?.access?.mode === 'public_read_only' ? '' : actionButton(center, running, state?.syncActionPending)}
     </div>
-    ${state?.syncActionError ? `<p role="alert" class="sync-command-center-source-error">${escapeHtml(state.syncActionError)}</p>` : ''}
+    ${operationError ? `<p role="alert" class="sync-command-center-source-error">${escapeHtml(operationError)}</p>` : ''}
     ${secondaryStatus(center, activeJobSnapshot, running)}
     <div class="sync-command-center-metrics">${metricCards(center, running)}</div>
     <details class="sync-command-center-details" ${detailsOpen ? 'open' : ''}>

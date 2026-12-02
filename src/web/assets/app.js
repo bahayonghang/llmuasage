@@ -615,7 +615,7 @@ function isAbortError(error) {
 }
 
 function syncControlFingerprint(state) {
-  return [jobFingerprintPart(state?.activeJobSnapshot), Boolean(state?.syncActionPending), state?.syncActionError || ''];
+  return [jobFingerprintPart(state?.activeJobSnapshot), Boolean(state?.syncActionPending), state?.syncActionError || state?.syncPollError || ''];
 }
 
 function renderActiveJobDiagnostic(state) {
@@ -1885,10 +1885,21 @@ async function pollJobUntilTerminal(state, jobId) {
   const deadline = Date.now() + JOB_POLL_MAX_DURATION_MS;
   while (jobId && !isTerminalJob(snapshot) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, JOB_POLL_INTERVAL_MS));
-    snapshot = await getJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+    try {
+      snapshot = await getJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+    } catch (error) {
+      state.syncPollError = error.message || String(error);
+      refreshSyncCommandCenter(state);
+      continue;
+    }
+    const recovered = Boolean(state.syncPollError);
+    state.syncPollError = '';
+    if (state.activeJobSnapshot?.status === 'cancelling' && snapshot.status === 'running') {
+      snapshot = state.activeJobSnapshot;
+    }
     state.activeJobSnapshot = snapshot;
     const fingerprint = jobPollFingerprint(snapshot);
-    if (fingerprint === lastRenderedFingerprint) {
+    if (!recovered && fingerprint === lastRenderedFingerprint) {
       continue;
     }
     lastRenderedFingerprint = fingerprint;
@@ -1910,6 +1921,7 @@ function setupSyncJob(state) {
     if (btn.disabled || state.syncActionPending) return;
     const cancelling = Boolean(state.activeJobId && state.activeJobSnapshot?.status === 'running');
     state.syncActionError = '';
+    if (!cancelling) state.syncPollError = '';
     state.syncActionPending = true;
     updateSyncButton(state);
     refreshSyncCommandCenter(state);
