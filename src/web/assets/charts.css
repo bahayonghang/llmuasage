@@ -287,6 +287,28 @@
 .daily-legend.daily-series-3 { transform: rotate(45deg); border-radius: 0; }
 .hm-cell[tabindex]:focus-visible { stroke: var(--ink); stroke-width: 2px; }
 
+@media (forced-colors: active) {
+  .hm-cell, .hm-key, .heatmap-day-swatch { forced-color-adjust: none; }
+  .hm-cell.selected, .hm-cell[tabindex]:focus-visible { stroke: Highlight; }
+  .hm-key.hm-l0 { border: 1px solid GrayText; }
+  .heatmap-axis, .daily-axis, .trend-axis-label, .trend-empty-title, .trend-empty-copy { fill: CanvasText; }
+  .trend-peak-label { fill: CanvasText; stroke: Canvas; }
+  .trend-bar, .trend-bar.is-peak { fill: LinkText; }
+  .explorer-series-line, .explorer-series-peak-dot { stroke: LinkText; }
+  .explorer-series-peak-dot { fill: Canvas; }
+
+  .daily-series-0 { --series-fill: LinkText; }
+  .daily-series-1 { --series-fill: color-mix(in srgb, CanvasText 75%, Canvas); }
+  .daily-series-2 { --series-fill: color-mix(in srgb, CanvasText 60%, Canvas); }
+  .daily-series-3 { --series-fill: color-mix(in srgb, CanvasText 52%, LinkText); }
+  .daily-series-4 { --series-fill: CanvasText; }
+  .daily-chart rect, .daily-legend, .daily-composition-segment {
+    forced-color-adjust: none;
+    fill: var(--series-fill);
+    background-color: var(--series-fill);
+  }
+}
+
 .daily-chart [data-daily-tooltip]:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;

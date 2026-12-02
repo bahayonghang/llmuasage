@@ -473,6 +473,14 @@ main {
 .hm-l3 { background: var(--hm-l3); }
 .hm-l4 { background: var(--hm-l4); }
 
+@media (forced-colors: active) {
+  .heat-scale i, .hour-cell, .short-range .heatmap-cell::after, .heatmap-grid:not(.short-range) .heatmap-cell {
+    forced-color-adjust: none;
+  }
+  .heat-scale .hm-l0, .hour-cell, .heatmap-grid:not(.short-range) .heatmap-cell { border: 1px solid GrayText; }
+  .heatmap-cell.selected, .heatmap-cell:focus-visible { outline-color: Highlight; }
+}
+
 .hour-grid {
   overflow-x: auto;
 }

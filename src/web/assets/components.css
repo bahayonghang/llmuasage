@@ -2781,6 +2781,12 @@ svg.i {
 .top-session-track { display: block; width: 100%; min-width: 0; height: 10px; overflow: hidden; border-radius: 2px; background: var(--data-accent-soft); }
 .top-session-fill { display: block; height: 100%; background: var(--data-accent); }
 .top-session-fill.has-value { border-inline-end: 2px solid var(--data-accent-deep); }
+@media (forced-colors: active) {
+  .bar-fill, .bar-row.is-other .bar-fill, .top-session-fill, .source-row .src-bar-fill, .project-bar-fill {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
 .top-session-value { min-width: 76px; color: var(--accent-blue); font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
 .logs-error { color: var(--danger); overflow-wrap: anywhere; }
 @media (max-width: 720px) {

@@ -279,6 +279,13 @@ body {
 }
 
 @media (forced-colors: active) {
+  :root {
+    --hm-l0: Canvas;
+    --hm-l1: color-mix(in srgb, CanvasText 60%, Canvas);
+    --hm-l2: color-mix(in srgb, CanvasText 73%, Canvas);
+    --hm-l3: color-mix(in srgb, CanvasText 86%, Canvas);
+    --hm-l4: CanvasText;
+  }
   :focus-visible { outline-color: Highlight; }
   [aria-current='location'] { border-inline-start: 3px solid Highlight; }
 }
