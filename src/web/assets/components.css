@@ -381,6 +381,10 @@ nav a:hover .nav-icon {
   cursor: not-allowed;
 }
 
+#btn-sync[aria-disabled='true']:focus-visible {
+  opacity: 1;
+}
+
 .btn-primary[data-job-status='running'] {
   background-color: var(--warn);
   border-color: var(--warn);
