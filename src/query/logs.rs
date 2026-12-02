@@ -32,7 +32,7 @@ pub struct LogsQuery {
     pub include_total: bool,
     /// When true, include the opt-in raw archive JSON if present.
     pub include_raw_json: bool,
-    /// Source-qualified canonical key, or an unqualified source session id / label substring.
+    /// Canonical session key, or a source session id / case-insensitive label substring.
     pub session: Option<String>,
     /// Exact event key for single-record detail mode.
     pub event_key: Option<String>,
@@ -152,7 +152,19 @@ pub(crate) fn load(dashboard: &Dashboard, query: &LogsQuery) -> Result<LogsPage>
     };
 
     let mut filter = query.filter.event_filter(Some("e"));
-    apply_session_filter(&mut filter, query.session.as_deref());
+    apply_session_filter(dashboard, &mut filter, query.session.as_deref())?;
+    let total =
+        if query.include_total && !detail_mode {
+            let sql = format!("SELECT COUNT(*) FROM usage_event e{}", filter.where_sql());
+            Some(dashboard.conn.query_row(
+                &sql,
+                params_from_iter(filter.params().iter()),
+                |row| row.get::<_, i64>(0),
+            )?)
+        } else {
+            None
+        };
+
     if let Some(event_key) = event_key {
         filter.push("e.event_key = ?", event_key.to_string());
     }
@@ -162,22 +174,6 @@ pub(crate) fn load(dashboard: &Dashboard, query: &LogsQuery) -> Result<LogsPage>
         filter.push_value(SqlValue::Text(cursor.event_at.clone()));
         filter.push_value(SqlValue::Text(cursor.event_key.clone()));
     }
-
-    let total = if query.include_total && !detail_mode {
-        let mut total_filter = query.filter.event_filter(Some("e"));
-        apply_session_filter(&mut total_filter, query.session.as_deref());
-        let sql = format!(
-            "SELECT COUNT(*) FROM usage_event e{}",
-            total_filter.where_sql()
-        );
-        Some(dashboard.conn.query_row(
-            &sql,
-            params_from_iter(total_filter.params().iter()),
-            |row| row.get::<_, i64>(0),
-        )?)
-    } else {
-        None
-    };
 
     let raw_column = if query.include_raw_json || detail_mode {
         "r.raw_json"
@@ -299,44 +295,60 @@ pub(crate) fn load(dashboard: &Dashboard, query: &LogsQuery) -> Result<LogsPage>
     })
 }
 
-fn apply_session_filter(filter: &mut super::filter::SqlFilter, session: Option<&str>) {
+fn apply_session_filter(
+    dashboard: &Dashboard,
+    filter: &mut super::filter::SqlFilter,
+    session: Option<&str>,
+) -> Result<()> {
     let Some(session) = session.map(str::trim).filter(|value| !value.is_empty()) else {
-        return;
+        return Ok(());
     };
     let identity = super::top_sessions::session_identity_sql("e");
-    // Top Sessions emits a source-qualified key. A label from another session
-    // may contain that entire key, so label search belongs to unqualified input.
-    if let Some((source, _)) = session.split_once(':')
-        && let Some(source) = crate::models::SourceKind::parse_id(&source.to_ascii_lowercase())
-    {
-        filter.push("e.source = ?", source.as_str().to_owned());
-        // Legacy callers also pass mixed-case keys. Prefer an exact identity when
-        // one exists, as Top Sessions groups case-sensitive source identifiers.
-        let other_identity = super::top_sessions::session_identity_sql("other");
+    if let Some((source, suffix)) = session.split_once(':') {
+        // The common source/id pair uses idx_usage_event_session. Only ambiguous
+        // input needs to inspect canonical path-hash and legacy event identities.
+        let source = source.to_ascii_lowercase();
+        let key = format!("{source}:{suffix}");
+        let lookup = format!(
+            "SELECT CASE WHEN EXISTS (
+                SELECT 1 FROM usage_event WHERE source = ?1 AND session_id = ?2
+             ) THEN 1 ELSE (
+                SELECT MAX(({identity}) = ?3) FROM usage_event e
+                WHERE e.source = ?1 AND ({identity}) = ?3 COLLATE NOCASE
+             ) END"
+        );
+        let exact: Option<bool> =
+            dashboard
+                .conn
+                .query_row(&lookup, rusqlite::params![source, suffix, key], |row| {
+                    row.get(0)
+                })?;
+        if let Some(exact) = exact {
+            let collation = if exact { "BINARY" } else { "NOCASE" };
+            filter.push("e.source = ?", source);
+            filter.push(format!("({identity}) = ? COLLATE {collation}"), key);
+            return Ok(());
+        }
+    }
+    // An event key can itself be the canonical identity for historical rows
+    // without session metadata. Its primary-key lookup also works without a prefix.
+    let fallback: bool = dashboard.conn.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM usage_event e WHERE e.event_key = ?1 AND ({identity}) = ?1)"),
+        [session],
+        |row| row.get(0),
+    )?;
+    if fallback {
+        filter.push("e.event_key = ?", session.to_owned());
+    } else {
         filter.push_raw(format!(
-            "(({identity}) = ? COLLATE NOCASE AND (({identity}) = ? OR NOT EXISTS (
-                SELECT 1 FROM usage_event other WHERE other.source = ? AND ({other_identity}) = ?
-            )))"
+            "(lower(COALESCE(e.session_id, '')) = lower(?) OR lower({identity}) = lower(?)
+              OR instr(lower(COALESCE(e.session_label, '')), lower(?)) > 0)"
         ));
-        filter.push_value(SqlValue::Text(session.to_owned()));
-        filter.push_value(SqlValue::Text(session.to_owned()));
-        filter.push_value(SqlValue::Text(source.as_str().to_owned()));
-        filter.push_value(SqlValue::Text(session.to_owned()));
-        return;
+        for _ in 0..3 {
+            filter.push_value(SqlValue::Text(session.to_owned()));
+        }
     }
-    // Rows without source session metadata can have their event key as the
-    // canonical identity. Check that key through its index before matching labels.
-    let other_identity = super::top_sessions::session_identity_sql("other");
-    filter.push_raw(format!(
-        "(({identity}) = ? OR (
-            (lower(COALESCE(e.session_id, '')) = lower(?) OR lower({identity}) = lower(?)
-             OR instr(lower(COALESCE(e.session_label, '')), lower(?)) > 0)
-            AND NOT EXISTS (SELECT 1 FROM usage_event other WHERE other.event_key = ? AND ({other_identity}) = ?)
-        ))"
-    ));
-    for _ in 0..6 {
-        filter.push_value(SqlValue::Text(session.to_string()));
-    }
+    Ok(())
 }
 
 /// Encodes a logs cursor as base64url(JSON{event_at,event_key}).
