@@ -107,7 +107,7 @@ const UI_COPY_ZH = Object.freeze({
   }),
   sessionAnalytics: Object.freeze({
     topSessions: Object.freeze({ title: '会话消耗排行', sub: '按当前指标比较会话；选择一项查看事件日志。', loading: '正在加载会话排行…', empty: '当前筛选范围暂无会话。', unknownAgent: '未知 Agent', sessionFallback: '{agent} 会话', snapshotFallback: '{agent} · {events} 个事件 · 活跃 {minutes} 分钟', openLogs: '{label}；{metric}；查看事件日志', sortLoading: '正在按“{metric}”刷新…', sortError: '未能刷新会话排序，已保留上一次结果。', sortAria: '会话排序指标', sort: Object.freeze({ tokens: 'Token 用量', duration: '活跃时长', cost: '估算成本' }) }),
-    hourOfWeek: Object.freeze({ title: '每周活跃时段', sub: '按报告时区汇总每周各小时的 Token 用量。', loading: '正在加载每周活跃时段…', empty: '当前筛选范围暂无分时用量。', tokens: 'Token', events: '请求', weekdays: Object.freeze(['周一','周二','周三','周四','周五','周六','周日']) }),
+    hourOfWeek: Object.freeze({ title: '每周活跃时段', sub: '按报告时区汇总每周各小时的 Token 用量。', exportZone: '导出端本地时区', exportSub: '按导出时的本地时区汇总每周各小时的 Token 用量。', loading: '正在加载每周活跃时段…', empty: '当前筛选范围暂无分时用量。', tokens: 'Token', events: '请求', weekdays: Object.freeze(['周一','周二','周三','周四','周五','周六','周日']) }),
     logs: Object.freeze({ liveOnly: '事件日志仅在实时看板中可用。', session: '会话', clear: '清除', time: '时间', source: '来源', model: '模型', tokens: 'Token 用量', cost: '估算成本', project: '项目', loading: '正在加载事件日志…', empty: '当前筛选暂无事件。', more: '加载更多', rawLoading: '正在读取原始记录…', rawUnavailable: '未保留原始记录。' }),
   }),
   behavior: Object.freeze({
@@ -409,7 +409,7 @@ const UI_COPY_EN = Object.freeze({
   }),
   sessionAnalytics: Object.freeze({
     topSessions: Object.freeze({ title: 'Session consumption ranking', sub: 'Compare sessions by the selected metric; choose one to view its event logs.', loading: 'Loading session ranking…', empty: 'No sessions in this filter range.', unknownAgent: 'Unknown agent', sessionFallback: '{agent} session', snapshotFallback: '{agent} · {events} events · {minutes} active minutes', openLogs: '{label}; {metric}; view event logs', sortLoading: 'Refreshing by {metric}…', sortError: 'Could not refresh the session ranking. The previous result is still shown.', sortAria: 'Session ranking metric', sort: Object.freeze({ tokens: 'Token usage', duration: 'Active duration', cost: 'Estimated cost' }) }),
-    hourOfWeek: Object.freeze({ title: 'Weekly activity', sub: 'Token usage by weekday and hour in the report timezone.', loading: 'Loading weekly activity…', empty: 'No hourly usage in this filter range.', tokens: 'tokens', events: 'requests', weekdays: Object.freeze(['Mon','Tue','Wed','Thu','Fri','Sat','Sun']) }),
+    hourOfWeek: Object.freeze({ title: 'Weekly activity', sub: 'Token usage by weekday and hour in the report timezone.', exportZone: 'Exporter’s local timezone', exportSub: 'Token usage by weekday and hour in the local timezone at export.', loading: 'Loading weekly activity…', empty: 'No hourly usage in this filter range.', tokens: 'tokens', events: 'requests', weekdays: Object.freeze(['Mon','Tue','Wed','Thu','Fri','Sat','Sun']) }),
     logs: Object.freeze({ liveOnly: 'Event logs are available only in the live dashboard.', session: 'Session', clear: 'Clear', time: 'Time', source: 'Source', model: 'Model', tokens: 'Token usage', cost: 'Estimated cost', project: 'Project', loading: 'Loading events…', empty: 'No events match these filters.', more: 'Load more', rawLoading: 'Loading raw record…', rawUnavailable: 'Raw record was not retained.' }),
   }),
   behavior: Object.freeze({

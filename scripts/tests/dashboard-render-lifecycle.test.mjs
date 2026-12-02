@@ -967,6 +967,20 @@ test('recorded zero-token hours expose their counts and unavailable sections exp
   assert.match(render({ rows: [], support: { level: 'unsupported', reason: 'Missing hourly observations' } }), /Missing hourly observations/);
 });
 
+test('weekly activity identifies the export timezone when an offline grid has no recorded zone', async () => {
+  const { renderHourOfWeek } = await import('../../src/web/assets/render/hour-of-week.js');
+  const context = { panels: { hour_of_week: [{ dow: 1, hour: 7, total_tokens: 4, event_count: 1 }] } };
+  const filters = { timezone: 'Asia/Tokyo' };
+  for (const [locale, label] of [['en', 'Exporter’s local timezone'], ['zh', '导出端本地时区']]) {
+    copy.setLocale(locale);
+    renderHourOfWeek(context, { mode: 'snapshot', filters });
+    assert.ok(getElement('hour-of-week').innerHTML.includes(label));
+    assert.doesNotMatch(getElement('hour-of-week').innerHTML, /Asia\/Tokyo/);
+    renderHourOfWeek(context, { mode: 'live', filters });
+    assert.match(getElement('hour-of-week').innerHTML, /Asia\/Tokyo/);
+  }
+});
+
 test('heatmap drill and restore reload committed dates while edits await Apply', (t) => {
   const state = {
     mode: 'live', rangePreset: 'custom', trendWindow: 'all',

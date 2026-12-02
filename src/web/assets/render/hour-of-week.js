@@ -17,8 +17,9 @@ export function renderHourOfWeek(context, state = {}) {
   const payload = context?.panels?.hour_of_week;
   const rows = Array.isArray(payload) ? payload : (payload?.rows || []);
   const max = Math.max(0, ...rows.map((row) => Number(row.total_tokens || 0)));
-  const timezone = state?.filters?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
-  const head = `<div class="ready-widget-head"><div><h3>${escapeHtml(copy.title)} <span class="timezone-note">${escapeHtml(timezone)}</span></h3><p>${escapeHtml(copy.sub)}</p></div></div>`;
+  const snapshot = state.mode === 'snapshot';
+  const timezone = snapshot ? copy.exportZone : state.filters?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
+  const head = `<div class="ready-widget-head"><div><h3>${escapeHtml(copy.title)} <span class="timezone-note">${escapeHtml(timezone)}</span></h3><p>${escapeHtml(snapshot ? copy.exportSub : copy.sub)}</p></div></div>`;
   const active = rows.filter((row) => row.event_count > 0 || row.total_tokens > 0);
   if (payload?.support?.level === 'loading' || !active.length) {
     const message = payload?.support?.level === 'loading' ? copy.loading : payload?.support?.reason || copy.empty;
