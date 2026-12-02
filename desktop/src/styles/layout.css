@@ -732,6 +732,7 @@ main {
   aside.sidebar a,
   aside.sidebar button,
   .topbar-actions button,
+  .quota-actions button,
   .range-presets button,
   .filter-group input,
   .filter-group select {

@@ -44,6 +44,19 @@ describe("QuotaPage", () => {
     }
   });
 
+  it("keeps a plan-only provider separate from providers with quota windows", async () => {
+    invokeMock.mockResolvedValue(emptyQuota({ report: {
+      ...outputReport,
+      outputs: [...outputReport.outputs, { provider: "Grok", plan: "Synthetic plan", metrics: [] }],
+    } }));
+    render(<QuotaPage copy={COPY.en} />);
+    const provider = await screen.findByTestId("quota-output-grok");
+    expect(within(provider).getByText("No quota windows reported.")).toBeVisible();
+    expect(provider).toHaveTextContent("Synthetic plan");
+    expect(screen.getByRole("table", { name: "Codex" })).toBeVisible();
+    expect(screen.queryByText(COPY.en.quotaEmpty)).not.toBeInTheDocument();
+  });
+
   it("shows empty state when there are no credentials/outputs", async () => {
     invokeMock.mockResolvedValue(emptyQuota());
     render(<QuotaPage copy={COPY.zh} />);

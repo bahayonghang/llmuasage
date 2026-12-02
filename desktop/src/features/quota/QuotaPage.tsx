@@ -140,7 +140,7 @@ function QuotaOutputCard({
         {copy.quotaPlan}: {output.plan || "-"}
       </p>
       <p data-testid={`quota-email-${slug}`}>{email ? (hideEmail ? copy.quotaEmailHidden : email) : "—"}</p>
-      {output.metrics.length > 0 && (
+      {output.metrics.length > 0 ? (
         <table className="quota-windows" aria-label={output.provider}>
           <thead>
             <tr>
@@ -159,6 +159,8 @@ function QuotaOutputCard({
             ))}
           </tbody>
         </table>
+      ) : (
+        <p className="muted">{copy.quotaNoWindows}</p>
       )}
     </article>
   );

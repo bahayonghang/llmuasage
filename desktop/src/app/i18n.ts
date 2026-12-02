@@ -76,6 +76,7 @@ export type Copy = {
   logsRawUnavailable: string;
   quotaRefresh: string;
   quotaEmpty: string;
+  quotaNoWindows: string;
   quotaLoading: string;
   quotaFailed: string;
   quotaCached: string;
@@ -247,6 +248,7 @@ export const COPY: Record<Locale, Copy> = {
     logsRawUnavailable: "未保留原始记录。",
     quotaRefresh: "刷新",
     quotaEmpty: "无本地凭证，额度不可用。",
+    quotaNoWindows: "提供方未返回额度窗口。",
     quotaLoading: "正在读取额度…",
     quotaFailed: "额度读取失败",
     quotaCached: "已读取缓存",
@@ -416,6 +418,7 @@ export const COPY: Record<Locale, Copy> = {
     logsRawUnavailable: "Raw record was not retained.",
     quotaRefresh: "Refresh",
     quotaEmpty: "No local credentials, quota is unavailable.",
+    quotaNoWindows: "No quota windows reported.",
     quotaLoading: "Loading quota…",
     quotaFailed: "Quota fetch failed",
     quotaCached: "Read from cache",
