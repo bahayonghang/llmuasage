@@ -3237,7 +3237,26 @@ mod tests {
         assert!(html.contains("data-range-preset=\"1d\""));
         assert!(html.contains("data-range-preset=\"7d\""));
         assert!(html.contains("data-range-preset=\"30d\""));
-        assert!(html.contains("data-date-input type=\"text\""));
+        for field in ["filter-since", "filter-until"] {
+            let id = format!("id=\"{field}\"");
+            let input = html
+                .split("<input ")
+                .skip(1)
+                .filter_map(|part| part.split_once('>'))
+                .map(|(tag, _)| tag)
+                .find(|tag| tag.split_ascii_whitespace().any(|attr| attr == id))
+                .expect("date filter input");
+            for attr in [
+                "data-date-input",
+                "type=\"text\"",
+                "aria-haspopup=\"dialog\"",
+            ] {
+                assert!(
+                    input.split_ascii_whitespace().any(|value| value == attr),
+                    "{field} {attr}"
+                );
+            }
+        }
         assert!(!html.contains("type=\"date\""));
         assert!(html.contains("id=\"auto-refresh\""));
         assert!(html.contains("data-refresh-interval=\"30000\""));
