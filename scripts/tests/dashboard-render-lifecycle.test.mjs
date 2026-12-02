@@ -920,6 +920,25 @@ test('heatmap drill and restore reload committed dates while edits await Apply',
   ]);
 });
 
+test('a secondary repaint preserves the focused heatmap restore control', (t) => {
+  const date = '2026-04-02';
+  const button = { dataset: { date }, matches: () => true, addEventListener() {}, focus() { document.activeElement = this; } };
+  const container = {
+    contains: (el) => el === button,
+    querySelector: () => button,
+    querySelectorAll: () => [button],
+    set innerHTML(value) { document.activeElement = document.body; },
+  };
+  const oldActive = document.activeElement;
+  t.after(() => { document.activeElement = oldActive; });
+  t.mock.method(document, 'getElementById', (id) => id === 'calendar-heatmap' ? container : getElement(id));
+  document.activeElement = button;
+  calendarHeatmap.renderCalendarHeatmap({ panels: {} }, {
+    filters: { since: date, until: date }, heatmapDrill: { date },
+  });
+  assert.equal(document.activeElement, button);
+});
+
 test('the peak statistic follows the selected timezone when the same bucket crosses midnight', () => {
   const context = derive.buildContext({ ...minimalRaw(), trends: [{ label: '2026-04-02T01:00:00Z', total_tokens: 33 }] });
   assert.equal(derive.buildTrendStats(context, 'America/New_York')[1].foot, '2026-04-01 21:00');

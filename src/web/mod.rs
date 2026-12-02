@@ -3830,7 +3830,7 @@ mod tests {
         assert!(trends_js.contains("return formatClock(raw, timeZone);"));
         assert!(
             !trends_js.contains("raw.slice(11, 16)"),
-            "24h axis labels must use the browser timezone, not the UTC ISO clock"
+            "24h axis labels must follow the selected report timezone"
         );
     }
 

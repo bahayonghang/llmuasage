@@ -172,6 +172,10 @@ export function renderCalendarHeatmap(context, state = {}) {
   if (!container) return;
   const copy = UI_COPY.readyWidgets.heatmap;
   const support = context.panels.heatmap_support;
+  const active = document.activeElement;
+  if (active?.dataset?.date && container.contains(active) && active.matches(':focus-visible')) {
+    state.heatmapFocusDate = active.dataset.date;
+  }
 
   if (isSingleDayRange(state)) {
     const date = state.filters?.since;
