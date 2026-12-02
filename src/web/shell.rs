@@ -489,10 +489,11 @@ fn html_shell(mode: &str) -> String {
           <h2 class="section-title" data-i18n="shell.explorer.title">用量分析</h2>
           <div class="section-desc" data-i18n="shell.explorer.sub">按时间粒度、指标、维度与工具筛选本地用量；结果由后端聚合，不在浏览器中处理原始记录。</div>
         </div>
-        <span class="tag" id="explorer-support">--</span>
+        <span class="tag" id="explorer-support" role="status">--</span>
       </div>
 
       <div class="panel explorer-workbench">
+        <p class="section-desc explorer-snapshot-note" data-i18n="shell.explorer.snapshotDisabled">快照显示导出时保存的默认查询，无法重新运行分析。</p>
         <div class="explorer-controls" id="explorer-controls">
           <div class="filter-group">
             <label for="explorer-metric" data-i18n="shell.explorer.metric">指标</label>
@@ -582,7 +583,7 @@ fn html_shell(mode: &str) -> String {
             <div class="panel-title" data-i18n="shell.explorer.rowsTitle">维度排行</div>
             <div class="panel-sub" data-i18n="shell.explorer.rowsSub">按当前指标排序，超出显示上限的结果可合并为其他项。</div>
             <div class="panel-bars" id="explorer-bars"></div>
-            <div id="explorer-rows"></div>
+            <div id="explorer-rows" tabindex="0" role="region" aria-label="维度排行" data-i18n-attr="aria-label=shell.explorer.rowsTitle"></div>
           </div>
           <div class="explorer-trends">
             <div class="panel-title" data-i18n="shell.explorer.seriesTitle">时间序列</div>

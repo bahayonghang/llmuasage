@@ -1,4 +1,4 @@
-import { getLocale, getShellCopy, UI_COPY } from '../copy.js';
+import { getShellCopy, UI_COPY } from '../copy.js';
 import { escapeHtml, formatNumber, formatTokenAmount, formatUsd, ratio } from '../data.js';
 
 const logger = window.console;
@@ -33,7 +33,7 @@ function localizedReason(reason, fallback = UI_COPY.explorer.empty) {
   if (raw.startsWith('Omitted source(s) without normalized')) return reasons.omittedFacts;
   if (raw.startsWith('token_type filters only support')) return reasons.tokenFilter;
   if (raw.startsWith('token_type groupings only support')) return reasons.tokenGroup;
-  return getLocale() === 'zh' ? fallback : raw;
+  return raw;
 }
 
 function metricLabel(metric) {
@@ -403,18 +403,20 @@ export function renderExplorer(context, _state = {}) {
   const series = Array.isArray(explorer.series) ? explorer.series : [];
   const support = explorer.support || { supported: false, level: 'no_data' };
   const warning = localizedReason(explorer.warning || support.reason, '');
-  const refreshing = Boolean(context?.panels?.secondary_refreshing);
+  const loading = support.level === 'loading';
+  const refreshing = Boolean(context?.panels?.secondary_refreshing) && !loading;
+  const hasResult = support.supported || support.level === 'no_data';
 
   const supportEl = document.getElementById('explorer-support');
   if (supportEl) {
-    supportEl.textContent = refreshing ? UI_COPY.explorer.support.refreshing : supportLabel(support);
+    supportEl.textContent = refreshing || loading ? UI_COPY.explorer.support.refreshing : supportLabel(support);
     supportEl.dataset.level = refreshing ? 'refreshing' : support.level || 'no_data';
     supportEl.title = localizedReason(support.reason, support.strategy || '');
   }
 
   const summary = document.getElementById('explorer-summary');
   if (summary) {
-    summary.innerHTML = renderSummary(explorer);
+    summary.innerHTML = hasResult ? renderSummary(explorer) : '';
   }
 
   const warningHost = document.getElementById('explorer-warning');
@@ -431,12 +433,12 @@ export function renderExplorer(context, _state = {}) {
 
   const rowsHost = document.getElementById('explorer-rows');
   if (rowsHost) {
-    rowsHost.innerHTML = renderRowsTable(rows, explorer);
+    rowsHost.innerHTML = hasResult ? renderRowsTable(rows, explorer) : '';
   }
 
   const chartHost = document.getElementById('explorer-series-chart');
   if (chartHost) {
-    chartHost.innerHTML = renderSeriesChart(rows, series, explorer);
+    chartHost.innerHTML = hasResult ? renderSeriesChart(rows, series, explorer) : '';
   }
 
   const detailsHost = document.getElementById('explorer-series-details');

@@ -104,7 +104,7 @@ async function main() {
     trendWindow: initialTrendWindowFromUrl(),
     rangePreset: initialRangePresetFromUrl(),
     filters: readFiltersFromUrl(),
-    explorer: initialExplorerStateFromUrl(),
+    explorer: document.body?.dataset?.mode === 'snapshot' ? { ...DEFAULT_EXPLORER } : initialExplorerStateFromUrl(),
     autoRefreshMs: readAutoRefreshPreference(),
     autoRefreshTimer: null,
     reloadPromise: null,
@@ -1551,6 +1551,8 @@ async function reloadExplorer(state) {
   const version = state.explorerVersion = (state.explorerVersion || 0) + 1;
   const query = { ...state };
   const signal = state.rangeReloadController?.signal;
+  state.rawData = { ...state.rawData, explorer: secondaryLoadingPayload('explorer') };
+  renderExplorerPanel(state.rawData);
   let explorer;
   try {
     explorer = await state.enqueueSecondary(() => loadExplorer(query, { signal }), true);

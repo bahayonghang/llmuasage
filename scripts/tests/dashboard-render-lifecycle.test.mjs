@@ -549,6 +549,13 @@ test('stale refresh notice follows secondary_refreshing and locale', () => {
   }
 });
 
+test('a pending Explorer query never presents a zero cost or empty result as its answer', () => {
+  explorer.renderExplorer({ panels: { explorer: { support: { level: 'loading' } } } });
+  assert.equal(getElement('explorer-support').textContent, copy.UI_COPY.explorer.support.refreshing);
+  assert.equal(getElement('explorer-summary').innerHTML, '');
+  assert.equal(getElement('explorer-rows').innerHTML, '');
+});
+
 test('dynamic analysis terminology follows the selected locale', () => {
   const explorerContext = {
     panels: {
