@@ -153,3 +153,11 @@ export function dashboardLocaleRenderMode(state) {
   if (state?.rawData) return 'data';
   return 'loading';
 }
+
+// Run and job timestamps have one-second precision.
+export function isNewerSyncRun(run, job) {
+  if (!run || !job?.finished_at) return false;
+  const localFinish = Date.parse(job.finished_at);
+  const start = Date.parse(run.started_at);
+  return start > localFinish || (start === localFinish && Date.parse(run.finished_at) > localFinish);
+}

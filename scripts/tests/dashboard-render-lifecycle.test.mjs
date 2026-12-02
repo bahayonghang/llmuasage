@@ -1168,3 +1168,12 @@ test('sync center keeps cancelling disabled and reports command failure next to 
   syncCommandCenter.renderSyncCommandCenter(center, { syncActionError: 'Synthetic command failed' });
   assert.match(getElement('sync-command-center').innerHTML, /Synthetic command failed/);
 });
+
+test('a run starting in the local completion second supersedes it only with a later finish', () => {
+  const local = completedSnapshot('2026-08-19T13:00:01Z');
+  const run = (start, finish) => ({ status: 'failed', started_at: start, finished_at: finish });
+  assert.equal(loadState.isNewerSyncRun(run('2026-08-19T13:00:01Z', '2026-08-19T13:00:03Z'), local), true);
+  assert.equal(loadState.isNewerSyncRun(run('2026-08-19T13:00:02Z', null), local), true);
+  assert.equal(loadState.isNewerSyncRun(run('2026-08-19T13:00:01Z', '2026-08-19T13:00:01Z'), local), false);
+  assert.equal(loadState.isNewerSyncRun(run('2026-08-19T13:00:00Z', '2026-08-19T13:00:01Z'), local), false);
+});

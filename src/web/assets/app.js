@@ -20,6 +20,7 @@ import {
   createDashboardLoadState,
   dashboardLocaleRenderMode,
   isDegradedSectionPayload,
+  isNewerSyncRun,
   reduceDashboardLoadState,
   runLoadersWithConcurrency,
 } from './load-state.js';
@@ -494,7 +495,7 @@ async function loadDashboardProgressive(state, options = {}) {
     const lastRun = core?.sync_command_center?.last_run;
     const previousJob = state.activeJobSnapshot;
     if (isTerminalJob(previousJob) && (core?.sync_command_center?.safety?.worker_lock === 'busy'
-      || Date.parse(lastRun?.started_at) > Date.parse(previousJob.finished_at))) {
+      || isNewerSyncRun(lastRun, previousJob))) {
       state.activeJobSnapshot = null;
       state.activeJobId = null;
     }

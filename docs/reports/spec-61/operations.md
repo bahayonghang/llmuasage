@@ -46,7 +46,7 @@ design-atlas 以 `DESIGN.md`、app 范围扫描 `src/web/assets`，结果为 3 �
 
 | 命令 | 结果 |
 | --- | --- |
-| `node scripts/ci-js.mjs` | 73 项通过 |
+| `node scripts/ci-js.mjs` | 同秒回归加入后 74 项通过 |
 | 桌面 Vitest 的 shell、StatusPanel、LogsPage、theme 四个测试文件 | 首次 29 项通过，合入 #63 并补测外部作业后 31 项通过 |
 | 桌面 `tsc --noEmit`、`npm run build` | 通过 |
 | `cargo test --locked --all-features --test query logs:: -- --test-threads=1` | 3 项通过，包括大小写相近的 canonical ID、标签包含另一 ID、缺少会话元数据的事件键 |
@@ -58,7 +58,7 @@ design-atlas 以 `DESIGN.md`、app 范围扫描 `src/web/assets`，结果为 3 �
 复核修复分别在 `9b76dec`（查询兼容）、`aa3cb58`（桌面作业时序）与 `bfe778e`（网页轮询、键盘及窄屏操作）提交。此处使用包含这三个变更的冻结 CLI，SHA-256 为 `751d0d9ac86b4149268f352e72923b840e8922fee8d952826e10d39bf54839c1`。
 
 - SQLite 查询先识别数据库中实际存在的 canonical 键，无匹配时保留原始会话 ID 和标签查询。回归样本中，`codex:raw-id` 命中存储的原始 ID，而完整 canonical 键为 `codex:codex:raw-id`。另一个查询 `codex:deploy` 命中仅存在于标签中的词。大小写不同的两个真实会话仍能精确区分。
-- 桌面测试先完成本地作业，再通过正常筛选刷新收到第二天的外部失败作业。状态切换为失败，最近结果显示新的结束时间，诊断区给出外部错误原因。
+- 桌面测试先完成本地作业，再通过正常筛选刷新收到外部失败作业。按整秒时间验证了外部作业在本地完成的同一秒启动并稍后结束，以及外部作业在下一秒启动两种情况。网页按相同规则处理，同起止秒或较早的存储记录保留当前本地结果。状态切换为失败，最近结果显示新的结束时间，诊断区给出外部错误原因。
 - Windows 上运行 `python docs/reports/spec-61/check-sync-recovery.py <冻结的 llmusage.exe>`。真实作业启动后注入一次 HTTP 503，页面显示原因；用 Enter 取消，收到成功响应，下一次 GET 读到 cancelled，按钮恢复可用，错误提示清除。此次共两次轮询。修改前在同一流程只有第一次 GET，取消后一直停留在等待状态。[可重复执行的浏览器检查](./check-sync-recovery.py)
 - 在 390 × 844 的真实网页内，开始与取消按钮的高度均达到 44px。用 Shift+Tab 返回一行未保留原始 JSON 的事件，长模型名、会话名和项目名在各自 150、198、116px 的单元格内全部换行显示。三个单元格的滚动宽度均等于其内容区宽度，文本高度分别为 163、122、245px。Enter 继续展开原始记录缺失说明。
 - 原生窗口加载复核后的 Vite 产物，以新建隔离数据库保存一条长诊断和精确时间戳。在 1280 × 800 逻辑视口，连续标识自然换行至三行，919px 可用宽度内无横向溢出。按前述像素方法，浅色错误文字 / 时间戳为 **6.72:1 / 12.69:1**，深色为 **8.65:1 / 13.32:1**。这次启动复用已验证的 #66 Rust 宿主，后续查询兼容变更单独由 Rust 测试和冻结 CLI 检查覆盖。[原生浅色诊断](./screens/operations-native-diagnostic-light.webp) · [原生深色诊断](./screens/operations-native-diagnostic-dark.webp)

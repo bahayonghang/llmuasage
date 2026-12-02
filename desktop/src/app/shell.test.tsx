@@ -287,27 +287,29 @@ describe("Shell", () => {
     });
   });
 
-  it("shows a newer external failure after a completed local job", async () => {
-    const user = userEvent.setup();
-    const snapshot = emptyInteractiveSnapshot();
-    installInvoke(snapshot);
-    const original = invokeMock.getMockImplementation()!;
-    invokeMock.mockImplementation((command, args) => command === "start_sync"
-      ? Promise.resolve({ job_id: "local", status: "completed", started_at: "2026-09-01T10:00:00Z",
-          finished_at: "2026-09-01T10:00:01Z", error: null, summary: null })
-      : original(command, args));
-    render(<Shell />);
-    await user.click(await screen.findByTestId("sync-center-action"));
-    await waitFor(() => expect(screen.getByTestId("status-label")).toHaveTextContent(COPY.zh.statusCompleted));
-    const later = { command: "sync", status: "failed", started_at: "2026-09-02T13:00:00Z",
-      finished_at: "2026-09-02T13:00:01Z", error_key: "syncCenter.reason.lastRunFailed" };
-    snapshot.sync_command_center.last_run = later;
-    snapshot.diagnostics.recent_failures = [{ ...later, id: 99, summary: null, error: "Synthetic external failure" }];
-    await user.click(screen.getByTestId("range-7d"));
-    await waitFor(() => expect(screen.getByTestId("status-label")).toHaveTextContent(COPY.zh.statusFailed));
-    expect(screen.getByTestId("sync-center")).toHaveTextContent(later.finished_at);
-    expect(screen.getByTestId("diagnostics")).toHaveTextContent("Synthetic external failure");
-  });
+  it.each(["2026-09-01T10:00:01Z", "2026-09-01T10:00:02Z"])(
+    "shows the newer external failure starting at %s after a completed local job", async (externalStart) => {
+      const user = userEvent.setup();
+      const snapshot = emptyInteractiveSnapshot();
+      installInvoke(snapshot);
+      const original = invokeMock.getMockImplementation()!;
+      invokeMock.mockImplementation((command, args) => command === "start_sync"
+        ? Promise.resolve({ job_id: "local", status: "completed", started_at: "2026-09-01T10:00:00Z",
+            finished_at: "2026-09-01T10:00:01Z", error: null, summary: null })
+        : original(command, args));
+      render(<Shell />);
+      await user.click(await screen.findByTestId("sync-center-action"));
+      await waitFor(() => expect(screen.getByTestId("status-label")).toHaveTextContent(COPY.zh.statusCompleted));
+      const later = { command: "sync", status: "failed", started_at: externalStart,
+        finished_at: "2026-09-01T10:00:03Z", error_key: "syncCenter.reason.lastRunFailed" };
+      snapshot.sync_command_center.last_run = later;
+      snapshot.diagnostics.recent_failures = [{ ...later, id: 99, summary: null, error: "Synthetic external failure" }];
+      await user.click(screen.getByTestId("range-7d"));
+      await waitFor(() => expect(screen.getByTestId("status-label")).toHaveTextContent(COPY.zh.statusFailed));
+      expect(screen.getByTestId("sync-center")).toHaveTextContent(later.finished_at);
+      expect(screen.getByTestId("diagnostics")).toHaveTextContent("Synthetic external failure");
+    },
+  );
 
   it("shows root_dir in the sidebar", async () => {
     installInvoke();

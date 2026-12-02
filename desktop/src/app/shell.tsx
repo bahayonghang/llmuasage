@@ -220,8 +220,15 @@ export function Shell() {
       },
       onSnapshot: (generation, next, appliedFilter) => {
         const latest = next.sync_command_center.last_run;
-        setJob((current) => current?.finished_at && latest &&
-          Date.parse(latest.started_at) > Date.parse(current.finished_at) ? null : current);
+        setJob((current) => {
+          if (!current?.finished_at || !latest) return current;
+          const localFinish = Date.parse(current.finished_at);
+          const start = Date.parse(latest.started_at);
+          // Both clocks use whole seconds. A later finish distinguishes a tied start.
+          const newer = start > localFinish ||
+            (start === localFinish && Date.parse(latest.finished_at ?? "") > localFinish);
+          return newer ? null : current;
+        });
         setSnapshot({ ...next, appliedFilter });
         setSlow(false);
         setLoadError(null);
