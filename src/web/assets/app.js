@@ -20,6 +20,7 @@ import {
   createDashboardLoadState,
   dashboardLocaleRenderMode,
   isDegradedSectionPayload,
+  isNewerSyncRun,
   reduceDashboardLoadState,
   runLoadersWithConcurrency,
 } from './load-state.js';
@@ -115,6 +116,7 @@ async function main() {
     loadState: createDashboardLoadState(0),
     rawData: null,
     onSessionSortChange: updateExportButton,
+    onHeatmapDateChange: () => reloadDashboard(state, { invalidate: true }).catch((error) => renderBootstrapError(error, state)),
     expanded: {
       models: false,
       projects: false,
@@ -287,11 +289,13 @@ function renderPrimaryDashboard(rawData) {
 
   renderPanel(
     'syncCommandCenter',
-    panelFingerprint('syncCommandCenter', rawData, { locale, extra: jobFingerprintPart(dashboardState?.activeJobSnapshot) }),
+    panelFingerprint('syncCommandCenter', rawData, { locale, extra: syncControlFingerprint(dashboardState) }),
     () => renderSyncCommandCenter(context, dashboardState),
   );
   renderDashboardHero(rawData, context, dashboardState);
-  renderPanel('trends', panelFingerprint('trends', rawData, { locale }), () => renderTrends(context));
+  renderActiveJobDiagnostic(dashboardState);
+  const timeZone = dashboardState?.filters?.timezone;
+  renderPanel('trends', panelFingerprint('trends', rawData, { locale, extra: timeZone }), () => renderTrends(context, timeZone));
   renderPanel(
     'models',
     panelFingerprint('models', rawData, { locale, extra: { expanded: Boolean(expanded.models) } }),
@@ -493,7 +497,7 @@ async function loadDashboardProgressive(state, options = {}) {
     const lastRun = core?.sync_command_center?.last_run;
     const previousJob = state.activeJobSnapshot;
     if (isTerminalJob(previousJob) && (core?.sync_command_center?.safety?.worker_lock === 'busy'
-      || Date.parse(lastRun?.started_at) > Date.parse(previousJob.finished_at))) {
+      || isNewerSyncRun(lastRun, previousJob))) {
       state.activeJobSnapshot = null;
       state.activeJobId = null;
     }
@@ -613,13 +617,28 @@ function isAbortError(error) {
   return error?.name === 'AbortError';
 }
 
+function syncControlFingerprint(state) {
+  return [jobFingerprintPart(state?.activeJobSnapshot), Boolean(state?.syncActionPending), state?.syncActionError || state?.syncPollError || ''];
+}
+
+function renderActiveJobDiagnostic(state) {
+  const line = document.getElementById('sync-job-failure');
+  if (!line) return;
+  const job = state?.activeJobSnapshot;
+  const message = state?.mode !== 'snapshot' && state?.rawData?.access?.mode !== 'public_read_only'
+    && job?.status === 'failed' ? job.error : '';
+  line.textContent = message || '';
+  line.hidden = !message;
+}
+
 function refreshSyncCommandCenter(state = dashboardState) {
   if (!state?.rawData) return;
   const context = buildContext(state.rawData);
+  renderActiveJobDiagnostic(state);
   renderDashboardHero(state.rawData, context, state);
   renderPanel(
     'syncCommandCenter',
-    panelFingerprint('syncCommandCenter', state.rawData, { locale: getLocale(), extra: jobFingerprintPart(state.activeJobSnapshot) }),
+    panelFingerprint('syncCommandCenter', state.rawData, { locale: getLocale(), extra: syncControlFingerprint(state) }),
     () => renderSyncCommandCenter(context, state),
   );
 }
@@ -1838,7 +1857,8 @@ function updateSyncButton(state, snapshot = state.activeJobSnapshot) {
   const publicView = state.rawData?.access?.mode === 'public_read_only';
   btn.hidden = publicView;
   const running = ['running', 'cancelling'].includes(snapshot?.status);
-  btn.disabled = snapshotMode || publicView;
+  const locked = state.rawData?.sync_command_center?.safety?.worker_lock === 'busy';
+  btn.disabled = snapshotMode || publicView || state.syncActionPending || snapshot?.status === 'cancelling' || (locked && !running);
   const jobStatus = snapshot?.status || 'idle';
   if (btn.dataset.jobStatus !== jobStatus) {
     btn.dataset.jobStatus = jobStatus;
@@ -1870,10 +1890,21 @@ async function pollJobUntilTerminal(state, jobId) {
   const deadline = Date.now() + JOB_POLL_MAX_DURATION_MS;
   while (jobId && !isTerminalJob(snapshot) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, JOB_POLL_INTERVAL_MS));
-    snapshot = await getJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+    try {
+      snapshot = await getJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+    } catch (error) {
+      state.syncPollError = error.message || String(error);
+      refreshSyncCommandCenter(state);
+      continue;
+    }
+    const recovered = Boolean(state.syncPollError);
+    state.syncPollError = '';
+    if (state.activeJobSnapshot?.status === 'cancelling' && snapshot.status === 'running') {
+      snapshot = state.activeJobSnapshot;
+    }
     state.activeJobSnapshot = snapshot;
     const fingerprint = jobPollFingerprint(snapshot);
-    if (fingerprint === lastRenderedFingerprint) {
+    if (!recovered && fingerprint === lastRenderedFingerprint) {
       continue;
     }
     lastRenderedFingerprint = fingerprint;
@@ -1892,37 +1923,35 @@ function setupSyncJob(state) {
   }
 
   btn.addEventListener('click', async () => {
+    if (btn.disabled || state.syncActionPending) return;
+    const cancelling = Boolean(state.activeJobId && state.activeJobSnapshot?.status === 'running');
+    state.syncActionError = '';
+    if (!cancelling) state.syncPollError = '';
+    state.syncActionPending = true;
+    updateSyncButton(state);
+    refreshSyncCommandCenter(state);
     try {
-      if (state.activeJobId && state.activeJobSnapshot?.status === 'running') {
-        const payload = await postJson(`/api/jobs/${encodeURIComponent(state.activeJobId)}/cancel`, {});
-        state.activeJobSnapshot = payload.snapshot;
-        updateSyncButton(state, state.activeJobSnapshot);
-        refreshSyncCommandCenter(state);
-        return;
-      }
-
-      btn.disabled = true;
-      const payload = await postJson('/api/jobs', syncOptionsFromState(state));
-      state.activeJobId = payload.job_id;
+      const payload = cancelling
+        ? await postJson(`/api/jobs/${encodeURIComponent(state.activeJobId)}/cancel`, {})
+        : await postJson('/api/jobs', syncOptionsFromState(state));
+      state.activeJobId = payload.job_id || state.activeJobId;
       state.activeJobSnapshot = payload.snapshot;
-      updateSyncButton(state, state.activeJobSnapshot);
+    } catch (error) {
+      state.syncActionError = error.message || String(error);
+    } finally {
+      state.syncActionPending = false;
+      updateSyncButton(state);
       refreshSyncCommandCenter(state);
-
+    }
+    if (cancelling || state.syncActionError) return;
+    try {
       const terminal = await pollJobUntilTerminal(state, state.activeJobId);
-      updateSyncButton(state, terminal);
-      refreshSyncCommandCenter(state);
       if (terminal?.status === 'completed') {
         clearLiveRequestCache();
         await reloadDashboardAfterDataChange(state);
       }
     } catch (error) {
-      logger.error('同步任务失败', error);
-    } finally {
-      if (!['failed', 'cancelled'].includes(state.activeJobSnapshot?.status)) {
-        state.activeJobId = null;
-        state.activeJobSnapshot = null;
-      }
-      updateSyncButton(state);
+      state.syncActionError = error.message || String(error);
       refreshSyncCommandCenter(state);
     }
   });

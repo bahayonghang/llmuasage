@@ -28,7 +28,7 @@ export function ProjectsPanel({
             >
               <div>{row.project_label || row.project_hash}</div>
               <div className="muted">{row.project_ref || row.project_hash}</div>
-              <div className="num">{row.total_tokens}</div>
+              <div className="num">{row.total_tokens} {copy.tokenUnit}</div>
             </button>
           ))}
         </div>

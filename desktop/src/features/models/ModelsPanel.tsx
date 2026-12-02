@@ -9,24 +9,28 @@ export function ModelsPanel({ models, copy }: { models: ModelBreakdown[]; copy: 
       {models.length === 0 ? (
         <p className="muted">{copy.emptyRows}</p>
       ) : (
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>{copy.navModels}</th>
-              <th>{copy.kpiTotal}</th>
-              <th>{copy.kpiCost}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {models.map((row) => (
-              <tr key={row.model}>
-                <td>{row.model}</td>
-                <td className="num">{row.total_tokens}</td>
-                <td className="num">${row.cost_with_cache_usd.toFixed(4)}</td>
+        <div className="statistics-table" role="region" aria-label={copy.modelsTitle} tabIndex={0}>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>{copy.navModels}</th>
+                <th className="num">{copy.metricTokens}</th>
+                <th className="num">{copy.kpiCost} (USD)</th>
+                <th>{copy.pricingStatus}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {models.map((row) => (
+                <tr key={row.model}>
+                  <td>{row.model}</td>
+                  <td className="num">{row.total_tokens}</td>
+                  <td className="num">${row.cost_with_cache_usd.toFixed(4)}</td>
+                  <td>{row.pricing_status || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

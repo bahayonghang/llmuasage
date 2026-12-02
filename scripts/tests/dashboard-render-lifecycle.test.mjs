@@ -890,6 +890,77 @@ test('one-day and multi-day token composition render data, bilingual copy, and q
   copy.setLocale('zh');
 });
 
+test('recorded zero-token hours expose their counts and unavailable sections explain the reason', async () => {
+  const { renderHourOfWeek } = await import('../../src/web/assets/render/hour-of-week.js');
+  const render = (payload) => {
+    renderHourOfWeek({ panels: { hour_of_week: payload } }, { filters: { timezone: 'UTC' } });
+    return getElement('hour-of-week').innerHTML;
+  };
+  assert.match(render([{ dow: 4, hour: 3, total_tokens: 0, event_count: 2 }]), /03:00<\/th><td class="r">0<\/td><td class="r">2/);
+  assert.doesNotMatch(render([]), /hour-values/);
+  assert.match(render({ rows: [], support: { level: 'unsupported', reason: 'Missing hourly observations' } }), /Missing hourly observations/);
+});
+
+test('heatmap drill and restore reload committed dates while edits await Apply', (t) => {
+  const state = {
+    mode: 'live', rangePreset: 'custom', trendWindow: 'all',
+    filters: { source: 'codex', model: 'current', since: '2026-04-01', until: '2026-04-04' },
+  };
+  const requests = [];
+  state.onHeatmapDateChange = () => requests.push({ ...state.filters });
+  const container = getElement('calendar-heatmap');
+  let click;
+  const day = {
+    tagName: 'BUTTON', dataset: { date: '2026-04-02' },
+    addEventListener(name, callback) { if (name === 'click') click = callback; },
+  };
+  t.mock.method(container, 'querySelectorAll', (selector) => selector === '[data-date]' ? [day] : []);
+  t.mock.method(container, 'querySelector', () => day);
+  const context = { panels: { heatmap: [{ date: day.dataset.date, event_count: 8, total_tokens: 176 }] } };
+  calendarHeatmap.renderCalendarHeatmap(context, state);
+  click();
+  calendarHeatmap.renderCalendarHeatmap(context, state);
+  click();
+  assert.deepEqual(requests, [
+    { source: 'codex', model: 'current', since: '2026-04-02', until: '2026-04-02' },
+    { source: 'codex', model: 'current', since: '2026-04-01', until: '2026-04-04' },
+  ]);
+});
+
+test('a secondary repaint preserves the focused heatmap restore control', (t) => {
+  const date = '2026-04-02';
+  const button = { dataset: { date }, matches: () => true, addEventListener() {}, focus() { document.activeElement = this; } };
+  const container = {
+    contains: (el) => el === button,
+    querySelector: () => button,
+    querySelectorAll: () => [button],
+    set innerHTML(value) { document.activeElement = document.body; },
+  };
+  const oldActive = document.activeElement;
+  t.after(() => { document.activeElement = oldActive; });
+  t.mock.method(document, 'getElementById', (id) => id === 'calendar-heatmap' ? container : getElement(id));
+  document.activeElement = button;
+  calendarHeatmap.renderCalendarHeatmap({ panels: {} }, {
+    filters: { since: date, until: date }, heatmapDrill: { date },
+  });
+  assert.equal(document.activeElement, button);
+});
+
+test('the peak statistic follows the selected timezone when the same bucket crosses midnight', () => {
+  const context = derive.buildContext({ ...minimalRaw(), trends: [{ label: '2026-04-02T01:00:00Z', total_tokens: 33 }] });
+  assert.equal(derive.buildTrendStats(context, 'America/New_York')[1].foot, '2026-04-01 21:00');
+  assert.equal(derive.buildTrendStats(context, 'UTC')[1].foot, '2026-04-02 01:00');
+});
+
+test('zero source-model cost remains a measured amount without inferring pricing status', () => {
+  const raw = minimalRaw();
+  raw.costs = [{ source: 'codex', model: 'example', event_count: 1, total_tokens: 10, estimated_cost_usd: 0 }];
+  raw.models = [{ model: 'example', pricing_status: 'static', cache_savings_usd: 0 }];
+  const stats = derive.buildCostStats(derive.buildContext(raw));
+  assert.equal(stats[0].value, '$0.00');
+  assert.equal(stats[3].value, '$0.00');
+});
+
 test('session ranking uses project, agent, and time without exposing technical labels', () => {
   copy.setLocale('zh');
   const rows = [
@@ -1166,4 +1237,21 @@ test('overview reading pairs the exact filtered count with the period even in ag
   } finally {
     document.querySelector = querySelector;
   }
+});
+
+test('sync center keeps cancelling disabled and reports command failure next to the action', () => {
+  const center = { syncCommandCenter: syncCenterPayload() };
+  syncCommandCenter.renderSyncCommandCenter(center, { activeJobSnapshot: { status: 'cancelling' } });
+  assert.match(getElement('sync-command-center').innerHTML, /data-sync-command-center-action="sync"[^>]+disabled/);
+  syncCommandCenter.renderSyncCommandCenter(center, { syncActionError: 'Synthetic command failed' });
+  assert.match(getElement('sync-command-center').innerHTML, /Synthetic command failed/);
+});
+
+test('a run starting in the local completion second supersedes it only with a later finish', () => {
+  const local = completedSnapshot('2026-08-19T13:00:01Z');
+  const run = (start, finish) => ({ status: 'failed', started_at: start, finished_at: finish });
+  assert.equal(loadState.isNewerSyncRun(run('2026-08-19T13:00:01Z', '2026-08-19T13:00:03Z'), local), true);
+  assert.equal(loadState.isNewerSyncRun(run('2026-08-19T13:00:02Z', null), local), true);
+  assert.equal(loadState.isNewerSyncRun(run('2026-08-19T13:00:01Z', '2026-08-19T13:00:01Z'), local), false);
+  assert.equal(loadState.isNewerSyncRun(run('2026-08-19T13:00:00Z', '2026-08-19T13:00:01Z'), local), false);
 });

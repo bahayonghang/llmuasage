@@ -82,7 +82,7 @@ export function renderOverviewNotice(raw, state) {
   for (const [section, id] of Object.entries(HOME_PANELS)) {
     const el = document.getElementById(id);
     const level = raw?.[section]?.support?.level;
-    hidden[section] = publicView || (section === 'heatmap' && singleDay) || (empty &&
+    hidden[section] = publicView || (section === 'heatmap' && singleDay && !(state.heatmapDrill && state.heatmapDrill.date === state.filters?.since)) || (empty &&
       (snapshot || settled.has(section)) && level !== 'loading' && level !== 'degraded');
     if (el) el.hidden = hidden[section];
   }

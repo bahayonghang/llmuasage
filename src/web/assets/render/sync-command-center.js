@@ -57,7 +57,7 @@ function centerWithJobOverlay(center, snapshot) {
   if (snapshot.status === 'failed') {
     return {
       ...(center || {}),
-      tone: 'warn',
+      tone: 'error',
       headline_key: 'syncCenter.headline.failed',
       reason_key: 'syncCenter.reason.failedJob',
       current_job,
@@ -293,9 +293,6 @@ function secondaryStatus(center, activeJobSnapshot, running) {
           <strong>${escapeHtml(getShellCopy('shell.sync.running'))}</strong>
           <span>${escapeHtml(status)} · ${escapeHtml(event)}</span>
         </div>
-        <button class="btn" type="button" data-sync-command-center-action="sync-secondary">
-          ${escapeHtml(getShellCopy('shell.sync.cancel'))}
-        </button>
       </div>
     `;
   }
@@ -305,9 +302,9 @@ function secondaryStatus(center, activeJobSnapshot, running) {
     return `
       <div class="sync-command-center-secondary" data-state="${escapeHtml(current.status)}">
         <div class="sync-command-center-secondary-copy">
-          <strong>${escapeHtml(current.status)}</strong>
+          <strong>${escapeHtml(getShellCopy('shell.sync.' + current.status))}</strong>
           <span>${escapeHtml(event)} · ${escapeHtml(current.finished_at || current.started_at || '--')}</span>
-          ${current['error_key'] ? `<span>${escapeHtml(displayKey(current['error_key']))}</span>` : ''}
+          ${current.status === 'failed' ? `<a href="#status">${escapeHtml(getShellCopy('shell.failures.title'))}</a>` : ''}
         </div>
       </div>
     `;
@@ -329,7 +326,7 @@ function secondaryStatus(center, activeJobSnapshot, running) {
   return `
     <div class="sync-command-center-secondary" data-state="last-run">
       <div class="sync-command-center-secondary-copy">
-        <strong>${escapeHtml(last_run.status || '--')}</strong>
+        <strong>${escapeHtml(last_run.status === 'success' ? getShellCopy('shell.sync.completed') : last_run.status === 'failed' ? getShellCopy('shell.sync.failed') : last_run.status || '--')}</strong>
         <span>${escapeHtml(last_run.command || '--')} · ${escapeHtml(last_run.finished_at || last_run.started_at || '--')}</span>
         ${last_run['error_key'] ? `<span>${escapeHtml(displayKey(last_run['error_key']))}</span>` : ''}
       </div>
@@ -337,15 +334,17 @@ function secondaryStatus(center, activeJobSnapshot, running) {
   `;
 }
 
-function actionButton(center, running) {
+function actionButton(center, running, pending) {
   const copy = UI_COPY.sections.syncCenter;
   const action = (center?.actions || []).find((item) => item.id === 'sync') || { label_key: 'syncCenter.action.sync' };
-  const disabled = Boolean(action.disabled && !running);
-  const reason = action.reason_key ? displayKey(action.reason_key, '') : '';
+  const cancelling = center.current_job?.status === 'cancelling';
+  const disabled = pending || cancelling || (action.disabled && !running);
+  const reason = action.reason_key && action.reason_key !== 'syncCenter.action.busy' && !running
+    ? displayKey(action.reason_key, '') : '';
   return `
     <div class="sync-command-center-action">
       <button class="btn ${action.primary !== false ? 'btn-primary' : ''}" type="button" data-sync-command-center-action="sync" ${disabled ? 'disabled' : ''}>
-        ${escapeHtml(running ? getShellCopy('shell.sync.cancel') : displayKey(action.label_key, copy.actions.sync))}
+        ${escapeHtml(cancelling ? getShellCopy('shell.sync.cancelling') : running ? getShellCopy('shell.sync.cancel') : displayKey(action.label_key, copy.actions.sync))}
       </button>
       ${reason ? `<span>${escapeHtml(reason)}</span>` : ''}
     </div>
@@ -454,14 +453,20 @@ export function renderSyncCommandCenter(context, state) {
     return;
   }
 
+  const focusedAction = host.contains?.(document.activeElement) ? document.activeElement : null;
+  const actionId = focusedAction?.dataset.syncCommandCenterAction;
+  const wasSummary = focusedAction?.tagName === 'SUMMARY';
+  const previousDetails = host.querySelector?.('details');
+  const operationError = state?.syncActionError || state?.syncPollError;
   const headlineKey = center?.headline_key;
-  const reasonKey = center?.reason_key;
-  const tone = center?.tone || 'neutral';
+  const activityLabel = !center.current_job && center.safety?.worker_lock === 'available'
+    ? getShellCopy('shell.sync.idle') : UI_COPY.sections.syncCenter.eyebrow;
+  const reasonKey = center?.headline_key === 'syncCenter.headline.busy' ? 'syncCenter.action.busy' : center?.reason_key;
+  const tone = center?.headline_key === 'syncCenter.headline.failed' ? 'error' : center?.tone || 'neutral';
   const copy = UI_COPY.sections.syncCenter;
   const workerLock = copy.workerLockState[center?.safety?.worker_lock] || center?.safety?.worker_lock || '--';
-  const detailsOpen = Boolean(running || center?.safety?.lossy_rebuild_risk || center?.safety?.worker_lock === 'busy');
+  const detailsOpen = previousDetails ? previousDetails.open : Boolean(running || center?.safety?.lossy_rebuild_risk || center?.safety?.worker_lock === 'busy');
   const detailBlocks = [
-    secondaryStatus(center, activeJobSnapshot, running),
     summaryRows(center, activeJobSnapshot, running),
     riskDetails(center),
   ]
@@ -472,18 +477,21 @@ export function renderSyncCommandCenter(context, state) {
   host.innerHTML = `
     <div class="sync-command-center-main" data-tone="${escapeHtml(tone)}">
       <div class="sync-command-center-copy">
-        <div class="section-eyebrow">${escapeHtml(copy.eyebrow)}</div>
+        <div class="section-eyebrow">${escapeHtml(activityLabel)}</div>
         <h2>${escapeHtml(displayKey(headlineKey, getShellCopy('syncCenter.headline.empty')))}</h2>
         <p>${escapeHtml(displayKey(reasonKey, getShellCopy('syncCenter.reason.empty')))}</p>
         <div class="sync-command-center-meta">
           <span>${escapeHtml(copy.generatedAt)} <strong>${escapeHtml(center?.generated_at || '--')}</strong></span>
           <span>${escapeHtml(copy.workerLock)} <strong>${escapeHtml(workerLock)}</strong></span>
+          ${center?.safety?.worker_lock_holder ? `<span>${escapeHtml(center.safety.worker_lock_holder)}</span>` : ''}
           <span>${escapeHtml(safetyLine(center))}</span>
           ${running?.source ? `<span>${escapeHtml(running.source)}</span>` : ''}
         </div>
       </div>
-      ${state?.mode === 'snapshot' ? '' : actionButton(center, running)}
+      ${state?.mode === 'snapshot' || state?.rawData?.access?.mode === 'public_read_only' ? '' : actionButton(center, running, state?.syncActionPending)}
     </div>
+    ${operationError ? `<p role="alert" class="sync-command-center-source-error">${escapeHtml(operationError)}</p>` : ''}
+    ${secondaryStatus(center, activeJobSnapshot, running)}
     <div class="sync-command-center-metrics">${metricCards(center, running)}</div>
     <details class="sync-command-center-details" ${detailsOpen ? 'open' : ''}>
       <summary>
@@ -495,6 +503,15 @@ export function renderSyncCommandCenter(context, state) {
       <div class="sync-command-center-sources">${sourceCards(center)}</div>
     </details>
   `;
+
+  if (actionId || wasSummary) {
+    const restoreAction = actionId || (wasSummary && host.dataset.restoreActionFocus === 'true');
+    const action = host.querySelector('[data-sync-command-center-action="sync"]');
+    host.dataset.restoreActionFocus = String(Boolean(restoreAction && action?.disabled));
+    (restoreAction && action && !action.disabled ? action : host.querySelector('summary'))?.focus({ preventScroll: true });
+  } else {
+    delete host.dataset.restoreActionFocus;
+  }
 
   // 容器级一次委托：host 的 innerHTML 重建不影响其上的监听器，避免逐节点重复绑定。
   if (host.dataset.actionDelegateBound !== 'true') {

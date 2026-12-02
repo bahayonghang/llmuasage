@@ -3844,11 +3844,12 @@ mod tests {
 
         let trends_js = asset("render/trends.js");
         assert!(trends_js.contains("const valueLabel = formatTokenAmount(value);"));
-        assert!(trends_js.contains("formatTokenAmount(row.total_tokens || 0)"));
-        assert!(trends_js.contains("return formatClock(raw);"));
+        // Bar labels stay compact; the corresponding detail cells expose exact counts.
+        assert!(trends_js.contains(r#">${escapeHtml(formatNumber(row.total_tokens || 0))}</td>"#));
+        assert!(trends_js.contains("return formatClock(raw, timeZone);"));
         assert!(
             !trends_js.contains("raw.slice(11, 16)"),
-            "24h axis labels must use the browser timezone, not the UTC ISO clock"
+            "24h axis labels must follow the selected report timezone"
         );
     }
 
@@ -3887,7 +3888,7 @@ mod tests {
             .expect("app.js asset")
             .body;
         assert!(app_js.contains("renderHero(context, state)"));
-        assert!(app_js.contains("renderTrends(context)"));
+        assert!(app_js.contains("renderTrends(context, timeZone)"));
         assert!(app_js.contains("setupNavigation()"));
     }
 

@@ -7,6 +7,9 @@ describe("StatusPanel", () => {
   it("derives idle, running, failed, lock_busy, and lock_lost", () => {
     expect(deriveRuntimeStatus({})).toBe("idle");
     expect(deriveRuntimeStatus({ jobStatus: "running" })).toBe("running");
+    expect(deriveRuntimeStatus({ jobStatus: "completed", lastRunStatus: "failed" })).toBe("completed");
+    expect(deriveRuntimeStatus({ jobStatus: "cancelled" })).toBe("cancelled");
+    expect(deriveRuntimeStatus({ jobStatus: "cancelling" })).toBe("cancelling");
     expect(deriveRuntimeStatus({ jobStatus: "failed" })).toBe("failed");
     expect(deriveRuntimeStatus({ lastRunStatus: "failed" })).toBe("failed");
     expect(deriveRuntimeStatus({ lastErrorCode: "lock_busy", lockPresent: true })).toBe("lock_busy");

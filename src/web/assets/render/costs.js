@@ -1,3 +1,4 @@
+import { UI_COPY } from '../copy.js';
 import { escapeHtml, formatNumber, formatUsd, formatTokenAmount, ratio, statusTone } from '../data.js';
 import { buildCostStats } from '../data/derive.js';
 
@@ -16,7 +17,8 @@ const logger = window.console;
 export function renderCosts(context, state = {}) {
   logger.info('开始渲染成本估算区');
 
-  const { panels, health, ledgerSummary } = context;
+  const { panels, health } = context;
+  const copy = UI_COPY.sections.costs;
   const costRows = panels.costs || [];
   const expanded = Boolean(state?.expanded?.costs);
   const visibleCostRows = expanded ? costRows : costRows.slice(0, 5);
@@ -40,7 +42,7 @@ export function renderCosts(context, state = {}) {
           `;
         })
         .join('')
-    : '<div class="empty-state compact">暂无成本估算数据。</div>';
+    : `<div class="empty-state compact">${escapeHtml(copy.emptyChart)}</div>`;
 
   document.getElementById('costs-bars').innerHTML = barHtml;
 
@@ -66,16 +68,17 @@ export function renderCosts(context, state = {}) {
       <table class="panel-table">
         <thead>
           <tr>
-            <th>模型</th>
-            <th>来源</th>
-            <th class="r">总用量</th>
-            <th class="r">估算成本</th>
+            <th>${escapeHtml(copy.headers.model)}</th>
+            <th>${escapeHtml(copy.headers.source)}</th>
+            <th class="r">Token</th>
+            <th class="r">${escapeHtml(copy.headers.estimated_cost_usd)} (USD)</th>
           </tr>
         </thead>
         <tbody>
           ${tableHtml}
         </tbody>
       </table>
+      <p class="statistics-note">${escapeHtml(UI_COPY.statistics.costBasis)}</p>
     `
     : '';
 
@@ -101,7 +104,7 @@ export function renderCosts(context, state = {}) {
     document.getElementById('failures-card').innerHTML = `
       <div class="failure-empty">
         <svg class="i" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-        <div>当前没有失败记录</div>
+        <div>${escapeHtml(UI_COPY.sections.health.failuresEmpty)}</div>
       </div>
     `;
   } else {

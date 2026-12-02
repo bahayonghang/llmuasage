@@ -13,6 +13,13 @@ export const LOCALE_STORAGE_KEY = 'llmusage:locale';
  * 2) 给 hero / runtime 错误占位补齐显式的字段，避免散落的硬编码
  */
 const UI_COPY_ZH = Object.freeze({
+  statistics: Object.freeze({
+    totalCost: '当前累计', perEvent: '平均每事件', topCost: '最高成本项', savings: '缓存节省',
+    cacheBasis: '无缓存估算与实际缓存成本之差', costGroups: '个来源 / 模型组合',
+    pricing: '定价状态', costBasis: '按来源和模型汇总的估算金额（USD）。模型汇总表列出定价状态。',
+    exactHours: '查看各活跃时段的精确值', noOtherActivity: '其他时段均为 0 次请求、0 Token。',
+    restore: '恢复上一范围', share: '占比',
+  }),
   hero: Object.freeze({
     current: '当前有用量', history: '有历史', installed: '本机已安装', detected: '本机已检测到',
     knownSources: '已知来源', noSources: '尚无来源记录', latestUsage: '最近用量', activityTitle: '同步与用量',
@@ -104,7 +111,7 @@ const UI_COPY_ZH = Object.freeze({
     logs: Object.freeze({ liveOnly: '事件日志仅在实时看板中可用。', session: '会话', clear: '清除', time: '时间', source: '来源', model: '模型', tokens: 'Token 用量', cost: '估算成本', project: '项目', loading: '正在加载事件日志…', empty: '当前筛选暂无事件。', more: '加载更多', rawLoading: '正在读取原始记录…', rawUnavailable: '未保留原始记录。' }),
   }),
   behavior: Object.freeze({
-    support: Object.freeze({ normalized: '数据完整', no_data: '暂无数据', degraded: '部分数据', low_sample: '样本较少', insufficient_models: '模型不足', missing_model: '模型无数据', refreshing: '刷新中' }),
+    support: Object.freeze({ normalized: '数据完整', no_data: '暂无数据', degraded: '部分数据', unsupported: '不支持', low_sample: '样本较少', insufficient_models: '模型不足', missing_model: '模型无数据', refreshing: '刷新中' }),
     reasons: Object.freeze({ noFacts: '当前筛选范围没有可用的行为明细，请先同步支持行为解析的数据来源。', insufficientModels: '至少需要两个有本地用量的模型才能进行对比。', lowSample: '当前样本较少；请在每个模型积累更多请求和编辑轮次后再作结论。', missingModel: '所选模型之一在当前筛选范围内没有数据。' }),
     activity: Object.freeze({ empty: '当前筛选范围暂无活动类型数据。', category: '类型', turns: '轮次', editTurns: '编辑轮次', oneShot: '一次完成率', cost: '估算成本', turnsUnit: '轮次', categories: Object.freeze({ coding: '编码', debugging: '调试', feature: '功能设计', refactoring: '重构', testing: '测试', exploration: '探索', planning: '规划', delegation: '委派', git: '版本控制', build_deploy: '构建与部署', conversation: '对话', brainstorming: '头脑风暴', general: '其他' }) }),
     tools: Object.freeze({ empty: '当前筛选范围暂无工具调用数据。', tool: '工具', type: '类型', calls: '调用次数', share: '占比', cost: '估算成本', callsUnit: '次调用', kinds: Object.freeze({ core: '内置工具', mcp: 'MCP 工具', bash: '命令行', skill: '技能', agent: '子代理', planning: '规划', read: '读取', edit: '编辑', search: '搜索', other: '其他', '(non-tool)': '非工具调用' }) }),
@@ -289,7 +296,7 @@ const UI_COPY_ZH = Object.freeze({
       defaultAction: '结合具体会话和同步日志继续确认。',
       items: Object.freeze({
         cache_low: Object.freeze({ label: '缓存线索', title: '缓存读取占比偏低', evidence: '当前筛选范围的缓存读取占比为 {percentage}%。', action: '可检查提示复用、长上下文缓存或模型缓存支持；这是线索，不是最终诊断。' }),
-        pricing_gap: Object.freeze({ label: '定价可靠性', title: '存在定价不完整的成本项', evidence: '{count} 个模型汇总项定价不完整，例如 {model}（{status}）。', action: '成本估算可用于趋势判断；对账前请刷新定价快照或检查未匹配的模型。' }),
+        pricing_gap: Object.freeze({ label: '定价可靠性', title: '模型有未定价记录或多种定价状态', evidence: '{count} 个模型的定价状态为 unpriced 或 mixed，例如 {model}（{status}）。', action: '成本估算可用于趋势判断；对账前请刷新定价快照或检查未匹配的模型。' }),
         sync_failure: Object.freeze({ label: '同步失败', title: '最近有同步失败', evidence: '共有 {count} 条失败记录，最近命令为 {command}。', action: '打开最近失败详情或重新运行同步；完成后看板会刷新当前筛选范围。' }),
         lossy_rebuild: Object.freeze({ label: '数据保留', title: '存在重建保护事实', evidence: '{source} 当前缺失 {missingCount} 个源文件，本地库保留 {protectedCount} 条事件。', action: '这是 sync --rebuild 的前置保护条件；普通同步仍保留已导入历史。' }),
         missing_source: Object.freeze({ label: '源文件状态', title: '存在源文件缺失记录', evidence: '{source} 当前记录 {missingCount} 个缺失文件。', action: '这通常只影响归档诊断；普通同步会保留已导入的用量历史。' }),
@@ -308,6 +315,13 @@ const UI_COPY_ZH = Object.freeze({
  * ========================================================================
  */
 const UI_COPY_EN = Object.freeze({
+  statistics: Object.freeze({
+    totalCost: 'Total cost', perEvent: 'Per request', topCost: 'Highest cost', savings: 'Cache savings',
+    cacheBasis: 'Difference from the estimate without cache', costGroups: 'source / model groups',
+    pricing: 'Pricing status', costBasis: 'Estimated USD by source and model. See the model table for pricing status.',
+    exactHours: 'Exact values by active hour', noOtherActivity: 'All other hours had 0 requests and 0 tokens.',
+    restore: 'Restore previous range', share: 'Share',
+  }),
   hero: Object.freeze({
     current: 'Current usage', history: 'Past usage', installed: 'Installed locally', detected: 'Detected locally',
     knownSources: 'Known sources', noSources: 'No recorded sources', latestUsage: 'Last usage', activityTitle: 'Sync and usage',
@@ -399,7 +413,7 @@ const UI_COPY_EN = Object.freeze({
     logs: Object.freeze({ liveOnly: 'Event logs are available only in the live dashboard.', session: 'Session', clear: 'Clear', time: 'Time', source: 'Source', model: 'Model', tokens: 'Token usage', cost: 'Estimated cost', project: 'Project', loading: 'Loading events…', empty: 'No events match these filters.', more: 'Load more', rawLoading: 'Loading raw record…', rawUnavailable: 'Raw record was not retained.' }),
   }),
   behavior: Object.freeze({
-    support: Object.freeze({ normalized: 'Complete data', no_data: 'No data', degraded: 'Partial data', low_sample: 'Small sample', insufficient_models: 'Not enough models', missing_model: 'Model has no data', refreshing: 'Refreshing' }),
+    support: Object.freeze({ normalized: 'Complete data', no_data: 'No data', degraded: 'Partial data', unsupported: 'Unsupported', low_sample: 'Small sample', insufficient_models: 'Not enough models', missing_model: 'Model has no data', refreshing: 'Refreshing' }),
     reasons: Object.freeze({ noFacts: 'No behavior details match these filters. Sync a source with behavior parsing support.', insufficientModels: 'At least two models with local usage are required for comparison.', lowSample: 'The sample is small; wait for more requests and edit turns per model before drawing conclusions.', missingModel: 'One selected model has no data in this filter range.' }),
     activity: Object.freeze({ empty: 'No activity-category data in this filter range.', category: 'Category', turns: 'Turns', editTurns: 'Edit turns', oneShot: 'One-shot rate', cost: 'Estimated cost', turnsUnit: 'turns', categories: Object.freeze({ coding: 'Coding', debugging: 'Debugging', feature: 'Feature design', refactoring: 'Refactoring', testing: 'Testing', exploration: 'Exploration', planning: 'Planning', delegation: 'Delegation', git: 'Version control', build_deploy: 'Build and deploy', conversation: 'Conversation', brainstorming: 'Brainstorming', general: 'Other' }) }),
     tools: Object.freeze({ empty: 'No tool-call data in this filter range.', tool: 'Tool', type: 'Type', calls: 'Calls', share: 'Share', cost: 'Estimated cost', callsUnit: 'calls', kinds: Object.freeze({ core: 'Built-in tool', mcp: 'MCP tool', bash: 'Shell', skill: 'Skill', agent: 'Sub-agent', planning: 'Planning', read: 'Read', edit: 'Edit', search: 'Search', other: 'Other', '(non-tool)': 'Non-tool call' }) }),
@@ -584,7 +598,7 @@ const UI_COPY_EN = Object.freeze({
       defaultAction: 'Confirm with session details and sync logs.',
       items: Object.freeze({
         cache_low: Object.freeze({ label: 'Cache signal', title: 'Cache-read share is low', evidence: 'Cache-read share is {percentage}% in the current filter range.', action: 'Check prompt reuse, long-context caching, or model cache support. This is a signal, not a final diagnosis.' }),
-        pricing_gap: Object.freeze({ label: 'Pricing reliability', title: 'Some cost entries have incomplete pricing', evidence: '{count} model summaries have incomplete pricing, such as {model} ({status}).', action: 'Use cost estimates for trends; refresh the pricing snapshot or inspect unmatched models before reconciliation.' }),
+        pricing_gap: Object.freeze({ label: 'Pricing reliability', title: 'Models with unpriced or mixed pricing', evidence: '{count} model summaries report unpriced or mixed status, including {model} ({status}).', action: 'Use cost estimates for trends; refresh the pricing snapshot or inspect unmatched models before reconciliation.' }),
         sync_failure: Object.freeze({ label: 'Sync failure', title: 'A recent sync failed', evidence: 'Failure records: {count}; latest command: {command}.', action: 'Open the latest failure details or run sync again. The dashboard refreshes this filter range afterward.' }),
         lossy_rebuild: Object.freeze({ label: 'Data retention', title: 'Rebuild protection facts', evidence: '{source} currently lacks {missingCount} source files; the local store retains {protectedCount} events.', action: 'This is a precondition for sync --rebuild; ordinary sync keeps imported history.' }),
         missing_source: Object.freeze({ label: 'Source files', title: 'Some source files are missing', evidence: '{source} currently records {missingCount} missing files.', action: 'This normally affects archive diagnostics only; ordinary sync keeps imported usage history.' }),
@@ -807,7 +821,7 @@ const SHELL_COPY_ZH = Object.freeze({
   'shell.explorer.table.dimension': '维度',
   'shell.cost.eyebrow': '成本',
   'shell.cost.title': '成本估算',
-  'shell.cost.sub': '基于公开计价表的本地估算。仅供参考，与账单存在差异。',
+  'shell.cost.sub': '金额来自本地定价估算或来源报告，可能与账单有差异。',
   'shell.cost.panelTitle': '成本最高的 5 个来源 / 模型组合',
   'shell.cost.panelSub': '单位：USD',
   'shell.cost.expand': '展开全部成本项 →',
@@ -1038,7 +1052,7 @@ const SHELL_COPY_EN = Object.freeze({
   'shell.explorer.table.dimension': 'Dimension',
   'shell.cost.eyebrow': 'COST',
   'shell.cost.title': 'Cost estimate',
-  'shell.cost.sub': 'Local estimate from public pricing tables. For reference only. May differ from your bill.',
+  'shell.cost.sub': 'Amounts use local price estimates or costs reported by the source and may differ from your bill.',
   'shell.cost.panelTitle': 'Top 5 source / model combinations',
   'shell.cost.panelSub': 'Unit: USD',
   'shell.cost.expand': 'Expand all cost entries →',

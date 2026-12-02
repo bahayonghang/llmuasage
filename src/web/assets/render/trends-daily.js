@@ -126,30 +126,15 @@ function compositionDescription(composition, copy, prefix = '') {
   const segments = composition.segments
     .map((segment) => `${copy[segment.label]} ${formatNumber(segment.value)}`)
     .join(' · ');
-  return `${prefix ? `${prefix} · ` : ''}${copy.total} ${formatNumber(composition.total)} · ${segments} · ${copy.cost} ${formatUsd(composition.cost)}`;
+  return `${prefix ? `${prefix} · ` : ''}${copy.total} ${formatNumber(composition.total)} Token · ${segments} · ${copy.cost} ${formatUsd(composition.cost)}`;
 }
 
-function bindTooltip(container) {
-  const tooltip = container.querySelector('.chart-tooltip');
-  if (!tooltip) return;
+function bindDailyReadout(container) {
+  const readout = container.querySelector('.daily-readout');
   container.querySelectorAll('[data-daily-tooltip]').forEach((bar) => {
-    bar.addEventListener('mousemove', (event) => {
-      tooltip.textContent = bar.dataset.dailyTooltip;
-      tooltip.hidden = false;
-      tooltip.style.left = `${event.clientX}px`;
-      tooltip.style.top = `${event.clientY - 8}px`;
-    });
-    bar.addEventListener('mouseleave', () => { tooltip.hidden = true; });
-    bar.addEventListener('focus', () => {
-      tooltip.textContent = bar.dataset.dailyTooltip;
-      const bounds = bar.getBoundingClientRect?.();
-      if (bounds) {
-        tooltip.style.left = `${bounds.left + bounds.width / 2}px`;
-        tooltip.style.top = `${bounds.top}px`;
-      }
-      tooltip.hidden = false;
-    });
-    bar.addEventListener('blur', () => { tooltip.hidden = true; });
+    const show = () => { readout.textContent = bar.dataset.dailyTooltip; };
+    bar.addEventListener('mouseenter', show);
+    bar.addEventListener('focus', show);
   });
 }
 
@@ -249,8 +234,8 @@ export function renderTrendsDaily(context, state = {}) {
   container.innerHTML = `
     ${header}
     <div class="daily-legend-row">${legend}</div>
-    <div class="daily-chart-scroll"><svg class="daily-chart" viewBox="0 0 ${width} 210" width="${width}" height="210" role="group" aria-label="${escapeHtml(copy.title)}">${grid}${bars}</svg></div>
-    <div class="chart-tooltip" hidden></div>
+    <div class="daily-chart-scroll"><svg class="daily-chart" style="--plot-width:${width}px" viewBox="0 0 ${width} 210" width="${width}" height="210" role="group" aria-label="${escapeHtml(copy.title)}">${grid}${bars}</svg></div>
+    <p class="daily-readout">${escapeHtml(compositionDescription(compositions.at(-1), copy, compositions.at(-1).date))}</p>
   `;
-  bindTooltip(container);
+  bindDailyReadout(container);
 }

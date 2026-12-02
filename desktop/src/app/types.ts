@@ -69,6 +69,7 @@ export type TrendPoint = {
 
 export type ModelBreakdown = {
   model: string;
+  pricing_status?: string;
   total_tokens: number;
   event_count: number;
   cost_with_cache_usd: number;
