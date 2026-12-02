@@ -2816,7 +2816,7 @@ svg.i {
   overflow: visible;
   overflow-wrap: anywhere;
 }
-.logs-table tbody tr[data-log-key]:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
+.logs-table tbody tr[data-log-key]:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -4px; }
 .logs-table tbody tr[data-log-key][aria-expanded='true'] td { background: color-mix(in oklab, var(--accent-blue) 6%, var(--surface)); }
 .log-raw-row td { background: var(--bg-inset); }
 .log-raw-row pre { max-height: 320px; margin: 0; overflow: auto; padding: 12px; background: var(--bg-inset); color: var(--ink); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
