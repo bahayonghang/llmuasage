@@ -13,6 +13,25 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 
+def held_route(page, routes):
+    for _ in range(100):
+        if routes:
+            return routes[0]
+        page.wait_for_timeout(10)
+    raise AssertionError("Expected a pending intercepted request")
+
+
+def wait_for_terminal(page, url, expected):
+    for _ in range(100):
+        response = page.request.get(url)
+        job = response.json()
+        if job["status"] in {"failed", "completed", "cancelled"}:
+            assert job["status"] == expected, job
+            return response
+        time.sleep(0.05)
+    raise AssertionError(f"Registry did not reach {expected}: {job}")
+
+
 def check_late_job(browser, url, runtime, cancel):
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.clock.install()
@@ -42,8 +61,7 @@ def check_late_job(browser, url, runtime, cancel):
             page.keyboard.press("Tab")
             away = page.locator(":focus").element_handle()
             assert away and away.evaluate("el => el.id !== 'btn-sync'")
-        assert len(held_start) == 1
-        held_start[0].continue_()
+        held_route(page, held_start).continue_()
         expect(center.locator('[data-state="running"]')).to_be_visible()
         page.clock.fast_forward(31 * 60 * 1000)
         expect(center.get_by_role("alert")).to_contain_text("Synthetic status interruption")
@@ -59,12 +77,7 @@ def check_late_job(browser, url, runtime, cancel):
         connection.close()
 
     terminal = "cancelled" if cancel else "completed"
-    for _ in range(100):
-        if page.request.get(status_url).json()["status"] == terminal:
-            break
-        time.sleep(0.05)
-    else:
-        raise AssertionError(f"Registry did not reach {terminal}")
+    wait_for_terminal(page, status_url, terminal)
     page.clock.fast_forward(60_000)
     expect(center.locator(f'[data-state="{terminal}"]')).to_be_visible(timeout=3500)
     expect(action).to_be_enabled()
@@ -88,14 +101,8 @@ def check_superseded_poll(browser, url, runtime):
     page.route(status, lambda route: held.append(route), times=1)
     with page.expect_request(status):
         action.press("Enter")
-    old = held[0]
-    for _ in range(100):
-        finished = page.request.get(old.request.url)
-        if finished.json()["status"] == "completed":
-            break
-        time.sleep(0.05)
-    else:
-        raise AssertionError("First job must finish before the delayed browser response")
+    old = held_route(page, held)
+    finished = wait_for_terminal(page, old.request.url, "completed")
     # The backend returns the existing terminal snapshot to the cancellation request.
     action.press("Enter")
     expect(center.locator('[data-state="completed"]')).to_be_visible()
@@ -116,6 +123,14 @@ def check_superseded_poll(browser, url, runtime):
         connection.close()
     expect(center.locator('[data-state="cancelled"]')).to_be_visible(timeout=15000)
     print("Delayed completion from the previous job left the new running job cancellable.")
+    # Replay the registry's actual missing-job response, as after a server restart.
+    missing = page.request.get(url + "/api/jobs/retired-fixture")
+    assert missing.status == 404
+    page.route(status, lambda route: route.fulfill(response=missing), times=1)
+    action.press("Enter")
+    expect(page.locator("#btn-sync")).to_have_attribute("data-job-status", "idle")
+    expect(action).to_be_enabled()
+    print("A missing registry entry cleared the local job and enabled sync.")
     page.close()
 
 
@@ -127,7 +142,8 @@ def check(binary, root):
     env.update({key: str(home) for key in (
         "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "TMP", "TEMP", "PATH"
     )})
-    env.update(LLMUSAGE_HOME=str(runtime), HOMEDRIVE=home.drive, HOMEPATH=str(home)[2:], TZ="UTC")
+    env.update(LLMUSAGE_HOME=str(runtime), HOMEDRIVE=home.drive, HOMEPATH=str(home)[2:],
+               LLMUSAGE_PRICING_REFRESH="off", TZ="UTC")
     process = subprocess.Popen(
         [binary, "serve", "--port", "0", "--no-open"], cwd=root, env=env,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
