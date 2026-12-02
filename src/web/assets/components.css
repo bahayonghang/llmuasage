@@ -376,7 +376,7 @@ nav a:hover .nav-icon {
   box-shadow: inset 0 0 0 1px var(--on-input);
 }
 
-.btn[disabled] {
+.btn[disabled], .btn[aria-disabled='true'] {
   opacity: 0.62;
   cursor: not-allowed;
 }
@@ -830,7 +830,7 @@ nav a:hover .nav-icon {
   color: var(--good);
   padding: 4px 10px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   border: 1px solid color-mix(in oklab, var(--good) 30%, transparent);
 }
@@ -850,8 +850,9 @@ nav a:hover .nav-icon {
   justify-content: space-between;
   align-items: center;
   padding: 8px 12px;
-  background: var(--dark-2);
-  border: 1px solid var(--dark-line);
+  color: var(--ink);
+  background: var(--well);
+  border: 1px solid var(--line);
   border-radius: 8px;
   font-size: 12px;
   min-width: 0;
@@ -867,16 +868,16 @@ nav a:hover .nav-icon {
 
 .status-row-time {
   overflow: hidden;
-  color: var(--dark-muted);
+  color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .status-row-state {
   color: var(--good);
-  font-size: 11px;
+  font-size: 12px;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -1411,7 +1412,7 @@ nav a:hover .nav-icon {
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
