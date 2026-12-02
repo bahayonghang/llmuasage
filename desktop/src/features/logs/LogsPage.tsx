@@ -43,6 +43,15 @@ export function LogsPage({ filter, copy }: { filter: FilterState; copy: Copy }) 
   const [expanded, setExpanded] = useState<string | null>(null);
   const [rawMap, setRawMap] = useState<Record<string, string>>({});
   const generationRef = useRef(0);
+  const panelRef = useRef<HTMLElement>(null);
+  const focusPage = useRef(false);
+  useEffect(() => {
+    if (!focusPage.current || loading || !records.length) return;
+    focusPage.current = false;
+    if (document.activeElement === document.body || document.activeElement?.matches('[data-testid="logs-next"]')) {
+      panelRef.current?.querySelector<HTMLElement>("[data-event-key]")?.focus();
+    }
+  }, [loading, records]);
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const filterRef = useRef(filter);
@@ -102,6 +111,7 @@ export function LogsPage({ filter, copy }: { filter: FilterState; copy: Copy }) 
     if (!nextCursor || loading) {
       return;
     }
+    focusPage.current = true;
     const generation = ++generationRef.current;
     const requestId = allocateRequestId();
     setLoading(true);
@@ -143,6 +153,7 @@ export function LogsPage({ filter, copy }: { filter: FilterState; copy: Copy }) 
     if (rawMap[eventKey] != null) {
       return;
     }
+    const generation = generationRef.current;
     try {
       const page = await invokeCommand<LogsPage>("logs", {
         request: toLogsDto({
@@ -153,9 +164,11 @@ export function LogsPage({ filter, copy }: { filter: FilterState; copy: Copy }) 
           eventKey,
         }),
       });
+      if (generation !== generationRef.current) return;
       const raw = page.records[0]?.raw_json || copy.logsRawUnavailable;
       setRawMap((current) => ({ ...current, [eventKey]: raw }));
     } catch (cause) {
+      if (generation !== generationRef.current) return;
       setRawMap((current) => ({
         ...current,
         [eventKey]: normalizeInvokeError(cause).message,
@@ -164,21 +177,20 @@ export function LogsPage({ filter, copy }: { filter: FilterState; copy: Copy }) 
   }
 
   return (
-    <section id="logs" className="block" data-testid="logs-panel">
-      <div className="section-eyebrow">{copy.navLogs}</div>
+    <section id="logs" ref={panelRef} className="block" data-testid="logs-panel">
       <h2 className="section-title">{copy.logsTitle}</h2>
       {session ? (
         <div className="logs-session-filter" data-testid="logs-session-filter">
           <span>
             {copy.logsSession}: <strong>{session}</strong>
           </span>
-          <button type="button" className="btn" data-testid="logs-clear-session" onClick={() => setSession("")}>
+          <button type="button" className="btn" data-testid="logs-clear-session" onClick={() => { focusPage.current = true; setSession(""); }}>
             {copy.logsClear}
           </button>
         </div>
       ) : null}
       {error ? (
-        <p className="alert" data-testid="logs-error">
+        <p className="alert" role="alert" data-testid="logs-error">
           {error}
         </p>
       ) : null}
@@ -186,7 +198,7 @@ export function LogsPage({ filter, copy }: { filter: FilterState; copy: Copy }) 
         <p className="muted" data-testid="logs-loading">
           {copy.logsLoading}
         </p>
-      ) : records.length === 0 ? (
+      ) : error && records.length === 0 ? null : records.length === 0 ? (
         <p className="muted" data-testid="logs-empty">
           {copy.logsEmpty}
         </p>

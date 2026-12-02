@@ -1,7 +1,7 @@
 import type { Copy } from "../../app/i18n";
 import type { DiagnosticsPayload } from "../../app/types";
 
-export type RuntimeStatus = "idle" | "running" | "failed" | "lock_busy" | "lock_lost";
+export type RuntimeStatus = "idle" | "running" | "cancelling" | "completed" | "cancelled" | "failed" | "lock_busy" | "lock_lost";
 
 export function deriveRuntimeStatus(input: {
   lastErrorCode?: string | null;
@@ -16,20 +16,24 @@ export function deriveRuntimeStatus(input: {
     return "lock_busy";
   }
   if (input.jobStatus === "running" || input.jobStatus === "cancelling") {
-    return "running";
+    return input.jobStatus;
   }
   if (input.lockPresent) {
     return "lock_busy";
   }
+  if (input.jobStatus === "completed" || input.jobStatus === "cancelled") return input.jobStatus;
   if (input.jobStatus === "failed" || input.lastRunStatus === "failed") {
     return "failed";
   }
   return "idle";
 }
 
-const STATUS_COPY: Record<RuntimeStatus, keyof Copy> = {
+export const STATUS_COPY: Record<RuntimeStatus, keyof Copy> = {
   idle: "statusIdle",
   running: "statusRunning",
+  cancelling: "statusCancelling",
+  completed: "statusCompleted",
+  cancelled: "statusCancelled",
   failed: "statusFailed",
   lock_busy: "statusLockBusy",
   lock_lost: "statusLockLost",
@@ -48,9 +52,8 @@ export function StatusPanel({
 }) {
   return (
     <section id="status" className="block" data-testid="status-panel" data-status={status}>
-      <div className="section-eyebrow">{copy.navStatus}</div>
       <h2 className="section-title">{copy.statusTitle}</h2>
-      <p data-testid="status-label">
+      <p className="sync-state" data-status={status} data-testid="status-label">
         {copy[STATUS_COPY[status]]}
         {holder ? ` · ${holder}` : ""}
       </p>
@@ -74,7 +77,8 @@ export function StatusPanel({
             <ul>
               {diagnostics.recent_failures.map((row) => (
                 <li key={row.id}>
-                  {row.command} {row.status}
+                  {row.command} · {row.status} · <time>{row.finished_at || row.started_at}</time>
+                  {row.error && <p className="sync-error">{row.error}</p>}
                 </li>
               ))}
             </ul>

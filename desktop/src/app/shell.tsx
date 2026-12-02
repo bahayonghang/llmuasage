@@ -15,7 +15,7 @@ import { QuotaPage } from "../features/quota/QuotaPage";
 import { TopSessionsPanel } from "../features/sessions/TopSessionsPanel";
 import { SourcesPanel } from "../features/sources/SourcesPanel";
 import { deriveRuntimeStatus, StatusPanel } from "../features/status/StatusPanel";
-import { SyncCenter } from "../features/sync/SyncCenter";
+import { SyncAction, SyncCenter } from "../features/sync/SyncCenter";
 import { TrendsDailyPanel } from "../features/trends/TrendsDailyPanel";
 import { TrendsPanel } from "../features/trends/TrendsPanel";
 import {
@@ -151,6 +151,8 @@ export function Shell() {
   const [slow, setSlow] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [job, setJob] = useState<JobSnapshot | null>(null);
+  const [syncPending, setSyncPending] = useState(false);
+  const [syncError, setSyncError] = useState<DesktopCommandError | null>(null);
   const [commandError, setCommandError] = useState<DesktopCommandError | null>(null);
   const [explorerQuery, setExplorerQuery] = useState<ExplorerQueryState>(DEFAULT_EXPLORER_QUERY);
   const [sessionsSort, setSessionsSort] = useState<"tokens" | "duration" | "cost">("tokens");
@@ -217,6 +219,16 @@ export function Shell() {
         setSlow(false);
       },
       onSnapshot: (generation, next, appliedFilter) => {
+        const latest = next.sync_command_center.last_run;
+        setJob((current) => {
+          if (!current?.finished_at || !latest) return current;
+          const localFinish = Date.parse(current.finished_at);
+          const start = Date.parse(latest.started_at);
+          // Both clocks use whole seconds. A later finish distinguishes a tied start.
+          const newer = start > localFinish ||
+            (start === localFinish && Date.parse(latest.finished_at ?? "") > localFinish);
+          return newer ? null : current;
+        });
         setSnapshot({ ...next, appliedFilter });
         setSlow(false);
         setLoadError(null);
@@ -230,10 +242,14 @@ export function Shell() {
   }, [theme]);
 
   useEffect(() => {
-    void invokeCommand<RuntimeInfoDto>("runtime_info")
-      .then(setRuntimeInfo)
-      .catch((error) => setCommandError(normalizeInvokeError(error)));
-  }, []);
+    let current = true;
+    void invokeCommand<RuntimeInfoDto>("runtime_info").then((info) => {
+      if (!current) return;
+      setRuntimeInfo(info);
+      if (!info.lock) setSyncError((previous) => previous?.code === "lock_busy" ? null : previous);
+    }).catch((error) => { if (current) setCommandError(normalizeInvokeError(error)); });
+    return () => { current = false; };
+  }, [snapshot, job?.status]);
 
   useEffect(() => {
     let cancelled = false;
@@ -297,21 +313,21 @@ export function Shell() {
         if (next.status !== "running" && next.status !== "cancelling") {
           void controllerRef.current.loadDashboardProgressive(filter);
         }
-      });
+      }).catch((cause) => setSyncError(normalizeInvokeError(cause)));
     }, 800);
     return () => window.clearInterval(timer);
   }, [job, filter]);
 
   const status = deriveRuntimeStatus({
-    lastErrorCode: commandError?.code,
+    lastErrorCode: syncError?.code ?? commandError?.code,
     jobStatus: job?.status,
-    lockPresent: Boolean(runtimeInfo?.lock),
+    lockPresent: Boolean(runtimeInfo?.lock) || snapshot?.sync_command_center.safety.worker_lock === "busy",
     lastRunStatus: snapshot?.sync_command_center.last_run?.status,
   });
   const writesBlocked = status === "lock_lost" || status === "lock_busy";
   const running = job?.status === "running" || job?.status === "cancelling";
   const statusHolder =
-    commandError?.holder ??
+    syncError?.holder ?? commandError?.holder ??
     lockIdentity(runtimeInfo?.lock) ??
     snapshot?.sync_command_center.safety.worker_lock_holder;
 
@@ -331,29 +347,21 @@ export function Shell() {
     return [...ids];
   }, [snapshot, filter.source]);
 
-  async function handleSync(): Promise<void> {
-    if (writesBlocked) {
-      return;
-    }
+  async function handleSyncAction(): Promise<void> {
+    if (syncPending || job?.status === "cancelling" || (!running && writesBlocked)) return;
+    setSyncPending(true);
+    setSyncError(null);
     try {
-      const next = await invokeCommand<JobSnapshot>("start_sync", {
-        request: syncOptionsFromState(filter),
-      });
-      setJob(next);
-      setCommandError(null);
-    } catch (error) {
-      setCommandError(normalizeInvokeError(error));
-    }
-  }
-
-  async function handleCancel(): Promise<void> {
-    if (!job) {
-      return;
-    }
-    try {
-      await invokeCommand<boolean>("cancel_job", { id: job.job_id });
-    } catch (error) {
-      setCommandError(normalizeInvokeError(error));
+      if (running && job) {
+        const accepted = await invokeCommand<boolean>("cancel_job", { id: job.job_id });
+        if (accepted) setJob((current) => current?.status === "running" ? { ...current, status: "cancelling" } : current);
+      } else {
+        setJob(await invokeCommand<JobSnapshot>("start_sync", { request: syncOptionsFromState(filter) }));
+      }
+    } catch (cause) {
+      setSyncError(normalizeInvokeError(cause));
+    } finally {
+      setSyncPending(false);
     }
   }
 
@@ -440,6 +448,8 @@ export function Shell() {
       setCommandError(normalizeInvokeError(error));
     }
   }
+
+  const syncActionProps = { job, status, copy, pending: syncPending, onAction: () => void handleSyncAction() };
 
   const refreshLabel: Record<AutoRefreshMs, string> = {
     0: copy.autoRefreshOff,
@@ -546,26 +556,7 @@ export function Shell() {
             >
               {copy.exportCsv}
             </button>
-            {running ? (
-              <button
-                type="button"
-                className="btn"
-                data-testid="cancel-sync-button"
-                onClick={() => void handleCancel()}
-              >
-                {copy.cancelSync}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn primary"
-                data-testid="sync-button"
-                disabled={writesBlocked}
-                onClick={() => void handleSync()}
-              >
-                {copy.sync}
-              </button>
-            )}
+            <SyncAction {...syncActionProps} />
           </div>
         </div>
         <form
@@ -731,7 +722,9 @@ export function Shell() {
               center={snapshot.sync_command_center}
               job={job}
               copy={copy}
-              lockBusy={status === "lock_busy"}
+              status={status}
+              error={syncError?.message}
+              action={<SyncAction {...syncActionProps} testId="sync-center-action" />}
               holder={statusHolder}
             />
             <StatusPanel

@@ -495,3 +495,69 @@ async fn fetch_quota_bypass_cache_is_live_miss() -> anyhow::Result<()> {
     drop(server);
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refresh_reports_each_failed_provider_and_caches_the_returned_report() -> anyhow::Result<()>
+{
+    use llmusage_desktop_lib::commands::runtime::{QuotaInject, fetch_quota};
+
+    let _lock = ENV_LOCK.lock().await;
+    let _env = isolate_credential_env();
+    let fixture = Fixture::new()?;
+    suppress_startup_repair(fixture.store())?;
+    let state = startup(AppContext::with_cli_home(Some(
+        fixture.paths().root_dir.clone(),
+    ))?)
+    .await?;
+    let user_home = tempfile::TempDir::new()?;
+    write_creds(user_home.path())?;
+    let before = read_cred_bytes(user_home.path())?;
+    let (base, hits, _server) = spawn_local_quota_server()?;
+    let missing = format!("{base}/unavailable");
+    let mut endpoints = local_endpoints(&base);
+    endpoints.claude_usage = missing.clone();
+
+    for all_fail in [false, true] {
+        if all_fail {
+            endpoints.kimi_usage = missing.clone();
+            endpoints.grok_subscriptions = missing.clone();
+            endpoints.grok_task_usage = missing.clone();
+            endpoints.codex_usage = missing.clone();
+        }
+        assert_local_only(&endpoints);
+        let inject = QuotaInject {
+            user_home: Some(user_home.path().to_path_buf()),
+            endpoints: Some(endpoints.clone()),
+        };
+        let previous_hits = hits.load(Ordering::SeqCst);
+        let refreshed = fetch_quota(&state, true, inject.clone()).await?;
+        let live_hits = hits.load(Ordering::SeqCst);
+        assert!(live_hits > previous_hits);
+        assert!(!refreshed.cache_hit);
+        let outputs: Vec<_> = refreshed
+            .report
+            .outputs
+            .iter()
+            .map(|o| o.provider.as_str())
+            .collect();
+        let failures: Vec<_> = refreshed
+            .report
+            .diagnostics
+            .iter()
+            .map(|d| d.provider.as_str())
+            .collect();
+        if all_fail {
+            assert!(outputs.is_empty());
+            assert_eq!(failures, ["Claude", "Kimi", "Grok Build", "Codex"]);
+        } else {
+            assert_eq!(outputs, ["Kimi", "Grok Build", "Codex"]);
+            assert_eq!(failures, ["Claude"]);
+        }
+        let cached = fetch_quota(&state, false, inject).await?;
+        assert!(cached.cache_hit);
+        assert_eq!(cached.report, refreshed.report);
+        assert_eq!(hits.load(Ordering::SeqCst), live_hits);
+    }
+    assert_eq!(read_cred_bytes(user_home.path())?, before);
+    Ok(())
+}

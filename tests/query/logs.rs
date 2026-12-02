@@ -47,6 +47,11 @@ fn logs_support_session_and_single_event_detail() -> Result<()> {
     assert_eq!(exact.records.len(), 1);
     assert_eq!(exact.records[0].event_key, "event-a");
 
+    // This other session mentions the complete canonical key in its label.
+    store.open_connection()?.execute(
+        "UPDATE usage_event SET session_label = 'Beta Work references CODEX:SESSION-A' WHERE event_key = 'event-b'",
+        [],
+    )?;
     let canonical = dashboard.logs(&LogsQuery {
         session: Some("CODEX:SESSION-A".into()),
         ..Default::default()
@@ -61,6 +66,40 @@ fn logs_support_session_and_single_event_detail() -> Result<()> {
     assert_eq!(label.records.len(), 1);
     assert_eq!(label.records[0].event_key, "event-b");
 
+    store.open_connection()?.execute(
+        "UPDATE usage_event SET session_id = 'SESSION-A' WHERE event_key = 'event-c'",
+        [],
+    )?;
+    let selected = dashboard.logs(&LogsQuery {
+        session: Some("codex:session-a".into()),
+        ..Default::default()
+    })?;
+    assert_eq!(selected.records.len(), 1);
+    assert_eq!(selected.records[0].event_key, "event-a");
+
+    store.open_connection()?.execute_batch(
+        "UPDATE usage_event SET session_id = NULL WHERE event_key = 'event-a';
+         UPDATE usage_event SET session_label = 'Mentions event-a' WHERE event_key = 'event-b';",
+    )?;
+    let fallback_key = dashboard.logs(&LogsQuery {
+        session: Some("event-a".into()),
+        ..Default::default()
+    })?;
+    assert_eq!(fallback_key.records.len(), 1);
+    assert_eq!(fallback_key.records[0].event_key, "event-a");
+
+    store.open_connection()?.execute_batch(
+        "UPDATE usage_event SET session_id = 'codex:raw-id' WHERE event_key = 'event-b';
+         UPDATE usage_event SET session_label = 'codex:deploy notes' WHERE event_key = 'event-c';",
+    )?;
+    for (query, expected) in [("codex:raw-id", "event-b"), ("codex:deploy", "event-c")] {
+        let page = dashboard.logs(&LogsQuery {
+            session: Some(query.into()),
+            ..Default::default()
+        })?;
+        assert_eq!(page.records.len(), 1, "{query}");
+        assert_eq!(page.records[0].event_key, expected);
+    }
     let detail = dashboard.logs(&LogsQuery {
         page_size: 500,
         cursor: Some("ignored-in-detail-mode".into()),

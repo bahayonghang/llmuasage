@@ -12,7 +12,7 @@ const { readFileSync } = await vi.importActual<{
 
 const invokeMock = vi.mocked(invoke);
 
-function roleValues(view: Window, button: HTMLButtonElement) {
+function roleValues(view: Window, button: HTMLElement) {
   const root = view.getComputedStyle(button.ownerDocument.documentElement);
   function resolve(value: string): string {
     const variable = /^var\((--[\w-]+)\)$/.exec(value.trim());
@@ -62,7 +62,10 @@ describe("Sky theme", () => {
       const cancel = web.document.importNode(shell.querySelector<HTMLButtonElement>("#btn-sync")!, true);
       cancel.disabled = false;
       cancel.dataset.jobStatus = "running";
-      web.document.body.append(apply, cancel);
+      const logs = web.document.createElement("table");
+      logs.className = "data-table logs-table";
+      logs.innerHTML = "<thead><tr><th>Time</th></tr></thead><tbody><tr><td>2026-04-01</td></tr></tbody>";
+      web.document.body.append(apply, cancel, logs);
 
       render(<Shell />);
       const sync = await screen.findByTestId<HTMLButtonElement>("sync-button");
@@ -76,6 +79,10 @@ describe("Sky theme", () => {
         await waitFor(() => expect(document.documentElement.dataset.theme).toBe(theme));
         expect(roleValues(web, apply)).toEqual(expected);
         expect(roleValues(window, sync)).toEqual(expected);
+        const cell = logs.querySelector("td")!;
+        expect(roleValues(web, cell).at(-1)).toBe(expected[0]);
+        expect(roleValues(web, logs.querySelector("th")!).at(-1)).toBe(expected[1]);
+        expect(web.getComputedStyle(logs.querySelector("th")!).fontSize).toBe("12px");
         const warningPair = theme === "dark" ? ["#f1c477", "#1c2530"] : ["#784c08", "#fafcfe"];
         expect(roleValues(web, cancel).slice(-2)).toEqual(warningPair);
         if (theme === "dark") {

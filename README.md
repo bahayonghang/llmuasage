@@ -134,6 +134,7 @@ The browser dashboard includes behavior panels and a local usage-analysis workbe
 ## Desktop app
 
 The Windows desktop app reads the same local usage database as the CLI.
+In **Quota**, each provider lists the remaining allowance and reset time for each window. Reset times with a known offset are shown in UTC. Email addresses start hidden. The app reuses a fresh quota cache, and **Refresh** queries providers using the available local credentials.
 
 ```powershell
 just tdev

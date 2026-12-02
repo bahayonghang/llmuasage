@@ -1,52 +1,71 @@
+import type { ReactNode } from "react";
 import type { Copy } from "../../app/i18n";
 import type { JobSnapshot, SyncCommandCenterPayload } from "../../app/types";
+import { STATUS_COPY, type RuntimeStatus } from "../status/StatusPanel";
 
-export function SyncCenter({
-  center,
-  job,
-  copy,
-  lockBusy = false,
-  holder,
-}: {
+export function SyncAction({ job, status, copy, pending, onAction, testId }: {
+  job: JobSnapshot | null;
+  status: RuntimeStatus;
+  copy: Copy;
+  pending: boolean;
+  onAction: () => void;
+  testId?: string;
+}) {
+  const running = job?.status === "running" || job?.status === "cancelling";
+  const locked = status === "lock_busy" || status === "lock_lost";
+  return (
+    <button type="button" className={running ? "btn" : "btn primary"}
+      data-testid={testId || (running ? "cancel-sync-button" : "sync-button")}
+      disabled={pending || job?.status === "cancelling" || (!running && locked)}
+      onClick={onAction}>
+      {running ? copy.cancelSync : copy.sync}
+    </button>
+  );
+}
+
+export function SyncCenter({ center, job, copy, status, holder, error, action }: {
   center: SyncCommandCenterPayload;
   job: JobSnapshot | null;
   copy: Copy;
-  lockBusy?: boolean;
+  status: RuntimeStatus;
   holder?: string | null;
+  error?: string | null;
+  action: ReactNode;
 }) {
-  const running = job?.status === "running" || job?.status === "cancelling";
-  const busyHolder = holder || center.safety.worker_lock_holder;
+  const running = status === "running" || status === "cancelling";
+  const locked = status === "lock_busy" || status === "lock_lost";
+  const last = center.last_run;
+  const finished = job?.finished_at ? job : last;
+  const result = finished?.status;
+  const resultLabels: Record<string, string> = {
+    success: copy.statusCompleted,
+    completed: copy.statusCompleted,
+    cancelled: copy.statusCancelled,
+    failed: copy.statusFailed,
+  };
+  const resultLabel = result && (resultLabels[result] || result);
   return (
     <section id="sync-center" className="block" data-testid="sync-center">
-      <div className="section-eyebrow">{copy.syncTitle}</div>
-      <h2 className="section-title">{copy.syncTitle}</h2>
-      <p>{center.headline_key}</p>
-      <p className="muted">{center.reason_key}</p>
-      <p data-testid="sync-lock">
-        {copy.lockHolder}: {busyHolder || center.safety.worker_lock}
-      </p>
-      {running ? <p data-testid="sync-running">{copy.statusRunning}</p> : null}
-      {lockBusy ? (
-        <p data-testid="sync-lock-busy">
-          {copy.statusLockBusy}
-          {busyHolder ? ` · ${busyHolder}` : ""}
-        </p>
-      ) : null}
+      <div className="sync-controls">
+        <div>
+          <h2 className="section-title">{copy.syncTitle}</h2>
+          <strong className="sync-state" role="status" data-status={status}
+            data-testid={locked ? "sync-lock-busy" : running ? "sync-running" : "sync-state"}>
+            {copy[STATUS_COPY[status]]}{locked && holder ? ` · ${holder}` : ""}
+          </strong>
+        </div>
+        {action}
+      </div>
+      <p data-testid="sync-lock">{copy.lockHolder}: {holder || (center.safety.worker_lock === "busy" ? copy.statusLockBusy : copy.noLock)}</p>
+      {finished && <p>{copy.syncLastResult}: {resultLabel} · <time>{finished.finished_at || finished.started_at}</time></p>}
+      {(error || job?.error) && <p className="sync-error" role="alert">{error || job?.error}</p>}
       <div className="kpi-grid">
-        <div className="kpi">
-          <div className="kpi-label">events</div>
-          <div className="num">{center.metrics.events_seen}</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi-label">stored</div>
-          <div className="num">{center.metrics.stored_events}</div>
-        </div>
+        <div className="kpi"><div className="kpi-label">{copy.syncSeen}</div><div className="num">{center.metrics.events_seen}</div></div>
+        <div className="kpi"><div className="kpi-label">{copy.syncStored}</div><div className="num">{center.metrics.stored_events}</div></div>
       </div>
       {center.sources.map((row) => (
         <div className="source-row" key={row.source}>
-          <div>{row.source}</div>
-          <div className="muted">{row.status}</div>
-          <div className="num">{row.stored_events}</div>
+          <div>{row.source}</div><div className="muted">{row.status}</div><div className="num">{row.stored_events}</div>
         </div>
       ))}
     </section>

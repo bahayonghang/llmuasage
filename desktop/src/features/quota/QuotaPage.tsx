@@ -3,14 +3,17 @@ import type { Copy } from "../../app/i18n";
 import type { QuotaResponse, UsageOutput } from "../../app/types";
 import { invokeCommand, normalizeInvokeError } from "../../runtime/invoke";
 
-export const HIDDEN_EMAIL = "[hidden email]";
-
-export function displayQuotaEmail(email: string | null | undefined, hide: boolean): string {
-  const trimmed = email?.trim();
-  if (!trimmed) {
-    return "-";
+function QuotaResetTime({ value, copy }: { value?: string | null; copy: Copy }) {
+  const timestamp = value?.trim();
+  if (!timestamp) return <>—</>;
+  // Preserve a provider's wall-clock time when it supplies no UTC offset.
+  if (!/(?:Z|GMT|UTC|[+-]\d{2}:?\d{2})$/i.test(timestamp)) {
+    return <>{timestamp} ({copy.quotaUnspecifiedZone})</>;
   }
-  return hide ? HIDDEN_EMAIL : trimmed;
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return <>—</>;
+  const utc = date.toISOString();
+  return <time dateTime={utc}>{utc.slice(0, 19).replace("T", " ")} UTC</time>;
 }
 
 export function QuotaPage({ copy }: { copy: Copy }) {
@@ -26,7 +29,7 @@ export function QuotaPage({ copy }: { copy: Copy }) {
     setError(null);
     try {
       const next = await invokeCommand<QuotaResponse>("fetch_quota", {
-        bypass_cache: bypassCache,
+        bypassCache,
       });
       if (generation !== generationRef.current) {
         return;
@@ -50,18 +53,16 @@ export function QuotaPage({ copy }: { copy: Copy }) {
 
   const outputs = response?.report.outputs ?? [];
   const diagnostics = response?.report.diagnostics ?? [];
-  const empty = !loading && !error && outputs.length === 0;
+  const empty = !loading && !error && outputs.length === 0 && diagnostics.length === 0;
 
   return (
     <section id="quota" className="block" data-testid="quota-panel">
-      <div className="ready-widget-head">
-        <div>
-          <div className="section-eyebrow">{copy.navQuota}</div>
-          <h2 className="section-title">{copy.quotaTitle}</h2>
-        </div>
-        <div className="seg">
+      <div className="ready-widget-head quota-head">
+        <h2 className="section-title">{copy.quotaTitle}</h2>
+        <div className="quota-actions">
           <button
             type="button"
+            className="btn"
             data-testid="quota-email-toggle"
             onClick={() => setHideEmail((current) => !current)}
           >
@@ -79,17 +80,17 @@ export function QuotaPage({ copy }: { copy: Copy }) {
         </div>
       </div>
       {response ? (
-        <p data-testid="quota-cache-hit" data-cache-hit={String(response.cache_hit)}>
-          {copy.quotaCacheHit}: {String(response.cache_hit)}
+        <p className="quota-source muted" data-testid="quota-cache-hit" data-cache-hit={String(response.cache_hit)}>
+          {response.cache_hit ? copy.quotaCached : copy.quotaFresh}
         </p>
       ) : null}
       {loading ? (
-        <p className="muted" data-testid="quota-loading">
+        <p className="muted" role="status" data-testid="quota-loading">
           {copy.quotaLoading}
         </p>
       ) : null}
       {error ? (
-        <p className="alert" data-testid="quota-error">
+        <p className="alert" role="alert" data-testid="quota-error">
           {copy.quotaFailed}: {error}
         </p>
       ) : null}
@@ -131,20 +132,36 @@ function QuotaOutputCard({
   copy: Copy;
 }) {
   const slug = output.provider.replaceAll(" ", "-").toLowerCase();
+  const email = output.email?.trim();
   return (
     <article className="quota-card" data-testid={`quota-output-${slug}`} data-provider={output.provider}>
       <h3>{output.provider}</h3>
       <p>
         {copy.quotaPlan}: {output.plan || "-"}
       </p>
-      <p data-testid={`quota-email-${slug}`}>{displayQuotaEmail(output.email, hideEmail)}</p>
-      <ul>
-        {output.metrics.map((metric) => (
-          <li key={metric.label}>
-            {metric.label}: {metric.remaining_label || `${metric.remaining_percent.toFixed(0)}%`}
-          </li>
-        ))}
-      </ul>
+      <p data-testid={`quota-email-${slug}`}>{email ? (hideEmail ? copy.quotaEmailHidden : email) : "—"}</p>
+      {output.metrics.length > 0 ? (
+        <table className="quota-windows" aria-label={output.provider}>
+          <thead>
+            <tr>
+              <th scope="col">{copy.quotaWindow}</th>
+              <th scope="col">{copy.quotaRemaining}</th>
+              <th scope="col">{copy.quotaResetsAt}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {output.metrics.map((metric, index) => (
+              <tr key={index}>
+                <th scope="row">{metric.label}</th>
+                <td>{metric.remaining_label || `${metric.remaining_percent.toFixed(0)}%`}</td>
+                <td><QuotaResetTime value={metric.resets_at} copy={copy} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="muted">{copy.quotaNoWindows}</p>
+      )}
     </article>
   );
 }

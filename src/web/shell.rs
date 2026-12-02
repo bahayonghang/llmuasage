@@ -640,6 +640,7 @@ fn html_shell(mode: &str) -> String {
 
           <div class="subpanel-section">
             <h3 class="subpanel-title" data-i18n="shell.failures.title">最近失败</h3>
+            <p class="logs-error" id="sync-job-failure" hidden></p>
             <div id="failures-card"></div>
           </div>
         </div>
