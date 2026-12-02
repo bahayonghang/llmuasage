@@ -143,7 +143,7 @@ panels as empty states instead of failing. The live dashboard initially loads
 `scope=interactive` plus independent secondary requests. A slow or degraded
 secondary query does not block the first screen.
 
-Weekly activity groups 30-minute buckets into a Monday-first `7 x 24` grid in the report timezone. When no timezone is selected, the live dashboard uses the browser’s IANA timezone. It sits beside Daily activity on wide screens,
+Weekly activity groups 30-minute buckets into a `7 x 24` grid in the report timezone. When no timezone is selected, the live dashboard uses the browser’s IANA timezone. It sits beside Daily activity on wide screens,
 uses the full row when Daily activity is hidden for the last-1-day preset, and
 stacks below it on narrower screens. Session consumption ranking uses horizontal
 bars and supports server-side token usage, active-duration, and estimated-cost
