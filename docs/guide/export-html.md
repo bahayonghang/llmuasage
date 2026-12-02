@@ -24,6 +24,8 @@ The bundle reuses the same dashboard shell as `llmusage serve`, but it loads fro
 
 Static exports keep the captured filters and data. Live-only controls such as sync jobs, auto-refresh, and custom Explorer reruns are disabled with an explanation.
 
+Usage analysis shows the default query saved in the bundle. When an older snapshot omits the analysis, the panel explains that the export has no saved result.
+
 ## Suggested flow
 
 ```powershell

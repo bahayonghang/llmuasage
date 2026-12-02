@@ -24,6 +24,8 @@ llmusage export html --out .\llmusage-report
 
 静态导出保留导出时的筛选和数据。实时 sync job、自动刷新和自定义 Explorer 重新查询等 live-only 控件会被禁用并显示说明。
 
+用量分析显示导出时保存的默认查询。打开缺少用量分析数据的旧快照时，面板会说明该快照未保存分析结果。
+
 ## 推荐流程
 
 ```powershell
