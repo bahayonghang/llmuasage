@@ -289,6 +289,7 @@
 
 @media (forced-colors: active) {
   .hm-cell, .hm-key, .heatmap-day-swatch { forced-color-adjust: none; }
+  .hm-cell:where([role="button"].hm-l0) { stroke: CanvasText; stroke-width: 1.5px; }
   .hm-cell.selected, .hm-cell[tabindex]:focus-visible { stroke: Highlight; }
   .hm-key.hm-l0 { border: 1px solid GrayText; }
   .heatmap-axis, .daily-axis, .trend-axis-label, .trend-empty-title, .trend-empty-copy { fill: CanvasText; }
