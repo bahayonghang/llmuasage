@@ -868,7 +868,7 @@ const SHELL_COPY_EN = Object.freeze({
   'shell.sync.failed': 'Sync failed',
   'shell.sync.cancel': 'Cancel sync',
   'shell.sync.snapshotDisabled': 'Offline snapshots cannot start sync jobs',
-  'shell.syncCenter.eyebrow': 'SYNC',
+  'shell.syncCenter.eyebrow': 'Sync',
   'shell.syncCenter.loading': 'Reading sync status…',
   'shell.load.core': 'Loading the core dashboard',
   'shell.load.coreDetail': 'Reading overview, trends, models, sources, projects, and costs.',

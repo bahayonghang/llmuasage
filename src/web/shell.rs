@@ -324,7 +324,7 @@ fn html_shell(mode: &str) -> String {
 
       <div class="sync-command-center" id="sync-command-center" aria-live="polite">
         <div class="sync-command-center-empty">
-          <div class="section-eyebrow" data-i18n="shell.syncCenter.eyebrow">SYNC</div>
+          <div class="section-eyebrow" data-i18n="shell.syncCenter.eyebrow">Sync</div>
           <div data-i18n="shell.syncCenter.loading">正在读取同步状态…</div>
         </div>
       </div>

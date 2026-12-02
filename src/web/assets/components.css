@@ -810,9 +810,7 @@ nav a:hover .nav-icon {
 }
 
 .status-eyebrow {
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 12px;
   color: var(--dark-muted);
 }
 
@@ -2595,8 +2593,6 @@ svg.i {
  * 英文 locale（[data-locale='en']）不受影响，保留原 tracking。
  */
 [data-locale='zh'] .nav-label,
-[data-locale='zh'] .section-eyebrow,
-[data-locale='zh'] .status-eyebrow,
 [data-locale='zh'] .kpi-label,
 [data-locale='zh'] .trends-stat-label,
 [data-locale='zh'] .cost-stat-label,
@@ -2787,7 +2783,7 @@ svg.i {
   .sync-command-center-action .btn,
   .sync-command-center-action .btn-primary { min-height: 44px; }
 }
-.logs-table .agent-tag { font-size: 12px; text-transform: none; opacity: 1; }
+.logs-table .agent-tag { font-size: 12px; font-weight: 650; }
 .logs-session-filter { overflow-wrap: anywhere; flex-wrap: wrap; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .logs-table-wrap { max-height: min(640px, 70vh); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 8px; }
 .logs-table { min-width: 960px; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
@@ -2815,7 +2811,6 @@ svg.i {
 .log-raw-row td { background: var(--bg-inset); }
 .log-raw-row pre { max-height: 320px; margin: 0; overflow: auto; padding: 12px; background: var(--bg-inset); color: var(--ink); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .logs-more { display: block; margin: 12px auto 0; }
-.agent-tag { font-size: 8px; font-weight: 650; text-transform: uppercase; opacity: .75; }
 @media (max-width: 720px) {
   .top-session-sort { align-self: flex-start; }
   .top-session-row { grid-template-columns: 24px minmax(0, 1fr) minmax(72px, auto); gap: 6px 8px; }
