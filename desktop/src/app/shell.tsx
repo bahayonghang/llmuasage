@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import appIcon from "../../src-tauri/icons/icon.png";
 import { BehaviorPanel } from "../features/behavior/BehaviorPanel";
 import { CostsPanel } from "../features/costs/CostsPanel";
 import { buildAnalyticsCsv } from "../features/export/csv";
@@ -473,6 +474,7 @@ export function Shell() {
     <div className="app" data-locale={locale} lang={locale === "zh" ? "zh-CN" : "en"}>
       <aside className="sidebar" data-testid="sidebar">
         <div className="brand">
+          <img src={appIcon} alt="" width={32} height={32} />
           <div>
             <div className="brand-name">llmusage</div>
             <div className="brand-sub">
