@@ -332,7 +332,7 @@ nav a:hover .nav-icon {
   align-items: center;
   gap: 8px;
   margin-top: 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -411,7 +411,8 @@ nav a:hover .nav-icon {
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font: 600 11px/1 var(--font-mono);
+  font: 600 12px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
   min-height: 32px;
   padding: 6px 9px;
   white-space: nowrap;
@@ -595,7 +596,7 @@ nav a:hover .nav-icon {
 .sync-command-center-metric strong {
   overflow: hidden;
   color: var(--ink);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 15px;
   line-height: 1.05;
   text-overflow: ellipsis;
@@ -1068,7 +1069,7 @@ nav a:hover .nav-icon {
 }
 
 .trends-stat-foot {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--dark-muted);
   margin-top: 6px;
 }
@@ -1098,7 +1099,7 @@ nav a:hover .nav-icon {
 .chart-legend {
   display: flex;
   gap: 14px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--dark-muted);
 }
 
@@ -1279,6 +1280,8 @@ nav a:hover .nav-icon {
 
 .panel-table thead th.r,
 .panel-table tbody td.r {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
@@ -1349,7 +1352,7 @@ nav a:hover .nav-icon {
 .mini-stat small {
   display: block;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.35;
 }
 
@@ -1357,7 +1360,7 @@ nav a:hover .nav-icon {
   display: block;
   margin: 5px 0 3px;
   color: var(--ink);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 18px;
   font-weight: 600;
 }
@@ -1677,7 +1680,6 @@ body:not([data-mode='snapshot']) .explorer-snapshot-note,
 .explorer-series-scale {
   flex: 0 0 auto;
   color: var(--ink-2);
-  font-family: var(--font-mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -1723,7 +1725,6 @@ body:not([data-mode='snapshot']) .explorer-snapshot-note,
   justify-items: end;
   gap: 2px;
   min-width: 0;
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -1754,7 +1755,6 @@ body:not([data-mode='snapshot']) .explorer-snapshot-note,
   gap: 6px;
   min-width: 0;
   color: var(--muted);
-  font-family: var(--font-mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -1805,7 +1805,6 @@ body:not([data-mode='snapshot']) .explorer-snapshot-note,
 
 .explorer-series-details summary span:nth-child(2) {
   color: var(--muted);
-  font-family: var(--font-mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -1913,7 +1912,7 @@ body:not([data-mode='snapshot']) .explorer-snapshot-note,
   padding: 2px 7px;
   background: var(--surface-2);
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -1995,25 +1994,25 @@ body:not([data-mode='snapshot']) .explorer-snapshot-note,
 }
 
 .source-row .src-meta {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   margin-top: 5px;
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .source-row .src-value {
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-weight: 500;
   font-size: 14px;
   text-align: right;
 }
 
 .source-row .src-pct {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   margin-top: 2px;
   text-align: right;
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Project rows */
@@ -2074,7 +2073,7 @@ body:not([data-mode='snapshot']) .explorer-snapshot-note,
 }
 
 .project-value {
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
   font-weight: 500;
   min-width: 70px;
@@ -2151,22 +2150,22 @@ body:not([data-mode='snapshot']) .explorer-snapshot-note,
 }
 
 .cost-stat-value {
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 24px;
   font-weight: 500;
   letter-spacing: -0.02em;
 }
 
 .cost-stat-foot {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   margin-top: 6px;
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Insight / diagnostic signals */
 .insight-note {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
   line-height: 1.45;
   margin-bottom: 12px;
@@ -2212,7 +2211,7 @@ body:not([data-mode='snapshot']) .explorer-snapshot-note,
 .insight-evidence,
 .insight-action,
 .insight-empty {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
   line-height: 1.45;
 }
@@ -2243,9 +2242,8 @@ footer.foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
-  font-family: var(--font-mono);
 }
 
 footer.foot a {
@@ -2712,7 +2710,7 @@ svg.i {
 .heatmap-metric button {
   min-height: 28px;
   padding: 4px 9px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 @media (max-width: 720px) {
@@ -2766,7 +2764,7 @@ svg.i {
   }
 }
 .timezone-note { margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 500; }
-.top-session-status { margin-top: 8px; color: var(--muted); font-size: 10px; }
+.top-session-status { margin-top: 8px; color: var(--muted); font-size: 12px; }
 .top-session-status:empty { display: none; }
 .top-session-status[data-tone='warn'] { color: var(--warn); }
 .top-session-list { display: flex; flex-direction: column; margin-top: 10px; }
