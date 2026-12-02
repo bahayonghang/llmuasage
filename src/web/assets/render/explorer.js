@@ -29,8 +29,14 @@ function localizedReason(reason, fallback = UI_COPY.explorer.empty) {
   if (!raw) return fallback;
   const reasons = UI_COPY.explorer.reasons;
   if (raw === 'No usage events match this filter.') return reasons.noUsage;
-  if (raw.startsWith('Current source scope has usage data')) return reasons.noFacts;
-  if (raw.startsWith('Omitted source(s) without normalized')) return reasons.omittedFacts;
+  const missing = /^Current source scope has usage data, but no normalized (turn|tool attribution) facts are available for: (.+)\.$/.exec(raw);
+  const omitted = /^Omitted source\(s\) without normalized (turn|tool attribution) facts: (.+)\.$/.exec(raw);
+  const coverage = missing || omitted;
+  if (coverage) {
+    const fact = coverage[1] === 'turn' ? reasons.turnFacts : reasons.attributionFacts;
+    return (missing ? reasons.noFacts : reasons.omittedFacts)
+      .replace('{fact}', fact).replace('{sources}', () => coverage[2]);
+  }
   if (raw.startsWith('token_type filters only support')) return reasons.tokenFilter;
   if (raw.startsWith('token_type groupings only support')) return reasons.tokenGroup;
   return raw;
@@ -395,17 +401,26 @@ function renderSeriesDetails(series, explorer, open) {
  * 2) 显示 support / degraded / no_data / unsupported 状态
  * 3) 在 live 和 snapshot/export 模式下复用同一渲染路径
  */
-export function renderExplorer(context, _state = {}) {
+export function renderExplorer(context, state = {}) {
   logger.info('开始渲染用量分析工作台');
 
   const explorer = context?.panels?.explorer || {};
   const rows = Array.isArray(explorer.rows) ? explorer.rows : [];
   const series = Array.isArray(explorer.series) ? explorer.series : [];
-  const support = explorer.support || { supported: false, level: 'no_data' };
+  const notCaptured = state.mode === 'snapshot' && !state.rawData?.explorer;
+  const support = notCaptured ? { supported: false, level: 'not_captured' } : explorer.support || { supported: false, level: 'no_data' };
   const warning = localizedReason(explorer.warning || support.reason, '');
   const loading = support.level === 'loading';
   const refreshing = Boolean(context?.panels?.secondary_refreshing) && !loading;
   const hasResult = support.supported || support.level === 'no_data';
+
+  if (state.mode === 'snapshot') {
+    const note = document.getElementById('explorer-snapshot-note');
+    if (note) {
+      const capture = getShellCopy(notCaptured ? 'shell.explorer.notCaptured' : 'shell.explorer.captured');
+      note.textContent = capture + ' ' + getShellCopy('shell.explorer.snapshotDisabled');
+    }
+  }
 
   const supportEl = document.getElementById('explorer-support');
   if (supportEl) {

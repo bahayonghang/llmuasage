@@ -119,12 +119,12 @@ const UI_COPY_ZH = Object.freeze({
     compare: Object.freeze({ empty: '至少需要两个模型才能显示对比结果；样本较少时会明确提示。', metric: '指标', metrics: Object.freeze({ one_shot_rate: '一次完成率', retry_rate: '重试率', cost_per_call: '单次请求成本', cost_per_edit_turn: '单次编辑成本', cache_efficiency: '缓存读取占比', delegation_rate: '委派率', planning_rate: '规划率', tools_per_turn: '每轮工具调用数' }) }),
   }),
   explorer: Object.freeze({
-    support: Object.freeze({ normalized: '数据完整', no_data: '暂无数据', degraded: '部分数据', unsupported: '不支持', refreshing: '刷新中' }),
+    support: Object.freeze({ normalized: '数据完整', no_data: '暂无数据', degraded: '部分数据', unsupported: '不支持', not_captured: '未保存', refreshing: '刷新中' }),
     summary: Object.freeze({ metric: '指标', groupBy: '分组维度', rows: '结果数', seriesPoints: '个序列数据点' }),
     table: Object.freeze({ dimension: '维度', key: '标识', share: '占比' }),
     values: Object.freeze({ tool: '工具调用', non_tool: '非工具调用', toolKinds: Object.freeze({ read: '读取', edit: '编辑', shell: '命令行', bash: '命令行', mcp: 'MCP 工具', agent: '子代理', '(non-tool)': '非工具调用' }), tokenTypes: Object.freeze({ input: '输入 Token', cache_read: '缓存读取 Token', cache_creation: '缓存写入 Token', output: '输出 Token', reasoning_output: '推理输出 Token' }) }),
     empty: '当前筛选范围暂无分析结果。',
-    reasons: Object.freeze({ noUsage: '当前筛选范围没有用量事件。', noFacts: '当前来源有用量数据，但缺少可用于此分析的行为明细。', omittedFacts: '部分来源缺少行为明细，已从结果中排除。', tokenFilter: 'Token 类型筛选仅支持“Token 用量”指标。', tokenGroup: '按 Token 类型分组仅支持“Token 用量”指标。' }),
+    reasons: Object.freeze({ noUsage: '当前筛选范围没有用量事件。', noFacts: '{sources} 有用量记录，但缺少标准化的{fact}。', omittedFacts: '因缺少标准化的{fact}，结果已排除 {sources}。', turnFacts: '轮次明细', attributionFacts: '工具归因明细', tokenFilter: 'Token 类型筛选仅支持“Token 用量”指标。', tokenGroup: '按 Token 类型分组仅支持“Token 用量”指标。' }),
   }),
   sections: Object.freeze({
     trend: Object.freeze({
@@ -421,12 +421,12 @@ const UI_COPY_EN = Object.freeze({
     compare: Object.freeze({ empty: 'At least two models are required for comparison. Small samples are called out explicitly.', metric: 'Metric', metrics: Object.freeze({ one_shot_rate: 'One-shot rate', retry_rate: 'Retry rate', cost_per_call: 'Cost per request', cost_per_edit_turn: 'Cost per edit turn', cache_efficiency: 'Cache-read share', delegation_rate: 'Delegation rate', planning_rate: 'Planning rate', tools_per_turn: 'Tool calls per turn' }) }),
   }),
   explorer: Object.freeze({
-    support: Object.freeze({ normalized: 'Complete data', no_data: 'No data', degraded: 'Partial data', unsupported: 'Unsupported', refreshing: 'Refreshing' }),
+    support: Object.freeze({ normalized: 'Complete data', no_data: 'No data', degraded: 'Partial data', unsupported: 'Unsupported', not_captured: 'Not captured', refreshing: 'Refreshing' }),
     summary: Object.freeze({ metric: 'Metric', groupBy: 'Group by', rows: 'Results', seriesPoints: 'series points' }),
     table: Object.freeze({ dimension: 'Dimension', key: 'Key', share: 'Share' }),
     values: Object.freeze({ tool: 'Tool call', non_tool: 'Non-tool call', toolKinds: Object.freeze({ read: 'Read', edit: 'Edit', shell: 'Shell', bash: 'Shell', mcp: 'MCP tool', agent: 'Sub-agent', '(non-tool)': 'Non-tool call' }), tokenTypes: Object.freeze({ input: 'Input tokens', cache_read: 'Cache-read tokens', cache_creation: 'Cache-creation tokens', output: 'Output tokens', reasoning_output: 'Reasoning-output tokens' }) }),
     empty: 'No analysis results in this filter range.',
-    reasons: Object.freeze({ noUsage: 'No usage events match these filters.', noFacts: 'The current sources have usage data but no behavior details for this analysis.', omittedFacts: 'Sources without behavior details were omitted from the results.', tokenFilter: 'Token-type filters only support the Token usage metric.', tokenGroup: 'Grouping by token type only supports the Token usage metric.' }),
+    reasons: Object.freeze({ noUsage: 'No usage events match these filters.', noFacts: 'Usage data exists for {sources}, but normalized {fact} are missing.', omittedFacts: 'Sources omitted for missing normalized {fact}: {sources}.', turnFacts: 'turn facts', attributionFacts: 'tool attribution facts', tokenFilter: 'Token-type filters only support the Token usage metric.', tokenGroup: 'Grouping by token type only supports the Token usage metric.' }),
   }),
   sections: Object.freeze({
     trend: Object.freeze({
@@ -802,7 +802,9 @@ const SHELL_COPY_ZH = Object.freeze({
   'shell.explorer.includeNonTool': '包含非工具',
   'shell.explorer.apply': '运行分析',
   'shell.explorer.reset': '重置',
-  'shell.explorer.snapshotDisabled': '快照显示导出时保存的默认查询，无法重新运行分析。',
+  'shell.explorer.snapshotDisabled': '离线快照无法重新运行分析。',
+  'shell.explorer.captured': '快照显示导出时保存的默认查询。',
+  'shell.explorer.notCaptured': '此快照未保存用量分析。',
   'shell.explorer.rowsTitle': '维度排行',
   'shell.explorer.rowsSub': '按当前指标排序，超出显示上限的结果可合并为其他项。',
   'shell.explorer.seriesTitle': '时间序列',
@@ -1033,7 +1035,9 @@ const SHELL_COPY_EN = Object.freeze({
   'shell.explorer.includeNonTool': 'Include non-tool',
   'shell.explorer.apply': 'Run analysis',
   'shell.explorer.reset': 'Reset',
-  'shell.explorer.snapshotDisabled': 'This snapshot shows the default query captured at export. Analysis cannot be rerun here.',
+  'shell.explorer.snapshotDisabled': 'Analysis cannot be rerun in an offline snapshot.',
+  'shell.explorer.captured': 'This snapshot shows the default query captured at export.',
+  'shell.explorer.notCaptured': 'Usage analysis was not captured in this snapshot.',
   'shell.explorer.rowsTitle': 'Dimension ranking',
   'shell.explorer.rowsSub': 'Sorted by the selected metric; results beyond the display limit can be merged into Other.',
   'shell.explorer.seriesTitle': 'Time series',

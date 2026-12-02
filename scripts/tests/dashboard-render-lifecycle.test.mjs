@@ -556,6 +556,43 @@ test('a pending Explorer query never presents a zero cost or empty result as its
   assert.equal(getElement('explorer-rows').innerHTML, '');
 });
 
+test('Explorer identifies the missing fact and affected sources for partial and unavailable queries', () => {
+  const unavailable = 'Current source scope has usage data, but no normalized turn facts are available for: claude, codex, opencode.';
+  const partial = 'Omitted source(s) without normalized tool attribution facts: codex.';
+  try {
+    for (const [locale, turn, attribution] of [['en', 'turn', 'tool attribution'], ['zh', '轮次', '工具归因']]) {
+      copy.setLocale(locale);
+      for (const [reason, supported, fact, sources] of [
+        [unavailable, false, turn, 'claude, codex, opencode'], [partial, true, attribution, 'codex'],
+      ]) {
+        explorer.renderExplorer({ panels: { explorer: { support: { level: 'degraded', supported, reason } } } });
+        const warning = getElement('explorer-warning').innerHTML;
+        assert.ok(warning.includes(fact), warning);
+        assert.ok(warning.includes(sources), warning);
+      }
+    }
+  } finally {
+    copy.setLocale('zh');
+  }
+});
+
+test('an uncaptured snapshot analysis is distinct from a captured empty query', () => {
+  try {
+    for (const [locale, absent] of [['en', 'not captured'], ['zh', '未保存']]) {
+      copy.setLocale(locale);
+      for (const captured of [true, false]) {
+        const result = { support: { level: 'no_data', supported: false }, metric: 'total_tokens', group_by: 'model' };
+        explorer.renderExplorer({ panels: { explorer: result } }, { mode: 'snapshot', rawData: captured ? { explorer: result } : {} });
+        assert.equal(getElement('explorer-snapshot-note').textContent.includes(absent), !captured);
+        assert.equal(getElement('explorer-summary').innerHTML.includes('<strong>0</strong>'), captured);
+        assert.equal(getElement('explorer-support').dataset.level, captured ? 'no_data' : 'not_captured');
+      }
+    }
+  } finally {
+    copy.setLocale('zh');
+  }
+});
+
 test('dynamic analysis terminology follows the selected locale', () => {
   const explorerContext = {
     panels: {

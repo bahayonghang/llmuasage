@@ -494,7 +494,7 @@ fn html_shell(mode: &str) -> String {
       </div>
 
       <div class="panel explorer-workbench">
-        <p class="section-desc explorer-snapshot-note" data-i18n="shell.explorer.snapshotDisabled">快照显示导出时保存的默认查询，无法重新运行分析。</p>
+        <p class="section-desc explorer-snapshot-note" id="explorer-snapshot-note"></p>
         <div class="explorer-controls" id="explorer-controls">
           <div class="filter-group">
             <label for="explorer-metric" data-i18n="shell.explorer.metric">指标</label>
