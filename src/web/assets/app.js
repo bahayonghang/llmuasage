@@ -66,7 +66,8 @@ const AUTO_REFRESH_STORAGE_KEY = 'llmusage:autoRefreshMs';
 const VALID_AUTO_REFRESH_MS = new Set([0, 30000, 60000]);
 const SECONDARY_LOAD_CONCURRENCY = 2;
 const JOB_POLL_INTERVAL_MS = 900;
-const JOB_POLL_MAX_DURATION_MS = 30 * 60 * 1000;
+const JOB_FAST_POLL_DURATION_MS = 30 * 60 * 1000;
+const JOB_SLOW_POLL_INTERVAL_MS = 30000;
 const DEFAULT_EXPLORER = Object.freeze({
   granularity: 'day',
   metric: 'attributed_cost_usd',
@@ -1833,8 +1834,9 @@ async function postJson(path, body = {}) {
   return response.json();
 }
 
-async function getJson(path) {
-  const response = await fetch(path, { headers: { Accept: 'application/json' } });
+async function getJobSnapshot(jobId) {
+  const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { headers: { Accept: 'application/json' } });
+  if (response.status === 404) return null;
   if (!response.ok) {
     let detail = '';
     try {
@@ -1858,7 +1860,8 @@ function updateSyncButton(state, snapshot = state.activeJobSnapshot) {
   btn.hidden = publicView;
   const running = ['running', 'cancelling'].includes(snapshot?.status);
   const locked = state.rawData?.sync_command_center?.safety?.worker_lock === 'busy';
-  btn.disabled = snapshotMode || publicView || state.syncActionPending || snapshot?.status === 'cancelling' || (locked && !running);
+  btn.disabled = snapshotMode || publicView || (locked && !running);
+  btn.setAttribute('aria-disabled', String(btn.disabled || Boolean(state.syncActionPending) || snapshot?.status === 'cancelling'));
   const jobStatus = snapshot?.status || 'idle';
   if (btn.dataset.jobStatus !== jobStatus) {
     btn.dataset.jobStatus = jobStatus;
@@ -1885,20 +1888,35 @@ function jobPollFingerprint(snapshot) {
 }
 
 async function pollJobUntilTerminal(state, jobId) {
-  let snapshot = state.activeJobSnapshot;
-  let lastRenderedFingerprint = jobPollFingerprint(snapshot);
-  const deadline = Date.now() + JOB_POLL_MAX_DURATION_MS;
-  while (jobId && !isTerminalJob(snapshot) && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, JOB_POLL_INTERVAL_MS));
+  let lastRenderedFingerprint = jobPollFingerprint(state.activeJobSnapshot);
+  const fastUntil = Date.now() + JOB_FAST_POLL_DURATION_MS;
+  const observing = () => jobId === state.activeJobId && !isTerminalJob(state.activeJobSnapshot);
+  while (jobId && observing()) {
+    const delay = Date.now() < fastUntil ? JOB_POLL_INTERVAL_MS : JOB_SLOW_POLL_INTERVAL_MS;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    if (!observing()) break;
+    let snapshot;
     try {
-      snapshot = await getJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+      snapshot = await getJobSnapshot(jobId);
     } catch (error) {
+      if (!observing()) break;
       state.syncPollError = error.message || String(error);
       refreshSyncCommandCenter(state);
       continue;
     }
+    if (!observing()) break;
     const recovered = Boolean(state.syncPollError);
     state.syncPollError = '';
+    if (!snapshot) {
+      // The in-memory registry may have restarted or retired this job.
+      state.activeJobId = null;
+      state.activeJobSnapshot = null;
+      updateSyncButton(state);
+      refreshSyncCommandCenter(state);
+      clearLiveRequestCache();
+      await reloadDashboardAfterDataChange(state);
+      return null;
+    }
     if (state.activeJobSnapshot?.status === 'cancelling' && snapshot.status === 'running') {
       snapshot = state.activeJobSnapshot;
     }
@@ -1911,7 +1929,7 @@ async function pollJobUntilTerminal(state, jobId) {
     updateSyncButton(state, snapshot);
     refreshSyncCommandCenter(state);
   }
-  return snapshot;
+  return jobId === state.activeJobId ? state.activeJobSnapshot : null;
 }
 
 function setupSyncJob(state) {
@@ -1923,8 +1941,9 @@ function setupSyncJob(state) {
   }
 
   btn.addEventListener('click', async () => {
-    if (btn.disabled || state.syncActionPending) return;
-    const cancelling = Boolean(state.activeJobId && state.activeJobSnapshot?.status === 'running');
+    if (btn.disabled || state.syncActionPending || state.activeJobSnapshot?.status === 'cancelling') return;
+    const jobId = state.activeJobId;
+    const cancelling = Boolean(jobId && state.activeJobSnapshot?.status === 'running');
     state.syncActionError = '';
     if (!cancelling) state.syncPollError = '';
     state.syncActionPending = true;
@@ -1934,8 +1953,10 @@ function setupSyncJob(state) {
       const payload = cancelling
         ? await postJson(`/api/jobs/${encodeURIComponent(state.activeJobId)}/cancel`, {})
         : await postJson('/api/jobs', syncOptionsFromState(state));
-      state.activeJobId = payload.job_id || state.activeJobId;
-      state.activeJobSnapshot = payload.snapshot;
+      if (!cancelling || (state.activeJobId === jobId && !isTerminalJob(state.activeJobSnapshot))) {
+        state.activeJobId = payload.job_id || jobId;
+        state.activeJobSnapshot = payload.snapshot;
+      }
     } catch (error) {
       state.syncActionError = error.message || String(error);
     } finally {

@@ -1,4 +1,4 @@
-"""Run the real job in an empty temporary home, replacing only its first status response."""
+"""Check real job recovery in an empty temporary home using the dashboard and its status API."""
 
 import json
 import os
@@ -7,9 +7,116 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
+
+
+def check_late_job(browser, url, runtime, cancel):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.clock.install()
+    page.goto(url + "/?source=codex")
+    center = page.locator("#sync-command-center")
+    action = center.locator('[data-sync-command-center-action="sync"]')
+    expect(action).to_be_enabled()
+    toolbar = page.locator("#btn-sync")
+    held_start = []
+    page.route("**/api/jobs", lambda route: held_start.append(route))
+    status_url = None
+
+    def interrupt(route):
+        nonlocal status_url
+        status_url = route.request.url
+        route.fulfill(status=503, json={"error": {"message": "Synthetic status interruption"}})
+
+    page.route(re.compile(r"/api/jobs/[^/]+$"), interrupt, times=1)
+    connection = sqlite3.connect(runtime / "llmusage.db")
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        with page.expect_request("**/api/jobs"):
+            toolbar.press("Enter")
+        expect(toolbar).to_be_focused()
+        page.keyboard.press("Enter")
+        if not cancel:
+            page.keyboard.press("Tab")
+            away = page.locator(":focus").element_handle()
+            assert away and away.evaluate("el => el.id !== 'btn-sync'")
+        assert len(held_start) == 1
+        held_start[0].continue_()
+        expect(center.locator('[data-state="running"]')).to_be_visible()
+        page.clock.fast_forward(31 * 60 * 1000)
+        expect(center.get_by_role("alert")).to_contain_text("Synthetic status interruption")
+        assert page.request.get(status_url).json()["status"] == "running"
+        if cancel:
+            expect(toolbar).to_be_focused()
+            with page.expect_response(re.compile(r"/api/jobs/[^/]+/cancel$")) as response:
+                page.keyboard.press("Enter")
+            assert response.value.json()["snapshot"]["status"] == "cancelling"
+            expect(toolbar).to_be_focused()
+    finally:
+        connection.rollback()
+        connection.close()
+
+    terminal = "cancelled" if cancel else "completed"
+    for _ in range(100):
+        if page.request.get(status_url).json()["status"] == terminal:
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError(f"Registry did not reach {terminal}")
+    page.clock.fast_forward(60_000)
+    expect(center.locator(f'[data-state="{terminal}"]')).to_be_visible(timeout=3500)
+    expect(action).to_be_enabled()
+    expect(center.get_by_role("alert")).to_have_count(0)
+    assert len(held_start) == 1
+    if cancel:
+        expect(toolbar).to_be_focused()
+    else:
+        assert away.evaluate("el => el === document.activeElement")
+    print(f"Real job reached {terminal} after the 31-minute browser clock advance; action and focus recovered.")
+    page.close()
+
+
+def check_superseded_poll(browser, url, runtime):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.goto(url + "/?source=codex")
+    center = page.locator("#sync-command-center")
+    action = center.locator('[data-sync-command-center-action="sync"]')
+    status = re.compile(r"/api/jobs/[^/]+$")
+    held = []
+    page.route(status, lambda route: held.append(route), times=1)
+    with page.expect_request(status):
+        action.press("Enter")
+    old = held[0]
+    for _ in range(100):
+        finished = page.request.get(old.request.url)
+        if finished.json()["status"] == "completed":
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("First job must finish before the delayed browser response")
+    # The backend returns the existing terminal snapshot to the cancellation request.
+    action.press("Enter")
+    expect(center.locator('[data-state="completed"]')).to_be_visible()
+
+    connection = sqlite3.connect(runtime / "llmusage.db")
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        action.press("Enter")
+        expect(center.locator('[data-state="running"]')).to_be_visible()
+        with page.expect_response(old.request.url):
+            old.fulfill(response=finished)
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        expect(center.locator('[data-state="running"]')).to_be_visible(timeout=300)
+        expect(action).to_be_enabled()
+        action.press("Enter")
+    finally:
+        connection.rollback()
+        connection.close()
+    expect(center.locator('[data-state="cancelled"]')).to_be_visible(timeout=15000)
+    print("Delayed completion from the previous job left the new running job cancellable.")
+    page.close()
 
 
 def check(binary, root):
@@ -55,14 +162,23 @@ def check(binary, root):
                 with page.expect_response(re.compile(r"/api/jobs/[^/]+/cancel$")) as response:
                     action.press("Enter")
                 assert response.value.ok
+                expect(center.locator("summary")).to_be_focused()
+                page.keyboard.press("Tab")
+                away = page.locator(":focus").element_handle()
+                assert away and away.evaluate("el => !el.closest('#sync-command-center')")
             finally:
                 connection.rollback()
                 connection.close()
             expect(center.locator('[data-state="cancelled"]')).to_be_visible(timeout=15000)
             expect(action).to_be_enabled()
             expect(center.get_by_role("alert")).to_have_count(0)
+            assert away.evaluate("el => el === document.activeElement")
             assert len(polls) >= 2 and len(set(polls)) == 1, polls
             print(f"Recovered after the first of {len(polls)} polls; cancellation is terminal and sync is enabled.")
+            page.close()
+            for cancel in (False, True):
+                check_late_job(browser, url, runtime, cancel)
+            check_superseded_poll(browser, url, runtime)
             browser.close()
     finally:
         process.terminate()
