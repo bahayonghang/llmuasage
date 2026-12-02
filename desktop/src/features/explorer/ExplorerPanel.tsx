@@ -1,5 +1,4 @@
 import type { Copy } from "../../app/i18n";
-import { shouldPaintSupportData } from "../../app/secondary";
 import type { ExplorerPayload, ExplorerQueryState, SecondarySectionStatus } from "../../app/types";
 import { supportCopy } from "../behavior/support";
 
@@ -46,8 +45,7 @@ export function ExplorerPanel({
 }) {
   const support = payload?.support;
   const unsupported = support?.level === "unsupported";
-  const disabled = unsupported;
-  const paint = status === "ready" && shouldPaintSupportData(support?.level);
+  const paint = status === "ready" && support?.supported;
   const shownReason = reason || support?.reason || payload?.warning || "";
 
   function patch(partial: Partial<ExplorerQueryState>) {
@@ -58,15 +56,14 @@ export function ExplorerPanel({
     <section id="explorer" className="block" data-testid="explorer-panel" data-state={status}>
       <div className="section-head">
         <div>
-          <div className="section-eyebrow">{copy.navExplorer}</div>
           <h2 className="section-title">{copy.explorerTitle}</h2>
         </div>
-        <span className="support-tag" data-testid="explorer-support" data-level={support?.level || status}>
-          {supportCopy(copy, support?.level || (status === "degraded" ? "degraded" : undefined))}
+        <span className="support-tag" role="status" data-testid="explorer-support" data-level={support?.level || status}>
+          {status === "loading" ? copy.explorerLoading : supportCopy(copy, support?.level || status)}
         </span>
       </div>
 
-      <fieldset className="explorer-controls" id="explorer-controls" disabled={disabled}>
+      <fieldset className="explorer-controls" id="explorer-controls" aria-label={copy.explorerTitle}>
         <div className="filter-group">
           <label htmlFor="explorer-metric">{copy.explorerMetric}</label>
           <select
@@ -205,8 +202,8 @@ export function ExplorerPanel({
         <table className="data-table" data-testid="explorer-rows">
           <thead>
             <tr>
-              <th>{copy.explorerGroupBy}</th>
-              <th>{copy.explorerMetric}</th>
+              <th>{copy[GROUPS.find(([value]) => value === query.group_by)?.[1] ?? "explorerGroupBy"]}</th>
+              <th className="num">{copy[METRICS.find(([value]) => value === query.metric)?.[1] ?? "explorerMetric"]}</th>
             </tr>
           </thead>
           <tbody>

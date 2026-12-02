@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { describe, expect, it, vi } from "vitest";
 import {
   defaultSecondaryPayload,
+  emptyExplorer,
   emptyInteractiveSnapshot,
   handleDesktopOpsCommand,
   hostRow,
@@ -495,6 +496,24 @@ describe("Shell", () => {
     const request = (lastCall("explorer")?.[1] as { request: { metric: string; include_non_tool: boolean } })
       .request;
     expect(request.metric).toBe("calls");
+  });
+
+  it("replaces the old ranking with a loading state while a new Explorer query is pending", async () => {
+    const user = userEvent.setup();
+    const ranking = emptyExplorer({
+      rows: [{ key: "old-model", label: "Old model", value: 42, share: 1, is_other: false }],
+    });
+    installInvoke(undefined, undefined, { explorer: ranking });
+    render(<Shell />);
+    await screen.findByText("Old model");
+    const next = deferred<unknown>();
+    invokeMock.mockImplementationOnce(() => next.promise);
+    await user.selectOptions(screen.getByTestId("explorer-metric"), "calls");
+    expect(screen.getByTestId("explorer-panel")).toHaveAttribute("data-state", "loading");
+    expect(screen.queryByText("Old model")).toBeNull();
+    expect(screen.getByTestId("explorer-metric")).toHaveFocus();
+    next.resolve({ ...ranking, rows: [{ key: "new", label: "New ranking", value: 2, share: 1, is_other: false }] });
+    await screen.findByText("New ranking");
   });
 
   it("sends include_non_tool false on the explorer DTO", async () => {

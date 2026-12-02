@@ -513,8 +513,24 @@ main {
   gap: 8px;
   border: 0;
   margin: 0 0 12px;
-  padding: 0;
+  padding: 12px;
+  background: var(--well);
+  border-radius: 16px;
   min-width: 0;
+}
+
+#explorer .support-tag {
+  font-size: 12px;
+}
+
+#explorer .data-table td:first-child,
+#explorer [data-testid="explorer-reason"] {
+  overflow-wrap: anywhere;
+}
+
+#explorer .data-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .explorer-check {

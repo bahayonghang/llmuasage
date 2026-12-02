@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { COPY } from "../../app/i18n";
 import { DEFAULT_EXPLORER_QUERY } from "../../app/secondary";
@@ -6,7 +7,22 @@ import { emptyExplorer } from "../../test/fixtures";
 import { ExplorerPanel } from "./ExplorerPanel";
 
 describe("ExplorerPanel", () => {
-  it("disables controls and shows the reason when explorer is unsupported", () => {
+  it("shows the returned ranking beside a partial-coverage reason", () => {
+    const query = { ...DEFAULT_EXPLORER_QUERY, group_by: "model", metric: "turns" };
+    render(<ExplorerPanel query={query} status="ready" copy={COPY.en} onChange={vi.fn()}
+      payload={emptyExplorer({
+        ...query,
+        support: { supported: true, level: "degraded", reason: "Missing turn facts for codex." },
+        rows: [{ key: "model-a", label: "Model A", value: 24, share: 1, is_other: false }],
+      })} />);
+    expect(screen.getByRole("columnheader", { name: "Model" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Turns" })).toBeInTheDocument();
+    expect(screen.getByText("Model A")).toBeInTheDocument();
+    expect(screen.getByTestId("explorer-reason")).toHaveTextContent("Missing turn facts");
+  });
+
+  it("lets the user correct an unsupported query with the keyboard", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     render(
       <ExplorerPanel
@@ -25,11 +41,12 @@ describe("ExplorerPanel", () => {
         onChange={onChange}
       />,
     );
-    expect(screen.getByTestId("explorer-metric")).toBeDisabled();
-    expect(screen.getByTestId("explorer-group-by")).toBeDisabled();
-    expect(screen.getByTestId("explorer-include-non-tool")).toBeDisabled();
     expect(screen.getByTestId("explorer-reason")).toHaveTextContent(
       "token_type filters only support the Token usage metric.",
     );
+    await user.tab();
+    expect(screen.getByTestId("explorer-metric")).toHaveFocus();
+    await user.selectOptions(screen.getByTestId("explorer-metric"), "total_tokens");
+    expect(onChange).toHaveBeenCalledWith({ ...DEFAULT_EXPLORER_QUERY, metric: "total_tokens" });
   });
 });

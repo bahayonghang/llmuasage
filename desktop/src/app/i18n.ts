@@ -53,6 +53,7 @@ export type Copy = {
   logsTitle: string;
   behaviorTitle: string;
   explorerTitle: string;
+  explorerLoading: string;
   quotaTitle: string;
   secondaryLoading: string;
   quotaPlaceholder: string;
@@ -225,6 +226,7 @@ export const COPY: Record<Locale, Copy> = {
     logsTitle: "事件日志",
     behaviorTitle: "行为分析",
     explorerTitle: "用量分析",
+    explorerLoading: "正在查询…",
     quotaTitle: "额度",
     secondaryLoading: "次级面板稍后加载。",
     quotaPlaceholder: "额度页由 ops-quota 填充。",
@@ -395,6 +397,7 @@ export const COPY: Record<Locale, Copy> = {
     logsTitle: "Event logs",
     behaviorTitle: "Behavior",
     explorerTitle: "Usage analysis",
+    explorerLoading: "Running query…",
     quotaTitle: "Quota",
     secondaryLoading: "Secondary panels load later.",
     quotaPlaceholder: "Quota data is filled by ops-quota.",

@@ -365,6 +365,7 @@ export function Shell() {
     }
     const generation = controllerRef.current.generation;
     const seq = (explorerSeqRef.current += 1);
+    setSecondary((current) => ({ ...current, explorer: loadingSection() }));
     const requestId = allocateRequestId();
     trackRequestId(requestId);
     try {
