@@ -219,6 +219,9 @@ export function Shell() {
         setSlow(false);
       },
       onSnapshot: (generation, next, appliedFilter) => {
+        const latest = next.sync_command_center.last_run;
+        setJob((current) => current?.finished_at && latest &&
+          Date.parse(latest.started_at) > Date.parse(current.finished_at) ? null : current);
         setSnapshot({ ...next, appliedFilter });
         setSlow(false);
         setLoadError(null);
