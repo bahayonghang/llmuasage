@@ -26,7 +26,7 @@ import {
   type DesktopCommandError,
 } from "../runtime/invoke";
 import { COPY, NAV_ITEMS, type Copy } from "./i18n";
-import { applyRange, rangeToFilterDto, syncOptionsFromState } from "./filters";
+import { applyRange, windowFromState, syncOptionsFromState } from "./filters";
 import { createLoadController } from "./load-state";
 import {
   AUTO_REFRESH_OPTIONS,
@@ -43,12 +43,10 @@ import {
   pageForAnchor,
   type DashboardPage,
   createSecondaryLoaders,
-  runLoadersWithConcurrency,
-  SECONDARY_CONCURRENCY,
+  createSectionQueue,
+  type SecondarySection,
   applyHeatmapDateClick,
   emitLogsNavigationIntent,
-  loadSecondarySections,
-  toExplorerDto,
   type HeatmapDrill,
 } from "./secondary";
 import type {
@@ -136,8 +134,13 @@ export function Shell() {
   const [prefsReady, setPrefsReady] = useState(false);
   const [filter, setFilter] = useState<FilterState>(DEFAULT_FILTER);
   const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfoDto | null>(null);
-  const [snapshot, setSnapshot] = useState<(UsageSnapshot & { appliedFilter: FilterDto; page: DashboardPage }) | null>(null);
+  const [activeLoad, setActiveLoad] = useState<{
+    generation: number; state: FilterState; filter: FilterDto; page: DashboardPage;
+  } | null>(null);
+  const [snapshot, setSnapshot] = useState<(UsageSnapshot & { generation: number; appliedFilter: FilterDto; page: DashboardPage }) | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [sourceChoices, setSourceChoices] = useState<string[]>([]);
+  const [sectionLoad, setSectionLoad] = useState<{ generation: number; filter: FilterDto } | null>(null);
   const [slow, setSlow] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [job, setJob] = useState<JobSnapshot | null>(null);
@@ -151,15 +154,13 @@ export function Shell() {
   const [secondary, setSecondary] = useState<Record<string, SecondarySectionState<unknown>>>({});
   const copy = COPY[locale];
 
+  const scopeRef = useRef(activeLoad);
   const filterRef = useRef(filter);
   filterRef.current = filter;
   const explorerQueryRef = useRef(explorerQuery);
   explorerQueryRef.current = explorerQuery;
   const sessionsSortRef = useRef(sessionsSort);
   sessionsSortRef.current = sessionsSort;
-  const explorerSeqRef = useRef(0);
-  const snapshotRef = useRef(snapshot);
-  snapshotRef.current = snapshot;
 
   const applySection = (section: string, payload: unknown, error: unknown) => {
     setSecondary((current) => ({
@@ -178,42 +179,76 @@ export function Shell() {
     controllerRef.current.inflightIds.push(id);
   };
 
-  const loadSecondaryRef = useRef<(generation: number) => Promise<void>>(async () => {});
-  loadSecondaryRef.current = async (generation: number) => {
-    const explorerSeq = explorerSeqRef.current;
+  function isCurrentGeneration(generation: number) {
+    const scope = scopeRef.current;
+    return generation === controllerRef.current.generation && scope?.generation === generation &&
+      scope.page === pageRef.current && scope.state === filterRef.current;
+  }
+
+  const [queue] = useState(createSectionQueue);
+
+  function requestSection(section: SecondarySection, generation: number, filter: FilterDto) {
+    const explorer = explorerQueryRef.current;
     const sort = sessionsSortRef.current;
-    setSecondary(
-      Object.fromEntries(PAGE_SECTIONS[pageRef.current].map((section) => [section, loadingSection()])),
-    );
-    await loadSecondarySections({
-      sections: PAGE_SECTIONS[pageRef.current],
-      generation,
-      isCurrent: (value) => value === controllerRef.current.generation,
-      filter: filterRef.current,
-      explorer: explorerQueryRef.current,
-      sessionsSort: sessionsSortRef.current,
-      onRequestId: trackRequestId,
-      onResult: (section, payload, error) => {
-        if (section === "top_sessions" && sort !== sessionsSortRef.current) return;
-        if (section === "explorer" && explorerSeq !== explorerSeqRef.current) {
-          return;
-        }
-        applySection(section, payload, error);
-      },
+    const loaders = createSecondaryLoaders({
+      filter, explorer, sessionsSort: sort, onRequestId: trackRequestId,
+      isCurrent: () => isCurrentGeneration(generation) &&
+        (section !== "top_sessions" || sort === sessionsSortRef.current) &&
+        (section !== "explorer" || explorer === explorerQueryRef.current),
     });
-  };
+    const variant = section === "explorer" ? JSON.stringify(explorer) : section === "top_sessions" ? sort : "";
+    return queue(`${generation}:${section}:${variant}`, loaders[section]);
+  }
+
+  async function loadSection(section: SecondarySection, generation: number, filter: FilterDto) {
+    const explorer = explorerQueryRef.current;
+    const sort = sessionsSortRef.current;
+    const current = () => isCurrentGeneration(generation) &&
+      (section !== "top_sessions" || sort === sessionsSortRef.current) &&
+      (section !== "explorer" || explorer === explorerQueryRef.current);
+    try {
+      const payload = await requestSection(section, generation, filter);
+      if (!current()) return;
+      if (section === "source_options") setSourceChoices(payload as string[]);
+      else applySection(section, payload, null);
+    } catch (error) {
+      if (current()) applySection(section, null, error);
+    }
+  }
+
+  useEffect(() => {
+    if (!sectionLoad || !isCurrentGeneration(sectionLoad.generation)) return;
+    for (const section of PAGE_SECTIONS[pageRef.current]) {
+      void loadSection(section, sectionLoad.generation, sectionLoad.filter);
+    }
+  }, [sectionLoad]);
 
   const controllerRef = useRef(
     createLoadController({
-      coreCommand: () => pageRef.current === "status" ? "dashboard_interactive" : "dashboard_usage",
+      coreCommand: () => {
+        if (pageRef.current === "overview") return "dashboard_usage";
+        if (pageRef.current === "status") return "dashboard_interactive";
+        return null;
+      },
+      onStart: (generation, state, filter) => {
+        const scope = { generation, state, filter, page: pageRef.current };
+        scopeRef.current = scope;
+        setActiveLoad(scope);
+        if (pageRef.current !== "overview" && pageRef.current !== "status") setSecondary({});
+        setLoadError(null);
+        setSlow(false);
+      },
+      onSectionsOnly: (generation, filter) => setSectionLoad({ generation, filter }),
       onSlow: () => setSlow(true),
-      onFail: (_generation, error) => {
+      onFail: (generation, error) => {
+        if (!isCurrentGeneration(generation)) return;
         const parsed = normalizeInvokeError(error);
         setCommandError(parsed);
         setLoadError(parsed.message);
         setSlow(false);
       },
       onSnapshot: (generation, next, appliedFilter) => {
+        if (!isCurrentGeneration(generation)) return;
         const latest = next.sync_command_center?.last_run;
         setJob((current) => {
           if (!current?.finished_at || !latest) return current;
@@ -224,10 +259,12 @@ export function Shell() {
             (start === localFinish && Date.parse(latest.finished_at ?? "") > localFinish);
           return newer ? null : current;
         });
-        setSnapshot({ ...next, appliedFilter, page: pageRef.current });
+        setSnapshot({ ...next, generation, appliedFilter, page: pageRef.current });
+        setSourceChoices(next.sources.map(row => row.source));
         setSlow(false);
         setLoadError(null);
-        void loadSecondaryRef.current(generation);
+        setSecondary({});
+        setSectionLoad({ generation, filter: appliedFilter });
       },
     }),
   );
@@ -244,7 +281,7 @@ export function Shell() {
       if (!info.lock) setSyncError((previous) => previous?.code === "lock_busy" ? null : previous);
     }).catch((error) => { if (current) setCommandError(normalizeInvokeError(error)); });
     return () => { current = false; };
-  }, [snapshot, job?.status]);
+  }, [activeLoad?.generation, job?.status]);
 
   useEffect(() => {
     let cancelled = false;
@@ -350,12 +387,12 @@ export function Shell() {
   };
 
   const sourceOptions = useMemo(() => {
-    const ids = new Set(snapshot?.sources.map((row) => row.source) ?? []);
+    const ids = new Set(sourceChoices);
     if (filter.source) {
       ids.add(filter.source);
     }
     return [...ids];
-  }, [snapshot, filter.source]);
+  }, [sourceChoices, filter.source]);
 
   async function handleSyncAction(): Promise<void> {
     if (syncPending || job?.status === "cancelling" || (!running && writesBlocked)) return;
@@ -379,58 +416,17 @@ export function Shell() {
   async function handleExplorerChange(next: ExplorerQueryState): Promise<void> {
     setExplorerQuery(next);
     explorerQueryRef.current = next;
-    if (!snapshotRef.current) {
-      return;
-    }
-    const generation = controllerRef.current.generation;
-    const seq = (explorerSeqRef.current += 1);
+    if (!currentLoad) return;
     setSecondary((current) => ({ ...current, explorer: loadingSection() }));
-    const requestId = allocateRequestId();
-    trackRequestId(requestId);
-    try {
-      const payload = await invokeCommand<ExplorerPayload>("explorer", {
-        request: toExplorerDto(rangeToFilterDto(filterRef.current), requestId, next),
-      });
-      if (generation !== controllerRef.current.generation || seq !== explorerSeqRef.current) {
-        return;
-      }
-      applySection("explorer", payload, null);
-    } catch (error) {
-      if (generation !== controllerRef.current.generation || seq !== explorerSeqRef.current) {
-        return;
-      }
-      applySection("explorer", null, error);
-    }
+    await loadSection("explorer", currentLoad.generation, currentLoad.filter);
   }
 
   async function handleSessionsSort(sort: "tokens" | "duration" | "cost"): Promise<void> {
     setSessionsSort(sort);
     sessionsSortRef.current = sort;
-    if (!snapshotRef.current) {
-      return;
-    }
-    const generation = controllerRef.current.generation;
-    const requestId = allocateRequestId();
-    trackRequestId(requestId);
-    try {
-      const payload = await invokeCommand<TopSessionRow[]>("top_sessions", {
-        request: {
-          request_id: requestId,
-          filter: rangeToFilterDto(filterRef.current),
-          sort,
-          limit: 10,
-        },
-      });
-      if (generation !== controllerRef.current.generation || sort !== sessionsSortRef.current) {
-        return;
-      }
-      applySection("top_sessions", payload, null);
-    } catch (error) {
-      if (generation !== controllerRef.current.generation || sort !== sessionsSortRef.current) {
-        return;
-      }
-      applySection("top_sessions", null, error);
-    }
+    if (!currentLoad) return;
+    setSecondary((current) => ({ ...current, top_sessions: loadingSection() }));
+    await loadSection("top_sessions", currentLoad.generation, currentLoad.filter);
   }
 
   function handleHeatmapDate(date: string): void {
@@ -439,44 +435,55 @@ export function Shell() {
     setFilter(next.filter);
   }
 
+  const currentLoad = activeLoad?.page === page && activeLoad.state === filter ? activeLoad : null;
+  const needsCore = page === "overview" || page === "status";
+  const canExport = currentLoad !== null && !loadError &&
+    (!needsCore || snapshot?.generation === currentLoad.generation);
+
   async function handleExportCsv(): Promise<void> {
-    if (!snapshot || exporting) return;
-    const generation = controllerRef.current.generation;
-    const loaders = createSecondaryLoaders({
-      filter: snapshot.appliedFilter,
-      explorer: explorerQuery,
-      sessionsSort,
-      onRequestId: trackRequestId,
-      isCurrent: () => generation === controllerRef.current.generation,
-    });
+    if (!canExport || !currentLoad || currentLoad.generation !== controllerRef.current.generation || exporting) return;
+    const { generation, filter: appliedFilter } = currentLoad;
+    const isCurrent = () => isCurrentGeneration(generation) && sessionsSort === sessionsSortRef.current;
     const parts = { ...secondary };
     const required = ["home_overview", "trends_daily", "top_sessions"] as const;
-    const missing = required.filter((key) => parts[key]?.status !== "ready");
     setExporting(true);
     try {
-      await runLoadersWithConcurrency(Object.fromEntries(missing.map((key) => [key, loaders[key]])),
-        SECONDARY_CONCURRENCY, (key, payload, error) => {
-          if (error) throw error;
+      const breakdowns = snapshot?.generation === generation ? snapshot : queue(
+        `${generation}:dashboard_usage`, async () => {
+          if (!isCurrent()) return null;
+          const requestId = allocateRequestId();
+          trackRequestId(requestId);
+          return invokeCommand<UsageSnapshot>("dashboard_usage", {
+            request: { request_id: requestId, filter: appliedFilter, window: windowFromState(currentLoad.state) },
+          });
+        },
+      );
+      const missingSections = required.map(async (key) => {
+        if (parts[key]?.status !== "ready") {
+          const payload = await requestSection(key, generation, appliedFilter);
           parts[key] = { status: "ready", payload };
-        });
-      if (generation !== controllerRef.current.generation) return;
+        }
+      });
+      const [exportSnapshot] = await Promise.all([breakdowns, ...missingSections]);
+      if (!exportSnapshot || !isCurrent()) return;
       await saveAnalyticsCsv(buildAnalyticsCsv({
         home_overview: readSection<HomeOverviewPayload>(parts, "home_overview").payload ?? undefined,
         trends_daily: readSection<DailyTrendPoint[]>(parts, "trends_daily").payload ?? [],
-        projects: snapshot.projects, models: snapshot.models, sources: snapshot.sources,
+        projects: exportSnapshot.projects, models: exportSnapshot.models, sources: exportSnapshot.sources,
         top_sessions: readSection<TopSessionRow[]>(parts, "top_sessions").payload ?? [],
       }, locale));
     } catch (error) {
-      setCommandError(normalizeInvokeError(error));
+      if (generation === controllerRef.current.generation) setCommandError(normalizeInvokeError(error));
     } finally {
       setExporting(false);
     }
   }
 
+  const renderedPage = needsCore ? snapshot?.page : activeLoad?.page;
   useEffect(() => {
-    if (!anchor || snapshot?.page !== page) return;
+    if (!anchor || renderedPage !== page) return;
     document.getElementById(anchor)?.scrollIntoView?.({ block: "start" });
-  }, [anchor, page, snapshot?.page]);
+  }, [anchor, page, renderedPage]);
 
   const syncActionProps = { job, status, copy, pending: syncPending, onAction: () => void handleSyncAction() };
 
@@ -584,7 +591,7 @@ export function Shell() {
               type="button"
               className="btn"
               data-testid="export-csv"
-              disabled={snapshot?.page !== page || exporting || Boolean(loadError)}
+              disabled={!canExport || exporting}
               onClick={() => void handleExportCsv()}
             >
               {copy.exportCsv}
@@ -680,9 +687,9 @@ export function Shell() {
           </div>
         ) : null}
         {page === "quota" && <QuotaPage copy={copy} />}
-        {snapshot?.page === page && page !== "quota" ? (
+        {page !== "quota" && (needsCore ? snapshot?.page === page : activeLoad?.page === page) ? (
           <div data-testid="core-blocks">
-            {page === "overview" && (
+            {page === "overview" && snapshot && (
               <>
                 <OverviewPanel
                   overview={snapshot.overview}
@@ -716,7 +723,7 @@ export function Shell() {
                 <CostsPanel costs={snapshot.costs} copy={copy} />
               </>
             )}
-            {page === "records" && (
+            {page === "records" && activeLoad && (
               <div id="records">
                 <h1 className="section-title">{copy.navRecords}</h1>
                 <HeatmapPanel
@@ -729,7 +736,7 @@ export function Shell() {
                   copy={copy}
                   onDateClick={handleHeatmapDate}
                 />
-                <LogsPage filter={filter} initialSession={logsSession} copy={copy} />
+                <LogsPage query={activeLoad} schedule={queue} session={logsSession} onClearSession={() => setLogsSession("")} copy={copy} />
               </div>
             )}
             {page === "sessions" && (
@@ -773,7 +780,7 @@ export function Shell() {
                 onChange={(next) => void handleExplorerChange(next)}
               />
             )}
-            {page === "status" && snapshot.sync_command_center && snapshot.diagnostics && (
+            {page === "status" && snapshot?.sync_command_center && snapshot.diagnostics && (
               <>
                 <SyncCenter
                   center={snapshot.sync_command_center}

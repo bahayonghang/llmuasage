@@ -1,13 +1,12 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { Copy } from "../../app/i18n";
-import { rangeToFilterDto } from "../../app/filters";
-import { LOGS_NAVIGATE_EVENT } from "../../app/secondary";
+import type { createSectionQueue } from "../../app/secondary";
+
 import type {
   FilterDto,
   FilterState,
   LogRecord,
   LogsDto,
-  LogsNavigationIntent,
   LogsPage,
 } from "../../app/types";
 import { allocateRequestId, invokeCommand, normalizeInvokeError } from "../../runtime/invoke";
@@ -34,8 +33,15 @@ export function toLogsDto(args: {
   };
 }
 
-export function LogsPage({ filter, copy, initialSession = "" }: { filter: FilterState; copy: Copy; initialSession?: string }) {
-  const [session, setSession] = useState(initialSession);
+type LogsQuery = { state: FilterState; filter: FilterDto };
+
+export function LogsPage({ query, copy, session, onClearSession, schedule }: {
+  query: LogsQuery;
+  schedule: ReturnType<typeof createSectionQueue>;
+  copy: Copy;
+  session: string;
+  onClearSession: () => void;
+}) {
   const [records, setRecords] = useState<LogRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -52,41 +58,36 @@ export function LogsPage({ filter, copy, initialSession = "" }: { filter: Filter
       panelRef.current?.querySelector<HTMLElement>("[data-event-key]")?.focus();
     }
   }, [loading, records]);
-  const sessionRef = useRef(session);
-  sessionRef.current = session;
-  const filterRef = useRef(filter);
-  filterRef.current = filter;
+  const inflight = useRef(new Set<number>());
+  const [history, setHistory] = useState<{ query: LogsQuery; session: string } | null>(null);
+  const applied = history?.query.state === query.state && history.session === session ? history.query : query;
 
-  useEffect(() => {
-    const onNavigate = (event: Event) => {
-      const next = String((event as CustomEvent<LogsNavigationIntent>).detail?.session ?? "").trim();
-      if (!next) {
-        return;
+  async function readLogs(options: { includeRawJson: boolean; cursor?: string; eventKey?: string }) {
+    const requestId = allocateRequestId();
+    const generation = generationRef.current;
+    return schedule(`logs:${requestId}`, async () => {
+      if (generation !== generationRef.current) throw new Error("cancelled");
+      inflight.current.add(requestId);
+      try {
+        return await invokeCommand<LogsPage>("logs", {
+          request: toLogsDto({ ...options, requestId, filter: applied.filter, session: session || null }),
+        });
+      } finally {
+        inflight.current.delete(requestId);
       }
-      setSession(next);
-      window.location.hash = "#logs";
-    };
-    window.addEventListener(LOGS_NAVIGATE_EVENT, onNavigate);
-    return () => window.removeEventListener(LOGS_NAVIGATE_EVENT, onNavigate);
-  }, []);
+    });
+  }
 
   useEffect(() => {
     const generation = ++generationRef.current;
-    const requestId = allocateRequestId();
+    setHistory(null);
     setLoading(true);
     setError(null);
     setRecords([]);
     setNextCursor(null);
     setExpanded(null);
     setRawMap({});
-    void invokeCommand<LogsPage>("logs", {
-      request: toLogsDto({
-        requestId,
-        filter: rangeToFilterDto(filter),
-        includeRawJson: false,
-        session: session || null,
-      }),
-    })
+    void readLogs({ includeRawJson: false })
       .then((page) => {
         if (generation !== generationRef.current) {
           return;
@@ -107,29 +108,24 @@ export function LogsPage({ filter, copy, initialSession = "" }: { filter: Filter
       });
     return () => {
       generationRef.current++;
-      void invokeCommand("cancel_queries", { request: { request_ids: [requestId] } });
+      const ids = [...inflight.current];
+      inflight.current.clear();
+      if (ids.length) void invokeCommand("cancel_queries", { request: { request_ids: ids } });
     };
-  }, [filter, session]);
+  }, [applied, session]);
 
   async function loadNext(): Promise<void> {
     if (!nextCursor || loading) {
       return;
     }
     focusPage.current = true;
+    const previousPage = history;
+    setHistory({ query: applied, session });
     const generation = ++generationRef.current;
-    const requestId = allocateRequestId();
     setLoading(true);
     setError(null);
     try {
-      const page = await invokeCommand<LogsPage>("logs", {
-        request: toLogsDto({
-          requestId,
-          filter: rangeToFilterDto(filterRef.current),
-          cursor: nextCursor,
-          includeRawJson: false,
-          session: sessionRef.current || null,
-        }),
-      });
+      const page = await readLogs({ includeRawJson: false, cursor: nextCursor });
       if (generation !== generationRef.current) {
         return;
       }
@@ -140,6 +136,7 @@ export function LogsPage({ filter, copy, initialSession = "" }: { filter: Filter
       if (generation !== generationRef.current) {
         return;
       }
+      setHistory(previousPage);
       setError(normalizeInvokeError(cause).message);
     } finally {
       if (generation === generationRef.current) {
@@ -159,15 +156,7 @@ export function LogsPage({ filter, copy, initialSession = "" }: { filter: Filter
     }
     const generation = generationRef.current;
     try {
-      const page = await invokeCommand<LogsPage>("logs", {
-        request: toLogsDto({
-          requestId: allocateRequestId(),
-          filter: rangeToFilterDto(filterRef.current),
-          includeRawJson: true,
-          session: sessionRef.current || null,
-          eventKey,
-        }),
-      });
+      const page = await readLogs({ includeRawJson: true, eventKey });
       if (generation !== generationRef.current) return;
       const raw = page.records[0]?.raw_json || copy.logsRawUnavailable;
       setRawMap((current) => ({ ...current, [eventKey]: raw }));
@@ -188,7 +177,7 @@ export function LogsPage({ filter, copy, initialSession = "" }: { filter: Filter
           <span>
             {copy.logsSession}: <strong>{session}</strong>
           </span>
-          <button type="button" className="btn" data-testid="logs-clear-session" onClick={() => { focusPage.current = true; setSession(""); }}>
+          <button type="button" className="btn" data-testid="logs-clear-session" onClick={() => { focusPage.current = true; onClearSession(); }}>
             {copy.logsClear}
           </button>
         </div>

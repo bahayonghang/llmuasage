@@ -36,6 +36,26 @@ pub async fn dashboard_usage(
     .await
 }
 
+pub async fn source_options(
+    state: &AppState,
+    request: SecondaryRequest,
+) -> Result<Vec<String>, DesktopError> {
+    let filter = crate::dto::convert_filter(&request.filter)?;
+    run_query(
+        state,
+        request.request_id,
+        SECONDARY_TIMEOUT,
+        move |dashboard| {
+            Ok(dashboard
+                .source_breakdown(&filter)?
+                .into_iter()
+                .map(|row| row.source)
+                .collect())
+        },
+    )
+    .await
+}
+
 pub async fn dashboard_interactive(
     state: &AppState,
     request: InteractiveRequest,

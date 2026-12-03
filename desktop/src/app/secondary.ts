@@ -1,5 +1,5 @@
 import { allocateRequestId, invokeCommand } from "../runtime/invoke";
-import { rangeToFilterDto } from "./filters";
+
 import type {
   ExplorerQueryState,
   FilterDto,
@@ -18,16 +18,17 @@ export const SECONDARY_SECTIONS = Object.freeze([
   "trends_daily",
   "top_sessions",
   "hour_of_week",
+  "source_options",
 ] as const);
 
 export type SecondarySection = (typeof SECONDARY_SECTIONS)[number];
 
 export const PAGE_SECTIONS = {
   overview: ["home_overview", "trends_daily"],
-  records: ["heatmap"],
-  sessions: ["top_sessions", "hour_of_week"],
-  behavior: ["activity", "tools", "optimize", "compare"],
-  explorer: ["explorer"],
+  records: ["heatmap", "source_options"],
+  sessions: ["top_sessions", "hour_of_week", "source_options"],
+  behavior: ["activity", "tools", "optimize", "compare", "source_options"],
+  explorer: ["explorer", "source_options"],
   status: [],
   quota: [],
 } as const satisfies Record<string, readonly SecondarySection[]>;
@@ -62,40 +63,30 @@ export const DEFAULT_EXPLORER_QUERY: ExplorerQueryState = {
 
 export type SecondaryLoader = () => Promise<unknown>;
 
-export async function runLoadersWithConcurrency(
-  loaders: Record<string, SecondaryLoader>,
-  concurrency: number,
-  onResult: (section: string, payload: unknown, error: unknown) => void | Promise<void>,
-): Promise<void> {
-  const entries = Object.entries(loaders);
-  let nextIndex = 0;
-  const worker = async () => {
-    while (nextIndex < entries.length) {
-      const current = entries[nextIndex];
-      nextIndex += 1;
-      if (!current) {
-        return;
-      }
-      const [section, load] = current;
-      let payload: unknown = null;
-      let loadError: unknown = null;
-      try {
-        payload = await load();
-      } catch (error) {
-        loadError = error;
-      }
-      await onResult(section, payload, loadError);
-    }
-  };
-  const workerCount = Math.min(Math.max(1, concurrency), entries.length);
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
-}
+/** One pair of slots across page loads, sorting and explicit export. */
+export function createSectionQueue() {
+  const waiting: (() => void)[] = [];
+  const pending = new Map<string, Promise<unknown>>();
+  let running = 0;
 
-export function shouldAcceptSecondaryResult(
-  loadGeneration: number,
-  currentGeneration: number,
-): boolean {
-  return loadGeneration === currentGeneration;
+  return function request<T>(key: string, load: () => Promise<T>): Promise<T> {
+    const existing = pending.get(key);
+    if (existing) return existing as Promise<T>;
+    const promise = new Promise<T>((resolve, reject) => {
+      const start = () => {
+        running += 1;
+        void load().then(resolve, reject).finally(() => {
+          pending.delete(key);
+          running -= 1;
+          waiting.shift()?.();
+        });
+      };
+      if (running < SECONDARY_CONCURRENCY) start();
+      else waiting.push(start);
+    });
+    pending.set(key, promise);
+    return promise;
+  };
 }
 
 export type HeatmapDrill = {
@@ -235,39 +226,6 @@ export function createSecondaryLoaders(
       });
     },
     hour_of_week: secondaryRequest("hour_of_week"),
+    source_options: secondaryRequest("source_options"),
   };
-}
-
-export type SecondaryLoadArgs = {
-  sections?: readonly SecondarySection[];
-  generation: number;
-  isCurrent: (generation: number) => boolean;
-  filter: FilterState;
-  explorer: ExplorerQueryState;
-  sessionsSort: string;
-  now?: Date;
-  invokeCommand?: typeof invokeCommand;
-  allocateRequestId?: typeof allocateRequestId;
-  onRequestId?: (id: number) => void;
-  onResult: (section: SecondarySection, payload: unknown, error: unknown) => void;
-};
-
-export async function loadSecondarySections(args: SecondaryLoadArgs): Promise<void> {
-  const filter = rangeToFilterDto(args.filter, args.now ?? new Date());
-  const loaders = createSecondaryLoaders({
-    filter,
-    explorer: args.explorer,
-    sessionsSort: args.sessionsSort,
-    invokeCommand: args.invokeCommand,
-    allocateRequestId: args.allocateRequestId,
-    onRequestId: args.onRequestId,
-    isCurrent: () => args.isCurrent(args.generation),
-  });
-  const selected = Object.fromEntries((args.sections ?? SECONDARY_SECTIONS).map((key) => [key, loaders[key]]));
-  await runLoadersWithConcurrency(selected, SECONDARY_CONCURRENCY, (section, payload, error) => {
-    if (!args.isCurrent(args.generation)) {
-      return;
-    }
-    args.onResult(section as SecondarySection, payload, error);
-  });
 }

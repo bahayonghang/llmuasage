@@ -1,9 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { describe, expect, it, vi } from "vitest";
 import { COPY } from "../../app/i18n";
-import { emitLogsNavigationIntent } from "../../app/secondary";
+import { createSectionQueue } from "../../app/secondary";
+
 import { logRecord } from "../../test/fixtures";
 import { LOGS_PAGE_SIZE, LogsPage } from "./LogsPage";
 
@@ -48,7 +49,11 @@ describe("LogsPage", () => {
       return { records: first, next_cursor: "cursor-2" };
     });
 
-    render(<LogsPage filter={{ range: "custom", since: "2026-04-01", until: "2026-04-04", source: "codex" }} copy={COPY.zh} />);
+    const filter = { since: "2026-04-01", until: "2026-04-04", source: "codex" };
+    const query = { state: { range: "custom" as const, ...filter }, filter };
+    const clear = vi.fn();
+    const schedule = createSectionQueue();
+    const { rerender } = render(<LogsPage query={query} schedule={schedule} session="" onClearSession={clear} copy={COPY.zh} />);
     await waitFor(() => expect(screen.getByTestId("logs-row-ev-01")).toBeInTheDocument());
 
     const firstCall = logsRequest(invokeMock.mock.calls[0]);
@@ -58,9 +63,7 @@ describe("LogsPage", () => {
     expect(firstCall.session ?? null).toBeNull();
     expect(firstCall.event_key ?? null).toBeNull();
 
-    await act(async () => {
-      emitLogsNavigationIntent("codex:sky-session-a");
-    });
+    rerender(<LogsPage query={query} schedule={schedule} session="codex:sky-session-a" onClearSession={clear} copy={COPY.zh} />);
     await waitFor(() => {
       const last = logsRequest(invokeMock.mock.calls.at(-1));
       expect(last.session).toBe("codex:sky-session-a");
@@ -98,6 +101,8 @@ describe("LogsPage", () => {
     await user.click(screen.getByTestId("logs-row-ev-22"));
     await waitFor(() => expect(screen.getByTestId("logs-raw-ev-22")).toHaveTextContent(COPY.zh.logsRawUnavailable));
     await user.click(screen.getByTestId("logs-clear-session"));
+    expect(clear).toHaveBeenCalledOnce();
+    rerender(<LogsPage query={query} schedule={schedule} session="" onClearSession={clear} copy={COPY.zh} />);
     await waitFor(() => expect(screen.queryByTestId("logs-session-filter")).not.toBeInTheDocument());
     const cleared = logsRequest(invokeMock.mock.calls.at(-1));
     expect(cleared.session).toBeNull();

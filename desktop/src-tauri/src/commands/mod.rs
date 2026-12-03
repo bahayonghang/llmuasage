@@ -27,6 +27,14 @@ pub async fn dashboard_usage(
 }
 
 #[tauri::command]
+pub async fn source_options(
+    state: State<'_, AppState>,
+    request: SecondaryRequest,
+) -> Result<Vec<String>, DesktopError> {
+    query::source_options(&state, request).await
+}
+
+#[tauri::command]
 pub async fn dashboard_interactive(
     state: State<'_, AppState>,
     request: InteractiveRequest,

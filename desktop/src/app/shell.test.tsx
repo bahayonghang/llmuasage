@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
+import { save } from "@tauri-apps/plugin-dialog";
+import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   defaultSecondaryPayload,
@@ -8,6 +10,7 @@ import {
   emptyInteractiveSnapshot,
   handleDesktopOpsCommand,
   hostRow,
+  logRecord,
   projectRow,
   runtimeInfo,
 } from "../test/fixtures";
@@ -41,6 +44,7 @@ function installInvoke(
     if (ops !== undefined) {
       return ops;
     }
+    if (command === "source_options") return snapshot.sources.map(row => row.source);
     if (command === "runtime_info") {
       return info;
     }
@@ -93,6 +97,205 @@ function lastCall(command: string) {
 
 describe("Shell", () => {
   afterEach(() => window.history.replaceState(null, "", window.location.pathname));
+
+  it("gives the first Logs page a slot before loading source choices", async () => {
+    const page = deferred<unknown>();
+    const heatmap = deferred<unknown>();
+    installInvoke(undefined, undefined, { heatmap: heatmap.promise });
+    const original = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (command, args) => command === "logs" ? page.promise : original(command, args));
+    window.history.replaceState(null, "", "#records");
+    render(<Shell />);
+    await waitFor(() => expect(lastCall("logs")).toBeDefined());
+    expect(lastCall("heatmap")).toBeDefined();
+    expect(lastCall("source_options")).toBeUndefined();
+    await act(async () => page.resolve({ records: [], next_cursor: null }));
+    await waitFor(() => expect(lastCall("source_options")).toBeDefined());
+    await act(async () => heatmap.resolve([]));
+  });
+
+  it.each(["range-7d", "nav-sessions"])("cancels pending Logs page and raw reads when following %s", async (destination) => {
+    const user = userEvent.setup();
+    installInvoke();
+    const original = invokeMock.getMockImplementation()!;
+    const pending = deferred<unknown>();
+    const pendingIds: number[] = [];
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === "logs") {
+        const req = (args as { request: { request_id: number; cursor?: string; event_key?: string } }).request;
+        if (!req.cursor && !req.event_key) return { records: [logRecord("first")], next_cursor: "older" };
+        pendingIds.push(req.request_id);
+        return pending.promise;
+      }
+      return original(command, args);
+    });
+    window.history.replaceState(null, "", "#records");
+    render(<Shell />);
+    await user.click(await screen.findByTestId("logs-row-first"));
+    await user.click(screen.getByTestId("logs-next"));
+    expect(pendingIds).toHaveLength(2);
+    await user.click(screen.getByTestId(destination));
+    await waitFor(() => {
+      const cancelled = invokeMock.mock.calls.filter(([name]) => name === "cancel_queries")
+        .flatMap(([, args]) => (args as { request: { request_ids: number[] } }).request.request_ids);
+      expect(cancelled).toEqual(expect.arrayContaining(pendingIds));
+    });
+    await act(async () => pending.resolve({ records: [logRecord("stale")], next_cursor: null }));
+    expect(screen.queryByTestId("logs-row-stale")).toBeNull();
+  });
+
+  it("refreshes Records on manual, automatic and completed sync while retaining a historical page", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const user = userEvent.setup();
+    installInvoke();
+    const original = invokeMock.getMockImplementation()!;
+    let firstPages = 0;
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === "job_snapshot") return { job_id: "job-1", status: "completed" };
+      if (command === "logs") {
+        const { cursor } = (args as { request: { cursor?: string } }).request;
+        if (cursor) return { records: [logRecord("history")], next_cursor: null };
+        firstPages++;
+        return { records: [logRecord(`fresh-${firstPages}`)], next_cursor: "older" };
+      }
+      return original(command, args);
+    });
+    window.history.replaceState(null, "", "#records");
+    render(<Shell />);
+    await screen.findByTestId("logs-row-fresh-1");
+    await user.click(screen.getByTestId("refresh-stats"));
+    await screen.findByTestId("logs-row-fresh-2");
+    await user.click(screen.getByTestId("auto-refresh-30000"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await screen.findByTestId("logs-row-fresh-3");
+    await user.click(screen.getByTestId("sync-button"));
+    await screen.findByTestId("cancel-sync-button");
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    await screen.findByTestId("logs-row-fresh-4");
+    await user.click(screen.getByTestId("logs-next"));
+    await screen.findByTestId("logs-row-history");
+    await user.click(screen.getByTestId("refresh-stats"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(screen.getByTestId("logs-row-history")).toBeVisible();
+    expect(firstPages).toBe(4);
+  });
+
+  it("loads direct Sessions and sorts through the same two slots before any other breakdown", async () => {
+    const user = userEvent.setup();
+    installInvoke();
+    const original = invokeMock.getMockImplementation()!;
+    const initialRank = deferred<unknown>();
+    const hours = deferred<unknown>();
+    const costRank = deferred<unknown>();
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === "dashboard_usage") throw new Error("unrelated core unavailable");
+      if (command === "hour_of_week") return hours.promise;
+      if (command === "top_sessions") {
+        const { sort } = (args as { request: { sort: string } }).request;
+        return sort === "cost" ? costRank.promise : initialRank.promise;
+      }
+      return original(command, args);
+    });
+    window.history.replaceState(null, "", "#sessions");
+    render(<Shell />);
+    await screen.findByTestId("session-sort-cost");
+    expect(lastCall("dashboard_usage")).toBeUndefined();
+    expect(lastCall("hour_of_week")).toBeDefined();
+    await user.click(screen.getByTestId("session-sort-cost"));
+    expect(invokeMock.mock.calls.filter(([name]) => name === "top_sessions")).toHaveLength(1);
+    await act(async () => hours.resolve([]));
+    await waitFor(() => expect(lastCall("top_sessions")?.[1]).toMatchObject({ request: { sort: "cost" } }));
+    await act(async () => costRank.resolve(defaultSecondaryPayload("top_sessions")));
+    await screen.findByTestId("session-row-sess-1");
+    await act(async () => initialRank.resolve([]));
+    expect(screen.getByTestId("session-row-sess-1")).toBeVisible();
+  });
+
+  it("shares the two section slots and pending results with CSV export", async () => {
+    const user = userEvent.setup();
+    const home = deferred<unknown>();
+    const daily = deferred<unknown>();
+    installInvoke(undefined, undefined, { home_overview_compact: home.promise, trends_daily: daily.promise });
+    vi.mocked(save).mockResolvedValue("fixture.csv");
+    render(<Shell />);
+    await screen.findByTestId("hero");
+    await user.click(screen.getByTestId("export-csv"));
+    const commands = () => invokeMock.mock.calls.map(([name]) => name).filter(name => SECONDARY_COMMANDS.has(name));
+    expect(commands()).toEqual(["home_overview_compact", "trends_daily"]);
+    await act(async () => daily.resolve([{ date: "2026-11-25", total_tokens: 931 }]));
+    expect(commands()).toEqual(["home_overview_compact", "trends_daily", "top_sessions"]);
+    await act(async () => home.resolve(defaultSecondaryPayload("home_overview")));
+    await waitFor(() => expect(writeTextFile).toHaveBeenCalledWith("fixture.csv", expect.stringContaining("2026-11-25,931,")));
+    expect(commands()).toHaveLength(3);
+  });
+
+  it("exports the active Sessions filter with one pending ranking and matching breakdowns", async () => {
+    const user = userEvent.setup();
+    const rank = deferred<unknown>();
+    installInvoke(emptyInteractiveSnapshot({ projects: [projectRow("selected", "Selected project")] }),
+      undefined, { top_sessions: rank.promise });
+    vi.mocked(save).mockResolvedValue("selected.csv");
+    window.history.replaceState(null, "", "#sessions");
+    render(<Shell />);
+    await screen.findByTestId("session-sort-cost");
+    await user.click(screen.getByTestId("range-7d"));
+    await user.click(screen.getByTestId("export-csv"));
+    await act(async () => rank.resolve(defaultSecondaryPayload("top_sessions")));
+    await waitFor(() => expect(writeTextFile).toHaveBeenCalledWith("selected.csv", expect.stringContaining("Selected project")));
+    expect(invokeMock.mock.calls.filter(([name]) => name === "top_sessions")).toHaveLength(2);
+    const core = (lastCall("dashboard_usage")?.[1] as { request: { filter: { since: string } } }).request;
+    expect(core.filter.since).toEqual(expect.any(String));
+    for (const cmd of ["home_overview_compact", "trends_daily", "top_sessions"]) {
+      expect(lastCall(cmd)?.[1]).toMatchObject({ request: { filter: core.filter } });
+    }
+  });
+
+  it("discards a pending export when the applied filter changes", async () => {
+    const user = userEvent.setup();
+    const rank = deferred<unknown>();
+    installInvoke(undefined, undefined, { top_sessions: rank.promise });
+    vi.mocked(save).mockResolvedValue("stale.csv");
+    render(<Shell />);
+    await screen.findByTestId("hero");
+    await user.click(screen.getByTestId("export-csv"));
+    const pending = (lastCall("top_sessions")?.[1] as { request: { request_id: number } }).request.request_id;
+    await user.click(screen.getByTestId("range-7d"));
+    expect(lastCall("cancel_queries")?.[1]).toMatchObject({ request: { request_ids: expect.arrayContaining([pending]) } });
+    await act(async () => rank.resolve(defaultSecondaryPayload("top_sessions")));
+    expect(save).not.toHaveBeenCalled();
+    expect(writeTextFile).not.toHaveBeenCalled();
+    expect(screen.getByTestId("export-csv")).toBeEnabled();
+  });
+
+  it("enables CSV only for the current successful filter generation", async () => {
+    const user = userEvent.setup();
+    installInvoke();
+    const original = invokeMock.getMockImplementation()!;
+    const week = deferred<InteractiveSnapshot>();
+    const month = deferred<InteractiveSnapshot>();
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === "dashboard_usage") {
+        const window = (args as { request: { window: string } }).request.window;
+        if (window === "week") return week.promise;
+        if (window === "month") return month.promise;
+      }
+      return original(command, args);
+    });
+    render(<Shell />);
+    await screen.findByTestId("hero");
+    const csv = screen.getByTestId("export-csv");
+    expect(csv).toBeEnabled();
+    await user.click(screen.getByTestId("range-7d"));
+    expect(csv).toBeDisabled();
+    await user.click(screen.getByTestId("range-30d"));
+    await act(async () => week.resolve(emptyInteractiveSnapshot()));
+    expect(csv).toBeDisabled();
+    await act(async () => month.reject(new Error("query failed")));
+    await screen.findByTestId("core-failed");
+    expect(csv).toBeDisabled();
+    await user.click(screen.getByTestId("range-all"));
+    await waitFor(() => expect(csv).toBeEnabled());
+  });
 
   it("opens only overview data on cold start and loads records and quota on explicit navigation", async () => {
     const user = userEvent.setup();
@@ -669,10 +872,10 @@ describe("Shell", () => {
     window.history.replaceState(null, "", "#records");
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("heatmap-date-2026-09-01")).toBeInTheDocument());
-    screen.getByTestId("heatmap-date-2026-09-01").focus();
+    act(() => screen.getByTestId("heatmap-date-2026-09-01").focus());
     await user.keyboard("{Enter}");
     await waitFor(() => {
-      const last = interactiveCalls().at(-1)?.[1] as {
+      const last = lastCall("heatmap")?.[1] as {
         request: { filter: { since?: string; until?: string } };
       };
       expect(last.request.filter.since).toBe("2026-09-01");
@@ -682,12 +885,11 @@ describe("Shell", () => {
     await waitFor(() => expect(screen.getByTestId("heatmap-date-2026-09-01")).toHaveFocus());
     await user.keyboard("{Enter}");
     await waitFor(() => {
-      const last = interactiveCalls().at(-1)?.[1] as { request: { filter: { since?: string; until?: string } } };
+      const last = lastCall("heatmap")?.[1] as { request: { filter: { since?: string; until?: string } } };
       expect(last.request.filter.since).toBeUndefined();
       expect(last.request.filter.until).toBeUndefined();
     });
   });
-
 
   it("emits a logs intent with the session key when a session row is clicked", async () => {
     const user = userEvent.setup();
@@ -746,7 +948,7 @@ describe("Shell", () => {
     expect(screen.queryByTestId("heatmap-date-2026-01-01")).not.toBeInTheDocument();
   });
 
-  it("sends LogsDto.session from a session ranking jump", async () => {
+  it("opens the ranked session and keeps it cleared after returning to the Logs link", async () => {
     const user = userEvent.setup();
     installInvoke();
     window.history.replaceState(null, "", "#sessions");
@@ -761,6 +963,14 @@ describe("Shell", () => {
       expect(withSession).toBeTruthy();
       expect((withSession?.[1] as { request: { page_size: number } }).request.page_size).toBe(20);
     });
+    await user.click(screen.getByTestId("logs-clear-session"));
+    expect(lastCall("logs")?.[1]).toMatchObject({ request: { session: null } });
+    await user.click(screen.getByTestId("nav-overview"));
+    await screen.findByTestId("hero");
+    await act(async () => { window.location.hash = "logs"; });
+    await screen.findByTestId("logs-panel");
+    expect(screen.queryByTestId("logs-session-filter")).toBeNull();
+    expect(lastCall("logs")?.[1]).toMatchObject({ request: { session: null } });
   });
 
   it("restores theme, locale, refresh interval, and filter from load_prefs", async () => {

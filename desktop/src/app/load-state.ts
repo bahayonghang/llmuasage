@@ -9,9 +9,11 @@ export type LoadControllerDeps = {
   invokeCommand?: typeof invokeCommand;
   allocateRequestId?: typeof allocateRequestId;
   now?: () => Date;
-  coreCommand?: () => "dashboard_usage" | "dashboard_interactive";
+  coreCommand?: () => "dashboard_usage" | "dashboard_interactive" | null;
+  onSectionsOnly?: (generation: number, filter: FilterDto) => void;
   slowMs?: number;
   failMs?: number;
+  onStart?: (generation: number, state: FilterState, filter: FilterDto) => void;
   onSlow?: (generation: number) => void;
   onFail?: (generation: number, error: unknown) => void;
   onSnapshot?: (generation: number, snapshot: UsageSnapshot, filter: FilterDto) => void;
@@ -36,11 +38,12 @@ export function createLoadController(deps: LoadControllerDeps = {}): LoadControl
       controller.generation += 1;
       const generation = controller.generation;
       const previousIds = [...controller.inflightIds];
-      const requestId = nextId();
-      controller.inflightIds = [requestId];
+      controller.inflightIds = [];
+      const command = deps.coreCommand ? deps.coreCommand() : "dashboard_interactive";
 
       const filter = rangeToFilterDto(state, deps.now?.() ?? new Date());
       const window = windowFromState(state);
+      deps.onStart?.(generation, state, filter);
 
       let slowTimer: ReturnType<typeof setTimeout> | undefined;
       let failTimer: ReturnType<typeof setTimeout> | undefined;
@@ -51,20 +54,17 @@ export function createLoadController(deps: LoadControllerDeps = {}): LoadControl
         if (failTimer !== undefined) clearTimeout(failTimer);
       };
 
-      const dropIfStale = () => {
-        if (generation !== controller.generation) {
-          controller.inflightIds = controller.inflightIds.filter((id) => id !== requestId);
-        }
-      };
-
       try {
         if (previousIds.length > 0) {
           await invoke("cancel_queries", { request: { request_ids: previousIds } });
         }
-        if (generation !== controller.generation) {
-          dropIfStale();
+        if (generation !== controller.generation) return null;
+        if (!command) {
+          deps.onSectionsOnly?.(generation, filter);
           return null;
         }
+        const requestId = nextId();
+        controller.inflightIds.push(requestId);
 
         slowTimer = setTimeout(() => {
           if (generation === controller.generation) {
@@ -73,7 +73,7 @@ export function createLoadController(deps: LoadControllerDeps = {}): LoadControl
         }, slowMs);
 
         const snapshot = await Promise.race([
-          invoke<UsageSnapshot>(deps.coreCommand?.() ?? "dashboard_interactive", {
+          invoke<UsageSnapshot>(command, {
             request: { request_id: requestId, filter, window },
           }),
           new Promise<never>((_, reject) => {
@@ -86,7 +86,6 @@ export function createLoadController(deps: LoadControllerDeps = {}): LoadControl
         ]);
 
         if (generation !== controller.generation || timedOut) {
-          dropIfStale();
           return null;
         }
         clearTimers();
@@ -99,7 +98,6 @@ export function createLoadController(deps: LoadControllerDeps = {}): LoadControl
         return null;
       } finally {
         clearTimers();
-        dropIfStale();
       }
     },
   };

@@ -1,199 +1,56 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_EXPLORER_QUERY,
-  SECONDARY_CONCURRENCY,
-  SECONDARY_SECTIONS,
+  PAGE_SECTIONS,
   applyHeatmapDateClick,
-  loadSecondarySections,
-  runLoadersWithConcurrency,
-  shouldAcceptSecondaryResult,
+  createSecondaryLoaders,
+  createSectionQueue,
   toExplorerDto,
 } from "./secondary";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
 }
 
-describe("SECONDARY_SECTIONS", () => {
-  it("matches the live dashboard secondary list", () => {
-    expect([...SECONDARY_SECTIONS]).toEqual([
-      "activity",
-      "tools",
-      "optimize",
-      "explorer",
-      "compare",
-      "home_overview",
-      "heatmap",
-      "trends_daily",
-      "top_sessions",
-      "hour_of_week",
-    ]);
-  });
-});
-
-describe("runLoadersWithConcurrency", () => {
-  it("keeps at most two loaders in flight", async () => {
-    let inflight = 0;
-    let maxInflight = 0;
-    const started: string[] = [];
-    const loaders = Object.fromEntries(
-      SECONDARY_SECTIONS.map((section) => [
-        section,
-        async () => {
-          inflight += 1;
-          maxInflight = Math.max(maxInflight, inflight);
-          started.push(section);
-          await new Promise((resolve) => {
-            setTimeout(resolve, 15);
-          });
-          inflight -= 1;
-          return { section };
-        },
-      ]),
-    );
-
-    const settled: string[] = [];
-    await runLoadersWithConcurrency(loaders, SECONDARY_CONCURRENCY, (section) => {
-      settled.push(section);
-    });
-    expect(maxInflight).toBe(2);
-    expect(started).toHaveLength(SECONDARY_SECTIONS.length);
-    expect(settled).toHaveLength(SECONDARY_SECTIONS.length);
+describe("section scheduling", () => {
+  it("joins identical pending work, frees a failed slot and allows a retry", async () => {
+    const schedule = createSectionQueue();
+    const first = deferred<string>();
+    const second = deferred<string>();
+    const third = vi.fn(async () => "third");
+    const one = schedule("1:home", () => first.promise);
+    expect(schedule("1:home", () => { throw new Error("duplicate"); })).toBe(one);
+    const two = schedule("1:daily", () => second.promise);
+    const three = schedule("1:rank", third);
+    expect(third).not.toHaveBeenCalled();
+    first.reject(new Error("home failed"));
+    await expect(one).rejects.toThrow("home failed");
+    await expect(three).resolves.toBe("third");
+    await expect(schedule("1:home", async () => "retry")).resolves.toBe("retry");
+    second.resolve("daily");
+    await expect(two).resolves.toBe("daily");
   });
 
-  it("settles remaining sections when one loader fails", async () => {
-    const loaders = {
-      activity: async () => ({ ok: true }),
-      tools: async () => {
-        throw new Error("tools failed");
-      },
-      optimize: async () => ({ ok: true }),
-    };
-    const results: { section: string; error: unknown }[] = [];
-    await runLoadersWithConcurrency(loaders, 2, (section, _payload, error) => {
-      results.push({ section, error });
-    });
-    expect(results.map((row) => row.section).sort()).toEqual(["activity", "optimize", "tools"]);
-    expect(results.find((row) => row.section === "tools")?.error).toBeInstanceOf(Error);
-    expect(results.filter((row) => row.section !== "tools").every((row) => !row.error)).toBe(true);
-  });
-
-  it("drops stale results after generation changes", async () => {
-    let current = 1;
-    const heatmap = deferred<unknown>();
-    const activity = deferred<unknown>();
-    const applied: string[] = [];
-    const pending = runLoadersWithConcurrency(
-      {
-        heatmap: () => heatmap.promise,
-        activity: () => activity.promise,
-      },
-      2,
-      (section) => {
-        if (!shouldAcceptSecondaryResult(1, current)) {
-          return;
-        }
-        applied.push(section);
-      },
-    );
-    current = 2;
-    heatmap.resolve({ rows: [{ date: "stale" }] });
-    activity.resolve({ ok: true });
-    await pending;
-    expect(applied).toEqual([]);
-  });
-});
-
-describe("loadSecondarySections", () => {
-  it("drops stale section payloads when generation no longer matches", async () => {
-    let current = 5;
-    const heatmap = deferred<unknown>();
-    const invokeCommand = vi.fn(async (command: string) => {
-      if (command === "heatmap") {
-        return heatmap.promise;
-      }
-      return { command };
-    });
-    const applied: string[] = [];
-    const pending = loadSecondarySections({
-      generation: 5,
-      isCurrent: (generation) => generation === current,
-      filter: { range: "all" },
-      explorer: DEFAULT_EXPLORER_QUERY,
-      sessionsSort: "tokens",
-      invokeCommand: invokeCommand as never,
-      onResult: (section) => {
-        applied.push(section);
-      },
-    });
-    current = 6;
-    heatmap.resolve([{ date: "stale" }]);
-    await pending;
-    expect(applied).toEqual([]);
-  });
-
-  it("does not invoke remaining sections after generation changes", async () => {
-    let current = 1;
-    const activity = deferred<unknown>();
-    const tools = deferred<unknown>();
-    const invokeCommand = vi.fn(async (command: string) => {
-      if (command === "activity") {
-        return activity.promise;
-      }
-      if (command === "tools") {
-        return tools.promise;
-      }
-      return { command };
-    });
-    const pending = loadSecondarySections({
-      generation: 1,
-      isCurrent: (generation) => generation === current,
-      filter: { range: "all" },
-      explorer: DEFAULT_EXPLORER_QUERY,
-      sessionsSort: "tokens",
-      invokeCommand: invokeCommand as never,
-      onResult: () => undefined,
-    });
-    await vi.waitFor(() => expect(invokeCommand).toHaveBeenCalledTimes(2));
-    current = 2;
-    activity.resolve({});
-    tools.resolve({});
-    await pending;
-    expect(invokeCommand.mock.calls.map((call) => call[0])).toEqual(["activity", "tools"]);
-  });
-
-  it("reports request_id for each invoked secondary command", async () => {
+  it("allocates unique IPC IDs only for queries that are still active when a slot opens", async () => {
+    const schedule = createSectionQueue();
+    const gate = deferred<unknown>();
+    const invoke = vi.fn(async () => gate.promise);
     const ids: number[] = [];
-    let next = 40;
-    const invokeCommand = vi.fn(async () => ({}));
-    await loadSecondarySections({
-      generation: 1,
-      isCurrent: () => true,
-      filter: { range: "all" },
-      explorer: DEFAULT_EXPLORER_QUERY,
-      sessionsSort: "tokens",
-      invokeCommand: invokeCommand as never,
-      allocateRequestId: () => {
-        next += 1;
-        return next;
-      },
-      onRequestId: (id) => {
-        ids.push(id);
-      },
-      onResult: () => undefined,
+    let current = true;
+    const loaders = createSecondaryLoaders({
+      filter: {}, explorer: DEFAULT_EXPLORER_QUERY, sessionsSort: "tokens",
+      invokeCommand: invoke as never, onRequestId: (id) => ids.push(id), isCurrent: () => current,
     });
-    expect(ids).toEqual([41, 42, 43, 44, 45, 46, 47, 48, 49, 50]);
-    expect(invokeCommand).toHaveBeenCalledTimes(SECONDARY_SECTIONS.length);
-    for (const call of invokeCommand.mock.calls) {
-      const args = call as unknown as [string, { request: { request_id: number } }];
-      expect(args[1].request.request_id).toBeGreaterThan(40);
-    }
+    const done = Promise.all(PAGE_SECTIONS.sessions.map(key => schedule(key, loaders[key])));
+    expect(ids).toEqual([1, 2]);
+    current = false;
+    gate.resolve([]);
+    await done;
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(ids).toEqual([1, 2]);
   });
 });
 
