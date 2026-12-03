@@ -153,11 +153,12 @@ pub(crate) fn load(
     };
     let (sql, filter) = grouped_sql(query, dashboard.window, include_pricing, &identity);
     let mut params = filter.params().to_vec();
-    if query.sort != TopSessionsSort::Duration {
+    let ranked_duration = include_pricing && query.sort == TopSessionsSort::Duration;
+    if ranked_duration || query.sort != TopSessionsSort::Duration {
         params.push(Value::Integer(i64::from(limit)));
     }
     let mut stmt = dashboard.conn.prepare(&sql)?;
-    let candidates = stmt
+    let mut candidates = stmt
         .query_map(params_from_iter(params.iter()), |row| {
             Ok(TopSessionRow {
                 session_id: row.get(0)?,
@@ -169,7 +170,7 @@ pub(crate) fn load(
                 cost_usd: row.get(6)?,
                 priced_records: row.get(10)?,
                 span_minutes: 0,
-                active_minutes: 0,
+                active_minutes: row.get(11)?,
                 event_count: row.get(7)?,
                 first_event_at: row.get(8)?,
                 last_event_at: row.get(9)?,
@@ -177,16 +178,35 @@ pub(crate) fn load(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
+    if ranked_duration {
+        for row in &mut candidates {
+            row.span_minutes =
+                session_time_span(&[row.first_event_at.clone(), row.last_event_at.clone()]).0;
+        }
+        return Ok(candidates);
+    }
     let session_ids = (query.sort != TopSessionsSort::Duration).then(|| {
         candidates
             .iter()
             .map(|row| row.session_id.clone())
             .collect::<Vec<_>>()
     });
-    let times = load_session_times(dashboard, &query.filter, session_ids.as_deref(), &identity)?;
+    let times = load_session_times(
+        dashboard,
+        &query.filter,
+        session_ids.as_deref(),
+        &identity,
+        include_pricing,
+    )?;
     let mut rows = Vec::with_capacity(candidates.len());
     for mut row in candidates {
         let event_times = times.get(&row.session_id).cloned().unwrap_or_default();
+        if include_pricing
+            && let (Some(first), Some(last)) = (event_times.first(), event_times.last())
+        {
+            row.first_event_at.clone_from(first);
+            row.last_event_at.clone_from(last);
+        }
         let (span_minutes, active_minutes) = if event_times.is_empty() {
             session_time_span(&[row.first_event_at.clone(), row.last_event_at.clone()])
         } else {
@@ -226,44 +246,66 @@ fn grouped_sql(
     } else {
         "LIMIT ?"
     };
-    let cost_filter = if include_pricing {
-        format!(" FILTER (WHERE {})", super::statistics::PRICED)
-    } else {
-        String::new()
-    };
-    let coverage = if include_pricing {
-        format!("COUNT(*){cost_filter}")
-    } else {
-        "NULL".into()
-    };
+    let input = format!("{from}{}", filter.where_sql());
+    if include_pricing && query.sort == TopSessionsSort::Duration {
+        return (ranked_duration_sql(identity, &input), filter);
+    }
     let reasoning = if include_pricing {
         super::statistics::SEPARATE_REASONING
     } else {
         "e.reasoning_output_tokens"
     };
+    let (metrics, coverage) = grouped_metrics(reasoning, include_pricing);
     let sql = format!(
-        r#"
-        /* top_sessions_grouped */
-        SELECT
-            {identity} AS canonical_session_id,
-            MIN(NULLIF(e.session_label, '')) AS session_label,
-            MIN(NULLIF(e.project_label, '')) AS project_label,
-            CASE WHEN MIN(e.source) = MAX(e.source) THEN MIN(e.source) ELSE NULL END AS source,
-            COALESCE(SUM(e.total_tokens), 0) AS total_tokens,
-            COALESCE(SUM(e.output_tokens + {reasoning}), 0) AS output_tokens,
-            COALESCE(SUM(e.cost_with_cache_usd){cost_filter}, 0.0) AS cost_usd,
-            COUNT(*) AS event_count,
-            MIN(e.event_at) AS first_at,
-            MAX(e.event_at) AS last_at, {coverage}
-        FROM {from}
-        {}
-        GROUP BY canonical_session_id
-        ORDER BY {order}, canonical_session_id ASC
-        {limit_clause}
-        "#,
-        filter.where_sql()
+        "/* top_sessions_grouped */
+        SELECT {identity} AS canonical_session_id, {metrics},
+            MIN(e.event_at), MAX(e.event_at), {coverage}, 0
+        FROM {input} GROUP BY canonical_session_id
+        ORDER BY {order}, canonical_session_id ASC {limit_clause}"
     );
     (sql, filter)
+}
+
+fn grouped_metrics(reasoning: &str, priced: bool) -> (String, String) {
+    let cost_filter = if priced {
+        format!(" FILTER (WHERE {})", super::statistics::PRICED)
+    } else {
+        String::new()
+    };
+    let coverage = if priced {
+        format!("COUNT(*){cost_filter}")
+    } else {
+        "NULL".into()
+    };
+    let metrics = format!(
+        "MIN(NULLIF(e.session_label, '')), MIN(NULLIF(e.project_label, '')),
+        CASE WHEN MIN(e.source) = MAX(e.source) THEN MIN(e.source) END,
+        COALESCE(SUM(e.total_tokens), 0) AS total_tokens,
+        COALESCE(SUM(e.output_tokens + {reasoning}), 0),
+        COALESCE(SUM(e.cost_with_cache_usd){cost_filter}, 0.0) AS cost_usd, COUNT(*)"
+    );
+    (metrics, coverage)
+}
+
+fn ranked_duration_sql(identity: &str, input: &str) -> String {
+    let instant = super::filter::utc_instant_sql("e.event_at");
+    let reasoning = super::statistics::SEPARATE_REASONING;
+    let (metrics, coverage) = grouped_metrics("e.separate_reasoning", true);
+    // The first 30 bytes of the min/max key are the UTC instant with nine fraction digits.
+    // Preserve the winning stored timestamps in the response.
+    format!("/* top_sessions_grouped */ WITH scoped AS MATERIALIZED (
+        SELECT {identity} AS session_key, e.event_at, {instant} AS instant,
+            e.session_label, e.project_label, e.source, e.total_tokens, e.output_tokens,
+            {reasoning} AS separate_reasoning, e.cost_with_cache_usd, e.pricing_status
+        FROM {input}
+    ), adjacent AS (
+        SELECT *, LAG(instant) OVER (PARTITION BY session_key ORDER BY instant) AS previous FROM scoped
+    ), gaps AS (
+        SELECT *, (unixepoch(substr(instant,1,19)) - unixepoch(substr(previous,1,19))
+            - (substr(instant,21,9) < substr(previous,21,9))) / 60 AS minutes FROM adjacent
+    ) SELECT session_key, {metrics}, substr(MIN(instant || event_at),31), substr(MAX(instant || event_at),31),
+        {coverage}, SUM(CASE WHEN minutes BETWEEN 1 AND {ACTIVE_GAP_CAP_MINUTES} THEN minutes ELSE 0 END) AS active_minutes
+      FROM gaps e GROUP BY session_key ORDER BY active_minutes DESC, session_key ASC LIMIT ?")
 }
 
 fn load_session_times(
@@ -271,6 +313,7 @@ fn load_session_times(
     filter: &QueryFilter,
     session_ids: Option<&[String]>,
     identity: &str,
+    chronological: bool,
 ) -> Result<HashMap<String, Vec<String>>> {
     if let Some(session_ids) = session_ids
         && session_ids.is_empty()
@@ -287,8 +330,13 @@ fn load_session_times(
             sql_filter.push_value(Value::Text(session_id.clone()));
         }
     }
+    let order = if chronological {
+        super::filter::utc_instant_sql("e.event_at")
+    } else {
+        "e.event_at".to_owned()
+    };
     let sql = format!(
-        "/* top_sessions_times */ SELECT {identity}, e.event_at FROM usage_event e{} ORDER BY 1 ASC, e.event_at ASC",
+        "/* top_sessions_times */ SELECT {identity}, e.event_at FROM usage_event e{} ORDER BY 1 ASC, {order} ASC, e.event_at ASC",
         sql_filter.where_sql()
     );
     let mut stmt = dashboard.conn.prepare(&sql)?;
@@ -999,6 +1047,42 @@ mod tests {
                 drop(sqls);
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn modern_duration_reads_one_filtered_event_projection_and_ranks_whole_minute_gaps()
+    -> Result<()> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static READS: AtomicUsize = AtomicUsize::new(0);
+        let (_temp, store) = fixture()?;
+        store.open_connection()?.execute_batch("INSERT INTO usage_event(event_key,source,model,session_id,event_at,hour_start,input_tokens,cache_read_tokens,cache_creation_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at)
+            VALUES ('a','codex','m','active','2026-01-01T09:00:00.000000001+02:00','',1,0,0,0,0,1,''),
+                   ('b','codex','m','active','2026-01-01T08:31:00+01:00','',1,0,0,0,0,1,''),
+                   ('c','codex','m','active','2026-01-01T07:32:00Z','',1,0,0,0,0,1,''),
+                   ('d','codex','m','active','2026-01-01T08:03:00Z','',1,0,0,0,0,1,''),
+                   ('e','codex','m','idle','2026-01-01T09:10:00Z','',1,0,0,0,0,1,'');")?;
+        let dashboard = Dashboard::open(&store)?;
+        READS.store(0, Ordering::Relaxed);
+        dashboard.conn.trace_v2(
+            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(|event| {
+                if let rusqlite::trace::TraceEvent::Stmt(_, sql) = event {
+                    READS.fetch_add(
+                        sql.to_lowercase().matches("from usage_event").count(),
+                        Ordering::Relaxed,
+                    );
+                }
+            }),
+        );
+        let rows = dashboard.ranked_sessions(&TopSessionsQuery {
+            sort: TopSessionsSort::Duration,
+            limit: 1,
+            ..Default::default()
+        })?;
+        assert_eq!(READS.load(Ordering::Relaxed), 1);
+        assert_eq!(rows[0].session_id, "codex:active");
+        assert_eq!((rows[0].active_minutes, rows[0].span_minutes), (31, 62));
         Ok(())
     }
 

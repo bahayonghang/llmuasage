@@ -756,19 +756,16 @@ Dashboard::hour_of_week(&QueryFilter) -> HourOfWeekPayload
 
 - Top Sessions applies the complete `QueryFilter`, clamps the limit to 50,
   sorts on the server, and uses canonical session id as the stable tiebreaker.
-- Duration means active minutes: sum only positive adjacent-event gaps of at
-  most 30 minutes. Duration ranking must compute every filtered candidate
+- Duration means active minutes: truncate each adjacent-event gap to whole minutes,
+  then sum the values from 1 through 30. Duration ranking must compute every filtered candidate
   before truncation; a span-ranked `3 * limit` preselection is not exact.
-- Top Sessions executes exactly one filtered `usage_event` projection and
-  reduces every row through one canonical-session accumulator. It must not add
-  one query per candidate or a second all-event time scan. Token/cost selection
-  may delay time parsing until after a bounded Top K, while duration computes
-  exact active minutes for every session; each selected timestamp is parsed at
-  most once.
-- Canonical identity remains the exact `session_identity_sql` fallback chain.
-  The Rust cost reducer mirrors SQLite's compensated `SUM()` step, and a
-  pre-v24 legacy oracle must match the complete serialized row bytes rather
-  than a numeric tolerance.
+- The modern duration ranking reads one filtered `usage_event` projection.
+  SQLite orders each session's instants, sums adjacent gaps, then returns the
+  requested top groups. Token/cost rankings group and limit in SQLite and read
+  timestamps for the selected identities in one bounded enrichment query.
+- The legacy projection retains the `session_identity_sql` fallback chain,
+  SQLite cost sums and its original duration projection. Its serialized rows
+  must match the pre-v24 legacy oracle byte for byte.
 - Schema v24 owns exactly one Top Sessions index:
   `idx_usage_event_top_sessions_cover(<canonical identity expression>,
   event_at, session_label, project_label, source, total_tokens, output_tokens,
@@ -832,7 +829,7 @@ Dashboard::hour_of_week(&QueryFilter) -> HourOfWeekPayload
 - Node tests cover generation/filter-signature stale rejection, sorting reload,
   old snapshots, the six localized CSV metrics, BOM, quoting, and formula
   injection protection.
-- Tests also cover one event statement per sort/limit, pre-v24 serialized oracle
+- Tests also cover a single modern duration event projection, grouped and limited token/cost ranking, pre-v24 serialized oracle
   parity, bounded-heap/full-sort equivalence, v24 fresh/v23/drift/already-exists/
   rollback paths, and exact unbounded/bounded query plans.
 - Accepting a Top Sessions index requires a representative size delta at most
