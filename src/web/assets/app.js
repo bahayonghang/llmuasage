@@ -342,15 +342,18 @@ function updateMarkup(id, markup) {
 }
 
 function renderLocalStatistics(raw, state) {
+  const section = document.getElementById('statistics-overview');
+  if (!section || state.statisticsQuery !== buildFilterQuery(state)) return;
+  section.hidden = false;
   const locale = getLocale();
   const filters = state.filters || {};
   const scope = document.getElementById('statistics-scope');
   if (scope) scope.textContent = [rangeDescription(raw,state), filters.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
     filters.source || getShellCopy('shell.filters.allSources'), filters.model, filters.host_id || filters.host, filters.project_hash].filter(Boolean).join(' · ');
   updateMarkup('statistics-clear', clearMarkup(filters,locale));
-  updateMarkup('statistics-summary', summaryMarkup(raw.statistics,locale));
+  updateMarkup('statistics-summary', summaryMarkup(raw.statistics,locale,filters.timezone));
   const dist = raw.statistics_distribution;
-  updateMarkup('statistics-distribution', distributionMarkup(dist,dist?.support?.level || (dist ? 'ready' : 'loading'),locale,filters));
+  updateMarkup('statistics-distribution', distributionMarkup(dist,dist?.support?.level || (dist ? 'ready' : 'loading'),locale,{ ...filters, range: state.rangePreset }));
 }
 
 function setupLocalStatistics(state) {
@@ -544,6 +547,11 @@ async function loadDashboardProgressive(state, options = {}) {
   state.enqueueSecondary = createSecondaryQueue(SECONDARY_LOAD_CONCURRENCY, controller.signal);
   state.topSessionsLoading = false;
   state.topSessionsError = null;
+  const query = buildFilterQuery(state);
+  if (state.page === 'overview' && state.mode === 'live' && state.statisticsQuery !== query) {
+    const section = document.getElementById('statistics-overview');
+    if (section) section.hidden = true;
+  }
   const previous = options.retainPrevious ? state.rawData : null;
   state.exportError = false;
   const previousLoad = state.loadState;
@@ -583,6 +591,7 @@ async function loadDashboardProgressive(state, options = {}) {
       state.activeJobId = null;
     }
     state.loadState = reduceDashboardLoadState(state.loadState, { type: 'core_succeeded', generation, sections });
+    state.statisticsQuery = core?.statistics ? query : null;
     state.rawData = mergeCoreSnapshot(previous, core, { secondaryRefreshing: state.secondaryRefreshing });
     if (core?.access?.mode === 'public_read_only') {
       state.secondaryRefreshing = false;

@@ -5,11 +5,13 @@ export interface StatisticsSummary {
   cache_read_tokens: number;
   output_tokens: number;
   reasoning_output_tokens: number;
+  separate_reasoning_tokens?: number;
   unclassified_tokens: number;
   excess_tokens: number;
   event_count: number;
   session_count: number;
   active_days: number;
+  latest_matching_event_at?: string;
   priced_records: number;
   source_reported_records: number;
   cost_usd: number | null;
@@ -34,8 +36,8 @@ export interface StatisticsDistribution {
   sources: { name: string | null; total_tokens: number }[];
   models: { name: string | null; total_tokens: number }[];
 }
-type RankFilters = {source?: string | null; model?: string | null};
-export function summaryMarkup(summary: StatisticsSummary, locale: string): string;
+type RankFilters = {source?: string | null; model?: string | null; range?: string | null; since?: string | null; until?: string | null};
+export function summaryMarkup(summary: StatisticsSummary, locale: string, timezone?: string | null): string;
 export function distributionMarkup(data: StatisticsDistribution | null, status: string, locale: string, filters?: RankFilters, index?: number): string;
 export function clearMarkup(filters: RankFilters, locale: string): string;
 export function periodReadout(period: StatisticsPeriod, locale: string): string;

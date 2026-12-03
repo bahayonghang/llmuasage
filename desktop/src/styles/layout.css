@@ -394,17 +394,6 @@ main {
   color: var(--muted);
 }
 
-.six-cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin: 12px 0 0;
-}
-
-.six-cards .kpi {
-  min-height: 72px;
-}
-
 .sr-only {
   position: absolute;
   width: 1px;
@@ -420,7 +409,6 @@ main {
 .statistics-table { width: 100%; overflow-x: auto; }
 .statistics-table th, .statistics-table td { overflow-wrap: anywhere; }
 .statistics-table .num, #behavior .num, .hour-values .num { text-align: right; font-variant-numeric: tabular-nums; }
-#trends-daily .data-table { min-width: 39rem; }
 .statistics-table th.input-series { color: var(--input); }
 .statistics-table th.output-series { color: var(--output); }
 .statistics-note, .hour-values, .heatmap-readout { margin-top: 10px; color: var(--muted); font-size: 12px; }
@@ -805,7 +793,6 @@ main {
 
   .hero,
   .filter-rail,
-  .six-cards,
   .grid-2,
   .behavior-grid,
   .explorer-controls {

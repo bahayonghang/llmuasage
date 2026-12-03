@@ -137,7 +137,7 @@ export function Shell() {
     generation: number; state: FilterState; filter: FilterDto; page: DashboardPage;
   } | null>(null);
   const [snapshot, setSnapshot] = useState<(UsageSnapshot & { generation: number; appliedFilter: FilterDto; page: DashboardPage }) | null>(null);
-  const [summary, setSummary] = useState<{ generation: number; filter: FilterDto; value: StatisticsSummary } | null>(null);
+  const [summary, setSummary] = useState<{ generation: number; state: FilterState; filter: FilterDto; value: StatisticsSummary } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [sourceChoices, setSourceChoices] = useState<string[]>([]);
   const [sectionLoad, setSectionLoad] = useState<{ generation: number; filter: FilterDto } | null>(null);
@@ -254,8 +254,9 @@ export function Shell() {
         setSlow(false);
       },
       onSummary: (generation, value, filter) => {
-        if (!isCurrentGeneration(generation)) return;
-        setSummary({ generation, value, filter });
+        const applied = scopeRef.current;
+        if (!applied || applied.generation !== generation || !isCurrentGeneration(generation)) return;
+        setSummary({ generation, value, filter, state: applied.state });
         setSlow(false);
         setLoadError(null);
         setSecondary({});
@@ -497,7 +498,8 @@ export function Shell() {
     }
   }
 
-  const renderedPage = page === "overview" && summary ? page : needsCore ? snapshot?.page : activeLoad?.page;
+  const renderedPage = page === "overview" ? (summary?.state === filter ? page : null)
+    : needsCore ? snapshot?.page : activeLoad?.page;
   useEffect(() => {
     if (!anchor || renderedPage !== page) return;
     document.getElementById(anchor)?.scrollIntoView?.({ block: "start" });
@@ -713,6 +715,10 @@ export function Shell() {
                 summary={summary.value} period={summary.filter} locale={locale} copy={copy}
                 distribution={readSection<StatisticsDistribution>(secondary, "statistics_distribution")}
                 onFilter={(key,value) => setFilter(current => ({...current,[key]: value && current[key] !== value ? value : undefined}))}
+                onViewAll={() => {
+                  setHeatmapDrill({ date: null, previous: null });
+                  setFilter(current => applyRange(current, "all"));
+                }}
                 onRetry={() => {
                   if (currentLoad) void loadSection("statistics_distribution", currentLoad.generation, currentLoad.filter);
                 }}

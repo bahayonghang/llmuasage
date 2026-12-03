@@ -72,7 +72,7 @@ TimeWindow::query_filter(&QueryFilter)
   the previous generation, and accepts results only when both generation and
   stable filters still match.
 - Local statistics load the usage projection and sections belonging to the
-  active page. Local Overview loads its event-level statistics summary, then at most 120 time buckets and the Top 5 sources and models plus their remainders. The local clients use the canonical session key and sum unclassified and excess Token counts independently per event. Source evidence and diagnostics belong to runtime status.
+  active page. Local Overview loads its event-level statistics summary, then at most 120 time buckets and the Top 5 sources and models plus their remainders. The local clients use the canonical session key and sum unclassified and excess Token counts independently per event. Certified v3 native Antigravity reasoning is a separate known component. Other reasoning remains diagnostic. On an empty time selection the summary may include the latest event matching the non-date filters. Source evidence and diagnostics belong to runtime status.
   Records loads logs and the applicable calendar. Sessions loads its ranking
   and weekly activity. Behavior, Explorer and runtime status have their own
   destinations. Old fragments resolve to the page containing their panel.

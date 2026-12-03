@@ -14,3 +14,18 @@ test('keeps free coverage, unavailable input and event-level surplus visible', (
   assert.match(distributionMarkup(null,'degraded','en'),/data-stat-retry/);
   assert.match(distributionMarkup({periods:[]},'ready','en'),/No usage records/);
 });
+
+test('positions a sparse month by elapsed time and marks gaps between recorded periods', () => {
+  const periods = [1,2,30].map(day => ({label: `2026-06-${String(day).padStart(2,'0')}`, unit:'day',
+    start_at:new Date(Date.UTC(2026,5,day)).toISOString(), end_at:new Date(Date.UTC(2026,5,day+1)).toISOString(),
+    total_tokens:10,input_tokens:8,output_tokens:2}));
+  const html = distributionMarkup({periods,models:[],sources:[]},'ready','en');
+  assert.match(html,/13\.14,/);
+  assert.match(html,/No records between plotted periods/);
+});
+
+test('offers all-time recovery only for a time-limited empty selection', () => {
+  const empty = {periods:[]};
+  assert.match(distributionMarkup(empty,'ready','en',{range:'7d',source:'codex'}),/data-view-all/);
+  assert.doesNotMatch(distributionMarkup(empty,'ready','en',{range:'all',source:'codex'}),/data-view-all/);
+});

@@ -118,7 +118,6 @@ export type Copy = {
   loadFailed: string;
   retry: string;
   emptyRows: string;
-  sixCardsLoading: string;
   cardsDegraded: string;
   cardSessions: string;
   cardRequests: string;
@@ -138,7 +137,6 @@ export type Copy = {
   costLineBasis: string;
   hourOfWeekTitle: string;
   topSessionsTitle: string;
-  trendsDailyTitle: string;
   supportNormalized: string;
   supportNoData: string;
   supportDegraded: string;
@@ -316,7 +314,6 @@ export const COPY: Record<Locale, Copy> = {
     loadFailed: "核心查询失败",
     retry: "重试",
     emptyRows: "暂无数据",
-    sixCardsLoading: "概览六卡加载中",
     cardsDegraded: "概览六卡不可用",
     cardSessions: "会话数",
     cardRequests: "请求数",
@@ -336,7 +333,6 @@ export const COPY: Record<Locale, Copy> = {
     costLineBasis: "按来源和模型汇总的估算金额（USD）。模型汇总表列出定价状态。",
     hourOfWeekTitle: "每周活跃时段",
     topSessionsTitle: "会话消耗排行",
-    trendsDailyTitle: "Token 用量构成",
     supportNormalized: "数据完整",
     supportNoData: "暂无数据",
     supportDegraded: "部分数据",
@@ -512,7 +508,6 @@ export const COPY: Record<Locale, Copy> = {
     loadFailed: "Core query failed",
     retry: "Retry",
     emptyRows: "No data",
-    sixCardsLoading: "Summary cards loading",
     cardsDegraded: "Summary cards unavailable",
     cardSessions: "Sessions",
     cardRequests: "Requests",
@@ -532,7 +527,6 @@ export const COPY: Record<Locale, Copy> = {
     costLineBasis: "Estimated USD by source and model. See the model table for pricing status.",
     hourOfWeekTitle: "Weekly activity",
     topSessionsTitle: "Session ranking",
-    trendsDailyTitle: "Token usage mix",
     supportNormalized: "Complete data",
     supportNoData: "No data",
     supportDegraded: "Partial data",

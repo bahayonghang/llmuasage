@@ -77,7 +77,7 @@ Behavior analysis, Usage analysis and runtime status have separate links. Open r
 
 In the browser’s **Status** view, **Known sources** highlights agents with events matching the current filters, including events that used zero tokens. On the local dashboard, badges also identify agents with older records, a recognized launcher, or a detected data directory. Imported events contribute to an agent’s history.
 
-**Sync and usage** shows the last successful import and the latest usage event. On screens up to `720px` wide, expand the disclosure to see both times. An active or failed sync links to its details. An empty overview shows the applied range and zero records. Change the range in the filter bar or start a local sync in the toolbar.
+**Sync and usage** shows the last successful import and the latest usage event. On screens up to `720px` wide, expand the disclosure to see both times. An active or failed sync links to its details. An empty overview shows the applied range and zero records. Select **View all time** to clear the dates and keep the other filters, or start a local sync in the toolbar.
 
 ## Filters
 
@@ -117,7 +117,7 @@ Usage analysis adds its own query controls on top of the shared filters:
 
 The local Overview keeps the range and timezone next to the summary. **Records** counts imported usage events, including zero-Token events. **Sessions** uses the same identity as the session ranking, including historical fallback keys. **Estimated cost** sums the cache-aware USD amounts of priced records. The coverage count distinguishes complete, partial and missing pricing. A priced zero appears as 0.00 USD.
 
-The Token trend uses persisted totals. Move the period slider with the pointer or arrow keys to read the exact total, non-cached input and output for a period. Cache reads and writes appear separately in the summary. Cache-read share divides reads by all non-cached input, cache reads and cache writes in the range. Expand **Token details** for reasoning and per-event gaps. A positive gap is unclassified. A negative gap appears as excess components. Reasoning stays a diagnostic.
+The Token trend uses persisted totals. Move the period slider with the pointer or arrow keys to read the exact total, non-cached input and output for a period. Cache reads and writes appear separately in the summary. Cache-read share divides reads by all non-cached input, cache reads and cache writes in the range. Expand **Token details** for reasoning and per-event gaps. A positive gap is unclassified. A negative gap appears as excess components. Reasoning stays a diagnostic. Native Antigravity v3 snapshots record it separately from visible output, so the details identify that part of the known total. The chart spaces recorded periods by elapsed time and marks gaps.
 
 The five largest sources and models appear beside the trend. **Other** combines the remainder. Activate a named row to filter the three pages, then select its clear button to remove that filter. The trend and rankings stack on a narrow screen. The activity calendar lives on **Usage records**.
 

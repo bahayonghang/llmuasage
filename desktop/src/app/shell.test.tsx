@@ -457,7 +457,7 @@ describe("Shell", () => {
     expect(screen.getByTestId("hero")).toHaveTextContent(/USD/);
   });
 
-  it("retains previous readings and retries the selected range after a core query failure", async () => {
+  it("hides the previous range and retries the selected range after a core query failure", async () => {
     const user = userEvent.setup();
     installInvoke();
     const installed = invokeMock.getMockImplementation()!;
@@ -474,7 +474,7 @@ describe("Shell", () => {
     failNext = true;
     await user.click(screen.getByTestId("range-7d"));
     expect(await screen.findByTestId("core-failed")).toHaveTextContent("Fixture unavailable");
-    expect(screen.getByTestId("hero")).toHaveTextContent(/12\s*Token/);
+    expect(screen.queryByTestId("hero")).toBeNull();
     await user.click(screen.getByRole("button", { name: "重试" }));
     await waitFor(() => expect(screen.queryByTestId("core-failed")).toBeNull());
     expect(screen.getByTestId("range-7d")).toHaveAttribute("aria-pressed", "true");
