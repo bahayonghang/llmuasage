@@ -196,3 +196,53 @@ fn half_hour_dst_change_has_disjoint_drill_bounds() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn session_analysis_counts_each_day_and_the_entire_scope_independently() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+    store.bootstrap()?;
+    store.open_connection()?.execute_batch(
+        "
+        INSERT INTO usage_event(event_key, source, model, event_at, hour_start, input_tokens,
+            cache_creation_tokens, cache_read_tokens, output_tokens, reasoning_output_tokens,
+            total_tokens, session_id, project_hash, project_label, created_at) VALUES
+        ('a','codex','A','2026-03-01T23:50:00Z','',5,0,0,0,0,5,' shared ','p','Work',''),
+        ('b','codex','B','2026-03-02T00:05:00Z','',0,0,2,0,0,2,'shared','p','Work',''),
+        ('c','claude','','2026-03-02T08:00:00Z','',1,0,0,0,0,1,'shared','',NULL,'');",
+    )?;
+    let analysis = Dashboard::open(&store)?.session_analysis(&QueryFilter {
+        timezone: llmusage::ReportTimezone::Utc,
+        ..Default::default()
+    })?;
+    assert_eq!(
+        (
+            analysis.summary.session_count,
+            analysis.summary.total_tokens
+        ),
+        (2, 8)
+    );
+    assert_eq!(
+        analysis
+            .days
+            .iter()
+            .map(|day| (day.session_count, day.event_count, day.total_tokens))
+            .collect::<Vec<_>>(),
+        [(1, 1, 5), (2, 2, 3)]
+    );
+    for groups in [&analysis.projects, &analysis.models] {
+        assert_eq!(
+            groups.iter().map(|group| group.total_tokens).sum::<i64>(),
+            8
+        );
+        assert_eq!(
+            groups
+                .iter()
+                .find(|group| group.name.is_none() && !group.other)
+                .unwrap()
+                .total_tokens,
+            1
+        );
+    }
+    Ok(())
+}

@@ -37,6 +37,21 @@ pub async fn dashboard_usage(
     .await
 }
 
+pub async fn session_analysis(
+    state: &AppState,
+    request: SecondaryRequest,
+) -> Result<llmusage::query::SessionAnalysis, DesktopError> {
+    let filter = crate::dto::convert_filter(&request.filter)?;
+    run_window_query(
+        state,
+        request.request_id,
+        request.filter.statistics_window()?,
+        SECONDARY_TIMEOUT,
+        move |dashboard| dashboard.session_analysis(&filter),
+    )
+    .await
+}
+
 pub async fn statistics_summary(
     state: &AppState,
     request: SecondaryRequest,

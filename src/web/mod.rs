@@ -82,6 +82,7 @@ const PUBLIC_READ_ROUTE_INVENTORY: &[&str] =
     &["/", "/assets/{*path}", "/api/dashboard", "/api/health"];
 #[cfg(test)]
 const LOOPBACK_ONLY_READ_ROUTE_INVENTORY: &[&str] = &[
+    "/api/statistics/sessions",
     "/api/statistics/distribution",
     "/api/overview",
     "/api/trends",
@@ -548,6 +549,7 @@ fn loopback_router() -> Router<WebState> {
             "/api/statistics/distribution",
             get(api_statistics_distribution),
         )
+        .route("/api/statistics/sessions", get(api_session_analysis))
         .route("/api/overview", get(api_overview))
         .route("/api/trends", get(api_trends))
         .route("/api/trends_daily", get(api_trends_daily))
@@ -893,6 +895,17 @@ async fn api_dashboard(StatisticsRequest { state, params }: StatisticsRequest) -
     api_json_async(
         "/api/dashboard",
         load_dashboard_snapshot_resilient(state, filter, scope, window),
+    )
+    .await
+}
+
+async fn api_session_analysis(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
+    let filter = dashboard_filter_from_params(&params);
+    api_json_async(
+        "/api/statistics/sessions",
+        load_via_dashboard(state, "session-analysis", move |dashboard| {
+            dashboard.session_analysis(&filter)
+        }),
     )
     .await
 }

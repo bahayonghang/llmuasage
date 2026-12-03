@@ -27,6 +27,14 @@ pub async fn dashboard_usage(
 }
 
 #[tauri::command]
+pub async fn session_analysis(
+    state: State<'_, AppState>,
+    request: SecondaryRequest,
+) -> Result<llmusage::query::SessionAnalysis, DesktopError> {
+    query::session_analysis(&state, request).await
+}
+
+#[tauri::command]
 pub async fn statistics_summary(
     state: State<'_, AppState>,
     request: SecondaryRequest,
