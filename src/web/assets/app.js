@@ -14,6 +14,7 @@ import { panelFingerprint, stableSerialize } from './data/render-key.js';
 import {
   SECONDARY_SECTIONS,
   createSecondaryQueue,
+  pageForAnchor,
   secondaryPlan,
   armDashboardCoreDeadline,
   classifyDashboardError,
@@ -129,7 +130,7 @@ async function main() {
   setRuntimeState(state);
   setRenderer(renderDashboard);
   syncFilterControls(state);
-  setupNavigation();
+  setupNavigation(state);
   setupFilterControls(state);
   setupExplorerControls(state);
   setupPanelToggles(state);
@@ -287,12 +288,15 @@ function renderPrimaryDashboard(rawData) {
   const context = buildContext(rawData);
   const locale = getLocale();
   const expanded = dashboardState?.expanded || {};
+  syncFilterControls(dashboardState, context);
+  const page = dashboardState?.page;
+  if (page === 'status') {
+    refreshSyncCommandCenter(dashboardState);
+    renderPanel('insights', panelFingerprint('insights', rawData, { locale }), () => renderInsights(context));
+    return;
+  }
+  if (page && page !== 'overview') return;
 
-  renderPanel(
-    'syncCommandCenter',
-    panelFingerprint('syncCommandCenter', rawData, { locale, extra: syncControlFingerprint(dashboardState) }),
-    () => renderSyncCommandCenter(context, dashboardState),
-  );
   renderDashboardHero(rawData, context, dashboardState);
   renderActiveJobDiagnostic(dashboardState);
   const timeZone = dashboardState?.filters?.timezone;
@@ -314,9 +318,7 @@ function renderPrimaryDashboard(rawData) {
     panelFingerprint('costs', rawData, { locale, extra: { expanded: Boolean(expanded.costs) } }),
     () => renderCosts(context, dashboardState),
   );
-  renderPanel('insights', panelFingerprint('insights', rawData, { locale }), () => renderInsights(context));
   syncPanelToggleControls(context, dashboardState);
-  syncFilterControls(dashboardState, context);
 }
 
 function renderDashboardHero(rawData, context, state) {
@@ -365,6 +367,7 @@ function renderSectionBody(section, renderer, rawData) {
 
 function renderBehaviorSections(rawData) {
   for (const [section, renderer] of Object.entries(SECONDARY_SECTION_RENDERERS)) {
+    if (dashboardState?.page && !secondaryPlan(dashboardState).includes(section)) continue;
     // 先算指纹、脏才 buildContext：数据未变时整条链零派生、零 DOM 写入
     renderPanel(section, panelFingerprint(section, rawData, secondaryPanelOptions(rawData, section)), () => renderSectionBody(section, renderer, rawData));
   }
@@ -413,6 +416,7 @@ function renderCurrentLoadState(state) {
       state.loadCompletionFrame = window.requestAnimationFrame(() => {
         state.loadCompletionFrame = null;
         if (state.loadState?.phase !== 'complete' || state.loadState.generation !== generation) return;
+        renderDashboardLoadInstrument(state.loadState);
         panelFingerprintCache.delete('syncCommandCenter');
         refreshSyncCommandCenter(state);
       });
@@ -441,6 +445,7 @@ async function loadInteractiveCore(state, generation, controller, options = {}) 
   try {
     return await loadDashboardInteractiveSnapshot(state, {
       signal: controller.signal,
+      scope: state.page === 'status' ? 'interactive' : 'usage',
       legacyFallback: false,
     });
   } catch (error) {
@@ -468,6 +473,7 @@ async function loadDashboardProgressive(state, options = {}) {
   state.topSessionsLoading = false;
   state.topSessionsError = null;
   const previous = options.retainPrevious ? state.rawData : null;
+  state.exportError = false;
   const previousLoad = state.loadState;
   state.secondaryRefreshing = Boolean(previous) && !options.silent;
   state.loadState = reduceDashboardLoadState(state.loadState, {
@@ -494,7 +500,9 @@ async function loadDashboardProgressive(state, options = {}) {
     if (generation !== state.reloadGeneration || controller.signal.aborted) return state.rawData;
 
     const target = window.location.hash || document.querySelector('aside nav a.active')?.dataset.target || '';
-    const sections = core?.access?.mode === 'public_read_only' ? [] : secondaryPlan(state, target);
+    const publicMode = core?.access?.mode === 'public_read_only';
+    if (publicMode) showPage(state, 'overview', true);
+    const sections = publicMode ? [] : secondaryPlan(state, target);
     const lastRun = core?.sync_command_center?.last_run;
     const previousJob = state.activeJobSnapshot;
     if (isTerminalJob(previousJob) && (core?.sync_command_center?.safety?.worker_lock === 'busy'
@@ -513,7 +521,7 @@ async function loadDashboardProgressive(state, options = {}) {
       updateSyncButton(state);
       return state.rawData;
     }
-    resetLogsViewer(state);
+    if (state.page === 'records' && !options.silent) resetLogsViewer(state);
     for (const section of SECONDARY_SECTIONS) {
       // Once the new core is visible, its overview must not show old range totals.
       if (!previous || (!options.silent && HOME_PANELS[section])) {
@@ -583,6 +591,7 @@ async function settleSecondarySections(state, generation, controller, options = 
 }
 
 function renderExplorerPanel(rawData) {
+  if (dashboardState?.page && dashboardState.page !== 'explorer') return;
   renderPanel(
     'explorer',
     panelFingerprint('explorer', rawData, secondaryPanelOptions(rawData)),
@@ -596,6 +605,12 @@ function renderExplorerPanel(rawData) {
 
 // secondary 到达回调：按 section 路由，只更新自己的 section。
 function renderSecondarySection(section, rawData) {
+  if (section === 'source_summary') {
+    if (!Array.isArray(rawData.source_summary)) rawData.source_summary = undefined;
+    renderDashboardHero(rawData, buildContext(rawData), dashboardState);
+    renderOverviewNotice(rawData, dashboardState);
+    return;
+  }
   if (section === 'explorer') {
     renderExplorerPanel(rawData);
     return;
@@ -633,7 +648,7 @@ function renderActiveJobDiagnostic(state) {
 }
 
 function refreshSyncCommandCenter(state = dashboardState) {
-  if (!state?.rawData) return;
+  if (!state?.rawData || (state.page && state.page !== 'status')) return;
   const context = buildContext(state.rawData);
   renderActiveJobDiagnostic(state);
   renderDashboardHero(state.rawData, context, state);
@@ -890,55 +905,61 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
-/*
- * ========================================================================
- * 步骤2：设置侧边栏导航高亮
- * ========================================================================
- * 目标：
- * 1) 使用 IntersectionObserver 监听各区域
- * 2) 当区域进入视口时，高亮对应侧边栏链接
- */
-function setupNavigation() {
-  const sections = ['overview', 'trends', 'models', 'sources', 'projects', 'behavior', 'explorer', 'cost', 'status', 'logs'];
-  const navLinks = document.querySelectorAll('aside nav a');
-
-  function setActive(id) {
-    navLinks.forEach((a) => {
-      const current = a.dataset.target === id;
-      a.classList.toggle('active', current);
-      if (current) a.setAttribute('aria-current', 'location');
-      else a.removeAttribute('aria-current');
-    });
-  }
-
-  const observer = new IntersectionObserver(
-    (entries) => {
-      const visible = entries
-        .filter((e) => e.isIntersecting)
-        .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
-
-      if (visible[0]) {
-        setActive(visible[0].target.id);
-      }
-    },
-    {
-      threshold: [0.1, 0.4, 0.7],
-      rootMargin: '-100px 0px -50% 0px',
-    },
-  );
-
-  sections.forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) observer.observe(el);
+function showPage(state, page, publicMode = false) {
+  state.page = page;
+  document.querySelectorAll('main [data-page]').forEach((section) => {
+    section.hidden = section.dataset.page !== page;
   });
+  document.querySelectorAll('aside nav a[data-target]').forEach((link) => {
+    const selected = link.dataset.target === page;
+    link.classList.toggle('active', selected);
+    if (selected) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+    link.hidden = publicMode && link.dataset.target !== 'overview';
+  });
+  document.querySelectorAll('aside nav').forEach((nav) => {
+    const empty = !nav.querySelector('a:not([hidden])');
+    nav.hidden = empty;
+    const label = document.getElementById(nav.getAttribute('aria-labelledby'));
+    if (label) label.hidden = empty;
+  });
+  const crumb = document.querySelector('.crumbs strong');
+  const active = document.querySelector('aside nav a.active [data-i18n]');
+  if (crumb && active) {
+    crumb.dataset.i18n = active.dataset.i18n;
+    crumb.textContent = active.textContent;
+  }
+}
 
-  document.querySelectorAll('a[data-target="projects"]').forEach((a) => {
-    a.addEventListener('click', (e) => {
-      e.preventDefault();
-      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      document.getElementById('projects')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
-      setActive('projects');
+function setupNavigation(state) {
+  const readPage = () => {
+    const id = window.location.hash.slice(1);
+    return document.getElementById(id)?.closest('[data-page]')?.dataset.page || pageForAnchor(id);
+  };
+  showPage(state, readPage());
+  window.addEventListener('hashchange', () => {
+    const publicMode = state.rawData?.access?.mode === 'public_read_only';
+    const next = publicMode ? 'overview' : readPage();
+    const previous = state.page;
+    const changedFilters = state.mode === 'live' && buildFilterQuery(state) !== buildFilterQuery({
+      ...state, rangePreset: initialRangePresetFromUrl(), trendWindow: initialTrendWindowFromUrl(), filters: readFiltersFromUrl(),
     });
+    if (changedFilters) {
+      state.filters = readFiltersFromUrl();
+      state.rangePreset = initialRangePresetFromUrl();
+      state.trendWindow = initialTrendWindowFromUrl();
+      syncFilterControls(state);
+    }
+    showPage(state, next, publicMode);
+    if (previous !== next || changedFilters) {
+      resetLogsViewer(state);
+      if (state.mode === 'snapshot') {
+        if (state.rawData) renderDashboard(state.rawData);
+      } else {
+        void loadDashboardProgressive(state).catch((error) => logger.error('Dashboard navigation failed', error));
+      }
+    }
+    document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' });
   });
 }
 
@@ -1433,6 +1454,14 @@ function syncAutoRefreshControls(state) {
 }
 
 function setupAutoRefresh(state) {
+  const refresh = document.getElementById('btn-refresh');
+  if (refresh) {
+    refresh.hidden = state.mode === 'snapshot';
+    refresh.addEventListener('click', () => {
+      clearLiveRequestCache();
+      void reloadDashboardFastRange(state).catch((error) => logger.error('Dashboard refresh failed', error));
+    });
+  }
   syncAutoRefreshControls(state);
   scheduleAutoRefresh(state);
   const group = document.getElementById('auto-refresh');
@@ -1762,9 +1791,7 @@ function exportStatus(state) {
   if (state?.loadState?.phase === 'error') return 'exportLoadFailed';
   if (!state?.rawData || state.loadState?.phase === 'core_pending') return 'exportWaiting';
   if (state.mode === 'snapshot' || state.rawData.access?.mode === 'public_read_only') return null;
-  if (CSV_SECTIONS.some((key) => isDegradedSectionPayload(state.rawData[key]))) return 'exportUnavailable';
-  if (state.topSessionsLoading || CSV_SECTIONS.some((key) => !state.loadState.settledSections.includes(key)
-    || state.rawData[key]?.support?.level === 'loading')) return 'exportWaiting';
+  if (state.exporting || state.topSessionsLoading) return 'exportWaiting';
   return null;
 }
 
@@ -1773,10 +1800,10 @@ function updateExportButton(state) {
   if (!button) return;
   const status = exportStatus(state);
   if (button.disabled !== Boolean(status)) button.disabled = Boolean(status);
-  const title = status ? UI_COPY.actions[status] : '';
+  const title = status ? UI_COPY.actions[status] : state.exportError ? UI_COPY.actions.exportUnavailable : '';
   if (button.title !== title) button.title = title;
   const label = button.querySelector('span');
-  const text = status ? UI_COPY.actions[status] : state.exportDone ? UI_COPY.actions.exportDone : getShellCopy('shell.btn.export');
+  const text = status ? UI_COPY.actions[status] : state.exportError ? UI_COPY.actions.exportUnavailable : state.exportDone ? UI_COPY.actions.exportDone : getShellCopy('shell.btn.export');
   if (label && label.textContent !== text) label.textContent = text;
 }
 
@@ -1784,16 +1811,34 @@ function setupExport(state) {
   const button = document.getElementById('btn-export');
   if (!button) return;
   updateExportButton(state);
-  button.addEventListener('click', () => {
+  button.addEventListener('click', async () => {
     if (exportStatus(state)) return;
-    downloadAnalyticsCsv(state.rawData, getLocale());
-    state.exportDone = true;
+    const generation = state.reloadGeneration;
+    const data = { ...state.rawData };
+    state.exporting = true;
+    state.exportError = false;
     updateExportButton(state);
-    window.clearTimeout(state.exportFeedbackTimer);
-    state.exportFeedbackTimer = window.setTimeout(() => {
-      state.exportDone = false;
+    try {
+      if (state.mode === 'live' && data.access?.mode !== 'public_read_only') {
+        const loaders = loadDashboardSecondarySections(state, { signal: state.rangeReloadController.signal });
+        const missing = CSV_SECTIONS.filter((key) => !state.loadState.settledSections.includes(key) || isDegradedSectionPayload(data[key]));
+        await Promise.all(missing.map(async (key) => { data[key] = await state.enqueueSecondary(loaders[key]); }));
+        if (CSV_SECTIONS.some((key) => isDegradedSectionPayload(data[key]))) throw new Error('CSV section unavailable');
+      }
+      if (generation !== state.reloadGeneration) return;
+      downloadAnalyticsCsv(data, getLocale());
+      state.exportDone = true;
+      window.clearTimeout(state.exportFeedbackTimer);
+      state.exportFeedbackTimer = window.setTimeout(() => {
+        state.exportDone = false;
+        updateExportButton(state);
+      }, 1200);
+    } catch (error) {
+      if (generation === state.reloadGeneration && !isAbortError(error)) state.exportError = true;
+    } finally {
+      state.exporting = false;
       updateExportButton(state);
-    }, 1200);
+    }
   });
 }
 

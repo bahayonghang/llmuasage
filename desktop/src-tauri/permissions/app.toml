@@ -4,11 +4,11 @@ commands.allow = ["runtime_info"]
 
 [[permission]]
 identifier = "allow-dashboard-interactive"
-commands.allow = ["dashboard_interactive"]
+commands.allow = ["dashboard_interactive", "dashboard_usage"]
 
 [[permission]]
 identifier = "allow-home-overview"
-commands.allow = ["home_overview"]
+commands.allow = ["home_overview", "home_overview_compact"]
 
 [[permission]]
 identifier = "allow-heatmap"

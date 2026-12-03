@@ -210,26 +210,15 @@ test('duplicate reload reuses the active promise without aborting its controller
 
 test('requested destination and calendar visibility determine the exact live plan', () => {
   const multi = { rangePreset: 'all' };
-  assert.deepEqual(secondaryPlan(multi).slice(0, 5), ['home_overview', 'heatmap', 'hour_of_week', 'top_sessions', 'trends_daily']);
-  for (const state of [{ rangePreset: '1d' }, { filters: { since: '2026-01-01', until: '2026-01-01' } }]) {
-    const plan = secondaryPlan(state);
-    assert.equal(plan.length, 9);
-    assert.equal(plan[0], 'home_overview');
-    assert.ok(!plan.includes('heatmap'));
-    let progress = reduceDashboardLoadState(createDashboardLoadState(1), { type: 'core_succeeded', sections: plan });
-    assert.equal(reduceDashboardLoadState(progress, { type: 'secondary_settled', section: 'heatmap' }), progress);
-    for (const section of plan) progress = reduceDashboardLoadState(progress, { type: 'secondary_settled', section });
-    assert.equal(progress.secondaryTotal, 9);
-    assert.equal(progress.phase, 'complete');
-  }
-  assert.equal(secondaryPlan(multi, '#constructor')[0], 'home_overview');
-  assert.equal(secondaryPlan(multi, '#explorer')[0], 'explorer');
+  assert.deepEqual(secondaryPlan(multi), ['home_overview', 'trends_daily', 'source_summary']);
+  assert.deepEqual(secondaryPlan(multi, '#sessions'), ['top_sessions', 'hour_of_week']);
+  assert.deepEqual(secondaryPlan(multi, '#top-sessions'), ['top_sessions', 'hour_of_week']);
+  assert.deepEqual(secondaryPlan(multi, '#logs'), ['logs', 'heatmap']);
+  assert.deepEqual(secondaryPlan({ rangePreset: '1d' }, '#records'), ['logs']);
+  assert.deepEqual(secondaryPlan(multi, '#status'), []);
+  assert.deepEqual(secondaryPlan(multi, '#explorer'), ['explorer']);
   assert.equal(secondaryPlan(multi, '#tools-table')[0], 'tools');
-  assert.equal(secondaryPlan(multi, '#calendar-heatmap')[0], 'heatmap');
-  assert.deepEqual(secondaryPlan(multi, '#behavior').slice(0, 2), ['activity', 'tools']);
-  const logs = secondaryPlan(multi, '#logs');
-  assert.equal(logs.length, 11);
-  assert.equal(logs[0], 'logs');
+  assert.deepEqual(secondaryPlan(multi, '#constructor'), ['home_overview', 'trends_daily', 'source_summary']);
   const readonly = reduceDashboardLoadState(createDashboardLoadState(1), { type: 'core_succeeded', sections: [] });
   assert.equal(readonly.phase, 'complete');
   assert.equal(readonly.secondaryTotal, 0);

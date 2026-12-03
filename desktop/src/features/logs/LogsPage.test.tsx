@@ -27,6 +27,7 @@ describe("LogsPage", () => {
     const first = pageRecords(1, 20);
     const second = pageRecords(21, 3);
     invokeMock.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === "cancel_queries") return null;
       if (command !== "logs") {
         throw new Error(`unexpected ${command}`);
       }
@@ -102,7 +103,7 @@ describe("LogsPage", () => {
     expect(cleared.session).toBeNull();
     expect(cleared.filter).toMatchObject({ since: "2026-04-01", until: "2026-04-04", source: "codex" });
 
-    for (const call of invokeMock.mock.calls) {
+    for (const call of invokeMock.mock.calls.filter(([command]) => command === "logs")) {
       expect(logsRequest(call).page_size).toBe(20);
     }
   });

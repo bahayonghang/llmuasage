@@ -111,6 +111,19 @@ motion:
 
 This is the target design for the browser dashboard and the Windows desktop app. In the first viewport a reader should be able to identify the data source or mode, the active time range, and the Token total. Keep the unit, period and cost qualification beside the relevant value. Put the work of changing scope next to the result. Give the native quota view the same reading order for provider, remaining allowance and reset time.
 
+## Statistics destinations
+
+The browser and Windows app open **Overview / 总览** on a fresh launch. Keep the applied range, report timezone, source, model, host and project while following a destination. Native links and browser fragments use the same names.
+
+| Destination | Content and existing links |
+| --- | --- |
+| Overview · 总览 | Summary, daily Token mix and trends, models, sources, hosts, projects and costs. Their previous section fragments still open this page. |
+| Usage records · 用量记录 | Calendar and paginated event log. `#records`, `#logs` and the calendar fragment enter here. Expand a row to request its retained detail. |
+| Sessions · 会话 | Session consumption ranking and weekly activity. `#sessions`, `#top-sessions` and `#hour-of-week` enter here. Choosing a ranked session opens its filtered records. |
+| Analysis and operations | Behavior analysis, multidimensional Usage analysis and the sync center with diagnostics have separate links. CSV export stays in the toolbar and reads its missing sections when selected. Windows Quota opens its cache and providers only on demand. |
+
+Three layout properties come from [Magpie Usage at 93c365b](https://github.com/yetone/magpie/tree/93c365b828eb5e866c633c6f5703dd54d2093e64/internal/gui/assets/plugins/usage). Group the primary measurements in a compact row. Pair a chart with its ranking on a wide surface and stack them on a narrow one. Let a reader follow a peak or a session into the underlying records. Keep text, labels, query scope and color tokens specific to llmusage.
+
 ## Colourway
 
 Sky retains the project's blue interaction accent and gives input and output distinct hues. The gradient runs from a pale blue to a pale green at 160 degrees. Dark mode uses the corresponding deep blue and deep green. Use both groups as a pair.

@@ -267,7 +267,7 @@ export async function loadDashboardCoreSnapshot(state, options = {}) {
 }
 
 export async function loadDashboardInteractiveSnapshot(state, options = {}) {
-  return loadDashboardSnapshot(state, { ...options, scope: 'interactive' });
+  return loadDashboardSnapshot(state, { scope: 'interactive', ...options });
 }
 
 export async function loadSection(state, section, path, options = {}) {
@@ -387,6 +387,7 @@ export function loadDashboardSecondarySections(state, options = {}) {
     optimize: () => loadOptionalSection(state, 'optimize', '/api/optimize', emptyOptimize, options),
     explorer: () => loadOptionalExplorer(state, options),
     compare: () => loadOptionalSection(state, 'compare', '/api/compare', emptyCompare, options),
+    source_summary: () => loadLiveJson('/api/source-summary', options),
     home_overview: () => fetchHomeOverview(state, options),
     heatmap: () => fetchHeatmap(state, options),
     trends_daily: () => fetchTrendsDaily(state, options),

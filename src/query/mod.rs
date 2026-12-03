@@ -72,7 +72,8 @@ pub use overview::{
     OverviewPayload, PeriodDetailRow, TokenSummary, TrendPoint, month_date_bounds,
 };
 pub use snapshot::{
-    DashboardCoreSnapshot, DashboardInteractiveSnapshot, DashboardSnapshot, HomeOverviewSnapshot,
+    DashboardCoreSnapshot, DashboardInteractiveSnapshot, DashboardSnapshot, DashboardUsageSnapshot,
+    HomeOverviewSnapshot,
 };
 pub use tools::{ToolBreakdown, ToolsPayload};
 

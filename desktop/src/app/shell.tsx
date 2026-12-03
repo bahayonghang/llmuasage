@@ -38,7 +38,13 @@ import {
 } from "./prefs";
 import {
   DEFAULT_EXPLORER_QUERY,
-  SECONDARY_SECTIONS,
+  PAGE_SECTIONS,
+  LOGS_NAVIGATE_EVENT,
+  pageForAnchor,
+  type DashboardPage,
+  createSecondaryLoaders,
+  runLoadersWithConcurrency,
+  SECONDARY_CONCURRENCY,
   applyHeatmapDateClick,
   emitLogsNavigationIntent,
   loadSecondarySections,
@@ -55,7 +61,7 @@ import type {
   HeatmapPoint,
   HomeOverviewPayload,
   HourOfWeekCell,
-  InteractiveSnapshot,
+  UsageSnapshot,
   JobSnapshot,
   Locale,
   ModelComparePayload,
@@ -103,43 +109,25 @@ function lockHolderText(info: RuntimeInfoDto | null, copy: Copy): string {
 }
 
 export function Shell() {
-  const [currentSection, setCurrentSection] = useState(() => window.location.hash.slice(1) || "overview");
-  const pendingAnchor = useRef(window.location.hash.slice(1));
+  const [anchor, setAnchor] = useState(() => {
+    const initial = window.location.hash.slice(1);
+    return initial === "quota" ? "overview" : initial;
+  });
+  const page = pageForAnchor(anchor);
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const [logsSession, setLogsSession] = useState("");
   useEffect(() => {
-    const followLocation = () => {
-      pendingAnchor.current = window.location.hash.slice(1);
-      setCurrentSection(pendingAnchor.current || "overview");
-    };
-    const followViewport = () => {
-      const destination = document.getElementById(pendingAnchor.current);
-      pendingAnchor.current = "";
-      if (destination) {
-        const bounds = destination.getBoundingClientRect();
-        if (bounds.top < window.innerHeight && bounds.bottom > 0) {
-          setCurrentSection(destination.id);
-          return;
-        }
-      }
-      // Read once after scrolling settles, including when the last section
-      // cannot reach the top. Updating the indicator does not move focus.
-      const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
-      const readingLine = atEnd ? window.innerHeight : window.innerHeight / 4;
-      let nearestTop = -Infinity;
-      let section = "overview";
-      for (const { id } of NAV_ITEMS) {
-        const bounds = document.getElementById(id)?.getBoundingClientRect();
-        if (bounds && bounds.height > 0 && bounds.top <= readingLine && bounds.top > nearestTop) {
-          nearestTop = bounds.top;
-          section = id;
-        }
-      }
-      setCurrentSection(section);
+    const followLocation = () => setAnchor(window.location.hash.slice(1));
+    const followSession = (event: Event) => {
+      setLogsSession((event as CustomEvent<{ session: string }>).detail.session);
+      window.location.hash = "logs";
     };
     window.addEventListener("hashchange", followLocation);
-    window.addEventListener("scrollend", followViewport);
+    window.addEventListener(LOGS_NAVIGATE_EVENT, followSession);
     return () => {
       window.removeEventListener("hashchange", followLocation);
-      window.removeEventListener("scrollend", followViewport);
+      window.removeEventListener(LOGS_NAVIGATE_EVENT, followSession);
     };
   }, []);
   const [locale, setLocale] = useState<Locale>("zh");
@@ -148,7 +136,8 @@ export function Shell() {
   const [prefsReady, setPrefsReady] = useState(false);
   const [filter, setFilter] = useState<FilterState>(DEFAULT_FILTER);
   const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfoDto | null>(null);
-  const [snapshot, setSnapshot] = useState<(InteractiveSnapshot & { appliedFilter: FilterDto }) | null>(null);
+  const [snapshot, setSnapshot] = useState<(UsageSnapshot & { appliedFilter: FilterDto; page: DashboardPage }) | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [slow, setSlow] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [job, setJob] = useState<JobSnapshot | null>(null);
@@ -192,10 +181,12 @@ export function Shell() {
   const loadSecondaryRef = useRef<(generation: number) => Promise<void>>(async () => {});
   loadSecondaryRef.current = async (generation: number) => {
     const explorerSeq = explorerSeqRef.current;
+    const sort = sessionsSortRef.current;
     setSecondary(
-      Object.fromEntries(SECONDARY_SECTIONS.map((section) => [section, loadingSection()])),
+      Object.fromEntries(PAGE_SECTIONS[pageRef.current].map((section) => [section, loadingSection()])),
     );
     await loadSecondarySections({
+      sections: PAGE_SECTIONS[pageRef.current],
       generation,
       isCurrent: (value) => value === controllerRef.current.generation,
       filter: filterRef.current,
@@ -203,6 +194,7 @@ export function Shell() {
       sessionsSort: sessionsSortRef.current,
       onRequestId: trackRequestId,
       onResult: (section, payload, error) => {
+        if (section === "top_sessions" && sort !== sessionsSortRef.current) return;
         if (section === "explorer" && explorerSeq !== explorerSeqRef.current) {
           return;
         }
@@ -213,6 +205,7 @@ export function Shell() {
 
   const controllerRef = useRef(
     createLoadController({
+      coreCommand: () => pageRef.current === "status" ? "dashboard_interactive" : "dashboard_usage",
       onSlow: () => setSlow(true),
       onFail: (_generation, error) => {
         const parsed = normalizeInvokeError(error);
@@ -221,7 +214,7 @@ export function Shell() {
         setSlow(false);
       },
       onSnapshot: (generation, next, appliedFilter) => {
-        const latest = next.sync_command_center.last_run;
+        const latest = next.sync_command_center?.last_run;
         setJob((current) => {
           if (!current?.finished_at || !latest) return current;
           const localFinish = Date.parse(current.finished_at);
@@ -231,7 +224,7 @@ export function Shell() {
             (start === localFinish && Date.parse(latest.finished_at ?? "") > localFinish);
           return newer ? null : current;
         });
-        setSnapshot({ ...next, appliedFilter });
+        setSnapshot({ ...next, appliedFilter, page: pageRef.current });
         setSlow(false);
         setLoadError(null);
         void loadSecondaryRef.current(generation);
@@ -285,22 +278,28 @@ export function Shell() {
   }, [prefsReady, theme, locale, autoRefreshMs, filter]);
 
   useEffect(() => {
-    if (!prefsReady) {
+    if (!prefsReady || page === "quota") {
       return;
     }
     const refresh = createAutoRefreshController(autoRefreshMs, () => {
       void controllerRef.current.loadDashboardProgressive(filterRef.current);
     });
     return () => refresh.stop();
-  }, [prefsReady, autoRefreshMs]);
+  }, [prefsReady, autoRefreshMs, page]);
 
   useEffect(() => {
     if (!prefsReady) {
       return;
     }
     setSlow(false);
+    if (page === "quota") {
+      controllerRef.current.generation++;
+      const ids = controllerRef.current.inflightIds.splice(0);
+      if (ids.length) void invokeCommand("cancel_queries", { request: { request_ids: ids } });
+      return;
+    }
     void controllerRef.current.loadDashboardProgressive(filter);
-  }, [filter, prefsReady]);
+  }, [filter, prefsReady, page]);
 
   useEffect(() => {
     if (!job || (job.status !== "running" && job.status !== "cancelling")) {
@@ -317,7 +316,7 @@ export function Shell() {
         if (job.status === "cancelling" && next.status === "running") return;
         setJob(next);
         if (next.status !== "running" && next.status !== "cancelling") {
-          void controllerRef.current.loadDashboardProgressive(filter);
+          if (pageRef.current !== "quota") void controllerRef.current.loadDashboardProgressive(filter);
         }
       }).catch((cause) => {
         if (current) setSyncPollError(normalizeInvokeError(cause));
@@ -332,15 +331,15 @@ export function Shell() {
   const status = deriveRuntimeStatus({
     lastErrorCode: syncError?.code ?? syncPollError?.code ?? commandError?.code,
     jobStatus: job?.status,
-    lockPresent: Boolean(runtimeInfo?.lock) || snapshot?.sync_command_center.safety.worker_lock === "busy",
-    lastRunStatus: snapshot?.sync_command_center.last_run?.status,
+    lockPresent: Boolean(runtimeInfo?.lock) || snapshot?.sync_command_center?.safety.worker_lock === "busy",
+    lastRunStatus: snapshot?.sync_command_center?.last_run?.status,
   });
   const writesBlocked = status === "lock_lost" || status === "lock_busy";
   const running = job?.status === "running" || job?.status === "cancelling";
   const statusHolder =
     syncError?.holder ?? syncPollError?.holder ?? commandError?.holder ??
     lockIdentity(runtimeInfo?.lock) ??
-    snapshot?.sync_command_center.safety.worker_lock_holder;
+    snapshot?.sync_command_center?.safety.worker_lock_holder;
 
   const rangeLabel: Record<RangePreset, string> = {
     "1d": copy.range1d,
@@ -422,12 +421,12 @@ export function Shell() {
           limit: 10,
         },
       });
-      if (generation !== controllerRef.current.generation) {
+      if (generation !== controllerRef.current.generation || sort !== sessionsSortRef.current) {
         return;
       }
       applySection("top_sessions", payload, null);
     } catch (error) {
-      if (generation !== controllerRef.current.generation) {
+      if (generation !== controllerRef.current.generation || sort !== sessionsSortRef.current) {
         return;
       }
       applySection("top_sessions", null, error);
@@ -441,26 +440,43 @@ export function Shell() {
   }
 
   async function handleExportCsv(): Promise<void> {
-    if (!snapshot) {
-      return;
-    }
-    const csv = buildAnalyticsCsv(
-      {
-        home_overview: readSection<HomeOverviewPayload>(secondary, "home_overview").payload ?? undefined,
-        trends_daily: readSection<DailyTrendPoint[]>(secondary, "trends_daily").payload ?? [],
-        projects: snapshot.projects,
-        models: snapshot.models,
-        sources: snapshot.sources,
-        top_sessions: readSection<TopSessionRow[]>(secondary, "top_sessions").payload ?? [],
-      },
-      locale,
-    );
+    if (!snapshot || exporting) return;
+    const generation = controllerRef.current.generation;
+    const loaders = createSecondaryLoaders({
+      filter: snapshot.appliedFilter,
+      explorer: explorerQuery,
+      sessionsSort,
+      onRequestId: trackRequestId,
+      isCurrent: () => generation === controllerRef.current.generation,
+    });
+    const parts = { ...secondary };
+    const required = ["home_overview", "trends_daily", "top_sessions"] as const;
+    const missing = required.filter((key) => parts[key]?.status !== "ready");
+    setExporting(true);
     try {
-      await saveAnalyticsCsv(csv);
+      await runLoadersWithConcurrency(Object.fromEntries(missing.map((key) => [key, loaders[key]])),
+        SECONDARY_CONCURRENCY, (key, payload, error) => {
+          if (error) throw error;
+          parts[key] = { status: "ready", payload };
+        });
+      if (generation !== controllerRef.current.generation) return;
+      await saveAnalyticsCsv(buildAnalyticsCsv({
+        home_overview: readSection<HomeOverviewPayload>(parts, "home_overview").payload ?? undefined,
+        trends_daily: readSection<DailyTrendPoint[]>(parts, "trends_daily").payload ?? [],
+        projects: snapshot.projects, models: snapshot.models, sources: snapshot.sources,
+        top_sessions: readSection<TopSessionRow[]>(parts, "top_sessions").payload ?? [],
+      }, locale));
     } catch (error) {
       setCommandError(normalizeInvokeError(error));
+    } finally {
+      setExporting(false);
     }
   }
+
+  useEffect(() => {
+    if (!anchor || snapshot?.page !== page) return;
+    document.getElementById(anchor)?.scrollIntoView?.({ block: "start" });
+  }, [anchor, page, snapshot?.page]);
 
   const syncActionProps = { job, status, copy, pending: syncPending, onAction: () => void handleSyncAction() };
 
@@ -496,16 +512,13 @@ export function Shell() {
                 <a
                   key={item.id}
                   href={"#" + item.id}
-                  aria-current={currentSection === item.id ? "location" : undefined}
+                  aria-current={page === item.id ? "location" : undefined}
                   data-testid={"nav-" + item.id}
-                  onClick={(event) => {
-                    // Following the same fragment scrolls again without a hashchange event.
-                    if (event.currentTarget.hash === window.location.hash &&
-                        !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
-                      pendingAnchor.current = item.id;
-                      setCurrentSection(item.id);
-                    }
+                  onClick={() => {
+                    if (item.id === "records") setLogsSession("");
+                    if (window.location.hash === "#" + item.id) setAnchor(item.id);
                   }}
+
                 >
                   {copy[item.labelKey]}
                 </a>
@@ -547,6 +560,12 @@ export function Shell() {
         <div className="topbar">
           <div>{copy.brandSub} · llmusage</div>
           <div className="topbar-actions">
+            {page !== "quota" && (
+              <button type="button" className="btn" data-testid="refresh-stats" disabled={!prefsReady}
+                onClick={() => void controllerRef.current.loadDashboardProgressive(filter)}>
+                {copy.refresh}
+              </button>
+            )}
             <div className="seg" role="group" aria-label={copy.autoRefresh} data-testid="auto-refresh">
               {AUTO_REFRESH_OPTIONS.map((interval) => (
                 <button
@@ -565,7 +584,7 @@ export function Shell() {
               type="button"
               className="btn"
               data-testid="export-csv"
-              disabled={!snapshot}
+              disabled={snapshot?.page !== page || exporting || Boolean(loadError)}
               onClick={() => void handleExportCsv()}
             >
               {copy.exportCsv}
@@ -660,95 +679,119 @@ export function Shell() {
             </button>
           </div>
         ) : null}
-        {snapshot ? (
+        {page === "quota" && <QuotaPage copy={copy} />}
+        {snapshot?.page === page && page !== "quota" ? (
           <div data-testid="core-blocks">
-            <OverviewPanel
-              overview={snapshot.overview}
-              period={snapshot.appliedFilter}
-              copy={copy}
-              summaryStatus={readSection<HomeOverviewPayload>(secondary, "home_overview").status}
-              summary={readSection<HomeOverviewPayload>(secondary, "home_overview").payload?.summary ?? null}
-              summaryReason={readSection<HomeOverviewPayload>(secondary, "home_overview").error}
-            />
-            <HeatmapPanel
-              status={readSection<HeatmapPoint[]>(secondary, "heatmap").status}
-              rows={readSection<HeatmapPoint[]>(secondary, "heatmap").payload}
-              reason={readSection<HeatmapPoint[]>(secondary, "heatmap").error}
-              since={filter.range === "custom" ? filter.since : undefined}
-              until={filter.range === "custom" ? filter.until : undefined}
-              selectedDate={filter.since === heatmapDrill.date && filter.until === heatmapDrill.date ? heatmapDrill.date : null}
-              copy={copy}
-              onDateClick={handleHeatmapDate}
-            />
-            <HourOfWeekPanel
-              status={readSection<HourOfWeekCell[]>(secondary, "hour_of_week").status}
-              cells={readSection<HourOfWeekCell[]>(secondary, "hour_of_week").payload}
-              reason={readSection<HourOfWeekCell[]>(secondary, "hour_of_week").error}
-              copy={copy}
-            />
-            <TrendsDailyPanel
-              status={readSection<DailyTrendPoint[]>(secondary, "trends_daily").status}
-              rows={readSection<DailyTrendPoint[]>(secondary, "trends_daily").payload}
-              reason={readSection<DailyTrendPoint[]>(secondary, "trends_daily").error}
-              copy={copy}
-            />
-            <TopSessionsPanel
-              status={readSection<TopSessionRow[]>(secondary, "top_sessions").status}
-              rows={readSection<TopSessionRow[]>(secondary, "top_sessions").payload}
-              sort={sessionsSort}
-              reason={readSection<TopSessionRow[]>(secondary, "top_sessions").error}
-              copy={copy}
-              onSortChange={(sort) => void handleSessionsSort(sort)}
-              onSessionClick={(session) => emitLogsNavigationIntent(session)}
-            />
-            <TrendsPanel trends={snapshot.trends} copy={copy} />
-            <ModelsPanel models={snapshot.models} copy={copy} />
-            <SourcesPanel sources={snapshot.sources} copy={copy} />
-            <HostsPanel
-              hosts={snapshot.hosts}
-              copy={copy}
-              onHostClick={(hostId) => setFilter((current) => ({ ...current, host_id: hostId }))}
-            />
-            <ProjectsPanel
-              projects={snapshot.projects}
-              copy={copy}
-              onProjectClick={(projectHash) =>
-                setFilter((current) => ({ ...current, project_hash: projectHash }))
-              }
-            />
-            <BehaviorPanel
-              activity={readSection<ActivityPayload>(secondary, "activity")}
-              tools={readSection<ToolsPayload>(secondary, "tools")}
-              optimize={readSection<OptimizePayload>(secondary, "optimize")}
-              compare={readSection<ModelComparePayload>(secondary, "compare")}
-              copy={copy}
-            />
-            <ExplorerPanel
-              query={explorerQuery}
-              status={readSection<ExplorerPayload>(secondary, "explorer").status}
-              payload={readSection<ExplorerPayload>(secondary, "explorer").payload}
-              reason={readSection<ExplorerPayload>(secondary, "explorer").error}
-              copy={copy}
-              onChange={(next) => void handleExplorerChange(next)}
-            />
-            <CostsPanel costs={snapshot.costs} copy={copy} />
-            <SyncCenter
-              center={snapshot.sync_command_center}
-              job={job}
-              copy={copy}
-              status={status}
-              error={syncError?.message ?? syncPollError?.message}
-              action={<SyncAction {...syncActionProps} testId="sync-center-action" />}
-              holder={statusHolder}
-            />
-            <StatusPanel
-              status={status}
-              holder={statusHolder}
-              diagnostics={snapshot.diagnostics}
-              copy={copy}
-            />
-            <LogsPage filter={filter} copy={copy} />
-            <QuotaPage copy={copy} />
+            {page === "overview" && (
+              <>
+                <OverviewPanel
+                  overview={snapshot.overview}
+                  period={snapshot.appliedFilter}
+                  copy={copy}
+                  summaryStatus={readSection<HomeOverviewPayload>(secondary, "home_overview").status}
+                  summary={readSection<HomeOverviewPayload>(secondary, "home_overview").payload?.summary ?? null}
+                  summaryReason={readSection<HomeOverviewPayload>(secondary, "home_overview").error}
+                />
+                <TrendsDailyPanel
+                  status={readSection<DailyTrendPoint[]>(secondary, "trends_daily").status}
+                  rows={readSection<DailyTrendPoint[]>(secondary, "trends_daily").payload}
+                  reason={readSection<DailyTrendPoint[]>(secondary, "trends_daily").error}
+                  copy={copy}
+                />
+                <TrendsPanel trends={snapshot.trends} copy={copy} />
+                <ModelsPanel models={snapshot.models} copy={copy} />
+                <SourcesPanel sources={snapshot.sources} copy={copy} />
+                <HostsPanel
+                  hosts={snapshot.hosts}
+                  copy={copy}
+                  onHostClick={(hostId) => setFilter((current) => ({ ...current, host_id: hostId }))}
+                />
+                <ProjectsPanel
+                  projects={snapshot.projects}
+                  copy={copy}
+                  onProjectClick={(projectHash) =>
+                    setFilter((current) => ({ ...current, project_hash: projectHash }))
+                  }
+                />
+                <CostsPanel costs={snapshot.costs} copy={copy} />
+              </>
+            )}
+            {page === "records" && (
+              <div id="records">
+                <h1 className="section-title">{copy.navRecords}</h1>
+                <HeatmapPanel
+                  status={readSection<HeatmapPoint[]>(secondary, "heatmap").status}
+                  rows={readSection<HeatmapPoint[]>(secondary, "heatmap").payload}
+                  reason={readSection<HeatmapPoint[]>(secondary, "heatmap").error}
+                  since={filter.range === "custom" ? filter.since : undefined}
+                  until={filter.range === "custom" ? filter.until : undefined}
+                  selectedDate={filter.since === heatmapDrill.date && filter.until === heatmapDrill.date ? heatmapDrill.date : null}
+                  copy={copy}
+                  onDateClick={handleHeatmapDate}
+                />
+                <LogsPage filter={filter} initialSession={logsSession} copy={copy} />
+              </div>
+            )}
+            {page === "sessions" && (
+              <div id="sessions">
+                <h1 className="section-title">{copy.navSessions}</h1>
+                <div className="session-layout">
+                  <TopSessionsPanel
+                    status={readSection<TopSessionRow[]>(secondary, "top_sessions").status}
+                    rows={readSection<TopSessionRow[]>(secondary, "top_sessions").payload}
+                    sort={sessionsSort}
+                    reason={readSection<TopSessionRow[]>(secondary, "top_sessions").error}
+                    copy={copy}
+                    onSortChange={(sort) => void handleSessionsSort(sort)}
+                    onSessionClick={(session) => emitLogsNavigationIntent(session)}
+                  />
+                  <HourOfWeekPanel
+                    status={readSection<HourOfWeekCell[]>(secondary, "hour_of_week").status}
+                    cells={readSection<HourOfWeekCell[]>(secondary, "hour_of_week").payload}
+                    reason={readSection<HourOfWeekCell[]>(secondary, "hour_of_week").error}
+                    copy={copy}
+                  />
+                </div>
+              </div>
+            )}
+            {page === "behavior" && (
+              <BehaviorPanel
+                activity={readSection<ActivityPayload>(secondary, "activity")}
+                tools={readSection<ToolsPayload>(secondary, "tools")}
+                optimize={readSection<OptimizePayload>(secondary, "optimize")}
+                compare={readSection<ModelComparePayload>(secondary, "compare")}
+                copy={copy}
+              />
+            )}
+            {page === "explorer" && (
+              <ExplorerPanel
+                query={explorerQuery}
+                status={readSection<ExplorerPayload>(secondary, "explorer").status}
+                payload={readSection<ExplorerPayload>(secondary, "explorer").payload}
+                reason={readSection<ExplorerPayload>(secondary, "explorer").error}
+                copy={copy}
+                onChange={(next) => void handleExplorerChange(next)}
+              />
+            )}
+            {page === "status" && snapshot.sync_command_center && snapshot.diagnostics && (
+              <>
+                <SyncCenter
+                  center={snapshot.sync_command_center}
+                  job={job}
+                  copy={copy}
+                  status={status}
+                  error={syncError?.message ?? syncPollError?.message}
+                  action={<SyncAction {...syncActionProps} testId="sync-center-action" />}
+                  holder={statusHolder}
+                />
+                <StatusPanel
+                  status={status}
+                  holder={statusHolder}
+                  diagnostics={snapshot.diagnostics}
+                  copy={copy}
+                />
+              </>
+            )}
           </div>
         ) : null}
       </main>

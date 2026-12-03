@@ -42,8 +42,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::runtime_info,
+            commands::dashboard_usage,
             commands::dashboard_interactive,
             commands::home_overview,
+            commands::home_overview_compact,
             commands::heatmap,
             commands::trends_daily,
             commands::hour_of_week,

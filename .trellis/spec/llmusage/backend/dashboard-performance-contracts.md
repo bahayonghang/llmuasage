@@ -61,14 +61,15 @@ TimeWindow::query_filter(&QueryFilter)
 - A range click updates selected/loading state before its first `await`, aborts
   the previous generation, and accepts results only when both generation and
   stable filters still match.
-- Loopback Overview starts the compact summary and visible home widgets before
-  behavior analysis. A deep link prioritizes its target. The 1d preset and
-  explicit equal-day bounds skip the hidden calendar. The normal plan contains
-  nine or ten requests; a Logs destination adds its own first page.
+- Local statistics load the usage projection and sections belonging to the
+  active page. Overview loads compact summary, daily trends and source evidence.
+  Records loads logs and the applicable calendar. Sessions loads its ranking
+  and weekly activity. Behavior, Explorer and runtime status have their own
+  destinations. Old fragments resolve to the page containing their panel.
 - Background sections, local retries, and interactive session sorting share
   two request slots. A superseded generation aborts its queued and active
   work. Late replies cannot overwrite current data or a newer manual sort.
-- Live bootstrap requests `scope=interactive` with legacy fan-out disabled. A failed core request
+- Live statistics bootstrap requests `scope=usage`; runtime status uses `scope=interactive`. Both disable legacy fan-out. A failed core request
   issues no overview/trends/models endpoint fallback; full and legacy APIs remain available to
   explicit compatibility callers, and static snapshots still load their complete payload.
 - Core loading renders before its first await, becomes slow after 2 seconds, and aborts at 6
@@ -77,12 +78,9 @@ TimeWindow::query_filter(&QueryFilter)
   or degraded section settles once and updates its own panel. A retry of a
   failed section does not increment the total. Public mode has zero private
   requests and completes after its aggregate core arrives.
-- Live CSV becomes available when the current summary, daily trends, and top
-  sessions have arrived successfully. Unrelated analysis can still be loading.
-  Manual session sorting pauses export until the selected ranking arrives. A
-  failed sort restores the previous ranking and its exportable rows.
-  Pending panels, failed panels, and a failed core have distinct export labels. Static export reads
-  the available snapshot; public CSV contains only public aggregate metrics.
+- Explicit CSV export reuses the current filter's summary, daily trends and
+  ranking if ready, requesting missing sections through the bounded loader.
+  Public CSV uses the public aggregates. Static export uses snapshot fields.
 - Live response caching keeps normalized request keys for 10 seconds, is
   capped at 32 entries, and aborts in-flight requests during invalidation.
 - Server-side dashboard work remains on `spawn_blocking`, holds one of four
@@ -461,7 +459,7 @@ GET /api/dashboard?scope=interactive&since=<date>&until=<date>
 
 ### 3. Contracts
 
-- `WebState` owns one 30-second diagnostics cache shared by `/api/diagnostics` and all dashboard scopes. `Dashboard::diagnostics()` and `Dashboard::home_overview()` remain uncached cold reads.
+- `WebState` owns one 30-second diagnostics cache shared by `/api/diagnostics` and dashboard scopes that include operations. `Dashboard::diagnostics()` and `Dashboard::home_overview()` remain uncached cold reads.
 - Cold cache fills are single-flight. Every invalidation advances a generation while holding the cache write lock; an older in-flight computation must neither return nor store its pre-invalidation payload and recomputes under the same single-flight guard.
 - Web query supervisor counters are attached to `/api/diagnostics` after the
   cached filesystem payload is obtained, so cache hits never freeze live
@@ -477,7 +475,7 @@ GET /api/dashboard?scope=interactive&since=<date>&until=<date>
   payloads without this array normalize to an empty list; rebuild protection is
   factual and neutral in the ordinary sync command center.
 - Web/API `Dashboard` connections use a 1500 ms `busy_timeout`; default Store connections retain 30 seconds for sync writers and migrations.
-- Automatic refresh and post-sync refresh always use `scope=interactive`, including explicit `since`/`until`, then refresh secondary sections with concurrency 2. They never fall back to full scope in live mode.
+- Automatic and post-sync refresh use the active page’s core scope, including explicit `since`/`until`, then refresh its secondary sections with concurrency 2. They never fall back to full scope in live mode.
 - Embedded assets return `Cache-Control: no-cache` and a stable content ETag. Matching strong or weak `If-None-Match` returns `304` with an empty body. gzip/Brotli compression applies to eligible assets and JSON responses; JSON endpoints do not gain cache headers.
 - The live index HTML is generated once per process because it depends only on compile-time/runtime registry metadata.
 

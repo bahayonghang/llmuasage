@@ -34,8 +34,8 @@ export function toLogsDto(args: {
   };
 }
 
-export function LogsPage({ filter, copy }: { filter: FilterState; copy: Copy }) {
-  const [session, setSession] = useState("");
+export function LogsPage({ filter, copy, initialSession = "" }: { filter: FilterState; copy: Copy; initialSession?: string }) {
+  const [session, setSession] = useState(initialSession);
   const [records, setRecords] = useState<LogRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -105,6 +105,10 @@ export function LogsPage({ filter, copy }: { filter: FilterState; copy: Copy }) 
           setLoading(false);
         }
       });
+    return () => {
+      generationRef.current++;
+      void invokeCommand("cancel_queries", { request: { request_ids: [requestId] } });
+    };
   }, [filter, session]);
 
   async function loadNext(): Promise<void> {

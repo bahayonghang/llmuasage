@@ -1,6 +1,6 @@
 import { allocateRequestId, invokeCommand } from "../runtime/invoke";
 import { rangeToFilterDto, windowFromState } from "./filters";
-import type { FilterDto, FilterState, InteractiveSnapshot } from "./types";
+import type { FilterDto, FilterState, UsageSnapshot } from "./types";
 
 export const CORE_SLOW_MS = 2000;
 export const CORE_FAIL_MS = 6000;
@@ -9,17 +9,18 @@ export type LoadControllerDeps = {
   invokeCommand?: typeof invokeCommand;
   allocateRequestId?: typeof allocateRequestId;
   now?: () => Date;
+  coreCommand?: () => "dashboard_usage" | "dashboard_interactive";
   slowMs?: number;
   failMs?: number;
   onSlow?: (generation: number) => void;
   onFail?: (generation: number, error: unknown) => void;
-  onSnapshot?: (generation: number, snapshot: InteractiveSnapshot, filter: FilterDto) => void;
+  onSnapshot?: (generation: number, snapshot: UsageSnapshot, filter: FilterDto) => void;
 };
 
 export type LoadController = {
   generation: number;
   inflightIds: number[];
-  loadDashboardProgressive: (state: FilterState) => Promise<InteractiveSnapshot | null>;
+  loadDashboardProgressive: (state: FilterState) => Promise<UsageSnapshot | null>;
 };
 
 export function createLoadController(deps: LoadControllerDeps = {}): LoadController {
@@ -72,7 +73,7 @@ export function createLoadController(deps: LoadControllerDeps = {}): LoadControl
         }, slowMs);
 
         const snapshot = await Promise.race([
-          invoke<InteractiveSnapshot>("dashboard_interactive", {
+          invoke<UsageSnapshot>(deps.coreCommand?.() ?? "dashboard_interactive", {
             request: { request_id: requestId, filter, window },
           }),
           new Promise<never>((_, reject) => {

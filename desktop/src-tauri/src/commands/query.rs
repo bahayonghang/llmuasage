@@ -21,6 +21,21 @@ const SECONDARY_TIMEOUT: Duration = Duration::from_secs(5);
 const BEHAVIOR_TIMEOUT: Duration = Duration::from_secs(3);
 const HEATMAP_DAYS: u32 = 365;
 
+pub async fn dashboard_usage(
+    state: &AppState,
+    request: InteractiveRequest,
+) -> Result<llmusage::query::DashboardUsageSnapshot, DesktopError> {
+    let filter = crate::dto::convert_filter(&request.filter)?;
+    let window = crate::dto::convert_window(&request.window)?;
+    run_query(
+        state,
+        request.request_id,
+        INTERACTIVE_TIMEOUT,
+        move |dashboard| dashboard.usage_snapshot(&filter, &window),
+    )
+    .await
+}
+
 pub async fn dashboard_interactive(
     state: &AppState,
     request: InteractiveRequest,
@@ -35,6 +50,20 @@ pub async fn dashboard_interactive(
         move |dashboard| {
             dashboard.interactive_snapshot_with_diagnostics(&filter, &window, &diagnostics)
         },
+    )
+    .await
+}
+
+pub async fn home_overview_compact(
+    state: &AppState,
+    request: SecondaryRequest,
+) -> Result<llmusage::query::HomeOverviewSnapshot, DesktopError> {
+    let filter = crate::dto::convert_filter(&request.filter)?;
+    run_query(
+        state,
+        request.request_id,
+        SECONDARY_TIMEOUT,
+        move |dashboard| dashboard.home_overview_compact(&filter),
     )
     .await
 }

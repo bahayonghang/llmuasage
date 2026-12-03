@@ -68,7 +68,7 @@
     var copy = localeCopy();
     var title = kind === 'service' ? copy.serviceTitle : (kind === 'snapshot' ? copy.snapshotTitle : copy.bootstrapTitle);
     var body = kind === 'service' ? copy.serviceBody : (kind === 'snapshot' ? copy.snapshotBody : copy.bootstrapBody);
-    var host = document.getElementById('sync-command-center');
+    var host = document.getElementById('dashboard-load') || document.getElementById('sync-command-center');
     if (host) {
       host.innerHTML = '<div class="dashboard-load-instrument" data-phase="error" data-tone="error" role="status" aria-live="polite">'
         + '<div class="section-eyebrow">' + escapeHtml(copy.eyebrow) + '</div>'

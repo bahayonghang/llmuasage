@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   defaultSecondaryPayload,
   emptyExplorer,
@@ -24,7 +24,7 @@ const SECONDARY_COMMANDS = new Set([
   "optimize",
   "explorer",
   "compare",
-  "home_overview",
+  "home_overview_compact",
   "heatmap",
   "trends_daily",
   "top_sessions",
@@ -44,7 +44,7 @@ function installInvoke(
     if (command === "runtime_info") {
       return info;
     }
-    if (command === "dashboard_interactive") {
+    if (command === "dashboard_usage" || command === "dashboard_interactive") {
       return snapshot;
     }
     if (command === "cancel_queries") {
@@ -67,7 +67,7 @@ function installInvoke(
       return null;
     }
     if (SECONDARY_COMMANDS.has(command)) {
-      return command in secondary ? secondary[command] : defaultSecondaryPayload(command);
+      return command in secondary ? secondary[command] : defaultSecondaryPayload(command === "home_overview_compact" ? "home_overview" : command);
     }
     throw new Error(`unexpected command ${command}`);
   });
@@ -84,7 +84,7 @@ function deferred<T>() {
 }
 
 function interactiveCalls() {
-  return invokeMock.mock.calls.filter((call) => call[0] === "dashboard_interactive");
+  return invokeMock.mock.calls.filter((call) => ["dashboard_usage", "dashboard_interactive"].includes(call[0]));
 }
 
 function lastCall(command: string) {
@@ -92,6 +92,75 @@ function lastCall(command: string) {
 }
 
 describe("Shell", () => {
+  afterEach(() => window.history.replaceState(null, "", window.location.pathname));
+
+  it("opens only overview data on cold start and loads records and quota on explicit navigation", async () => {
+    const user = userEvent.setup();
+    installInvoke();
+    render(<Shell />);
+    await screen.findByTestId("hero");
+    await waitFor(() => expect(lastCall("home_overview_compact")).toBeDefined());
+    for (const command of ["logs", "top_sessions", "fetch_quota", "activity", "explorer"]) {
+      expect(lastCall(command), command).toBeUndefined();
+    }
+    const records = screen.getByTestId("nav-records");
+    records.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(lastCall("logs")).toBeDefined());
+    expect(records).toHaveAttribute("aria-current", "location");
+    expect(screen.queryByTestId("hero")).toBeNull();
+    await user.click(screen.getByTestId("nav-sessions"));
+    await waitFor(() => expect(lastCall("top_sessions")).toBeDefined());
+    await user.click(screen.getByTestId("nav-overview"));
+    expect(lastCall("fetch_quota")).toBeUndefined();
+    await user.click(screen.getByTestId("nav-quota"));
+    await waitFor(() => expect(lastCall("fetch_quota")).toBeDefined());
+  });
+
+  it.each(["missing", "expired"] as const)("keeps an injected quota provider idle throughout statistics (%s cache)", async (cacheState) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const user = userEvent.setup();
+    installInvoke();
+    const original = invokeMock.getMockImplementation()!;
+    const provider = vi.fn(() => handleDesktopOpsCommand("fetch_quota", {}));
+    let fetchedAt = cacheState === "missing" ? undefined : Date.now() - 86_400_000;
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === "job_snapshot") return { job_id: "job-1", status: "completed" };
+      if (command !== "fetch_quota") return original(command, args);
+      if (args?.bypassCache || !fetchedAt || Date.now() - fetchedAt > 60_000) {
+        fetchedAt = Date.now();
+        return provider();
+      }
+      return handleDesktopOpsCommand("fetch_quota", args);
+    });
+    render(<Shell />);
+    await screen.findByTestId("summary-cards");
+    await user.click(screen.getByTestId("nav-records"));
+    await screen.findByTestId("logs-panel");
+    await user.click(screen.getByTestId("nav-sessions"));
+    await screen.findByTestId("session-row-sess-1");
+    await user.click(screen.getByTestId("nav-overview"));
+    await screen.findByTestId("hero");
+    await user.click(screen.getByTestId("range-7d"));
+    await user.click(screen.getByTestId("refresh-stats"));
+    await user.click(screen.getByTestId("auto-refresh-30000"));
+    const beforeTimer = interactiveCalls().length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(interactiveCalls().length).toBeGreaterThan(beforeTimer);
+    await user.click(screen.getByTestId("sync-button"));
+    await screen.findByTestId("cancel-sync-button");
+    const beforeSync = interactiveCalls().length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    expect(interactiveCalls().length).toBeGreaterThan(beforeSync);
+    expect(lastCall("fetch_quota")).toBeUndefined();
+    expect(provider).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("nav-quota"));
+    await waitFor(() => expect(provider).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByTestId("quota-refresh"));
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(lastCall("fetch_quota")?.[1]).toMatchObject({ bypassCache: true });
+  });
+
   it("hides hosts when length is 0 or 1 and shows sources; shows hosts at length 2", async () => {
     const user = userEvent.setup();
     const snapshot = emptyInteractiveSnapshot({ hosts: [] });
@@ -151,13 +220,13 @@ describe("Shell", () => {
     expect(screen.getByTestId("sources-panel")).toBeInTheDocument();
     expect(screen.getByTestId("projects-panel")).toBeInTheDocument();
     expect(screen.getByTestId("costs-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("sync-center")).toBeInTheDocument();
-    expect(screen.getByTestId("status-panel")).toBeInTheDocument();
+    expect(screen.queryByTestId("sync-center")).toBeNull();
+    expect(screen.queryByTestId("status-panel")).toBeNull();
     const interactive = interactiveCalls()[0]?.[1] as { request: Record<string, unknown> };
-    expect(interactive.request).not.toHaveProperty("home_overview");
-    await waitFor(() => expect(invokeMock.mock.calls.map((call) => call[0])).toContain("home_overview"));
+    expect(interactive.request).not.toHaveProperty("home_overview_compact");
+    await waitFor(() => expect(invokeMock.mock.calls.map((call) => call[0])).toContain("home_overview_compact"));
     const names = invokeMock.mock.calls.map((call) => call[0]);
-    expect(names.indexOf("dashboard_interactive")).toBeLessThan(names.indexOf("home_overview"));
+    expect(names.indexOf("dashboard_usage")).toBeLessThan(names.indexOf("home_overview_compact"));
   });
 
   it("places the applied custom dates, Token unit and USD basis beside the overview readings", async () => {
@@ -182,7 +251,7 @@ describe("Shell", () => {
     const installed = invokeMock.getMockImplementation()!;
     let failNext = false;
     invokeMock.mockImplementation(async (command, args, options) => {
-      if (command === "dashboard_interactive" && failNext) {
+      if ((command === "dashboard_usage" || command === "dashboard_interactive") && failNext) {
         failNext = false;
         throw new Error("Fixture unavailable");
       }
@@ -214,50 +283,17 @@ describe("Shell", () => {
     window.history.replaceState(null, "", window.location.pathname);
   });
 
-  it("announces the visible section after scrolling without moving keyboard focus", async () => {
+  it("opens legacy fragments at the owning page and retains its navigation indicator while scrolling", async () => {
+    window.history.replaceState(null, "", "#top-sessions");
     installInvoke();
     render(<Shell />);
-    const sources = await screen.findByTestId("sources-panel");
-    const box = vi.spyOn(sources, "getBoundingClientRect").mockReturnValue(new DOMRect(280, 16, 800, 320));
-    const toggle = screen.getByTestId("theme-toggle");
-    toggle.focus();
+    await screen.findByTestId("session-row-sess-1");
+    const link = screen.getByTestId("nav-sessions");
+    link.focus();
     fireEvent(window, new Event("scrollend"));
-    expect(screen.getByTestId("nav-sources")).toHaveAttribute("aria-current", "location");
-    expect(screen.getByTestId("nav-overview")).not.toHaveAttribute("aria-current");
-    expect(toggle).toHaveFocus();
-    box.mockRestore();
-  });
-
-  it("keeps a reselected hash current when a shorter section also exposes the next heading", async () => {
-    window.history.replaceState(null, "", "#trends");
-    try {
-      const user = userEvent.setup();
-      installInvoke();
-      render(<Shell />);
-      const link = screen.getByTestId("nav-trends");
-      const trends = vi.spyOn(await screen.findByTestId("trends-panel"), "getBoundingClientRect");
-      const models = vi.spyOn(screen.getByTestId("models-panel"), "getBoundingClientRect");
-      trends.mockReturnValue(new DOMRect(0, 1400, 720, 175));
-      models.mockReturnValue(new DOMRect(0, 1597, 720, 450));
-      fireEvent(window, new Event("scrollend"));
-      expect(screen.getByTestId("nav-overview")).toHaveAttribute("aria-current", "location");
-
-      link.focus();
-      await user.keyboard("{Enter}");
-      trends.mockReturnValue(new DOMRect(0, 0, 720, 175));
-      models.mockReturnValue(new DOMRect(0, 197, 720, 450));
-      fireEvent(window, new Event("scrollend"));
-      expect(link).toHaveAttribute("aria-current", "location");
-      expect(link).toHaveFocus();
-      expect(window.location.hash).toBe("#trends");
-
-      trends.mockReturnValue(new DOMRect(0, -197, 720, 175));
-      models.mockReturnValue(new DOMRect(0, 0, 720, 450));
-      fireEvent(window, new Event("scrollend"));
-      expect(screen.getByTestId("nav-models")).toHaveAttribute("aria-current", "location");
-    } finally {
-      window.history.replaceState(null, "", window.location.pathname);
-    }
+    expect(link).toHaveAttribute("aria-current", "location");
+    expect(link).toHaveFocus();
+    expect(lastCall("logs")).toBeUndefined();
   });
 
   it("switches sidebar copy between zh and en", async () => {
@@ -268,13 +304,14 @@ describe("Shell", () => {
     expect(screen.getByTestId("nav-quota")).toHaveTextContent(COPY.zh.navQuota);
     await user.click(screen.getByTestId("locale-toggle"));
     expect(screen.getByTestId("nav-overview")).toHaveTextContent(COPY.en.navUsage);
-    expect(screen.getByTestId("nav-trends")).toHaveTextContent(COPY.en.navTrend);
+    expect(screen.getByTestId("nav-records")).toHaveTextContent(COPY.en.navRecords);
     expect(screen.getByTestId("nav-quota")).toHaveTextContent(COPY.en.navQuota);
   });
 
   it("starts sync with mapped SyncStartDto and no rebuild", async () => {
     const user = userEvent.setup();
     installInvoke();
+    window.history.replaceState(null, "", "#status");
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("sync-button")).toBeInTheDocument());
     expect(await screen.findByTestId("sync-center")).toContainElement(screen.getByTestId("sync-center-action"));
@@ -298,6 +335,7 @@ describe("Shell", () => {
         ? Promise.resolve({ job_id: "local", status: "completed", started_at: "2026-09-01T10:00:00Z",
             finished_at: "2026-09-01T10:00:01Z", error: null, summary: null })
         : original(command, args));
+      window.history.replaceState(null, "", "#status");
       render(<Shell />);
       await user.click(await screen.findByTestId("sync-center-action"));
       await waitFor(() => expect(screen.getByTestId("status-label")).toHaveTextContent(COPY.zh.statusCompleted));
@@ -323,6 +361,7 @@ describe("Shell", () => {
   it("cancels a running job through cancel_job", async () => {
     const user = userEvent.setup();
     installInvoke();
+    window.history.replaceState(null, "", "#status");
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("sync-button")).toBeInTheDocument());
     await user.click(screen.getByTestId("sync-button"));
@@ -349,6 +388,7 @@ describe("Shell", () => {
       }
       return original(command, args);
     });
+    window.history.replaceState(null, "", "#status");
     render(<Shell />);
     const action = await screen.findByTestId("sync-center-action");
     await user.click(action);
@@ -375,6 +415,7 @@ describe("Shell", () => {
       if (command === "cancel_job") return cancelling.promise;
       return original(command, args);
     });
+    window.history.replaceState(null, "", "#status");
     render(<Shell />);
     const action = await screen.findByTestId("sync-center-action");
     action.focus();
@@ -410,6 +451,7 @@ describe("Shell", () => {
         },
       }),
     );
+    window.history.replaceState(null, "", "#status");
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("sync-button")).toBeDisabled());
     await waitFor(() => expect(screen.getByTestId("status-panel")).toHaveAttribute("data-status", "lock_busy"));
@@ -427,7 +469,7 @@ describe("Shell", () => {
       if (command === "runtime_info") {
         return runtimeInfo();
       }
-      if (command === "dashboard_interactive") {
+      if (command === "dashboard_usage" || command === "dashboard_interactive") {
         return emptyInteractiveSnapshot();
       }
       if (command === "cancel_queries") {
@@ -437,10 +479,11 @@ describe("Shell", () => {
         throw { code: "lock_lost", message: "worker lock lost" };
       }
       if (SECONDARY_COMMANDS.has(command)) {
-        return defaultSecondaryPayload(command);
+        return defaultSecondaryPayload(command === "home_overview_compact" ? "home_overview" : command);
       }
       throw new Error(`unexpected command ${command}`);
     });
+    window.history.replaceState(null, "", "#status");
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("sync-button")).toBeInTheDocument());
     await user.click(screen.getByTestId("sync-button"));
@@ -459,26 +502,26 @@ describe("Shell", () => {
       if (command === "runtime_info") {
         return runtimeInfo();
       }
-      if (command === "dashboard_interactive") {
+      if (command === "dashboard_usage" || command === "dashboard_interactive") {
         return core.promise;
       }
       if (command === "cancel_queries") {
         return null;
       }
       if (SECONDARY_COMMANDS.has(command)) {
-        return defaultSecondaryPayload(command);
+        return defaultSecondaryPayload(command === "home_overview_compact" ? "home_overview" : command);
       }
       throw new Error(`unexpected command ${command}`);
     });
     render(<Shell />);
     await waitFor(() => expect(interactiveCalls()).toHaveLength(1));
-    expect(invokeMock.mock.calls.map((call) => call[0])).not.toContain("home_overview");
+    expect(invokeMock.mock.calls.map((call) => call[0])).not.toContain("home_overview_compact");
     expect(screen.queryByTestId("core-blocks")).not.toBeInTheDocument();
     core.resolve(emptyInteractiveSnapshot());
     await waitFor(() => expect(screen.getByTestId("summary-cards")).toBeInTheDocument());
     expect(screen.getByTestId("overview-panel")).toBeInTheDocument();
     expect(screen.getByTestId("hero")).toBeInTheDocument();
-    expect(invokeMock.mock.calls.map((call) => call[0])).toContain("home_overview");
+    expect(invokeMock.mock.calls.map((call) => call[0])).toContain("home_overview_compact");
   });
 
   it("degrades six cards on home_overview failure and keeps overview and hero", async () => {
@@ -490,27 +533,26 @@ describe("Shell", () => {
       if (command === "runtime_info") {
         return runtimeInfo();
       }
-      if (command === "dashboard_interactive") {
+      if (command === "dashboard_usage" || command === "dashboard_interactive") {
         return emptyInteractiveSnapshot();
       }
       if (command === "cancel_queries") {
         return null;
       }
-      if (command === "home_overview") {
+      if (command === "home_overview_compact") {
         throw { code: "timeout", message: "timed out" };
       }
       if (SECONDARY_COMMANDS.has(command)) {
-        return defaultSecondaryPayload(command);
+        return defaultSecondaryPayload(command === "home_overview_compact" ? "home_overview" : command);
       }
       throw new Error(`unexpected command ${command}`);
     });
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("summary-cards")).toHaveAttribute("data-state", "degraded"));
-    await waitFor(() => expect(screen.getByTestId("heatmap-date-2026-09-01")).toBeInTheDocument());
     expect(screen.getByTestId("overview-panel")).toBeInTheDocument();
     expect(screen.getByTestId("hero")).toBeInTheDocument();
     expect(screen.getByTestId("summary-card-sessions")).toHaveTextContent("—");
-    expect(screen.getByTestId("heatmap-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("trends-daily-panel")).toBeInTheDocument();
   });
 
   it("keeps other secondary sections when one section fails", async () => {
@@ -522,7 +564,7 @@ describe("Shell", () => {
       if (command === "runtime_info") {
         return runtimeInfo();
       }
-      if (command === "dashboard_interactive") {
+      if (command === "dashboard_usage" || command === "dashboard_interactive") {
         return emptyInteractiveSnapshot();
       }
       if (command === "cancel_queries") {
@@ -532,16 +574,15 @@ describe("Shell", () => {
         throw { code: "timeout", message: "tools timed out" };
       }
       if (SECONDARY_COMMANDS.has(command)) {
-        return defaultSecondaryPayload(command);
+        return defaultSecondaryPayload(command === "home_overview_compact" ? "home_overview" : command);
       }
       throw new Error(`unexpected command ${command}`);
     });
+    window.history.replaceState(null, "", "#behavior");
     render(<Shell />);
-    await waitFor(() => expect(screen.getByTestId("heatmap-date-2026-09-01")).toBeInTheDocument());
-    expect(screen.getByTestId("tools-panel")).toHaveAttribute("data-support", "degraded");
-    expect(screen.getByTestId("summary-cards")).toHaveAttribute("data-state", "ready");
-    expect(screen.getByTestId("overview-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("hero")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("tools-panel")).toHaveAttribute("data-support", "degraded"));
+    expect(screen.getByTestId("activity-panel")).toHaveAttribute("data-support", "normalized");
+
   });
 
   it("cancels secondary request_ids when the range changes", async () => {
@@ -552,7 +593,7 @@ describe("Shell", () => {
       const secondary = invokeMock.mock.calls.filter((call) =>
         SECONDARY_COMMANDS.has(String(call[0])),
       );
-      expect(new Set(secondary.map((call) => call[0])).size).toBe(SECONDARY_COMMANDS.size);
+      expect(new Set(secondary.map((call) => call[0]))).toEqual(new Set(["home_overview_compact", "trends_daily"]));
     });
     const secondaryIds = invokeMock.mock.calls
       .filter((call) => SECONDARY_COMMANDS.has(String(call[0])))
@@ -572,6 +613,7 @@ describe("Shell", () => {
   it("reloads only explorer when an explorer control changes", async () => {
     const user = userEvent.setup();
     installInvoke();
+    window.history.replaceState(null, "", "#explorer");
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("explorer-metric")).toBeInTheDocument());
     const before = invokeMock.mock.calls.length;
@@ -592,6 +634,7 @@ describe("Shell", () => {
       rows: [{ key: "old-model", label: "Old model", value: 42, share: 1, is_other: false }],
     });
     installInvoke(undefined, undefined, { explorer: ranking });
+    window.history.replaceState(null, "", "#explorer");
     render(<Shell />);
     await screen.findByText("Old model");
     const next = deferred<unknown>();
@@ -607,6 +650,7 @@ describe("Shell", () => {
   it("sends include_non_tool false on the explorer DTO", async () => {
     const user = userEvent.setup();
     installInvoke();
+    window.history.replaceState(null, "", "#explorer");
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("explorer-include-non-tool")).toBeChecked());
     const before = invokeMock.mock.calls.length;
@@ -622,6 +666,7 @@ describe("Shell", () => {
   it("drills into a heatmap day and restores the previous range with a second Enter", async () => {
     const user = userEvent.setup();
     installInvoke();
+    window.history.replaceState(null, "", "#records");
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("heatmap-date-2026-09-01")).toBeInTheDocument());
     screen.getByTestId("heatmap-date-2026-09-01").focus();
@@ -652,6 +697,7 @@ describe("Shell", () => {
     };
     window.addEventListener(LOGS_NAVIGATE_EVENT, handler);
     installInvoke();
+    window.history.replaceState(null, "", "#sessions");
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("session-row-sess-1")).toBeInTheDocument());
     await user.click(screen.getByTestId("session-row-sess-1"));
@@ -670,7 +716,7 @@ describe("Shell", () => {
       if (command === "runtime_info") {
         return runtimeInfo();
       }
-      if (command === "dashboard_interactive") {
+      if (command === "dashboard_usage" || command === "dashboard_interactive") {
         return emptyInteractiveSnapshot();
       }
       if (command === "cancel_queries") {
@@ -684,11 +730,12 @@ describe("Shell", () => {
         return [{ date: "2026-08-01", event_count: 1, total_tokens: 5 }];
       }
       if (SECONDARY_COMMANDS.has(command)) {
-        return defaultSecondaryPayload(command);
+        return defaultSecondaryPayload(command === "home_overview_compact" ? "home_overview" : command);
       }
       throw new Error(`unexpected command ${command}`);
     });
     const user = userEvent.setup();
+    window.history.replaceState(null, "", "#records");
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("core-blocks")).toBeInTheDocument());
     await waitFor(() => expect(heatmapCalls).toBeGreaterThan(0));
@@ -702,6 +749,7 @@ describe("Shell", () => {
   it("sends LogsDto.session from a session ranking jump", async () => {
     const user = userEvent.setup();
     installInvoke();
+    window.history.replaceState(null, "", "#sessions");
     render(<Shell />);
     await waitFor(() => expect(screen.getByTestId("session-row-sess-1")).toBeInTheDocument());
     await user.click(screen.getByTestId("session-row-sess-1"));
@@ -742,14 +790,14 @@ describe("Shell", () => {
       if (command === "runtime_info") {
         return runtimeInfo();
       }
-      if (command === "dashboard_interactive") {
+      if (command === "dashboard_usage" || command === "dashboard_interactive") {
         return emptyInteractiveSnapshot();
       }
       if (command === "cancel_queries") {
         return null;
       }
       if (SECONDARY_COMMANDS.has(command)) {
-        return defaultSecondaryPayload(command);
+        return defaultSecondaryPayload(command === "home_overview_compact" ? "home_overview" : command);
       }
       throw new Error(`unexpected command ${command}`);
     });
@@ -777,28 +825,27 @@ describe("Shell", () => {
       if (command === "runtime_info") {
         return runtimeInfo();
       }
-      if (command === "dashboard_interactive") {
+      if (command === "dashboard_usage" || command === "dashboard_interactive") {
         return emptyInteractiveSnapshot();
       }
       if (command === "cancel_queries") {
         return null;
       }
       if (SECONDARY_COMMANDS.has(command)) {
-        return defaultSecondaryPayload(command);
+        return defaultSecondaryPayload(command === "home_overview_compact" ? "home_overview" : command);
       }
       throw new Error(`unexpected command ${command}`);
     });
-    const interactiveBefore = interactiveCalls().length;
+    const user = userEvent.setup();
     render(<Shell />);
-    await waitFor(() => expect(screen.getByTestId("core-blocks")).toBeInTheDocument());
-    await waitFor(() => expect(screen.getByTestId("quota-error")).toBeInTheDocument());
-    expect(screen.getByTestId("overview-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("heatmap-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("status-panel")).toBeInTheDocument();
-    expect(interactiveCalls().length).toBeGreaterThan(interactiveBefore);
-    const afterError = interactiveCalls().length;
-    await waitFor(() => expect(screen.getByTestId("quota-error")).toHaveTextContent("quota down"));
-    expect(interactiveCalls().length).toBe(afterError);
-    expect(screen.getByTestId("core-blocks")).toBeInTheDocument();
+    await screen.findByTestId("overview-panel");
+    const before = interactiveCalls().length;
+    await user.click(screen.getByTestId("nav-quota"));
+    expect(await screen.findByTestId("quota-error")).toHaveTextContent("quota down");
+    expect(interactiveCalls()).toHaveLength(before);
+    await user.click(screen.getByTestId("nav-overview"));
+    await screen.findByTestId("overview-panel");
+    expect(screen.queryByTestId("quota-error")).toBeNull();
+
   });
 });

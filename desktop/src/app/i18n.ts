@@ -6,6 +6,8 @@ export type Copy = {
   navGroupDistribution: string;
   navGroupOps: string;
   navUsage: string;
+  navRecords: string;
+  navSessions: string;
   navTrend: string;
   navModels: string;
   navSources: string;
@@ -58,6 +60,7 @@ export type Copy = {
   secondaryLoading: string;
   quotaPlaceholder: string;
   exportCsv: string;
+  refresh: string;
   autoRefresh: string;
   autoRefreshOff: string;
   autoRefresh30: string;
@@ -190,10 +193,12 @@ export type Copy = {
 export const COPY: Record<Locale, Copy> = {
   zh: {
     brandSub: "本地",
-    navGroupOverview: "概览",
-    navGroupDistribution: "分布",
+    navGroupOverview: "统计",
+    navGroupDistribution: "分析",
     navGroupOps: "运行",
-    navUsage: "用量概览",
+    navUsage: "总览",
+    navRecords: "用量记录",
+    navSessions: "会话",
     navTrend: "用量趋势",
     navModels: "模型分布",
     navSources: "来源分布",
@@ -246,6 +251,7 @@ export const COPY: Record<Locale, Copy> = {
     secondaryLoading: "次级面板稍后加载。",
     quotaPlaceholder: "额度页由 ops-quota 填充。",
     exportCsv: "导出 CSV",
+    refresh: "刷新",
     autoRefresh: "自动刷新",
     autoRefreshOff: "关闭刷新",
     autoRefresh30: "30秒",
@@ -376,10 +382,12 @@ export const COPY: Record<Locale, Copy> = {
   },
   en: {
     brandSub: "local",
-    navGroupOverview: "Overview",
-    navGroupDistribution: "Distribution",
+    navGroupOverview: "Statistics",
+    navGroupDistribution: "Analysis",
     navGroupOps: "Operations",
-    navUsage: "Usage",
+    navUsage: "Overview",
+    navRecords: "Usage records",
+    navSessions: "Sessions",
     navTrend: "Trends",
     navModels: "Models",
     navSources: "Sources",
@@ -432,6 +440,7 @@ export const COPY: Record<Locale, Copy> = {
     secondaryLoading: "Secondary panels load later.",
     quotaPlaceholder: "Quota data is filled by ops-quota.",
     exportCsv: "Export CSV",
+    refresh: "Refresh",
     autoRefresh: "Auto-refresh",
     autoRefreshOff: "Refresh off",
     autoRefresh30: "30s",
@@ -570,14 +579,10 @@ export type NavItem = {
 
 export const NAV_ITEMS: NavItem[] = [
   { id: "overview", group: "overview", labelKey: "navUsage" },
-  { id: "trends", group: "overview", labelKey: "navTrend" },
-  { id: "models", group: "distribution", labelKey: "navModels" },
-  { id: "sources", group: "distribution", labelKey: "navSources" },
-  { id: "projects", group: "distribution", labelKey: "navProjects" },
+  { id: "records", group: "overview", labelKey: "navRecords" },
+  { id: "sessions", group: "overview", labelKey: "navSessions" },
   { id: "behavior", group: "distribution", labelKey: "navBehavior" },
   { id: "explorer", group: "distribution", labelKey: "navExplorer" },
-  { id: "cost", group: "ops", labelKey: "navCost" },
   { id: "status", group: "ops", labelKey: "navStatus" },
-  { id: "logs", group: "ops", labelKey: "navLogs" },
   { id: "quota", group: "ops", labelKey: "navQuota" },
 ];

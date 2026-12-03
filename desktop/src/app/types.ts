@@ -205,6 +205,9 @@ export type InteractiveSnapshot = {
   diagnostics: DiagnosticsPayload;
 };
 
+export type UsageSnapshot = Omit<InteractiveSnapshot, "diagnostics" | "health" | "sync_command_center"> &
+  Partial<Pick<InteractiveSnapshot, "diagnostics" | "health" | "sync_command_center">>;
+
 export type WorkerLockMeta = {
   holder_pid: number;
   holder_kind: string;

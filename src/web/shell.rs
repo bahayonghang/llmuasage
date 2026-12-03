@@ -134,32 +134,24 @@ fn html_shell(mode: &str) -> String {
       </div>
     </div>
 
-    <div class="nav-label" id="nav-label-overview" data-i18n="shell.nav.label.overview">概览</div>
+    <div class="nav-label" id="nav-label-overview" data-i18n="shell.nav.label.overview">统计</div>
     <nav aria-labelledby="nav-label-overview">
-      <a href="#overview" class="active" aria-current="location" data-target="overview">
+      <a href="#overview" data-target="overview">
         <span class="nav-icon"><svg aria-hidden="true" class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></span>
-        <span data-i18n="shell.nav.item.usage">用量概览</span>
+        <span data-i18n="shell.nav.item.usage">总览</span>
       </a>
-      <a href="#trends" data-target="trends">
-        <span class="nav-icon"><svg aria-hidden="true" class="i" viewBox="0 0 24 24"><polyline points="3,17 9,11 13,15 21,7"/><polyline points="14,7 21,7 21,14"/></svg></span>
-        <span data-i18n="shell.nav.item.trend">用量趋势</span>
+      <a href="#records" data-target="records">
+        <span class="nav-icon"><svg aria-hidden="true" class="i" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg></span>
+        <span data-i18n="shell.nav.item.records">用量记录</span>
+      </a>
+      <a href="#sessions" data-target="sessions">
+        <span class="nav-icon"><svg aria-hidden="true" class="i" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v11H3z"/></svg></span>
+        <span data-i18n="shell.nav.item.sessions">会话</span>
       </a>
     </nav>
 
-    <div class="nav-label" id="nav-label-distribution" data-i18n="shell.nav.label.distribution">分布</div>
+    <div class="nav-label" id="nav-label-distribution" data-i18n="shell.nav.label.distribution">分析</div>
     <nav aria-labelledby="nav-label-distribution">
-      <a href="#models" data-target="models">
-        <span class="nav-icon"><svg aria-hidden="true" class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg></span>
-        <span data-i18n="shell.nav.item.models">模型分布</span>
-      </a>
-      <a href="#sources" data-target="sources">
-        <span class="nav-icon"><svg aria-hidden="true" class="i" viewBox="0 0 24 24"><path d="M12 3l9 5v8l-9 5-9-5V8z"/><path d="M3 8l9 5 9-5M12 13v9"/></svg></span>
-        <span data-i18n="shell.nav.item.sources">来源分布</span>
-      </a>
-      <a href="#projects" data-target="projects">
-        <span class="nav-icon"><svg aria-hidden="true" class="i" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v11H3z"/></svg></span>
-        <span data-i18n="shell.nav.item.projects">项目排行</span>
-      </a>
       <a href="#behavior" data-target="behavior">
         <span class="nav-icon"><svg aria-hidden="true" class="i" viewBox="0 0 24 24"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M12 16V8"/><path d="M16 16v-7"/></svg></span>
         <span data-i18n="shell.nav.item.behavior">行为分析</span>
@@ -172,17 +164,9 @@ fn html_shell(mode: &str) -> String {
 
     <div class="nav-label" id="nav-label-ops" data-i18n="shell.nav.label.ops">运行</div>
     <nav aria-labelledby="nav-label-ops">
-      <a href="#cost" data-target="cost">
-        <span class="nav-icon"><svg aria-hidden="true" class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9h-4a2 2 0 100 4h2a2 2 0 110 4H9M12 7v2M12 15v2"/></svg></span>
-        <span data-i18n="shell.nav.item.cost">成本估算</span>
-      </a>
       <a href="#status" data-target="status">
         <span class="nav-icon"><svg aria-hidden="true" class="i" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
         <span data-i18n="shell.nav.item.status">运行状态</span>
-      </a>
-      <a href="#logs" data-target="logs">
-        <span class="nav-icon"><svg aria-hidden="true" class="i" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg></span>
-        <span data-i18n="shell.nav.item.logs">事件日志</span>
       </a>
     </nav>
 
@@ -241,6 +225,7 @@ fn html_shell(mode: &str) -> String {
           <svg aria-hidden="true" class="i" viewBox="0 0 24 24" style="width: 13px; height: 13px;"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
           <span data-i18n="shell.btn.export">导出 CSV</span>
         </button>
+        <button class="btn" id="btn-refresh" type="button" data-i18n="shell.refresh.now">刷新</button>
         <div class="refresh-toggle" id="auto-refresh" role="group" data-i18n-attr="aria-label=shell.refresh.aria">
           <span class="refresh-label" data-i18n="shell.refresh.label">刷新</span>
           <button type="button" data-refresh-interval="0" aria-pressed="true" data-i18n="shell.refresh.off">关闭</button>
@@ -253,27 +238,6 @@ fn html_shell(mode: &str) -> String {
         </button>
       </div>
     </div>
-
-    <!-- Hero + Status -->
-    <section id="overview" class="block">
-      <div class="hero">
-        <div>
-          <h1 class="hero-title" data-i18n-html="shell.hero.title.html">本地用量<span class="accent">概览</span></h1>
-          <p class="overview-reading" aria-live="polite">
-            <strong class="num" id="overview-total">—</strong>
-            <span data-i18n="shell.explorer.metric.tokens">总 Token</span>
-            <span id="overview-period"></span>
-            <span id="overview-scope"></span>
-          </p>
-          <p class="hero-desc" data-i18n="shell.hero.desc">
-            本地查看近期用量、成本估算和运行状态。所有数据存放在本机 SQLite 中，不依赖任何外部接口、不上报任何遥测，可放心断网使用。
-          </p>
-          <div class="hero-meta" id="hero-meta"></div>
-        </div>
-
-        <!-- Run summary card -->
-        <div class="status-panel" id="status-panel"></div>
-      </div>
 
       <div class="filter-rail" id="filter-rail" aria-label="看板筛选条件" data-i18n-attr="aria-label=shell.filters.aria">
         <div class="filter-group">
@@ -309,29 +273,36 @@ fn html_shell(mode: &str) -> String {
         </div>
       </div>
 
+    <div id="dashboard-load" aria-live="polite"></div>
+    <!-- Hero + Status -->
+    <section id="overview" class="block" data-page="overview">
+      <div class="hero">
+        <div>
+          <h1 class="hero-title" data-i18n-html="shell.hero.title.html">本地用量<span class="accent">概览</span></h1>
+          <p class="overview-reading" aria-live="polite">
+            <strong class="num" id="overview-total">—</strong>
+            <span data-i18n="shell.explorer.metric.tokens">总 Token</span>
+            <span id="overview-period"></span>
+            <span id="overview-scope"></span>
+          </p>
+          <p class="hero-desc" data-i18n="shell.hero.desc">
+            本地查看近期用量、成本估算和运行状态。所有数据存放在本机 SQLite 中，不依赖任何外部接口、不上报任何遥测，可放心断网使用。
+          </p>
+          <div class="hero-meta" id="hero-meta"></div>
+        </div>
+
+        <!-- Run summary card -->
+        <div class="status-panel" id="status-panel"></div>
+      </div>
+
       <div id="overview-notice" aria-live="polite" hidden></div>
       <div class="summary-cards" id="summary-cards" aria-live="polite"></div>
 
-      <div class="ready-widgets-grid dash-grid">
-        <div class="panel ready-widget-panel wide analytics-heatmaps" aria-live="polite">
-          <div id="calendar-heatmap"></div>
-          <div class="analytics-divider"></div>
-          <div id="hour-of-week"></div>
-        </div>
-        <div class="panel ready-widget-panel wide" id="top-sessions" aria-live="polite"></div>
-        <div class="panel ready-widget-panel wide" id="trends-daily" aria-live="polite"></div>
-      </div>
-
-      <div class="sync-command-center" id="sync-command-center" aria-live="polite">
-        <div class="sync-command-center-empty">
-          <div class="section-eyebrow" data-i18n="shell.syncCenter.eyebrow">Sync</div>
-          <div data-i18n="shell.syncCenter.loading">正在读取同步状态…</div>
-        </div>
-      </div>
+      <div class="panel ready-widget-panel" id="trends-daily" aria-live="polite"></div>
     </section>
 
     <!-- Trends -->
-    <section id="trends" class="block">
+    <section id="trends" class="block" data-page="overview">
       <div class="trends-card">
         <div class="trends-head">
           <div class="trends-title-block">
@@ -377,7 +348,7 @@ fn html_shell(mode: &str) -> String {
     </section>
 
     <!-- Models + Sources/Projects distribution workbench -->
-    <section id="models" class="block">
+    <section id="models" class="block" data-page="overview">
       <div class="section-head">
         <div>
           <h2 class="section-title" data-i18n="shell.models.title">模型用量分布</h2>
@@ -431,7 +402,7 @@ fn html_shell(mode: &str) -> String {
     </section>
 
     <!-- Behavior -->
-    <section id="behavior" class="block">
+    <section id="behavior" class="block" data-page="behavior" hidden>
       <div class="section-head">
         <div>
           <h2 class="section-title" data-i18n="shell.behavior.title">行为分析</h2>
@@ -484,7 +455,7 @@ fn html_shell(mode: &str) -> String {
     </section>
 
     <!-- Explorer -->
-    <section id="explorer" class="block">
+    <section id="explorer" class="block" data-page="explorer" hidden>
       <div class="section-head">
         <div>
           <h2 class="section-title" data-i18n="shell.explorer.title">用量分析</h2>
@@ -597,7 +568,7 @@ fn html_shell(mode: &str) -> String {
     </section>
 
     <!-- Cost -->
-    <section id="cost" class="block">
+    <section id="cost" class="block" data-page="overview">
       <div class="section-head">
         <div>
           <h2 class="section-title" data-i18n="shell.cost.title">成本估算</h2>
@@ -623,7 +594,7 @@ fn html_shell(mode: &str) -> String {
     </section>
 
     <!-- Runtime status -->
-    <section id="status" class="block">
+    <section id="status" class="block" data-page="status" hidden>
       <div class="section-head">
         <div>
           <h2 class="section-title" data-i18n="shell.status.title">运行状态</h2>
@@ -631,6 +602,12 @@ fn html_shell(mode: &str) -> String {
         </div>
       </div>
 
+      <div class="sync-command-center" id="sync-command-center" aria-live="polite">
+        <div class="sync-command-center-empty">
+          <div class="section-eyebrow" data-i18n="shell.syncCenter.eyebrow">Sync</div>
+          <div data-i18n="shell.syncCenter.loading">正在读取同步状态…</div>
+        </div>
+      </div>
       <div class="panel status-diagnostics-panel">
         <div class="status-diagnostics-stack">
           <div class="subpanel-section">
@@ -648,7 +625,18 @@ fn html_shell(mode: &str) -> String {
       </div>
     </section>
 
-    <section id="logs" class="block">
+    <section id="sessions" class="block" data-page="sessions" hidden>
+      <h1 class="section-title" data-i18n="shell.nav.item.sessions">会话</h1>
+      <div class="dash-grid">
+        <div class="panel" id="top-sessions" aria-live="polite"></div>
+        <div class="panel" id="hour-of-week" aria-live="polite"></div>
+      </div>
+    </section>
+    <section id="records" class="block" data-page="records" hidden>
+      <h1 class="section-title" data-i18n="shell.nav.item.records">用量记录</h1>
+      <div class="panel" id="calendar-heatmap" aria-live="polite"></div>
+    </section>
+    <section id="logs" class="block" data-page="records" hidden>
       <div class="section-head">
         <div>
           <h2 class="section-title" data-i18n="shell.logs.title">事件日志</h2>

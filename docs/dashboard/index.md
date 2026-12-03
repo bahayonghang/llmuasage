@@ -67,15 +67,13 @@ SSH sessions automatically skip browser launching.
 
 ## First-screen workflow
 
-The first screen is task-oriented:
+Use the three links under **Statistics** with the keyboard or pointer. The applied filters follow you across pages. In the browser, Back and Forward restore the destination.
 
-1. Confirm the active time/source/model filter.
-2. Read the six summary cards for sessions, requests, token usage, estimated cost, active days, and cache-read share.
-3. Check Daily activity, Weekly activity, and the range-aware token usage mix, then use the short-window trend for 24-hour timing detail.
-4. Compare the Session consumption ranking with project, model, source, and cost rankings.
-5. Review behavior panels for interaction activity, tool usage, optimization hints, and model comparison.
-6. Use Usage analysis for ad hoc multidimensional questions about local data.
-7. Open Event Logs for cursor-paginated event detail, or use sync/CSV export and diagnostics when data looks stale.
+- **Overview** opens first with totals, trends, model and source breakdowns, hosts, projects and costs.
+- **Usage records** opens the calendar and event log. Expand a row to load retained details.
+- **Sessions** shows the session ranking and weekly activity. Select a session to open its records.
+
+Behavior analysis, Usage analysis and runtime status have separate links. Open runtime status to inspect sync and diagnostics. CSV export remains in the toolbar. In Windows, opening **Quota** starts the cache and provider lookup. Browsing or refreshing statistics reads the local usage database.
 
 **Known sources** highlights agents with events matching the current filters, including events that used zero tokens. On the local dashboard, badges also identify agents with older records, a recognized launcher, or a detected data directory. Imported events contribute to an agent’s history.
 
@@ -140,12 +138,10 @@ Static HTML export stores compact summary data, up to 366 heatmap days, and the
 daily series in `snapshot.json`. Older snapshots without these keys load the
 panels as empty states instead of failing. The live dashboard initially loads
 `/api/dashboard`; range changes, automatic refresh, and post-sync refresh use
-`scope=interactive` plus independent secondary requests. A slow or degraded
+`scope=usage` plus the active page’s secondary requests; runtime status uses `scope=interactive`. A slow or degraded
 secondary query does not block the first screen.
 
-Weekly activity groups 30-minute buckets into a `7 x 24` grid in the report timezone. When no timezone is selected, the live dashboard uses the browser’s IANA timezone. An exported HTML report keeps the hours grouped in the exporter’s local timezone. The grid sits beside Daily activity on wide screens,
-uses the full row when Daily activity is hidden for the last-1-day preset, and
-stacks below it on narrower screens. Session consumption ranking uses horizontal
+Weekly activity groups 30-minute buckets into a `7 x 24` grid in the report timezone. When no timezone is selected, the live dashboard uses the browser’s IANA timezone. An exported HTML report keeps the hours grouped in the exporter’s local timezone. The Sessions page pairs weekly activity with the ranking on a wide screen and stacks them on smaller screens. Session consumption ranking uses horizontal
 bars and supports server-side token usage, active-duration, and estimated-cost
 ordering. Rows are labeled with project, registered agent name, and the first/
 last event time in the current filter range; technical session identifiers are
@@ -202,9 +198,7 @@ Core `/api/dashboard` data should remain responsive even when Activity categorie
 
 ## CSV export and static export
 
-On the local dashboard, CSV export becomes available when the current summary,
-daily trends and session ranking are ready. If one of these panels fails, retry
-it and then export. Other panels can continue loading in the background.
+Choose **Export CSV** after the current page has loaded. The app reuses completed sections and reads any missing summary, daily trends and session ranking for the applied filters. A failed export can be retried.
 
 The live dashboard exports the currently loaded summary, daily trends, projects,
 models, sources, and sessions as a UTF-8 BOM CSV. The visual removal of technical

@@ -7,13 +7,32 @@ export function isSingleDayRange(state) {
   return state?.rangePreset === '1d' || Boolean(state?.filters?.since && state.filters.since === state.filters.until);
 }
 
-export function secondaryPlan(state, target = '') {
+const PAGE_SECTIONS = {
+  overview: ['home_overview', 'trends_daily', 'source_summary'],
+  records: ['logs', 'heatmap'],
+  sessions: ['top_sessions', 'hour_of_week'],
+  behavior: ['activity', 'tools', 'optimize', 'compare'],
+  explorer: ['explorer'],
+  status: [],
+};
+
+export function pageForAnchor(target = '') {
   const id = target.replace(/^#/, '').replaceAll('-', '_');
-  const anchor = id === 'calendar_heatmap' ? 'heatmap' : id === 'summary_cards' ? 'home_overview' : id;
-  const priority = anchor === 'behavior' ? ['activity', 'tools', 'optimize', 'compare']
-    : anchor === 'logs' || anchor === 'logs_viewer' ? ['logs']
-    : SECONDARY_SECTIONS.filter((key) => anchor === key || anchor.startsWith(key + '_'));
-  return [...new Set([...priority, ...SECONDARY_SECTIONS])].filter((key) => key !== 'heatmap' || !isSingleDayRange(state));
+  if (Object.hasOwn(PAGE_SECTIONS, id)) return id;
+  if (/^(logs|calendar_heatmap|heatmap)(_|$)/.test(id)) return 'records';
+  if (/^(top_sessions|hour_of_week)(_|$)/.test(id)) return 'sessions';
+  if (/^(activity|tools|optimize|compare)(_|$)/.test(id)) return 'behavior';
+  if (/^explorer(_|$)/.test(id)) return 'explorer';
+  if (/^(status|sync_command_center|sync_job|failures|insights)(_|$)/.test(id)) return 'status';
+  return 'overview';
+}
+
+export function secondaryPlan(state, target = '') {
+  const sections = PAGE_SECTIONS[state.page || pageForAnchor(target)];
+  const id = target.replace(/^#/, '').replaceAll('-', '_').replace('calendar_heatmap', 'heatmap');
+  const first = sections.find((key) => id === key || id.startsWith(key + '_'));
+  const ordered = first ? [first, ...sections.filter((key) => key !== first)] : sections;
+  return ordered.filter((key) => key !== 'heatmap' || !isSingleDayRange(state) || state.heatmapDrill?.date);
 }
 
 export const CORE_SLOW_MS = 2000;

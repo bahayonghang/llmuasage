@@ -22,6 +22,27 @@ export const SECONDARY_SECTIONS = Object.freeze([
 
 export type SecondarySection = (typeof SECONDARY_SECTIONS)[number];
 
+export const PAGE_SECTIONS = {
+  overview: ["home_overview", "trends_daily"],
+  records: ["heatmap"],
+  sessions: ["top_sessions", "hour_of_week"],
+  behavior: ["activity", "tools", "optimize", "compare"],
+  explorer: ["explorer"],
+  status: [],
+  quota: [],
+} as const satisfies Record<string, readonly SecondarySection[]>;
+
+export type DashboardPage = keyof typeof PAGE_SECTIONS;
+
+export function pageForAnchor(anchor: string): DashboardPage {
+  if (Object.hasOwn(PAGE_SECTIONS, anchor)) return anchor as DashboardPage;
+  if (["logs", "heatmap", "calendar-heatmap"].includes(anchor)) return "records";
+  if (["top-sessions", "hour-of-week"].includes(anchor)) return "sessions";
+  if (anchor.startsWith("explorer-")) return "explorer";
+  if (["sync-center", "sync-command-center"].includes(anchor)) return "status";
+  return "overview";
+}
+
 export const SECONDARY_CONCURRENCY = 2;
 
 export const LOGS_NAVIGATE_EVENT = "llmusage:logs-navigate";
@@ -172,7 +193,7 @@ export function createSecondaryLoaders(
     return requestId;
   };
 
-  const secondaryRequest = (command: SecondarySection): SecondaryLoader => async () => {
+  const secondaryRequest = (command: SecondarySection | "home_overview_compact"): SecondaryLoader => async () => {
     const requestId = begin();
     if (requestId === null) {
       return;
@@ -196,7 +217,7 @@ export function createSecondaryLoaders(
       });
     },
     compare: secondaryRequest("compare"),
-    home_overview: secondaryRequest("home_overview"),
+    home_overview: secondaryRequest("home_overview_compact"),
     heatmap: secondaryRequest("heatmap"),
     trends_daily: secondaryRequest("trends_daily"),
     top_sessions: async () => {
@@ -218,6 +239,7 @@ export function createSecondaryLoaders(
 }
 
 export type SecondaryLoadArgs = {
+  sections?: readonly SecondarySection[];
   generation: number;
   isCurrent: (generation: number) => boolean;
   filter: FilterState;
@@ -241,7 +263,8 @@ export async function loadSecondarySections(args: SecondaryLoadArgs): Promise<vo
     onRequestId: args.onRequestId,
     isCurrent: () => args.isCurrent(args.generation),
   });
-  await runLoadersWithConcurrency(loaders, SECONDARY_CONCURRENCY, (section, payload, error) => {
+  const selected = Object.fromEntries((args.sections ?? SECONDARY_SECTIONS).map((key) => [key, loaders[key]]));
+  await runLoadersWithConcurrency(selected, SECONDARY_CONCURRENCY, (section, payload, error) => {
     if (!args.isCurrent(args.generation)) {
       return;
     }

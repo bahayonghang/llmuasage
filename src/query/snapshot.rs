@@ -106,6 +106,18 @@ pub struct DashboardCoreSnapshot {
     pub diagnostics: DiagnosticsPayload,
 }
 
+/// Usage-only sections shared by the local statistics pages.
+#[derive(Debug, Clone, Serialize)]
+pub struct DashboardUsageSnapshot {
+    pub overview: OverviewPayload,
+    pub trends: Vec<TrendPoint>,
+    pub models: Vec<ModelBreakdown>,
+    pub sources: Vec<SourceBreakdown>,
+    pub hosts: Vec<HostBreakdown>,
+    pub projects: Vec<ProjectBreakdown>,
+    pub costs: Vec<CostLine>,
+}
+
 /// Lean live-dashboard projection for one selected time range.
 #[derive(Debug, Clone, Serialize)]
 pub struct DashboardInteractiveSnapshot {
@@ -250,6 +262,28 @@ impl Dashboard {
         })
     }
 
+    /// Reads a consistent view of usage without diagnostics or worker-state queries.
+    pub fn usage_snapshot(
+        &self,
+        filter: &QueryFilter,
+        window: &str,
+    ) -> Result<DashboardUsageSnapshot> {
+        self.with_read_snapshot(|| {
+            let overview = self.overview(filter)?;
+            #[cfg(test)]
+            self.fire_snapshot_section_hooks()?;
+            Ok(DashboardUsageSnapshot {
+                overview,
+                trends: self.trends(window, filter)?,
+                models: self.model_breakdown(filter)?,
+                sources: self.source_breakdown(filter)?,
+                hosts: self.host_breakdown(filter)?,
+                projects: self.project_breakdown(filter)?,
+                costs: self.cost_breakdown(filter)?,
+            })
+        })
+    }
+
     /// Builds the range-dependent live projection without legacy trend windows
     /// or full cursor detail.
     pub fn interactive_snapshot(
@@ -270,19 +304,17 @@ impl Dashboard {
         diagnostics: &DiagnosticsPayload,
     ) -> Result<DashboardInteractiveSnapshot> {
         self.with_read_snapshot(|| {
-            let overview = self.overview(filter)?;
-            #[cfg(test)]
-            self.fire_snapshot_section_hooks()?;
+            let usage = self.usage_snapshot(filter, window)?;
             Ok(DashboardInteractiveSnapshot {
-                overview,
+                overview: usage.overview,
                 sync_command_center: self
                     .sync_command_center_with_diagnostics(filter, diagnostics)?,
-                trends: self.trends(window, filter)?,
-                models: self.model_breakdown(filter)?,
-                sources: self.source_breakdown(filter)?,
-                hosts: self.host_breakdown(filter)?,
-                projects: self.project_breakdown(filter)?,
-                costs: self.cost_breakdown(filter)?,
+                trends: usage.trends,
+                models: usage.models,
+                sources: usage.sources,
+                hosts: usage.hosts,
+                projects: usage.projects,
+                costs: usage.costs,
                 health: self.health_summary()?,
                 diagnostics: diagnostics.clone(),
             })

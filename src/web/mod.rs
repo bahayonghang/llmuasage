@@ -96,6 +96,7 @@ const LOOPBACK_ONLY_READ_ROUTE_INVENTORY: &[&str] = &[
     "/api/compare/models",
     "/api/compare",
     "/api/home_overview",
+    "/api/source-summary",
     "/api/heatmap",
     "/api/sessions",
     "/api/hour_of_week",
@@ -551,6 +552,7 @@ fn loopback_router() -> Router<WebState> {
         .route("/api/optimize", get(api_optimize))
         .route("/api/compare/models", get(api_compare_models))
         .route("/api/compare", get(api_compare))
+        .route("/api/source-summary", get(api_source_summary))
         .route("/api/home_overview", get(api_home_overview))
         .route("/api/heatmap", get(api_heatmap))
         .route("/api/sessions", get(api_sessions))
@@ -1038,6 +1040,19 @@ async fn api_compare(
                 )
             },
             degraded_compare,
+        ),
+    )
+    .await
+}
+
+async fn api_source_summary(State(state): State<WebState>) -> Response {
+    api_json_async(
+        "/api/source-summary",
+        load_cached(
+            &state,
+            &state.source_cache,
+            "source-summary",
+            source_summary::load,
         ),
     )
     .await
@@ -1817,6 +1832,16 @@ async fn load_dashboard_snapshot_resilient(
     scope: DashboardScope,
     window: String,
 ) -> LlmusageResult<serde_json::Value> {
+    if scope == DashboardScope::Usage {
+        let bounds = json!({ "since": filter.since, "until": filter.until });
+        let usage = load_via_dashboard(state, "dashboard:usage", move |dashboard| {
+            dashboard.usage_snapshot(&filter, &window)
+        })
+        .await?;
+        let mut payload = json!(usage);
+        payload["resolved_range"] = bounds;
+        return Ok(payload);
+    }
     if scope == DashboardScope::Interactive {
         let diagnostics = load_diagnostics_cached(&state).await?;
         let sources = load_cached(
@@ -1906,10 +1931,12 @@ enum DashboardScope {
     Full,
     Core,
     Interactive,
+    Usage,
 }
 
 fn dashboard_scope_from_params(params: &HashMap<String, String>) -> DashboardScope {
     match params.get("scope").map(String::as_str) {
+        Some("usage") => DashboardScope::Usage,
         Some("core") => DashboardScope::Core,
         Some("interactive") => DashboardScope::Interactive,
         _ => DashboardScope::Full,
@@ -3264,7 +3291,7 @@ mod tests {
     }
 
     #[test]
-    fn runtime_sections_are_sibling_blocks_in_sidebar_order() {
+    fn runtime_sections_and_statistics_links_retain_their_destinations() {
         fn asset(path: &str) -> &'static str {
             asset_manifest()
                 .iter()
@@ -3275,13 +3302,13 @@ mod tests {
 
         for html in [live_index_html(), snapshot_index_html()] {
             let cost = html
-                .find("<section id=\"cost\" class=\"block\">")
+                .find("<section id=\"cost\" class=\"block\"")
                 .expect("cost section");
             let status = html
-                .find("<section id=\"status\" class=\"block\">")
+                .find("<section id=\"status\" class=\"block\"")
                 .expect("independent status section");
             let logs = html
-                .find("<section id=\"logs\" class=\"block\">")
+                .find("<section id=\"logs\" class=\"block\"")
                 .expect("logs section");
             assert!(cost < status, "cost section must precede status");
             assert!(status < logs, "status section must precede logs");
@@ -3308,23 +3335,12 @@ mod tests {
             assert!(!html[cost..status].contains("id=\"insights-card\""));
             assert!(html[logs..].contains("id=\"logs-viewer\""));
 
-            let cost_nav = html.find("data-target=\"cost\"").expect("cost nav link");
-            let status_nav = html
-                .find("data-target=\"status\"")
-                .expect("status nav link");
-            let logs_nav = html.find("data-target=\"logs\"").expect("logs nav link");
-            assert!(
-                cost_nav < status_nav && status_nav < logs_nav,
-                "sidebar order must stay cost -> status -> logs"
-            );
+            for page in [
+                "overview", "records", "sessions", "explorer", "behavior", "status",
+            ] {
+                assert!(html.contains(&format!("href=\"#{page}\" data-target=\"{page}\"")));
+            }
         }
-
-        let app_js = asset("app.js");
-        assert!(
-            app_js.contains("'explorer', 'cost', 'status', 'logs']"),
-            "observer order must match sidebar and DOM order"
-        );
-        assert!(!app_js.contains("'logs', 'cost', 'status'"));
 
         let copy_js = asset("copy.js");
         assert!(copy_js.contains("'shell.status.title': '运行状态'"));
@@ -4252,10 +4268,10 @@ mod tests {
         let html = live_index_html();
         for key in [
             "data-i18n=\"shell.nav.item.usage\"",
-            "data-i18n=\"shell.nav.item.trend\"",
+            "data-i18n=\"shell.nav.item.records\"",
             "data-i18n=\"shell.nav.item.behavior\"",
             "data-i18n=\"shell.nav.item.explorer\"",
-            "data-i18n=\"shell.nav.item.cost\"",
+            "data-i18n=\"shell.nav.item.sessions\"",
             "data-i18n=\"shell.behavior.optimize.title\"",
             "data-i18n=\"shell.behavior.compare.title\"",
             "data-i18n=\"shell.explorer.title\"",

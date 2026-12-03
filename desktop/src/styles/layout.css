@@ -848,3 +848,15 @@ main {
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   aside.sidebar { backdrop-filter: none; }
 }
+
+
+.session-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+@media (max-width: 1050px) {
+  .session-layout { grid-template-columns: minmax(0, 1fr); }
+}

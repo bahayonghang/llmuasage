@@ -728,3 +728,9 @@ section.block {
     border: 2px solid Highlight;
   }
 }
+
+
+main [data-page][hidden],
+aside.sidebar [hidden] {
+  display: none;
+}

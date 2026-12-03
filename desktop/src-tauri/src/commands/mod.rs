@@ -19,11 +19,27 @@ pub async fn runtime_info(state: State<'_, AppState>) -> Result<RuntimeInfoDto, 
 }
 
 #[tauri::command]
+pub async fn dashboard_usage(
+    state: State<'_, AppState>,
+    request: InteractiveRequest,
+) -> Result<llmusage::query::DashboardUsageSnapshot, DesktopError> {
+    query::dashboard_usage(&state, request).await
+}
+
+#[tauri::command]
 pub async fn dashboard_interactive(
     state: State<'_, AppState>,
     request: InteractiveRequest,
 ) -> Result<llmusage::query::DashboardInteractiveSnapshot, DesktopError> {
     query::dashboard_interactive(&state, request).await
+}
+
+#[tauri::command]
+pub async fn home_overview_compact(
+    state: State<'_, AppState>,
+    request: SecondaryRequest,
+) -> Result<llmusage::query::HomeOverviewSnapshot, DesktopError> {
+    query::home_overview_compact(&state, request).await
 }
 
 #[tauri::command]

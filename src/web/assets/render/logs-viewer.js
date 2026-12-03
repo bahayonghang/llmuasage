@@ -72,10 +72,11 @@ async function toggleRaw(state, eventKey) {
   }
 }
 async function loadPage(state, append = false, scheduled = false, focusPage = false) {
-  if (state.mode === 'snapshot' || !state.rawData || state.rawData.access?.mode === 'public_read_only' || view.loading) return;
+  if ((state.page && state.page !== 'records') || state.mode === 'snapshot' || !state.rawData || state.rawData.access?.mode === 'public_read_only' || view.loading) return;
   const nextSignature = signature(state);
-  if (nextSignature !== view.signature) { view.signature = nextSignature; view.rows = []; view.cursor = null; view.raw.clear(); }
+  if (nextSignature !== view.signature) { view.signature = nextSignature; view.historical = false; view.rows = []; view.cursor = null; view.raw.clear(); }
   const firstNew = append ? view.rows.length : 0;
+  if (!append && view.historical) return;
   const generation = ++view.generation;
   view.loading = true;
   view.error = null;
@@ -87,6 +88,7 @@ async function loadPage(state, append = false, scheduled = false, focusPage = fa
     if (!logsGenerationIsCurrent(view.generation, generation, signature(state), nextSignature)) return;
     view.rows = append ? [...view.rows, ...(page.records || [])] : (page.records || []);
     view.cursor = page.next_cursor || null;
+    if (append) view.historical = true;
   } catch (error) {
     if (generation === view.generation && error?.name !== 'AbortError') view.error = error.message || UI_COPY.hero.panelFailure;
     if (scheduled) throw error;
@@ -101,10 +103,12 @@ async function loadPage(state, append = false, scheduled = false, focusPage = fa
     }
   }
 }
-export function resetLogsViewer(state) { view.generation += 1; view.signature = ''; view.rows = []; view.cursor = null; view.loading = false; view.error = null; view.raw.clear(); render(state); }
+export function resetLogsViewer(state) { view.generation += 1; view.signature = ''; view.historical = false; view.rows = []; view.cursor = null; view.loading = false; view.error = null; view.raw.clear(); render(state); }
 export function loadInitialLogs(state) { return loadPage(state, false, true); }
 export function setupLogsViewer(state) {
   render(state);
-  window.addEventListener('llmusage:session-select', (event) => { view.session = String(event.detail?.session || ''); resetLogsViewer(state); void loadPage(state); });
-  window.addEventListener('hashchange', () => { if (window.location.hash === '#logs' && !view.rows.length) void loadPage(state); });
+  window.addEventListener('llmusage:session-select', (event) => {
+    view.session = String(event.detail?.session || '');
+    resetLogsViewer(state);
+  });
 }

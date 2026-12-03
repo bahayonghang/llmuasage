@@ -369,7 +369,8 @@ function loadCopy(key, replacements = {}) {
 }
 
 export function renderDashboardLoadInstrument(loadState) {
-  const host = document.getElementById('sync-command-center');
+  const host = document.getElementById('dashboard-load');
+  if (host && loadState?.phase === 'complete') host.replaceChildren();
   if (!host || !loadState || loadState.phase === 'complete') return;
 
   if (loadState.phase === 'error') {
