@@ -184,9 +184,7 @@ async function main() {
   try {
     // 1.2 live 首屏先加载 interactive core；snapshot 保持完整载入。
     if (state.mode === 'snapshot') {
-      state.rawData = await loadDashboardData(state);
-      state.loadState = { ...state.loadState, phase: 'complete' };
-      renderDashboard(state.rawData);
+      await reloadDashboard(state);
     } else {
       await loadDashboardProgressive(state);
     }
@@ -1017,7 +1015,17 @@ async function retryHomePanel(state, section) {
 
 function setupDashboardRetry(state) {
   document.addEventListener('click', (event) => {
-    if (state.mode === 'snapshot' || state.rawData?.access?.mode === 'public_read_only') return;
+    const button = event.target.closest?.('[data-dashboard-retry]');
+    if (state.mode === 'snapshot') {
+      if (!button || button.disabled) return;
+      button.disabled = true;
+      state.snapshot = null;
+      state.loadState = createDashboardLoadState(state.reloadGeneration);
+      renderDashboardLoadInstrument(state.loadState);
+      void reloadDashboard(state).catch(error => renderBootstrapError(error, state));
+      return;
+    }
+    if (state.rawData?.access?.mode === 'public_read_only') return;
     const retry = event.target.closest?.('[data-retry-section]');
     if (retry && HOME_PANELS[retry.dataset.retrySection] && !retry.disabled
       && state.loadState.settledSections.includes(retry.dataset.retrySection)) {
@@ -1036,8 +1044,7 @@ function setupDashboardRetry(state) {
       void reloadDashboardFastRange(state).catch((error) => logger.warn('Range reload failed', error));
       return;
     }
-    const button = event.target.closest?.('[data-dashboard-retry]');
-    if (!button || button.disabled || state.mode === 'snapshot') return;
+    if (!button || button.disabled) return;
     button.disabled = true;
     clearLiveRequestCache();
     state.reloadPromise = null;
@@ -1551,7 +1558,9 @@ export async function reloadDashboard(state, options = {}) {
   const pending = state.mode === 'snapshot'
     ? loadDashboardData(state).then((snapshot) => {
       state.rawData = snapshot;
+      state.loadState = { ...state.loadState, phase: 'complete' };
       renderDashboard(snapshot);
+      renderDashboardLoadInstrument(state.loadState);
       return snapshot;
     })
     : loadDashboardProgressive(state, { retainPrevious: Boolean(state.rawData) });
