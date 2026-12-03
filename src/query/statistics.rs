@@ -100,12 +100,9 @@ impl Dashboard {
                 ..filter.clone()
             };
             let history = all_dates.event_filter(None);
-            // SQLite rounds fractional instants to milliseconds. Compare whole UTC seconds
-            // with the stored offset first, then all nine fraction digits, returning the original.
+            let instant = super::filter::utc_instant_sql("event_at");
             let sql = format!(
-                "SELECT event_at FROM usage_event {}
-                 ORDER BY unixepoch(substr(event_at,1,19) || ltrim(substr(event_at,20),'.0123456789')) DESC,
-                          llmusage_fraction_ns(event_at) DESC LIMIT 1",
+                "SELECT event_at FROM usage_event {} ORDER BY {instant} DESC LIMIT 1",
                 history.where_sql()
             );
             summary.latest_matching_event_at = self

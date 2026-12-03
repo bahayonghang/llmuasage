@@ -402,6 +402,18 @@ pub(crate) struct SqlFilter {
     params: Vec<Value>,
 }
 
+/// A sortable UTC RFC 3339 instant. Strip fractions before the offset conversion
+/// because SQLite rounds subsecond date/time arguments to milliseconds.
+pub(super) fn utc_instant_sql(column: &str) -> String {
+    format!(
+        "(CASE WHEN substr({column},-1)='Z' OR substr({column},-6)='+00:00'
+        THEN substr({column},1,19)
+        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr({column},1,19) ||
+             ltrim(substr({column},20),'.0123456789')) END ||
+        printf('.%09dZ',llmusage_fraction_ns({column})))"
+    )
+}
+
 impl SqlFilter {
     fn intersect_instants(&mut self, time: &str, start: DateTime<Utc>, end: DateTime<Utc>) {
         self.push(

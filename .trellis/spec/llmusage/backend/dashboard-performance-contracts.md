@@ -81,6 +81,7 @@ TimeWindow::query_filter(&QueryFilter)
   binds its boundary to the effective filters and the persistent usage-event revision.
   Committed inserts, deletes and changes to stored event values advance this revision.
   Rolled-back writes and updates that preserve every stored value keep the cursor valid.
+  Corrected UTC-instant ordering invalidates transient cursors issued with the older offset ordering, using the existing stale-cursor response.
   An automatic refresh revalidates the displayed or pending page. An expired
   boundary offers a fresh first page. This directory is live-only.
 - Background sections, local retries, and interactive session sorting share

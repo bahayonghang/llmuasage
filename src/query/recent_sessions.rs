@@ -99,7 +99,7 @@ impl Dashboard {
     ) -> Result<Cursor> {
         let provided = cursor.map(Cursor::decode).transpose()?;
         let scope = URL_SAFE_NO_PAD.encode(Sha256::digest(format!(
-            "{:?}|{:?}",
+            "utc-instants-v2|{:?}|{:?}",
             filter.timezone, selection
         )));
         let (database, revision) = crate::store::read_usage_revision(&self.conn)?;
@@ -168,12 +168,11 @@ impl Dashboard {
 
 fn recent_sql(selection: &SqlFilter, boundary: &str) -> String {
     let identity = report_session_identity_sql("e");
-    // Stored event_at is UTC. Normalize Z/+00:00 and variable fraction widths
-    // before MAX and comparison, retaining all nine fractional digits.
+    let instant = super::filter::utc_instant_sql("event_at");
     format!("WITH sessions AS (
         SELECT {identity} AS canonical_id, MIN(NULLIF(session_label,'')), MIN(NULLIF(project_label,'')),
                CASE WHEN MIN(source)=MAX(source) THEN MIN(source) END,
-               MAX(substr(event_at,1,19) || printf('.%09dZ',llmusage_fraction_ns(event_at))) AS last_at,
+               MAX({instant}) AS last_at,
                COUNT(*), SUM(total_tokens), COUNT(*) FILTER (WHERE {PRICED}),
                COALESCE(SUM(cost_with_cache_usd) FILTER (WHERE {PRICED}),0.0)
         FROM usage_event e {} GROUP BY canonical_id

@@ -224,6 +224,32 @@ fn half_hour_dst_change_has_disjoint_drill_bounds() -> Result<()> {
 }
 
 #[test]
+fn recent_session_cursor_orders_nonzero_offsets_and_nanoseconds() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(tmp.path().to_owned())?)?;
+    store.bootstrap()?;
+    store.open_connection()?.execute_batch("INSERT INTO usage_event(event_key,source,model,session_id,event_at,hour_start,input_tokens,cache_read_tokens,cache_creation_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at)
+        VALUES ('a','codex','m','early','2026-10-31T09:00:00.000000001+02:00','',1,0,0,0,0,1,''),
+               ('b','codex','m','late','2026-10-31T08:00:00.000000002+01:00','',1,0,0,0,0,1,'');")?;
+    let dash = Dashboard::open(&store)?;
+    let first = dash.recent_sessions(&Default::default(), &Default::default(), 1, None)?;
+    let next = dash.recent_sessions(
+        &Default::default(),
+        &Default::default(),
+        1,
+        first.next_cursor.as_deref(),
+    )?;
+    assert_eq!(first.rows[0].session_id, "codex:late");
+    assert_eq!(
+        first.rows[0].last_event_at,
+        "2026-10-31T07:00:00.000000002Z"
+    );
+    assert_eq!(next.rows[0].session_id, "codex:early");
+    assert!(next.next_cursor.is_none());
+    Ok(())
+}
+
+#[test]
 fn session_analysis_counts_each_day_and_the_entire_scope_independently() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
