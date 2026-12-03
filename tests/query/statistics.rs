@@ -60,6 +60,11 @@ fn statistics_account_for_each_event_before_aggregating() -> Result<()> {
         (ranked[1].cost_usd, ranked[1].priced_records),
         (0.0, Some(0))
     );
+    assert_eq!(ranked[0].output_tokens, 30);
+    assert_eq!(
+        dashboard.top_sessions(&Default::default())?[0].output_tokens,
+        40
+    );
     Ok(())
 }
 
@@ -150,6 +155,8 @@ fn certified_native_reasoning_is_known_even_without_visible_output() -> Result<(
         serde_json::to_value(summary)?["separate_reasoning_tokens"],
         30
     );
+    let ranked = Dashboard::open(&store)?.ranked_sessions(&Default::default())?;
+    assert_eq!(ranked.iter().map(|row| row.output_tokens).sum::<i64>(), 45);
     Ok(())
 }
 

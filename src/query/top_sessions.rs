@@ -236,6 +236,11 @@ fn grouped_sql(
     } else {
         "NULL".into()
     };
+    let reasoning = if include_pricing {
+        super::statistics::SEPARATE_REASONING
+    } else {
+        "e.reasoning_output_tokens"
+    };
     let sql = format!(
         r#"
         /* top_sessions_grouped */
@@ -245,7 +250,7 @@ fn grouped_sql(
             MIN(NULLIF(e.project_label, '')) AS project_label,
             CASE WHEN MIN(e.source) = MAX(e.source) THEN MIN(e.source) ELSE NULL END AS source,
             COALESCE(SUM(e.total_tokens), 0) AS total_tokens,
-            COALESCE(SUM(e.output_tokens + e.reasoning_output_tokens), 0) AS output_tokens,
+            COALESCE(SUM(e.output_tokens + {reasoning}), 0) AS output_tokens,
             COALESCE(SUM(e.cost_with_cache_usd){cost_filter}, 0.0) AS cost_usd,
             COUNT(*) AS event_count,
             MIN(e.event_at) AS first_at,

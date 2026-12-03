@@ -4,6 +4,14 @@ use rusqlite::{OptionalExtension, params_from_iter};
 use serde::{Deserialize, Serialize};
 
 pub(super) const PRICED: &str = "pricing_status IN ('static', 'snapshot', 'source_reported')";
+// Only certified native Antigravity snapshots store reasoning outside visible output.
+pub(super) const SEPARATE_REASONING: &str = "CASE WHEN reasoning_output_tokens > 0
+    AND source IN ('antigravity','antigravity_ide','antigravity_app')
+    AND NULLIF(source_path_hash,'') IS NOT NULL
+    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'
+        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source
+        AND value='3')
+    THEN reasoning_output_tokens ELSE 0 END";
 
 /// Exact range totals for the local statistics clients, independent of auxiliary queries.
 #[derive(Debug, Clone, Serialize)]
@@ -41,16 +49,8 @@ impl Dashboard {
         let day = window.local_date_expr("event_at");
         let identity = report_session_identity_sql("");
         let gap = "total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning";
-        // Certified Antigravity native snapshots store visible output and reasoning separately.
-        // Hook and legacy events can include the same reasoning in their output.
         let sql = format!("WITH scoped AS (
-            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0
-                AND source IN ('antigravity','antigravity_ide','antigravity_app')
-                AND NULLIF(source_path_hash,'') IS NOT NULL
-                AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'
-                    || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source
-                    AND value='3')
-                THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning
+            SELECT usage_event.*, {SEPARATE_REASONING} AS separate_reasoning
             FROM usage_event {})
             SELECT
             COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),
