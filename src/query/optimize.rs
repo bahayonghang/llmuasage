@@ -209,7 +209,11 @@ impl Dashboard {
         filter: &QueryFilter,
     ) -> Result<(OptimizePayload, OptimizePresentation)> {
         let mut evidence = Vec::new();
-        let support = behavior_support(&self.conn, "usage_turn", filter.turn_filter(None))?;
+        let support = behavior_support(
+            &self.conn,
+            "usage_turn",
+            self.window.bind(filter).turn_filter(None),
+        )?;
         if !support.supported {
             let payload = OptimizePayload {
                 support,
@@ -279,7 +283,11 @@ impl Dashboard {
 
     #[cfg(test)]
     pub(super) fn legacy_optimize(&self, filter: &QueryFilter) -> Result<OptimizePayload> {
-        let support = behavior_support(&self.conn, "usage_turn", filter.turn_filter(None))?;
+        let support = behavior_support(
+            &self.conn,
+            "usage_turn",
+            self.window.bind(filter).turn_filter(None),
+        )?;
         if !support.supported {
             return Ok(OptimizePayload {
                 support,
@@ -397,7 +405,7 @@ impl Dashboard {
         filter: &QueryFilter,
         evidence: &mut Vec<OptimizeEvidence>,
     ) -> Result<Option<OptimizeFinding>> {
-        let tool_filter = filter.tool_filter(Some("tc"));
+        let tool_filter = self.window.bind(filter).tool_filter(Some("tc"));
         let count_sql = format!(
             r#"
             SELECT
@@ -421,7 +429,7 @@ impl Dashboard {
             return Ok(None);
         }
 
-        let mut edit_filter = filter.tool_filter(Some("tc"));
+        let mut edit_filter = self.window.bind(filter).tool_filter(Some("tc"));
         edit_filter.push_raw("tc.tool_kind = 'edit'");
         let edit_sql = format!(
             r#"
@@ -468,7 +476,7 @@ impl Dashboard {
         &self,
         filter: &QueryFilter,
     ) -> Result<Option<OptimizeFinding>> {
-        let tool_filter = filter.tool_filter(Some("tc"));
+        let tool_filter = self.window.bind(filter).tool_filter(Some("tc"));
         let sql = format!(
             r#"
             SELECT
@@ -519,7 +527,7 @@ impl Dashboard {
         filter: &QueryFilter,
         evidence: &mut Vec<OptimizeEvidence>,
     ) -> Result<Option<OptimizeFinding>> {
-        let mut tool_filter = filter.tool_filter(Some("tc"));
+        let mut tool_filter = self.window.bind(filter).tool_filter(Some("tc"));
         tool_filter.push_raw("tc.tool_kind IN ('read', 'search')");
         tool_filter.push_raw("tc.session_id IS NOT NULL");
         let sql = format!(
@@ -581,7 +589,7 @@ impl Dashboard {
         filter: &QueryFilter,
         evidence: &mut Vec<OptimizeEvidence>,
     ) -> Result<Option<OptimizeFinding>> {
-        let mut tool_filter = filter.tool_filter(Some("tc"));
+        let mut tool_filter = self.window.bind(filter).tool_filter(Some("tc"));
         tool_filter.push_raw(
             r#"
             tc.tool_kind IN ('read', 'search')
@@ -642,7 +650,7 @@ impl Dashboard {
         filter: &QueryFilter,
         evidence: &mut Vec<OptimizeEvidence>,
     ) -> Result<Option<OptimizeFinding>> {
-        let mut turn_filter = filter.turn_filter(Some("t"));
+        let mut turn_filter = self.window.bind(filter).turn_filter(Some("t"));
         turn_filter.push_raw("t.session_id IS NOT NULL");
         let sql = format!(
             r#"
@@ -684,7 +692,7 @@ impl Dashboard {
             return Ok(None);
         }
 
-        let mut session_filter = filter.turn_filter(Some("t"));
+        let mut session_filter = self.window.bind(filter).turn_filter(Some("t"));
         session_filter.push("t.session_id = ?", session_id.clone());
         let cost = self.conn.query_row(
             &format!(
@@ -724,7 +732,7 @@ impl Dashboard {
         &self,
         filter: &QueryFilter,
     ) -> Result<Option<OptimizeFinding>> {
-        let turn_filter = filter.turn_filter(Some("t"));
+        let turn_filter = self.window.bind(filter).turn_filter(Some("t"));
         let sql = format!(
             r#"
             SELECT

@@ -38,7 +38,7 @@ export function isAutoRefreshMs(value: number): value is AutoRefreshMs {
 }
 
 function isRangePreset(value: string): value is RangePreset {
-  return value === "1d" || value === "7d" || value === "30d" || value === "all" || value === "custom";
+  return value === "today" || value === "rolling24h" || value === "1d" || value === "7d" || value === "30d" || value === "all" || value === "custom";
 }
 
 function nonempty(value?: string | null): string | undefined {
@@ -81,6 +81,8 @@ export function filterFromPrefs(prefs: PrefsDto): FilterState {
   const range = isRangePreset(prefs.range_preset) ? prefs.range_preset : "all";
   const state: FilterState = {
     range,
+    asOf: new Date().toISOString(),
+    timezone: nonempty(prefs.filter.timezone),
     window: prefs.window,
     source: nonempty(prefs.filter.source),
     model: nonempty(prefs.filter.model),
@@ -111,7 +113,7 @@ export function toPrefsDto(
       until: filter.range === "custom" ? filter.until ?? null : null,
       project_hash: filter.project_hash ?? null,
       host_id: filter.host_id ?? null,
-      timezone: null,
+      timezone: filter.timezone ?? null,
     },
     window: windowFromState(filter),
     range_preset: filter.range,

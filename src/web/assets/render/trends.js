@@ -1,4 +1,4 @@
-import { UI_COPY } from '../copy.js';
+import { UI_COPY, getLocale } from '../copy.js';
 import { escapeHtml, formatClock, formatDateTime, formatNumber, formatTokenAmount, PANEL_LIMITS } from '../data.js';
 import { buildTrendStats } from '../data/derive.js';
 
@@ -13,6 +13,13 @@ function compactTrendLabel(label, timeZone) {
     return raw.slice(5);
   }
   return raw;
+}
+
+function readableBucket(label, timeZone) {
+  if (/^\d{4}(?:-\d{2}){0,2}$/.test(label)) return label;
+  const offset = String(label || '').match(/[+-]\d{2}:\d{2}$/)?.[0];
+  const time = formatDateTime(label, timeZone);
+  return offset ? time + ' UTC' + offset : time;
 }
 
 let lastChartData = { rows: [], timeZone: undefined };
@@ -61,7 +68,7 @@ function layoutTrendChart(chart, spotlightRows, timeZone) {
       const isMax = value === max;
       const valueLabel = formatTokenAmount(value);
       const timeLabel = compactTrendLabel(row.label, timeZone);
-      const displayTime = formatDateTime(row.label, timeZone);
+      const displayTime = readableBucket(row.label, timeZone);
       const exact = `${displayTime} · ${formatNumber(value)} Token`;
 
       bars += `
@@ -138,18 +145,21 @@ export function renderTrends(context, timeZone) {
     .map(
       (row) => `
       <tr>
-        <td title="${escapeHtml(formatDateTime(row.label, timeZone))}">${escapeHtml(formatDateTime(row.label, timeZone))}</td>
+        <td title="${escapeHtml(readableBucket(row.label, timeZone))}">${escapeHtml(readableBucket(row.label, timeZone))}</td>
         <td class="r" title="${escapeHtml(`${formatNumber(row.total_tokens || 0)} Token`)}">${escapeHtml(formatNumber(row.total_tokens || 0))}</td>
       </tr>
     `,
     )
     .join('');
 
+  const first = context.trend.tableRows?.[0]?.label || '';
+  const unit = first.includes('–') || first.length === 4 ? ['年','Year'] : first.includes('T') ? ['小时','Hour'] : first.length === 10 ? ['日','Day'] : ['月','Month'];
+  const heading = first ? [unit[getLocale() === 'en' ? 1 : 0], timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone].join(' · ') : copy.tableTime;
   document.getElementById('trends-table').innerHTML = `
     <table class="data-table">
       <thead>
         <tr>
-          <th>${escapeHtml(copy.tableTime)}</th>
+          <th>${escapeHtml(heading)}</th>
           <th class="r">Token</th>
         </tr>
       </thead>

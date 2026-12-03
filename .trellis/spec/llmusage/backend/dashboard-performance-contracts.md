@@ -16,7 +16,7 @@
 ### 2. Signatures
 
 ```text
-GET /api/dashboard?scope=interactive&range=<1d|7d|30d|all>&window=<day|week|month|all>
+GET /api/dashboard?scope=interactive&range=<today|rolling24h|1d|7d|30d|all>&window=<day|week|month|all>&as_of=<RFC3339>
 Dashboard::interactive_snapshot(&QueryFilter, window: &str)
     -> Result<DashboardInteractiveSnapshot>
 load_via_dashboard(state, section, query) -> Future<Result<T>>
@@ -39,12 +39,22 @@ TimeWindow::query_filter(&QueryFilter)
 - The interactive response contains exactly one selected `trends` series plus
   `overview`, `models`, `sources`, `hosts`, `projects`, `costs`,
   `sync_command_center`, `diagnostics`, and `health`.
-- Loopback interactive also returns `resolved_range: {since, until}` and
+- Loopback interactive also returns `resolved_range: {since, until, rolling, as_of}` and
   `source_summary: [{source, last_event_at, local_evidence}]`. The dates are
   nullable. History includes remote imports and zero-token events. Local
   evidence is `installed` for a recognized launcher, `detected` for a known
   data root, or null. A row requires history or local evidence. The full,
   core, public and static payloads omit this machine-specific summary.
+- Live Web and native request generations pin `as_of`, including secondary queries,
+  record pages, and drilldowns. The true `rolling24h` range requires this instant
+  and selects events in `[as_of - 24h, as_of)`. Calendar drilldowns intersect the
+  pinned interval. Explicit refresh advances it. `today`, `7d`, `30d` and inclusive
+  custom dates use the report timezone. Legacy `day`, `1d` and `24h` keep
+  yesterday plus today. Date-only Rust callers retain the original `QueryFilter`.
+- Use the query connection’s bound statistics window when compiling event, bucket,
+  turn or tool predicates. Partial 30-minute buckets use underlying event instants.
+  The live short-range series uses offset-qualified local hours, the 7-/30-day
+  series uses local dates, and longer series use at most 120 calendar periods.
 - The source summary is shared across filters with a 30-second single-flight
   cache. A terminal sync invalidates it and fences an in-flight fill.
   Current-filter badges use `sources[].event_count`. The last successful usage

@@ -2,7 +2,7 @@ use super::*;
 
 fn period_turn_counts(
     conn: &Connection,
-    filter: &QueryFilter,
+    filter: &WindowFilter,
     period_expr: &str,
 ) -> Result<HashMap<String, i64>> {
     let sql_filter = filter.turn_filter(Some("t"));
@@ -32,7 +32,7 @@ struct LifetimeBucketOverview {
 
 fn query_lifetime_bucket_overview(
     conn: &Connection,
-    filter: &QueryFilter,
+    filter: &WindowFilter,
 ) -> Result<LifetimeBucketOverview> {
     let sql_filter = filter.bucket_filter(None);
     let sql = format!(
@@ -71,11 +71,13 @@ fn query_lifetime_bucket_overview(
 
 fn query_recent_bucket_overview(
     conn: &Connection,
-    filter: &QueryFilter,
-    cutoff: &str,
+    filter: &WindowFilter,
+    cutoff: Option<&str>,
 ) -> Result<(TokenSummary, i64)> {
     let mut sql_filter = filter.bucket_filter(None);
-    sql_filter.push("hour_start >= ?", cutoff);
+    if let Some(cutoff) = cutoff {
+        sql_filter.push("hour_start >= ?", cutoff);
+    }
     let sql = format!(
         r#"
         SELECT
@@ -323,10 +325,22 @@ pub struct DailyModelPoint {
 impl Dashboard {
     /// Loads top-level lifetime/24h overview metrics plus recent sync/export timestamps.
     pub fn overview(&self, filter: &QueryFilter) -> Result<OverviewPayload> {
-        let lifetime = query_lifetime_bucket_overview(&self.conn, filter)?;
-        let cutoff = (Utc::now() - Duration::hours(24)).to_rfc3339_opts(SecondsFormat::Secs, true);
-        let (last_24h, last_24h_events) =
-            query_recent_bucket_overview(&self.conn, filter, &cutoff)?;
+        let lifetime = query_lifetime_bucket_overview(&self.conn, &self.window.bind(filter))?;
+        let (last_24h, last_24h_events) = if let Some(end) = self.window.as_of() {
+            if self.window.rolling_bounds().is_some() {
+                (lifetime.tokens.clone(), lifetime.events)
+            } else {
+                query_recent_bucket_overview(
+                    &self.conn,
+                    &StatisticsWindow::rolling_at(end).bind(filter),
+                    None,
+                )?
+            }
+        } else {
+            let cutoff =
+                (Utc::now() - Duration::hours(24)).to_rfc3339_opts(SecondsFormat::Secs, true);
+            query_recent_bucket_overview(&self.conn, &self.window.bind(filter), Some(&cutoff))?
+        };
         let cache_efficiency = lifetime.tokens.cache_efficiency();
         let last_sync_at = home_overview::last_completed_usage_run(&self.conn)?;
         let last_export_at = scalar_optional_string(
@@ -350,29 +364,107 @@ impl Dashboard {
         })
     }
 
+    /// Builds a reporting-period key from a trusted SQL timestamp expression.
+    /// Hour keys carry the actual offset so both occurrences of a repeated hour survive.
+    pub(crate) fn statistics_bucket_expr(
+        &self,
+        filter: &QueryFilter,
+        window: &str,
+        column: &str,
+    ) -> Result<String> {
+        let window = if self.window.as_of().is_some() {
+            match (filter.since, filter.until) {
+                _ if self.window.rolling_bounds().is_some() => "day",
+                (Some(start), Some(end)) if (end - start).num_days() < 2 => "day",
+                (Some(start), Some(end)) if (end - start).num_days() < 62 => "week",
+                _ => "all",
+            }
+        } else {
+            window
+        };
+        Ok(match window {
+            "day" | "hourly" => match filter.timezone.resolved() {
+                timezone::ResolvedZone::Iana(zone) => {
+                    format!("llmusage_hour_with_offset({column}, '{}')", zone.name())
+                }
+                timezone::ResolvedZone::Fixed(offset) => format!(
+                    "strftime('%Y-%m-%dT%H:00:00', {column}, '{} seconds') || '{}'",
+                    offset.local_minus_utc(),
+                    offset
+                ),
+            },
+            "week" | "month" => filter.local_date_expr(column),
+            _ => {
+                // Keep long histories to at most 120 calendar buckets. Index endpoints
+                // are sufficient to choose the scale; only matching events set its span.
+                let sql_filter = filter.event_filter(None);
+                let sql = format!(
+                    "WITH matched AS NOT MATERIALIZED (SELECT event_at FROM usage_event {})
+                    SELECT (SELECT event_at FROM matched ORDER BY event_at LIMIT 1),
+                           (SELECT event_at FROM matched ORDER BY event_at DESC LIMIT 1)",
+                    sql_filter.where_sql()
+                );
+                let (first, last): (Option<String>, Option<String>) = self.conn.query_row(
+                    &sql,
+                    params_from_iter(sql_filter.params().iter()),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+                let year = |value: Option<String>| {
+                    value
+                        .and_then(|s| s.parse::<chrono::DateTime<chrono::FixedOffset>>().ok())
+                        .map(|t| filter.timezone.date_at(t.to_utc()).year())
+                };
+                let span = year(last)
+                    .zip(year(first))
+                    .map_or(1, |(end, start)| end - start + 1);
+                if span <= 10 {
+                    filter.local_month_expr(column)
+                } else {
+                    let year = format!(
+                        "CAST(substr({},1,4) AS INTEGER)",
+                        filter.local_date_expr(column)
+                    );
+                    if span <= 120 {
+                        format!("printf('%04d',{year})")
+                    } else {
+                        let stride = (span + 118) / 119;
+                        let first = format!("(({year}) / {stride} * {stride})");
+                        format!("printf('%04d–%04d',{first},{first}+{stride}-1)")
+                    }
+                }
+            }
+        })
+    }
+
     /// Loads aggregated trend points for the requested window (`day`, `week`, `month`, or `all`).
     ///
     /// Retained for the legacy `/api/trends?window=` HTTP route.
     /// New surfaces should prefer [`Dashboard::trends_daily`] for full token
     /// breakdown and event counts.
     pub fn trends(&self, window: &str, filter: &QueryFilter) -> Result<Vec<TrendPoint>> {
-        let mut sql_filter = filter.bucket_filter(None);
+        let mut sql_filter = self.window.bind(filter).bucket_filter(None);
         let cutoff = match window {
-            "day" => Some(Utc::now() - Duration::hours(24)),
+            "day" => Some(self.window.as_of().unwrap_or_else(Utc::now) - Duration::hours(24)),
             "week" => Some(Utc::now() - Duration::days(7)),
             "month" => Some(Utc::now() - Duration::days(30)),
             _ => None,
         };
-        if let Some(cutoff) = cutoff {
+        if let Some(cutoff) = cutoff
+            && self.window.as_of().is_none()
+        {
             sql_filter.push(
                 "hour_start >= ?",
                 cutoff.to_rfc3339_opts(SecondsFormat::Secs, true),
             );
         }
-        let label_expr = match window {
-            "day" | "hourly" => sql_filter.stored_bucket_time().to_string(),
-            "week" | "month" => filter.local_date_expr("hour_start"),
-            _ => filter.local_month_expr("hour_start"),
+        let label_expr = if self.window.as_of().is_some() {
+            self.statistics_bucket_expr(filter, window, "hour_start")?
+        } else {
+            match window {
+                "day" | "hourly" => sql_filter.stored_bucket_time().to_string(),
+                "week" | "month" => filter.local_date_expr("hour_start"),
+                _ => filter.local_month_expr("hour_start"),
+            }
         };
         let sql = format!(
             r#"
@@ -381,7 +473,7 @@ impl Dashboard {
             FROM {bucket_rows}
             {}
             GROUP BY label
-            ORDER BY label ASC
+            ORDER BY MIN(hour_start) ASC
             "#,
             sql_filter.where_sql(),
             bucket_rows = sql_filter.bucket_rows(),
@@ -403,7 +495,7 @@ impl Dashboard {
     /// [`QueryFilter::timezone`]; UTC days are reconstructed from the
     /// underlying `hour_start` column when the filter requests UTC.
     pub fn trends_daily(&self, filter: &QueryFilter) -> Result<Vec<DailyTrendPoint>> {
-        let sql_filter = filter.bucket_filter(None);
+        let sql_filter = self.window.bind(filter).bucket_filter(None);
         let local_date = filter.local_date_expr("hour_start");
         let sql = format!(
             r#"
@@ -439,8 +531,12 @@ impl Dashboard {
             })
         })?;
         let mut points = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        let turns = period_turn_counts(&self.conn, filter, &filter.local_date_expr("t.started_at"))
-            .unwrap_or_default();
+        let turns = period_turn_counts(
+            &self.conn,
+            &self.window.bind(filter),
+            &filter.local_date_expr("t.started_at"),
+        )
+        .unwrap_or_default();
         for point in &mut points {
             point.turn_count = turns.get(&point.date).copied().unwrap_or(0);
         }
@@ -449,7 +545,7 @@ impl Dashboard {
 
     /// Loads daily token totals grouped by local date and model.
     pub fn trends_daily_by_model(&self, filter: &QueryFilter) -> Result<Vec<DailyModelPoint>> {
-        let sql_filter = filter.bucket_filter(None);
+        let sql_filter = self.window.bind(filter).bucket_filter(None);
         let local_date = filter.local_date_expr("hour_start");
         let sql = format!(
             r#"
@@ -478,7 +574,7 @@ impl Dashboard {
 
     /// Loads a per-clock-hour series with token channels, cost, and sources.
     pub fn trends_hourly(&self, filter: &QueryFilter) -> Result<Vec<HourlyTrendPoint>> {
-        let sql_filter = filter.bucket_filter(None);
+        let sql_filter = self.window.bind(filter).bucket_filter(None);
         let local_hour = filter.local_hour_expr("hour_start");
         let sql = format!(
             r#"
@@ -516,8 +612,12 @@ impl Dashboard {
             })
         })?;
         let mut points = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        let turns = period_turn_counts(&self.conn, filter, &filter.local_hour_expr("t.started_at"))
-            .unwrap_or_default();
+        let turns = period_turn_counts(
+            &self.conn,
+            &self.window.bind(filter),
+            &filter.local_hour_expr("t.started_at"),
+        )
+        .unwrap_or_default();
         for point in &mut points {
             point.turn_count = turns.get(&point.hour_start).copied().unwrap_or(0);
         }
@@ -526,7 +626,7 @@ impl Dashboard {
 
     /// Loads a per-local-month series with token channels and cost.
     pub fn trends_monthly(&self, filter: &QueryFilter) -> Result<Vec<MonthlyTrendPoint>> {
-        let sql_filter = filter.bucket_filter(None);
+        let sql_filter = self.window.bind(filter).bucket_filter(None);
         let local_month = filter.local_month_expr("hour_start");
         let sql = format!(
             r#"
@@ -562,9 +662,12 @@ impl Dashboard {
             })
         })?;
         let mut points = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        let turns =
-            period_turn_counts(&self.conn, filter, &filter.local_month_expr("t.started_at"))
-                .unwrap_or_default();
+        let turns = period_turn_counts(
+            &self.conn,
+            &self.window.bind(filter),
+            &filter.local_month_expr("t.started_at"),
+        )
+        .unwrap_or_default();
         for point in &mut points {
             point.turn_count = turns.get(&point.month).copied().unwrap_or(0);
         }
@@ -573,7 +676,7 @@ impl Dashboard {
 
     /// Loads model × source totals for the current filter (Daily Enter detail).
     pub fn period_model_breakdown(&self, filter: &QueryFilter) -> Result<Vec<PeriodDetailRow>> {
-        let sql_filter = filter.bucket_filter(None);
+        let sql_filter = self.window.bind(filter).bucket_filter(None);
         let sql = format!(
             r#"
             SELECT

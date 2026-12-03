@@ -40,6 +40,8 @@ function applyDate(date, state) {
   if (active?.dataset?.date === date && active.matches(':focus-visible')) state.heatmapFocusDate = date;
   state.filters ||= {};
   const previousRange = state.heatmapDrill;
+  const parent = previousRange || state.filters;
+  if ((parent.since && date < parent.since) || (parent.until && date > parent.until)) return;
   const selected = state.filters.since === date && state.filters.until === date;
   if (selected && previousRange) {
     setDateInputs(previousRange.since, previousRange.until);
@@ -49,7 +51,7 @@ function applyDate(date, state) {
     state.trendWindow = previousRange.trendWindow;
     state.heatmapDrill = null;
   } else {
-    state.heatmapDrill = {
+    state.heatmapDrill = previousRange || {
       date,
       since: state.filters.since || '',
       until: state.filters.until || '',

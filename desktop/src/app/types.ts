@@ -1,8 +1,10 @@
-export type RangePreset = "1d" | "7d" | "30d" | "all" | "custom";
+export type RangePreset = "today" | "rolling24h" | "1d" | "7d" | "30d" | "all" | "custom";
 export type ThemeName = "light" | "dark";
 export type Locale = "zh" | "en";
 
 export type FilterDto = {
+  range?: string | null;
+  as_of?: string | null;
   source?: string | null;
   model?: string | null;
   since?: string | null;
@@ -30,6 +32,9 @@ export type SyncStartDto = {
 
 export type FilterState = {
   range: RangePreset;
+  asOf?: string;
+  timezone?: string;
+  parentRange?: RangePreset;
   window?: string;
   since?: string;
   until?: string;

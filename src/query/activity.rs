@@ -53,8 +53,12 @@ impl Dashboard {
     /// is attribution-only: persisted event costs are joined by the
     /// conservative event key embedded in each turn key.
     pub fn activity_breakdown(&self, filter: &QueryFilter) -> Result<ActivityPayload> {
-        let turn_filter = filter.turn_filter(Some("t"));
-        let support = behavior_support(&self.conn, "usage_turn", filter.turn_filter(None))?;
+        let turn_filter = self.window.bind(filter).turn_filter(Some("t"));
+        let support = behavior_support(
+            &self.conn,
+            "usage_turn",
+            self.window.bind(filter).turn_filter(None),
+        )?;
         if !support.supported {
             return Ok(ActivityPayload {
                 support,
@@ -132,7 +136,11 @@ impl Dashboard {
             estimated_cost_usd: f64,
         }
 
-        let support = behavior_support(&self.conn, "usage_turn", filter.turn_filter(None))?;
+        let support = behavior_support(
+            &self.conn,
+            "usage_turn",
+            self.window.bind(filter).turn_filter(None),
+        )?;
         if !support.supported {
             return Ok(ActivityPayload {
                 support,
@@ -152,7 +160,7 @@ impl Dashboard {
             event_costs.insert(event_key, cost);
         }
 
-        let turn_filter = filter.turn_filter(Some("t"));
+        let turn_filter = self.window.bind(filter).turn_filter(Some("t"));
         let sql = format!(
             r#"
             SELECT

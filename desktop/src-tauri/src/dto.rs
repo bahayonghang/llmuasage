@@ -11,6 +11,8 @@ use crate::error::DesktopError;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FilterDto {
+    pub range: Option<String>,
+    pub as_of: Option<String>,
     pub source: Option<String>,
     pub model: Option<String>,
     pub since: Option<String>,
@@ -118,6 +120,13 @@ impl Default for PrefsDto {
     }
 }
 
+impl FilterDto {
+    pub fn statistics_window(&self) -> Result<llmusage::query::StatisticsWindow, DesktopError> {
+        llmusage::query::StatisticsWindow::parse(self.range.as_deref(), self.as_of.as_deref())
+            .map_err(DesktopError::invalid_request)
+    }
+}
+
 pub fn convert_filter(dto: &FilterDto) -> Result<QueryFilter, DesktopError> {
     let source = match nonempty(dto.source.as_deref()) {
         None => None,
@@ -135,7 +144,7 @@ pub fn convert_filter(dto: &FilterDto) -> Result<QueryFilter, DesktopError> {
             "until must not be before since",
         ));
     }
-    Ok(QueryFilter {
+    let mut filter = QueryFilter {
         source,
         model: nonempty(dto.model.as_deref()).map(str::to_string),
         since,
@@ -143,7 +152,15 @@ pub fn convert_filter(dto: &FilterDto) -> Result<QueryFilter, DesktopError> {
         project_hash: nonempty(dto.project_hash.as_deref()).map(str::to_string),
         host_id: nonempty(dto.host_id.as_deref()).map(str::to_string),
         timezone: convert_timezone(dto.timezone.as_deref())?,
-    })
+    };
+    if let Some(range) = &dto.range {
+        let now = dto
+            .statistics_window()?
+            .as_of()
+            .unwrap_or_else(chrono::Utc::now);
+        filter.apply_statistics_range(range, now, dto.as_of.is_some());
+    }
+    Ok(filter)
 }
 
 pub fn convert_timezone(value: Option<&str>) -> Result<ReportTimezone, DesktopError> {
@@ -298,7 +315,7 @@ pub fn validate_prefs(prefs: &PrefsDto) -> Result<(), DesktopError> {
         }
     }
     match prefs.range_preset.as_str() {
-        "1d" | "7d" | "30d" | "all" | "custom" => {}
+        "today" | "rolling24h" | "1d" | "7d" | "30d" | "all" | "custom" => {}
         other => {
             return Err(DesktopError::invalid_request(format!(
                 "unknown range_preset: {other}"

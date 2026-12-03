@@ -93,6 +93,10 @@ Dashboard filters map to the shared `QueryFilter` used by the Rust query layer.
 | `window` | Quick window such as day/week/month/all |
 | `timezone` | `UTC`, `local`, an IANA name, or a fixed offset such as `+08:00`; `local` resolves the system IANA timezone and applies historical DST rules, with the current fixed local offset as a fallback if resolution fails |
 
+**Today**, **7 days** and **30 days** use the report timezone and include today. **Custom** includes both dates. **Last 24 hours** uses a fixed UTC cutoff and includes events from exactly 24 hours earlier up to (excluding) that cutoff. Switching pages, paging records, selecting a calendar day or automatic updates reuse the cutoff. Choose **Refresh** to advance it. Old `day`, `1d` and `24h` links and saved `1d` desktop preferences cover yesterday and today.
+
+Live statistics requests carry `as_of` in RFC 3339 format. Use `range=rolling24h` with that cutoff for a continuous window. Hourly buckets carry their UTC offset, so the two occurrences of an hour at the end of daylight saving time remain distinct. The 7- and 30-day presets group by local day. Long ranges use months, years or groups of years to keep the series within 120 periods. Offline exports show the periods captured at export.
+
 The overview shows the period and source for its Token count, plus the model when one is selected. A range preset takes effect immediately. For custom dates, enter the dates directly or focus a date field and press Enter or Down Arrow. Move between days with the arrow keys, select with Enter, or close with Escape. Focus returns to the date field. Choose **Apply filters** to update the results. **Reset** restores the default range and clears the other filters. Automatic refresh uses the applied filters and preserves any edits in progress.
 
 The URL preserves applied filters so a refreshed page or shared local URL keeps the same view. In the Windows desktop app, select **Custom** and edit the two date fields directly. Each edit updates the query. The app restores the range, source and refresh interval on restart.

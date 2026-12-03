@@ -1,5 +1,5 @@
 use chrono::{Duration, NaiveDate, Utc};
-use rusqlite::{Connection, params_from_iter};
+use rusqlite::params_from_iter;
 use serde::{Deserialize, Serialize};
 
 use super::{Dashboard, QueryFilter, ReportTimezone};
@@ -34,11 +34,17 @@ pub(super) fn load(
         .checked_sub_signed(Duration::days((window - 1) as i64))
         .unwrap_or(window_end);
 
-    let observed = load_observed(&dashboard.conn, filter, &earliest)?;
+    let earliest = if dashboard.window.as_of().is_some() {
+        filter.since.map_or(earliest, |date| earliest.max(date))
+    } else {
+        earliest
+    };
+    let days = (window_end - earliest).num_days() + 1;
+    let observed = load_observed(dashboard, filter, &earliest)?;
 
-    Ok((0..window)
+    Ok((0..days)
         .map(|offset| {
-            let date = earliest + Duration::days(offset as i64);
+            let date = earliest + Duration::days(offset);
             let key = date.format("%Y-%m-%d").to_string();
             let (event_count, total_tokens) = observed
                 .iter()
@@ -55,7 +61,7 @@ pub(super) fn load(
 }
 
 fn load_observed(
-    conn: &Connection,
+    dashboard: &Dashboard,
     filter: &QueryFilter,
     earliest_local: &NaiveDate,
 ) -> Result<Vec<(String, i64, i64)>> {
@@ -67,7 +73,7 @@ fn load_observed(
         ),
         ..filter.clone()
     };
-    let sql_filter = coverage.bucket_filter(None);
+    let sql_filter = dashboard.window.bind(&coverage).bucket_filter(None);
     let local_date = filter.local_date_expr("hour_start");
     let sql = format!(
         r#"
@@ -83,7 +89,7 @@ fn load_observed(
         sql_filter.where_sql(),
         bucket_rows = sql_filter.bucket_rows(),
     );
-    let mut stmt = conn.prepare(&sql)?;
+    let mut stmt = dashboard.conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {
         Ok((
             row.get::<_, String>(0)?,

@@ -463,7 +463,7 @@ fn bounded_context_pressure_uses_source_time_ranges_without_changing_totals() ->
         codex.peak_percent.max(claude.peak_percent)
     );
 
-    let event_filter = context_pressure_event_filter(&filter);
+    let event_filter = context_pressure_event_filter(&crate::query::StatisticsWindow::default().bind(&filter));
     let sql = format!(
         "EXPLAIN QUERY PLAN SELECT source, model, MAX(input_tokens + cache_read_tokens + cache_creation_tokens), SUM(input_tokens + cache_read_tokens + cache_creation_tokens), COUNT(*) FROM usage_event {} GROUP BY source, model",
         event_filter.where_sql()

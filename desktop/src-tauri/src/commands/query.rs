@@ -13,7 +13,7 @@ use crate::{
     dto::{ExplorerDto, InteractiveRequest, LogsDto, SecondaryRequest, TopSessionsDto},
     error::DesktopError,
     state::AppState,
-    supervisor::run_query,
+    supervisor::run_window_query,
 };
 
 const INTERACTIVE_TIMEOUT: Duration = Duration::from_secs(6);
@@ -28,9 +28,10 @@ pub async fn dashboard_interactive(
     let filter = crate::dto::convert_filter(&request.filter)?;
     let window = crate::dto::convert_window(&request.window)?;
     let diagnostics = state.load_diagnostics_cached().await?;
-    run_query(
+    run_window_query(
         state,
         request.request_id,
+        request.filter.statistics_window()?,
         INTERACTIVE_TIMEOUT,
         move |dashboard| {
             dashboard.interactive_snapshot_with_diagnostics(&filter, &window, &diagnostics)
@@ -44,9 +45,10 @@ pub async fn home_overview(
     request: SecondaryRequest,
 ) -> Result<HomeOverviewPayload, DesktopError> {
     let filter = crate::dto::convert_filter(&request.filter)?;
-    run_query(
+    run_window_query(
         state,
         request.request_id,
+        request.filter.statistics_window()?,
         SECONDARY_TIMEOUT,
         move |dashboard| dashboard.home_overview(&filter),
     )
@@ -58,9 +60,10 @@ pub async fn heatmap(
     request: SecondaryRequest,
 ) -> Result<Vec<HeatmapPoint>, DesktopError> {
     let filter = crate::dto::convert_filter(&request.filter)?;
-    run_query(
+    run_window_query(
         state,
         request.request_id,
+        request.filter.statistics_window()?,
         SECONDARY_TIMEOUT,
         move |dashboard| dashboard.heatmap(&filter, HEATMAP_DAYS),
     )
@@ -72,9 +75,10 @@ pub async fn trends_daily(
     request: SecondaryRequest,
 ) -> Result<Vec<DailyTrendPoint>, DesktopError> {
     let filter = crate::dto::convert_filter(&request.filter)?;
-    run_query(
+    run_window_query(
         state,
         request.request_id,
+        request.filter.statistics_window()?,
         SECONDARY_TIMEOUT,
         move |dashboard| dashboard.trends_daily(&filter),
     )
@@ -86,9 +90,10 @@ pub async fn hour_of_week(
     request: SecondaryRequest,
 ) -> Result<Vec<HourOfWeekCell>, DesktopError> {
     let filter = crate::dto::convert_filter(&request.filter)?;
-    run_query(
+    run_window_query(
         state,
         request.request_id,
+        request.filter.statistics_window()?,
         SECONDARY_TIMEOUT,
         move |dashboard| dashboard.hour_of_week(&filter),
     )
@@ -100,9 +105,10 @@ pub async fn top_sessions(
     request: TopSessionsDto,
 ) -> Result<Vec<TopSessionRow>, DesktopError> {
     let (_, query) = crate::dto::convert_top_sessions(&request)?;
-    run_query(
+    run_window_query(
         state,
         request.request_id,
+        request.filter.statistics_window()?,
         SECONDARY_TIMEOUT,
         move |dashboard| dashboard.top_sessions(&query),
     )
@@ -117,6 +123,7 @@ pub async fn activity(
     behavior(
         state,
         request.request_id,
+        request.filter.statistics_window()?,
         move |dashboard| dashboard.activity_breakdown(&filter),
         degraded_activity,
     )
@@ -131,6 +138,7 @@ pub async fn tools(
     behavior(
         state,
         request.request_id,
+        request.filter.statistics_window()?,
         move |dashboard| dashboard.tool_breakdown(&filter),
         degraded_tools,
     )
@@ -145,6 +153,7 @@ pub async fn optimize(
     behavior(
         state,
         request.request_id,
+        request.filter.statistics_window()?,
         move |dashboard| dashboard.optimize(&filter),
         degraded_optimize,
     )
@@ -159,6 +168,7 @@ pub async fn compare(
     behavior(
         state,
         request.request_id,
+        request.filter.statistics_window()?,
         move |dashboard| dashboard.model_compare(&filter, None, None),
         degraded_compare,
     )
@@ -170,17 +180,25 @@ pub async fn explorer(
     request: ExplorerDto,
 ) -> Result<ExplorerPayload, DesktopError> {
     let (request_id, query) = crate::dto::convert_explorer(&request)?;
-    run_query(state, request_id, SECONDARY_TIMEOUT, move |dashboard| {
-        dashboard.explorer(&query)
-    })
+    run_window_query(
+        state,
+        request_id,
+        request.filter.statistics_window()?,
+        SECONDARY_TIMEOUT,
+        move |dashboard| dashboard.explorer(&query),
+    )
     .await
 }
 
 pub async fn logs(state: &AppState, request: LogsDto) -> Result<LogsPage, DesktopError> {
     let (request_id, query) = crate::dto::convert_logs(&request)?;
-    run_query(state, request_id, SECONDARY_TIMEOUT, move |dashboard| {
-        dashboard.logs(&query)
-    })
+    run_window_query(
+        state,
+        request_id,
+        request.filter.statistics_window()?,
+        SECONDARY_TIMEOUT,
+        move |dashboard| dashboard.logs(&query),
+    )
     .await
 }
 
@@ -191,6 +209,7 @@ pub async fn diagnostics(state: &AppState) -> Result<llmusage::DiagnosticsPayloa
 async fn behavior<T, F, D>(
     state: &AppState,
     request_id: u64,
+    window: llmusage::query::StatisticsWindow,
     f: F,
     degraded: D,
 ) -> Result<T, DesktopError>
@@ -199,7 +218,7 @@ where
     F: FnOnce(&Dashboard) -> llmusage::Result<T> + Send + 'static,
     D: FnOnce(String) -> T,
 {
-    match run_query(state, request_id, BEHAVIOR_TIMEOUT, f).await {
+    match run_window_query(state, request_id, window, BEHAVIOR_TIMEOUT, f).await {
         Ok(value) => Ok(value),
         Err(error) => Ok(degraded(error.message)),
     }

@@ -151,7 +151,7 @@ pub(crate) fn load(dashboard: &Dashboard, query: &LogsQuery) -> Result<LogsPage>
             .transpose()?
     };
 
-    let mut filter = query.filter.event_filter(Some("e"));
+    let mut filter = dashboard.window.bind(&query.filter).event_filter(Some("e"));
     apply_session_filter(dashboard, &mut filter, query.session.as_deref())?;
     let total =
         if query.include_total && !detail_mode {

@@ -289,10 +289,13 @@ fn html_shell(mode: &str) -> String {
         <div class="filter-group filter-range-group">
           <label id="range-presets-label" data-i18n="shell.filters.range">时间范围</label>
           <div class="range-presets" id="range-presets" role="group" aria-labelledby="range-presets-label" data-i18n-attr="aria-label=shell.filters.rangeAria">
-            <button type="button" data-range-preset="1d" aria-pressed="true" data-i18n="shell.filters.range.1d">近 1 天</button>
+            <button type="button" data-range-preset="1d" hidden aria-pressed="false" data-i18n="shell.filters.range.1d">昨天和今天</button>
+            <button type="button" data-range-preset="today" aria-pressed="true" data-i18n="shell.filters.range.today">今天</button>
+            <button type="button" data-range-preset="rolling24h" aria-pressed="false" data-i18n="shell.filters.range.rolling24h">最近 24 小时</button>
             <button type="button" data-range-preset="7d" aria-pressed="false" data-i18n="shell.filters.range.7d">近 7 天</button>
             <button type="button" data-range-preset="30d" aria-pressed="false" data-i18n="shell.filters.range.30d">近 30 天</button>
             <button type="button" data-range-preset="all" aria-pressed="false" data-i18n="shell.filters.range.all">全部</button>
+            <button type="button" data-range-preset="custom" aria-pressed="false" data-i18n="shell.filters.range.custom">自定义</button>
           </div>
         </div>
         <div class="filter-group">
@@ -305,6 +308,7 @@ fn html_shell(mode: &str) -> String {
         </div>
         <div class="filter-actions">
           <button class="btn btn-primary" id="filters-apply" type="button" data-i18n="shell.filters.apply">应用筛选</button>
+          <button class="btn" id="refresh-window" data-i18n="shell.filters.refreshWindow">刷新</button>
           <button class="btn" id="filters-reset" type="button" data-i18n="shell.filters.reset">重置</button>
         </div>
       </div>

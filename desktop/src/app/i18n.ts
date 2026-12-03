@@ -24,6 +24,13 @@ export type Copy = {
   localeToggle: string;
   range: string;
   range1d: string;
+  hourBucket: string;
+  dayBucket: string;
+  monthBucket: string;
+  yearBucket: string;
+  rangeToday: string;
+  rangeRolling: string;
+  refreshRange: string;
   range7d: string;
   range30d: string;
   rangeAll: string;
@@ -211,7 +218,14 @@ export const COPY: Record<Locale, Copy> = {
     themeToDark: "深色",
     localeToggle: "EN",
     range: "时间范围",
-    range1d: "近 1 天",
+    range1d: "昨天和今天",
+    hourBucket: "小时",
+    dayBucket: "日",
+    monthBucket: "月",
+    yearBucket: "年",
+    rangeToday: "今天",
+    rangeRolling: "最近 24 小时",
+    refreshRange: "刷新用量",
     range7d: "近 7 天",
     range30d: "近 30 天",
     rangeAll: "全部",
@@ -397,7 +411,14 @@ export const COPY: Record<Locale, Copy> = {
     themeToDark: "Dark",
     localeToggle: "中文",
     range: "Range",
-    range1d: "1 day",
+    range1d: "Yesterday and today",
+    hourBucket: "Hour",
+    dayBucket: "Day",
+    monthBucket: "Month",
+    yearBucket: "Year",
+    rangeToday: "Today",
+    rangeRolling: "Last 24 hours",
+    refreshRange: "Refresh usage",
     range7d: "7 days",
     range30d: "30 days",
     rangeAll: "All",

@@ -153,6 +153,20 @@ where
     T: Send + 'static,
     F: FnOnce(&Dashboard) -> LlmusageResult<T> + Send + 'static,
 {
+    run_window_query(state, request_id, Default::default(), timeout, f).await
+}
+
+pub async fn run_window_query<T, F>(
+    state: &AppState,
+    request_id: u64,
+    window: llmusage::query::StatisticsWindow,
+    timeout: Duration,
+    f: F,
+) -> Result<T, DesktopError>
+where
+    T: Send + 'static,
+    F: FnOnce(&Dashboard) -> LlmusageResult<T> + Send + 'static,
+{
     let started = Instant::now();
     let permit =
         match tokio::time::timeout(timeout, state.query_semaphore.clone().acquire_owned()).await {
@@ -180,7 +194,8 @@ where
     let mut task = tokio::task::spawn_blocking(move || {
         let _work_guard = work_guard;
         let _permit = permit;
-        let dashboard = Dashboard::open_with_busy_timeout(&store, READ_BUSY_TIMEOUT)?;
+        let dashboard = Dashboard::open_with_busy_timeout(&store, READ_BUSY_TIMEOUT)?
+            .with_statistics_window(window);
         let interrupt = dashboard.interrupt_handle();
         if blocking_slot.cancelled.load(Ordering::SeqCst) {
             interrupt.interrupt();

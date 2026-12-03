@@ -202,6 +202,7 @@ describe("applyHeatmapDateClick", () => {
     const current = { range: "7d" as const, window: "week", source: "codex" };
     const first = applyHeatmapDateClick(current, { date: null, previous: null }, "2026-09-01");
     expect(first.filter).toEqual({
+      parentRange: "7d",
       range: "custom",
       window: "week",
       source: "codex",

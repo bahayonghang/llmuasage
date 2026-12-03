@@ -37,8 +37,8 @@ use crate::{
         ActivityPayload, BehaviorSupport, CostLine, Dashboard, DiagnosticsPayload,
         ExplorerDimension, ExplorerFilters, ExplorerGranularity, ExplorerMetric, ExplorerQuery,
         ExplorerTokenType, LogsQuery, ModelBreakdown, ModelComparePayload, OptimizePayload,
-        OverviewPayload, QueryFilter, SourceBreakdown, TokenSummary, ToolsPayload, TopSessionRow,
-        TopSessionsQuery, TopSessionsSort, TrendPoint,
+        OverviewPayload, QueryFilter, SourceBreakdown, StatisticsWindow, TokenSummary,
+        ToolsPayload, TopSessionRow, TopSessionsQuery, TopSessionsSort, TrendPoint,
     },
     store::Store,
     sync::{JobRegistry, JobStartError, SyncOptions},
@@ -287,6 +287,7 @@ pub struct WebState {
     source_cache: Arc<DashboardCache<Vec<SourceEvidence>>>,
     dashboard_query_supervisor: Arc<DashboardQuerySupervisor>,
     listener_port: u16,
+    statistics_window: StatisticsWindow,
 }
 
 impl WebState {
@@ -326,6 +327,7 @@ impl WebState {
             source_cache,
             dashboard_query_supervisor: Arc::new(DashboardQuerySupervisor::new()),
             listener_port: 0,
+            statistics_window: StatisticsWindow::default(),
         }
     }
 
@@ -774,10 +776,42 @@ impl From<CostLine> for PublicCostLine {
     }
 }
 
-async fn api_public_dashboard(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+/// Extract the clock once for every query dispatched by this HTTP request.
+struct StatisticsRequest {
+    state: WebState,
+    params: HashMap<String, String>,
+}
+
+impl axum::extract::FromRequestParts<WebState> for StatisticsRequest {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        shared: &WebState,
+    ) -> std::result::Result<Self, Response> {
+        let Query(params) = Query::<HashMap<String, String>>::from_request_parts(parts, shared)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        let statistics_window = StatisticsWindow::parse(
+            params.get("range").map(String::as_str),
+            params.get("as_of").map(String::as_str),
+        )
+        .map_err(|detail| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error":{"code":"invalid_query","detail":detail}})),
+            )
+                .into_response()
+        })?;
+        let state = WebState {
+            statistics_window,
+            ..shared.clone()
+        };
+        Ok(Self { state, params })
+    }
+}
+
+async fn api_public_dashboard(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = public_dashboard_filter_from_params(&params);
     let window = dashboard_window_from_params(&params).to_string();
     api_json_async(
@@ -825,10 +859,7 @@ async fn api_public_health() -> Json<PublicHealthPayload> {
     })
 }
 
-async fn api_dashboard(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_dashboard(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     let scope = dashboard_scope_from_params(&params);
     let window = dashboard_window_from_params(&params).to_string();
@@ -839,10 +870,7 @@ async fn api_dashboard(
     .await
 }
 
-async fn api_overview(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_overview(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/overview",
@@ -851,15 +879,16 @@ async fn api_overview(
     .await
 }
 
-async fn api_trends(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_trends(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let window = params
         .get("window")
         .cloned()
         .unwrap_or_else(|| "day".to_string());
-    let filter = dashboard_filter_from_params_without_window(&params);
+    let filter = if state.statistics_window.as_of().is_some() {
+        dashboard_filter_from_params(&params)
+    } else {
+        dashboard_filter_from_params_without_window(&params)
+    };
     api_json_async(
         "/api/trends",
         load_via_dashboard(state, "trends", move |d| d.trends(&window, &filter)),
@@ -867,10 +896,7 @@ async fn api_trends(
     .await
 }
 
-async fn api_trends_daily(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_trends_daily(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/trends_daily",
@@ -879,10 +905,7 @@ async fn api_trends_daily(
     .await
 }
 
-async fn api_models(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_models(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/models",
@@ -891,10 +914,7 @@ async fn api_models(
     .await
 }
 
-async fn api_sources(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_sources(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/sources",
@@ -903,10 +923,7 @@ async fn api_sources(
     .await
 }
 
-async fn api_projects(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_projects(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/projects",
@@ -915,10 +932,7 @@ async fn api_projects(
     .await
 }
 
-async fn api_costs(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_costs(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/costs",
@@ -927,10 +941,7 @@ async fn api_costs(
     .await
 }
 
-async fn api_activity(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_activity(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/activity",
@@ -944,10 +955,7 @@ async fn api_activity(
     .await
 }
 
-async fn api_tools(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_tools(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/tools",
@@ -961,10 +969,7 @@ async fn api_tools(
     .await
 }
 
-async fn api_explorer(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_explorer(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let query = match explorer_query_from_params(&params) {
         Ok(query) => query,
         Err(detail) => {
@@ -991,10 +996,7 @@ async fn api_explorer(
     .await
 }
 
-async fn api_optimize(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_optimize(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/optimize",
@@ -1008,10 +1010,7 @@ async fn api_optimize(
     .await
 }
 
-async fn api_compare_models(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_compare_models(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/compare/models",
@@ -1020,10 +1019,7 @@ async fn api_compare_models(
     .await
 }
 
-async fn api_compare(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_compare(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/compare",
@@ -1043,10 +1039,7 @@ async fn api_compare(
     .await
 }
 
-async fn api_home_overview(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_home_overview(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     if parse_bool_query(params.get("compact")) {
         return api_json_async(
@@ -1064,10 +1057,7 @@ async fn api_home_overview(
     .await
 }
 
-async fn api_heatmap(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_heatmap(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let days = params
         .get("days")
         .and_then(|raw| raw.parse::<u32>().ok())
@@ -1086,10 +1076,7 @@ struct TopSessionsPayload {
     rows: Vec<TopSessionRow>,
 }
 
-async fn api_sessions(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_sessions(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let query = TopSessionsQuery {
         filter: dashboard_filter_from_params(&params),
         sort: params
@@ -1125,10 +1112,7 @@ async fn api_sessions(
     response
 }
 
-async fn api_hour_of_week(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_hour_of_week(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/hour_of_week",
@@ -1139,10 +1123,7 @@ async fn api_hour_of_week(
     .await
 }
 
-async fn api_logs(
-    State(state): State<WebState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
+async fn api_logs(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
     let cursor = params
         .get("cursor")
         .map(|raw| raw.trim().to_string())
@@ -1679,7 +1660,8 @@ where
     let mut task = tokio::task::spawn_blocking(move || {
         let _work_guard = work_guard;
         let _permit = permit;
-        let dashboard = Dashboard::open_with_busy_timeout(&store, WEB_READ_BUSY_TIMEOUT)?;
+        let dashboard = Dashboard::open_with_busy_timeout(&store, WEB_READ_BUSY_TIMEOUT)?
+            .with_statistics_window(state.statistics_window);
         let interrupt = dashboard.interrupt_handle();
         if blocking_cancelled.load(Ordering::SeqCst) {
             interrupt.interrupt();
@@ -1826,7 +1808,7 @@ async fn load_dashboard_snapshot_resilient(
             source_summary::load,
         )
         .await?;
-        let bounds = json!({ "since": filter.since, "until": filter.until });
+        let bounds = json!({ "since": filter.since, "until": filter.until, "rolling": state.statistics_window.rolling_bounds(), "as_of": state.statistics_window.as_of() });
         let interactive = load_via_dashboard(state, "dashboard:interactive", move |dashboard| {
             dashboard.interactive_snapshot_with_diagnostics(&filter, &window, &diagnostics)
         })
@@ -2004,12 +1986,20 @@ fn degraded_compare(reason: String) -> ModelComparePayload {
 fn dashboard_filter_from_params(params: &HashMap<String, String>) -> QueryFilter {
     let mut filter = dashboard_filter_from_params_without_window(params);
 
-    if filter.since.is_none() && filter.until.is_none() {
-        let range = params
-            .get("range")
-            .or_else(|| params.get("window"))
-            .map(String::as_str);
-        apply_window_filter(range, &mut filter, chrono::Utc::now());
+    let range = params
+        .get("range")
+        .or_else(|| params.get("window"))
+        .map(String::as_str);
+    let now = params
+        .get("as_of")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(chrono::Utc::now);
+    if let Some(range) = range {
+        filter.apply_statistics_range(
+            range,
+            now,
+            params.contains_key("range") && params.contains_key("as_of"),
+        );
     }
 
     filter
@@ -2159,37 +2149,6 @@ fn parse_fixed_offset(raw: &str) -> Option<FixedOffset> {
     }
 }
 
-fn apply_window_filter(
-    window: Option<&str>,
-    filter: &mut QueryFilter,
-    now: chrono::DateTime<chrono::Utc>,
-) {
-    let Some(window) = window.map(str::trim).filter(|value| !value.is_empty()) else {
-        return;
-    };
-    let today = filter.timezone.date_at(now);
-    match window {
-        "today" => {
-            filter.since = Some(today);
-            filter.until = Some(today);
-        }
-        "day" | "24h" | "1d" => {
-            filter.since = today.pred_opt();
-            filter.until = Some(today);
-        }
-        "week" | "7d" => {
-            filter.since = today.checked_sub_days(chrono::Days::new(6));
-            filter.until = Some(today);
-        }
-        "month" | "30d" => {
-            filter.since = today.checked_sub_days(chrono::Days::new(29));
-            filter.until = Some(today);
-        }
-        "all" => {}
-        _ => {}
-    }
-}
-
 async fn api_json_async<T, Fut>(endpoint: &'static str, result: Fut) -> Response
 where
     T: Serialize,
@@ -2268,7 +2227,6 @@ mod tests {
     use anyhow::Context;
     use axum::{
         body::to_bytes,
-        extract::{Query, State},
         http::{HeaderMap, HeaderValue, StatusCode, header},
     };
     use chrono::{Duration as ChronoDuration, FixedOffset, SecondsFormat, Utc};
@@ -2308,7 +2266,7 @@ mod tests {
                 timezone: crate::query::ReportTimezone::Iana(timezone),
                 ..Default::default()
             };
-            super::apply_window_filter(Some("1d"), &mut filter, now);
+            filter.apply_statistics_range("1d", now, false);
             assert_eq!(filter.since, Some(start.parse().unwrap()));
             assert_eq!(filter.until, Some(end.parse().unwrap()));
         }
@@ -2385,7 +2343,11 @@ mod tests {
     #[tokio::test]
     async fn sessions_response_exposes_server_query_timing() -> anyhow::Result<()> {
         let (_temp, store) = make_store()?;
-        let response = api_sessions(State(WebState::new(store)), Query(HashMap::new())).await;
+        let response = api_sessions(super::StatisticsRequest {
+            state: WebState::new(store),
+            params: HashMap::new(),
+        })
+        .await;
 
         assert_eq!(response.status(), StatusCode::OK);
         let timing = response
@@ -6413,6 +6375,282 @@ mod tests {
             serde_json::to_vec(&payload)?.len() <= 128 * 1024,
             "interactive payload must stay within the accepted 128 KiB boundary"
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn long_statistics_windows_use_bounded_calendar_periods() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        for (key, at, tokens) in [
+            ("a", "1750-02-23T12:00:00Z", 1),
+            ("b", "1751-03-12T12:00:00Z", 2),
+            ("c", "2050-04-03T12:00:00Z", 4),
+        ] {
+            fixture.seed_event(SeedEvent {
+                event_key: key,
+                event_at: at,
+                total_tokens: tokens,
+                ..Default::default()
+            })?;
+        }
+        let addr = serve(fixture.store().clone(), Some(0)).await?;
+        for selection in ["range=all", "since=1750-01-01&until=2050-12-31"] {
+            let (_, page) = route_json(addr,"GET",&format!("/api/dashboard?scope=interactive&{selection}&as_of=2050-12-31T00:00:00Z&timezone=UTC"),None).await?;
+            assert_eq!(
+                page["trends"],
+                json!([
+                    {"label":"1749–1751","total_tokens":3}, {"label":"2049–2051","total_tokens":4}
+                ])
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn report_timezone_midnight_splits_half_hour_and_explicit_dates_include_the_last_day()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        for (key, at, bucket, tokens) in [
+            (
+                "seven-start",
+                "2026-03-02T18:15:00Z",
+                "2026-03-02T18:00:00Z",
+                1,
+            ),
+            (
+                "previous",
+                "2026-03-08T18:14:59Z",
+                "2026-03-08T18:00:00Z",
+                2,
+            ),
+            (
+                "midnight",
+                "2026-03-08T18:15:00+00:00",
+                "2026-03-08T18:00:00Z",
+                4,
+            ),
+            (
+                "last",
+                "2026-03-09T18:14:59.999Z",
+                "2026-03-09T18:00:00Z",
+                8,
+            ),
+            (
+                "tomorrow",
+                "2026-03-09T18:15:00Z",
+                "2026-03-09T18:00:00Z",
+                16,
+            ),
+        ] {
+            fixture.seed_event(SeedEvent {
+                event_key: key,
+                event_at: at,
+                hour_start: Some(bucket),
+                input_tokens: tokens,
+                total_tokens: tokens,
+                ..Default::default()
+            })?;
+        }
+        let addr = serve(fixture.store().clone(), Some(0)).await?;
+        let params = "as_of=2026-03-08T18:15:00Z&timezone=Asia/Kathmandu";
+        for (selection, expected, keys) in [
+            ("range=today", 12, vec!["last", "midnight"]),
+            (
+                "range=7d",
+                15,
+                vec!["last", "midnight", "previous", "seven-start"],
+            ),
+            ("range=rolling24h", 2, vec!["previous"]),
+            (
+                "since=2026-03-08&until=2026-03-09",
+                14,
+                vec!["last", "midnight", "previous"],
+            ),
+        ] {
+            let (_, page) = route_json(
+                addr,
+                "GET",
+                &format!("/api/dashboard?scope=interactive&{selection}&{params}"),
+                None,
+            )
+            .await?;
+            assert_eq!(page["overview"]["total"]["total_tokens"], expected);
+            let (_, logs) = route_json(
+                addr,
+                "GET",
+                &format!("/api/logs?{selection}&{params}"),
+                None,
+            )
+            .await?;
+            assert_eq!(
+                logs["records"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|r| r["event_key"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                keys
+            );
+            if selection == "range=today" {
+                assert_eq!(page["trends"][0]["label"], "2026-03-09T00:00:00+05:45");
+                assert_eq!(page["trends"][1]["label"], "2026-03-09T23:00:00+05:45");
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn rolling_statistics_match_exact_event_keys_across_fall_back_and_partial_buckets()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        for (key, at, bucket, tokens) in [
+            (
+                "before",
+                "2026-11-01T05:17:23.124999Z",
+                "2026-11-01T05:00:00Z",
+                1,
+            ),
+            (
+                "start",
+                "2026-11-01T05:17:23.125+00:00",
+                "2026-11-01T05:00:00Z",
+                2,
+            ),
+            ("first", "2026-11-01T05:45:00Z", "2026-11-01T05:30:00Z", 4),
+            ("second", "2026-11-01T06:15:00Z", "2026-11-01T06:00:00Z", 8),
+            (
+                "whole-second",
+                "2026-11-02T05:17:23Z",
+                "2026-11-02T05:00:00Z",
+                16,
+            ),
+            (
+                "end",
+                "2026-11-02T05:17:23.125Z",
+                "2026-11-02T05:00:00Z",
+                32,
+            ),
+            (
+                "after",
+                "2026-11-02T05:17:23.125001Z",
+                "2026-11-02T05:00:00Z",
+                64,
+            ),
+        ] {
+            fixture.seed_event(SeedEvent {
+                event_key: key,
+                event_at: at,
+                hour_start: Some(bucket),
+                total_tokens: tokens,
+                input_tokens: tokens,
+                session_id: Some("one"),
+                ..Default::default()
+            })?;
+        }
+        let local = serve(fixture.store().clone(), Some(0)).await?;
+        let clock = "as_of=2026-11-02T05:17:23.125Z&timezone=America/New_York";
+        let rolling = format!("range=rolling24h&{clock}");
+        for (range, expect) in [
+            ("rolling24h", 30),
+            ("today", 112),
+            ("1d", 127),
+            ("day", 127),
+            ("24h", 127),
+        ] {
+            let (status, page) = route_json(
+                local,
+                "GET",
+                &format!("/api/dashboard?scope=interactive&range={range}&window=day&{clock}"),
+                None,
+            )
+            .await?;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(page["overview"]["total"]["total_tokens"], expect);
+            let bins = page["trends"].as_array().unwrap();
+            assert_eq!(
+                bins.iter()
+                    .map(|row| row["total_tokens"].as_i64().unwrap())
+                    .sum::<i64>(),
+                expect
+            );
+            if range == "rolling24h" {
+                assert_eq!(
+                    bins.iter()
+                        .map(|row| (&row["label"], &row["total_tokens"]))
+                        .collect::<Vec<_>>(),
+                    [
+                        (&json!("2026-11-01T01:00:00-04:00"), &json!(6)),
+                        (&json!("2026-11-01T01:00:00-05:00"), &json!(8)),
+                        (&json!("2026-11-02T00:00:00-05:00"), &json!(16))
+                    ]
+                );
+                assert_eq!(page["overview"]["last_24h"]["total_tokens"], 30);
+                for section in ["models", "sources", "projects", "hosts", "costs"] {
+                    assert_eq!(page[section][0]["total_tokens"], 30, "{section}");
+                }
+            }
+        }
+        let (_, logs) = route_json(
+            local,
+            "GET",
+            &format!("/api/logs?{rolling}&since=2026-11-01&until=2026-11-01&include_total=true"),
+            None,
+        )
+        .await?;
+        assert_eq!(logs["total"], 3);
+        assert_eq!(
+            logs["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["event_key"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["second", "first", "start"]
+        );
+        let (_, sessions) =
+            route_json(local, "GET", &format!("/api/sessions?{rolling}"), None).await?;
+        assert_eq!(sessions["rows"][0]["total_tokens"], 30);
+        let (_, home) = route_json(
+            local,
+            "GET",
+            &format!("/api/home_overview?{rolling}&compact=true"),
+            None,
+        )
+        .await?;
+        assert_eq!(home["summary"]["total_tokens"], 30);
+        for endpoint in ["heatmap", "hour_of_week", "trends_daily"] {
+            let (_, rows) =
+                route_json(local, "GET", &format!("/api/{endpoint}?{rolling}"), None).await?;
+            assert_eq!(
+                rows.as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|row| row["total_tokens"].as_i64().unwrap())
+                    .sum::<i64>(),
+                30,
+                "{endpoint}"
+            );
+        }
+        let (status, _) = route_json(local, "GET", "/api/dashboard?range=rolling24h", None).await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let public = bind_server(
+            fixture.store().clone(),
+            Some(0),
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            WriteExposure::PublicReadOnly,
+        )
+        .await?;
+        let (_, page) = route_json(
+            public.addr(),
+            "GET",
+            &format!("/api/dashboard?{rolling}&window=day&project_hash=ignored"),
+            None,
+        )
+        .await?;
+        assert_eq!(page["overview"]["total"]["total_tokens"], 30);
+        assert_eq!(page["models"][0]["total_tokens"], 30);
+        assert_eq!(page["projects"], json!([]));
+        public.shutdown().await?;
         Ok(())
     }
 

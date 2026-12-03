@@ -1,0 +1,207 @@
+{
+  "binary_sha256": "275369f80c0f5da5c65d992c08075b6861297c681891955fd5457e6f1a8ea743",
+  "loopback": [
+    {
+      "query": {
+        "range": "rolling24h",
+        "as_of": "2026-11-02T06:07:13Z",
+        "timezone": "America/New_York",
+        "window": "day"
+      },
+      "expected_records": 91,
+      "expected_tokens": 2887,
+      "total_tokens": 2887,
+      "trend_tokens": 2887,
+      "page_lengths": [
+        20,
+        20,
+        20,
+        20,
+        11
+      ],
+      "member_sha256": "9daff84e8fc10cd27233f6148245c03758d6e9d55cc395cf57cadb8cc94c760d"
+    },
+    {
+      "query": {
+        "range": "rolling24h",
+        "as_of": "2026-11-02T06:07:13Z",
+        "timezone": "America/New_York",
+        "window": "day",
+        "model": "bounds"
+      },
+      "expected_records": 2,
+      "expected_tokens": 6,
+      "total_tokens": 6,
+      "trend_tokens": 6,
+      "page_lengths": [
+        2
+      ],
+      "member_sha256": "40e4242ff6ba8516d4ded15d92114e7bd925d483d09ec7777088258ca9be8ca6",
+      "boundary_keys": [
+        "codex:boundary:2",
+        "codex:boundary:1"
+      ]
+    },
+    {
+      "query": {
+        "range": "today",
+        "as_of": "2026-11-01T17:00:00Z",
+        "timezone": "America/New_York",
+        "window": "day"
+      },
+      "expected_records": 92,
+      "expected_tokens": 3014,
+      "total_tokens": 3014,
+      "trend_tokens": 3014,
+      "page_lengths": [
+        20,
+        20,
+        20,
+        20,
+        12
+      ],
+      "member_sha256": "c777e6fa3b51efb317fc8f7055bbb4fa2caa980ba2f12c199f7de24f2501369e"
+    },
+    {
+      "query": {
+        "range": "day",
+        "as_of": "2026-11-01T17:00:00Z",
+        "timezone": "America/New_York",
+        "window": "day"
+      },
+      "expected_records": 93,
+      "expected_tokens": 3015,
+      "total_tokens": 3015,
+      "trend_tokens": 3015,
+      "page_lengths": [
+        20,
+        20,
+        20,
+        20,
+        13
+      ],
+      "member_sha256": "0f2fcaeb81ffb2b4a284da567aecbd28d8cbffc05980341b84071cd59114e119"
+    },
+    {
+      "query": {
+        "range": "1d",
+        "as_of": "2026-11-01T17:00:00Z",
+        "timezone": "America/New_York",
+        "window": "day"
+      },
+      "expected_records": 93,
+      "expected_tokens": 3015,
+      "total_tokens": 3015,
+      "trend_tokens": 3015,
+      "page_lengths": [
+        20,
+        20,
+        20,
+        20,
+        13
+      ],
+      "member_sha256": "0f2fcaeb81ffb2b4a284da567aecbd28d8cbffc05980341b84071cd59114e119"
+    },
+    {
+      "query": {
+        "range": "24h",
+        "as_of": "2026-11-01T17:00:00Z",
+        "timezone": "America/New_York",
+        "window": "day"
+      },
+      "expected_records": 93,
+      "expected_tokens": 3015,
+      "total_tokens": 3015,
+      "trend_tokens": 3015,
+      "page_lengths": [
+        20,
+        20,
+        20,
+        20,
+        13
+      ],
+      "member_sha256": "0f2fcaeb81ffb2b4a284da567aecbd28d8cbffc05980341b84071cd59114e119"
+    }
+  ],
+  "public": [
+    {
+      "query": {
+        "range": "rolling24h",
+        "as_of": "2026-11-02T06:07:13Z",
+        "timezone": "America/New_York",
+        "window": "day",
+        "project_hash": "private-filter-must-be-ignored"
+      },
+      "expected_records": 91,
+      "expected_tokens": 2887,
+      "total_tokens": 2887,
+      "trend_tokens": 2887
+    },
+    {
+      "query": {
+        "range": "rolling24h",
+        "as_of": "2026-11-02T06:07:13Z",
+        "timezone": "America/New_York",
+        "window": "day",
+        "model": "bounds",
+        "project_hash": "private-filter-must-be-ignored"
+      },
+      "expected_records": 2,
+      "expected_tokens": 6,
+      "total_tokens": 6,
+      "trend_tokens": 6
+    },
+    {
+      "query": {
+        "range": "today",
+        "as_of": "2026-11-01T17:00:00Z",
+        "timezone": "America/New_York",
+        "window": "day",
+        "project_hash": "private-filter-must-be-ignored"
+      },
+      "expected_records": 92,
+      "expected_tokens": 3014,
+      "total_tokens": 3014,
+      "trend_tokens": 3014
+    },
+    {
+      "query": {
+        "range": "day",
+        "as_of": "2026-11-01T17:00:00Z",
+        "timezone": "America/New_York",
+        "window": "day",
+        "project_hash": "private-filter-must-be-ignored"
+      },
+      "expected_records": 93,
+      "expected_tokens": 3015,
+      "total_tokens": 3015,
+      "trend_tokens": 3015
+    },
+    {
+      "query": {
+        "range": "1d",
+        "as_of": "2026-11-01T17:00:00Z",
+        "timezone": "America/New_York",
+        "window": "day",
+        "project_hash": "private-filter-must-be-ignored"
+      },
+      "expected_records": 93,
+      "expected_tokens": 3015,
+      "total_tokens": 3015,
+      "trend_tokens": 3015
+    },
+    {
+      "query": {
+        "range": "24h",
+        "as_of": "2026-11-01T17:00:00Z",
+        "timezone": "America/New_York",
+        "window": "day",
+        "project_hash": "private-filter-must-be-ignored"
+      },
+      "expected_records": 93,
+      "expected_tokens": 3015,
+      "total_tokens": 3015,
+      "trend_tokens": 3015
+    }
+  ]
+}
