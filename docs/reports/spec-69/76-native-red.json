@@ -1,0 +1,197 @@
+{
+  "product": "a4d748285b9d72cd2dd6120be32014d43b790240",
+  "scope": "same selection navigation before the native hot-read fix",
+  "runtime": {
+    "viewport": [
+      1280,
+      800,
+      1.25
+    ],
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+    "instant": "2026-12-03T12:00:00Z",
+    "zone": "UTC",
+    "client_px": [
+      1600,
+      1000
+    ],
+    "dpi": 120,
+    "host_sha256": "0cb416d63cf3effce3dc274ca7dd688bbb2ea6d667cbf453193cb338b851e51a",
+    "database_sha256": "22e7d13e67011da2be20fa06b2caf0ae6bfc864fec8c143db85a9742dafb6746",
+    "dist": {
+      "assets/icon-BJY3i5SS.png": "bfd84147eb81564ee03d6ac8e6f8923848574152ecb780c0ee4bce917f88cafc",
+      "assets/index-B0KqmsCs.css": "167ed3d84f7ed039ff02456aacedb3c9e6993506b49529e30984fac35b165aaf",
+      "assets/index-gFQTYUW1.js": "1922bc48b84238806545304d22d3ec8a9f83c19dd6087a9ebca0c705de19b3d7",
+      "index.html": "4e34440b073621b3bb35b92a46b58e6855b2a2541e6ab9ac30fd97ce22603b9a"
+    }
+  },
+  "samples": [
+    {
+      "action": "hot-records",
+      "ipc": [
+        {
+          "name": "cancel_queries",
+          "request_bytes": 33,
+          "response_bytes": 4,
+          "start_ms": 1656,
+          "end_ms": 1658,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_distribution",
+          "request_bytes": 139,
+          "response_bytes": 2271,
+          "start_ms": 1656,
+          "end_ms": 1778,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "logs",
+          "request_bytes": 214,
+          "response_bytes": 17691,
+          "start_ms": 1657,
+          "end_ms": 1678,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 261,
+          "start_ms": 1657,
+          "end_ms": 1679,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 106,
+          "response_bytes": 20376,
+          "start_ms": 1678,
+          "end_ms": 1686,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "source_options",
+          "request_bytes": 106,
+          "response_bytes": 29,
+          "start_ms": 1686,
+          "end_ms": 1707,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-overview",
+      "ipc": [
+        {
+          "name": "cancel_queries",
+          "request_bytes": 35,
+          "response_bytes": 4,
+          "start_ms": 2157,
+          "end_ms": 2159,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 261,
+          "start_ms": 2158,
+          "end_ms": 2175,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_summary",
+          "request_bytes": 121,
+          "response_bytes": 362,
+          "start_ms": 2159,
+          "end_ms": 2221,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_distribution",
+          "request_bytes": 106,
+          "response_bytes": 1393,
+          "start_ms": 2222,
+          "end_ms": 2309,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-sessions",
+      "ipc": [
+        {
+          "name": "cancel_queries",
+          "request_bytes": 35,
+          "response_bytes": 4,
+          "start_ms": 3871,
+          "end_ms": 3873,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 261,
+          "start_ms": 3872,
+          "end_ms": 3880,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "session_analysis",
+          "request_bytes": 106,
+          "response_bytes": 5743,
+          "start_ms": 3873,
+          "end_ms": 4050,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 156,
+          "response_bytes": 3140,
+          "start_ms": 3874,
+          "end_ms": 4027,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 106,
+          "response_bytes": 9675,
+          "start_ms": 4027,
+          "end_ms": 4035,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "source_options",
+          "request_bytes": 106,
+          "response_bytes": 29,
+          "start_ms": 4035,
+          "end_ms": 4056,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "recent_sessions",
+          "request_bytes": 303,
+          "response_bytes": 4901,
+          "start_ms": 4050,
+          "end_ms": 4123,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    }
+  ]
+}

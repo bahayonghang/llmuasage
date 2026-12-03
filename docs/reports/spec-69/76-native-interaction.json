@@ -1,0 +1,375 @@
+{
+  "runtime": {
+    "viewport": [
+      1280,
+      800,
+      1.25
+    ],
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+    "instant": "2026-12-03T12:00:00.000Z",
+    "zone": "UTC",
+    "client_px": [
+      1600,
+      1000
+    ],
+    "dpi": 120,
+    "host_sha256": "13024075c957783058f512a047830ea3a7876ee41fc9ecbd794b7bbcb549bbfd",
+    "database_sha256": "aa9d7ab95879b7ba4d03d3892513aaa9cd19b95ebd72c47b811c228b626baa6b",
+    "dist": {
+      "assets/icon-BJY3i5SS.png": "bfd84147eb81564ee03d6ac8e6f8923848574152ecb780c0ee4bce917f88cafc",
+      "assets/index-C0Oqv4Ux.css": "c040b1d260ea527958315ba74dd00e485650fad2731b87f06edf862e03d6774d",
+      "assets/index-DJhpq8eU.js": "e8e8cb38347f675e4fdf90d5099ca9814089013c95640ec9073ef57458eba1a3",
+      "index.html": "ce82971aefd50fdd4e2972cc2a727b975b92a27e5b88e2afceb170fc840966e6"
+    }
+  },
+  "steps": {
+    "overview": {
+      "load_prefs": 1,
+      "save_prefs": 1,
+      "runtime_info": 1,
+      "statistics_summary": 1,
+      "statistics_distribution": 1
+    },
+    "keyboard-range-and-reset": {
+      "save_prefs": 4,
+      "runtime_info": 4,
+      "statistics_summary": 3,
+      "cancel_queries": 2,
+      "statistics_distribution": 1
+    },
+    "overview-explicit-export": {
+      "dashboard_usage": 1,
+      "trends_daily": 1,
+      "top_sessions": 1,
+      "plugin%3Adialog%7Csave": 1,
+      "plugin%3Afs%7Cwrite_text_file": 1
+    },
+    "model-drill": {
+      "save_prefs": 1,
+      "runtime_info": 2,
+      "cancel_queries": 1,
+      "statistics_summary": 1,
+      "statistics_distribution": 2,
+      "logs": 1,
+      "heatmap": 1,
+      "source_options": 1
+    },
+    "model-return": {
+      "runtime_info": 2,
+      "save_prefs": 1
+    },
+    "records-first-page": {
+      "runtime_info": 1,
+      "statistics_distribution": 1,
+      "logs": 1,
+      "heatmap": 1,
+      "source_options": 1
+    },
+    "records-explicit-export": {
+      "dashboard_usage": 1,
+      "statistics_summary": 1,
+      "trends_daily": 1,
+      "top_sessions": 1,
+      "plugin%3Adialog%7Csave": 1,
+      "plugin%3Afs%7Cwrite_text_file": 1
+    },
+    "chart-and-undo": {
+      "save_prefs": 2,
+      "runtime_info": 2,
+      "cancel_queries": 1,
+      "statistics_distribution": 1,
+      "logs": 1,
+      "heatmap": 1,
+      "source_options": 1
+    },
+    "calendar-and-undo": {
+      "save_prefs": 2,
+      "runtime_info": 2,
+      "statistics_distribution": 1,
+      "logs": 1,
+      "heatmap": 1,
+      "source_options": 1
+    },
+    "all-record-pages": {
+      "logs": 4
+    },
+    "sessions": {
+      "runtime_info": 1,
+      "session_analysis": 1,
+      "top_sessions": 1,
+      "hour_of_week": 1,
+      "recent_sessions": 1
+    },
+    "sessions-explicit-export": {
+      "dashboard_usage": 1,
+      "statistics_summary": 1,
+      "trends_daily": 1,
+      "top_sessions": 1,
+      "plugin%3Adialog%7Csave": 1,
+      "plugin%3Afs%7Cwrite_text_file": 1
+    },
+    "recent-drill-and-return": {
+      "save_prefs": 3,
+      "recent_sessions": 1,
+      "runtime_info": 3,
+      "cancel_queries": 1,
+      "statistics_distribution": 1,
+      "logs": 1,
+      "heatmap": 1
+    },
+    "empty-today": {
+      "runtime_info": 2,
+      "save_prefs": 1,
+      "statistics_summary": 1,
+      "statistics_distribution": 1
+    },
+    "failed-read-and-retry": {
+      "save_prefs": 2,
+      "runtime_info": 2,
+      "statistics_summary": 1,
+      "statistics_distribution": 2
+    },
+    "discard-late-all-range": {
+      "save_prefs": 3,
+      "runtime_info": 3,
+      "statistics_summary": 3,
+      "cancel_queries": 1,
+      "statistics_distribution": 2
+    },
+    "filter-codex": {
+      "source_options": 1,
+      "save_prefs": 1,
+      "runtime_info": 1,
+      "cancel_queries": 1,
+      "statistics_summary": 1,
+      "statistics_distribution": 1
+    },
+    "real-isolated-sync": {
+      "start_sync": 1,
+      "runtime_info": 3,
+      "job_snapshot": 7,
+      "statistics_summary": 1,
+      "statistics_distribution": 1
+    }
+  },
+  "csv": {
+    "overview": {
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "crlf": 47,
+      "formula_cell": "'=synthetic,\"routed\"",
+      "save_as": {
+        "dialog_class": "#32770",
+        "owner_matches_host": true,
+        "filename_control_id": 1001,
+        "save_control_id": 1
+      },
+      "selected_filename": "statistics-overview.csv",
+      "commands": [
+        "dashboard_usage",
+        "trends_daily",
+        "top_sessions",
+        "plugin%3Adialog%7Csave",
+        "plugin%3Afs%7Cwrite_text_file"
+      ]
+    },
+    "records": {
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "crlf": 47,
+      "formula_cell": "'=synthetic,\"routed\"",
+      "save_as": {
+        "dialog_class": "#32770",
+        "owner_matches_host": true,
+        "filename_control_id": 1001,
+        "save_control_id": 1
+      },
+      "selected_filename": "statistics-records.csv",
+      "commands": [
+        "dashboard_usage",
+        "statistics_summary",
+        "trends_daily",
+        "top_sessions",
+        "plugin%3Adialog%7Csave",
+        "plugin%3Afs%7Cwrite_text_file"
+      ]
+    },
+    "sessions": {
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "crlf": 47,
+      "formula_cell": "'=synthetic,\"routed\"",
+      "save_as": {
+        "dialog_class": "#32770",
+        "owner_matches_host": true,
+        "filename_control_id": 1001,
+        "save_control_id": 1
+      },
+      "selected_filename": "statistics-sessions.csv",
+      "commands": [
+        "dashboard_usage",
+        "statistics_summary",
+        "trends_daily",
+        "top_sessions",
+        "plugin%3Adialog%7Csave",
+        "plugin%3Afs%7Cwrite_text_file"
+      ]
+    }
+  },
+  "contrast": {
+    "dark_scope": {
+      "ink_rgb": [
+        231,
+        237,
+        243
+      ],
+      "adjacent_background_rgb": [
+        27,
+        36,
+        44
+      ],
+      "ratio": 13.33
+    },
+    "dark_metric_label": {
+      "ink_rgb": [
+        163,
+        175,
+        189
+      ],
+      "adjacent_background_rgb": [
+        29,
+        37,
+        45
+      ],
+      "ratio": 6.96
+    },
+    "light_session_name": {
+      "ink_rgb": [
+        36,
+        48,
+        58
+      ],
+      "adjacent_background_rgb": [
+        224,
+        237,
+        243
+      ],
+      "ratio": 11.28
+    },
+    "light_focus": {
+      "ink_rgb": [
+        31,
+        108,
+        176
+      ],
+      "adjacent_background_rgb": [
+        224,
+        237,
+        243
+      ],
+      "ratio": 4.59
+    }
+  },
+  "legend": "━ Total\n┄ Non-cached input\n··· Output",
+  "overview_model_drill": {
+    "model": "gpt-5",
+    "tokens": 139,
+    "event_keys": [
+      "codex:cross:3",
+      "codex:cross:2",
+      "codex:second-hour",
+      "codex:exact",
+      "codex:cross:1",
+      "codex:cross:0"
+    ]
+  },
+  "local_scroll": {
+    "height": 560,
+    "content": 799,
+    "top": 239.1999969482422,
+    "outer_moved": false
+  },
+  "record_chart": {
+    "returned_keyboard_model": "=synthetic,\"routed\"\n9",
+    "scope_rows": 96,
+    "target_keys": [
+      "omp:with-path"
+    ],
+    "tokens": 9,
+    "restored_rows": 96
+  },
+  "calendar_return": {
+    "day": "2026-11-02",
+    "events": [
+      "codex:boundary:3",
+      "codex:boundary:2",
+      "codex:cross:3",
+      "codex:cross:2"
+    ],
+    "focus": "2026-11-02"
+  },
+  "long_model": {
+    "model": "long-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-",
+    "table_width": 904,
+    "content_width": 904,
+    "scroll_left": 0,
+    "page_width": 1265,
+    "number_alignment": "right",
+    "digits": "tabular-nums",
+    "keyboard_outline": "solid"
+  },
+  "record_pages": [
+    20,
+    20,
+    20,
+    20,
+    16
+  ],
+  "recent_drill": {
+    "origin_page": 2,
+    "origin_members": [
+      "codex:tied-18",
+      "codex:tied-19",
+      "codex:tied-20",
+      "codex:tied-21",
+      "codex:tied-22",
+      "codex:tied-23",
+      "codex:tied-24",
+      "codex:tied-25",
+      "codex:tied-26",
+      "codex:tied-27",
+      "codex:tied-28",
+      "codex:tied-29",
+      "codex:tied-30",
+      "codex:tied-31",
+      "codex:tied-32",
+      "codex:tied-33",
+      "codex:tied-34",
+      "codex:tied-35",
+      "codex:tied-36",
+      "codex:tied-37"
+    ],
+    "session": "codex:tied-18",
+    "top_ten": [
+      "codex:tied-00",
+      "codex:shared",
+      "codex:tied-01",
+      "codex:tied-02",
+      "codex:tied-03",
+      "codex:tied-04",
+      "codex:tied-05",
+      "codex:tied-06",
+      "codex:tied-07",
+      "codex:tied-08"
+    ],
+    "events": [
+      "codex:tied:18:00"
+    ],
+    "returned_focus": "codex:tied-18",
+    "outline": "rgb(31, 108, 176) solid 1.6px",
+    "language": "zh"
+  },
+  "explicit_quota": [
+    "fetch_quota"
+  ]
+}
