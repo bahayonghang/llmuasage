@@ -1,0 +1,38 @@
+{
+  "edge": {
+    "before": {
+      "schema": "24",
+      "events": 96,
+      "buckets": 14,
+      "event_hash": "b3846882e04c63de931b11e94d2fa99246034f51c941900a266b57bbf0b3bf80",
+      "bucket_hash": "5f9b4a12d52440eb37a8501519da990d287892c2c6b9fc352c88ef9ba03f8de7"
+    },
+    "after": {
+      "schema": "25",
+      "events": 96,
+      "buckets": 14,
+      "event_hash": "b3846882e04c63de931b11e94d2fa99246034f51c941900a266b57bbf0b3bf80",
+      "bucket_hash": "5f9b4a12d52440eb37a8501519da990d287892c2c6b9fc352c88ef9ba03f8de7"
+    },
+    "old_sha256": "8a3760d8ac60b521f3428b27fac74b880977f53c88ff25bf82561d5e7416307f",
+    "new_sha256": "aa9d7ab95879b7ba4d03d3892513aaa9cd19b95ebd72c47b811c228b626baa6b"
+  },
+  "range": {
+    "before": {
+      "schema": "24",
+      "events": 23040,
+      "buckets": 1440,
+      "event_hash": "9e9903b5900e451a9974215f406705f2888d245a21c03ebfdb5658bad25bf8a8",
+      "bucket_hash": "939192354e2061f445ef6bdf0e6e29ec0b59b4e7ba8b5cfb83dd13c92a0bc71c"
+    },
+    "after": {
+      "schema": "25",
+      "events": 23040,
+      "buckets": 1440,
+      "event_hash": "9e9903b5900e451a9974215f406705f2888d245a21c03ebfdb5658bad25bf8a8",
+      "bucket_hash": "939192354e2061f445ef6bdf0e6e29ec0b59b4e7ba8b5cfb83dd13c92a0bc71c"
+    },
+    "old_sha256": "252e764b7d5c84c7ffbdf3aeb9f0611f43b6b9bf7d36902e803dc382eb584215",
+    "new_sha256": "22e7d13e67011da2be20fa06b2caf0ae6bfc864fec8c143db85a9742dafb6746"
+  }
+}

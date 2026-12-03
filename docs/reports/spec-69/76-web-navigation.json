@@ -1,0 +1,653 @@
+{
+  "product": "a3604ba508194e9ce9489aea6777b54ec767ff49",
+  "cli_sha256": "51498f13c7dc94daea4c2b18664ae56f4e24105f275560a47982b1d97139d389",
+  "fixture_sha256": "22e7d13e67011da2be20fa06b2caf0ae6bfc864fec8c143db85a9742dafb6746",
+  "clock": "2026-12-03T12:00:00Z",
+  "cold": {
+    "requests": 2,
+    "bytes": 1861,
+    "by_endpoint": {
+      "api/dashboard": 1,
+      "api/statistics/distribution": 1
+    },
+    "trace": [
+      {
+        "start": 66.89999999850988,
+        "name": "api/dashboard",
+        "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&scope=statistics",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 132.29999999701977,
+        "status": 200,
+        "end": 132.59999999776483,
+        "bytes": 468
+      },
+      {
+        "start": 135.89999999850988,
+        "name": "api/statistics/distribution",
+        "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 223.29999999701977,
+        "status": 200,
+        "end": 223.5,
+        "bytes": 1393
+      }
+    ],
+    "correct_dom_ms": 136
+  },
+  "visits": [
+    {
+      "action": "first-records",
+      "correct_dom_ms": 27.8,
+      "value": "opencode:range-fixture:59:23:15",
+      "requests": 3,
+      "bytes": 40393,
+      "by_endpoint": {
+        "api/statistics/distribution": 1,
+        "api/logs": 1,
+        "api/heatmap": 1
+      },
+      "trace": [
+        {
+          "start": 665.0999999977648,
+          "name": "api/statistics/distribution",
+          "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&metric=tokens&split=model",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 785.3999999985099,
+          "status": 200,
+          "end": 785.6999999992549,
+          "bytes": 2271
+        },
+        {
+          "start": 665.5999999977648,
+          "name": "api/logs",
+          "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 681.6999999992549,
+          "status": 200,
+          "end": 682,
+          "bytes": 17691
+        },
+        {
+          "start": 688.5999999977648,
+          "name": "api/heatmap",
+          "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&days=366",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 699.6999999992549,
+          "status": 200,
+          "end": 700.0999999977648,
+          "bytes": 20431
+        }
+      ]
+    },
+    {
+      "action": "first-return-overview",
+      "correct_dom_ms": 2.7,
+      "value": "528240",
+      "requests": 0,
+      "bytes": 0,
+      "by_endpoint": {},
+      "trace": []
+    },
+    {
+      "action": "hot-records",
+      "correct_dom_ms": 4.8,
+      "value": "opencode:range-fixture:59:23:15",
+      "requests": 0,
+      "bytes": 0,
+      "by_endpoint": {},
+      "trace": []
+    },
+    {
+      "action": "hot-overview",
+      "correct_dom_ms": 2.7,
+      "value": "528240",
+      "requests": 0,
+      "bytes": 0,
+      "by_endpoint": {},
+      "trace": []
+    },
+    {
+      "action": "first-sessions",
+      "correct_dom_ms": 169.1,
+      "value": "1440",
+      "requests": 4,
+      "bytes": 23531,
+      "by_endpoint": {
+        "api/statistics/sessions": 1,
+        "api/sessions": 1,
+        "api/hour_of_week": 1,
+        "api/statistics/recent-sessions": 1
+      },
+      "trace": [
+        {
+          "start": 1370,
+          "name": "api/statistics/sessions",
+          "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 1532.5,
+          "status": 200,
+          "end": 1532.7999999970198,
+          "bytes": 5743
+        },
+        {
+          "start": 1370.199999999255,
+          "name": "api/sessions",
+          "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&sort=tokens&limit=10&include_pricing=true",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 1537.7999999970198,
+          "status": 200,
+          "end": 1538.0999999977648,
+          "bytes": 3212
+        },
+        {
+          "start": 1536.2999999970198,
+          "name": "api/hour_of_week",
+          "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 1548.199999999255,
+          "status": 200,
+          "end": 1548.5999999977648,
+          "bytes": 9675
+        },
+        {
+          "start": 1539.7999999970198,
+          "name": "api/statistics/recent-sessions",
+          "query": "?as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 1610.0999999977648,
+          "status": 200,
+          "end": 1610.3999999985099,
+          "bytes": 4901
+        }
+      ]
+    },
+    {
+      "action": "ranked-session",
+      "correct_dom_ms": 91.2,
+      "value": "opencode:range-fixture:11:11:15",
+      "requests": 3,
+      "bytes": 34766,
+      "by_endpoint": {
+        "api/logs": 1,
+        "api/statistics/distribution": 1,
+        "api/heatmap": 1
+      },
+      "trace": [
+        {
+          "start": 2044.199999999255,
+          "name": "api/logs",
+          "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&canonical_session=opencode%3Arange-11-11&page_size=20",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 2128.89999999851,
+          "status": 200,
+          "end": 2129.2999999970198,
+          "bytes": 14063
+        },
+        {
+          "start": 2044.5,
+          "name": "api/statistics/distribution",
+          "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&canonical_session=opencode%3Arange-11-11&metric=tokens&split=model",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 2212.099999997765,
+          "status": 200,
+          "end": 2212.39999999851,
+          "bytes": 569
+        },
+        {
+          "start": 2131.39999999851,
+          "name": "api/heatmap",
+          "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&canonical_session=opencode%3Arange-11-11&days=366",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 2176,
+          "status": 200,
+          "end": 2176.2999999970198,
+          "bytes": 20134
+        }
+      ]
+    },
+    {
+      "action": "return-from-rank",
+      "correct_dom_ms": 3.6,
+      "value": "1440",
+      "requests": 1,
+      "bytes": 4,
+      "by_endpoint": {
+        "api/statistics/recent-sessions": 1
+      },
+      "trace": [
+        {
+          "start": 2644.7999999970198,
+          "name": "api/statistics/recent-sessions",
+          "query": "?as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20&cursor=eyJzY29wZSI6IlBWUzJCaW5yUFBHTl81azN0em1JZkpCZ0g4alU1VHpuRy1wT2c5V093N28iLCJkYXRhYmFzZSI6IkNFRjNFQzBBODQ3MTE0RkJEQTkwOEJGMUY1NUZDQUFDIiwicmV2aXNpb24iOjAsImFmdGVyIjpudWxsfQ&validate_cursor=true",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 2650.39999999851,
+          "status": 200,
+          "end": 2650.599999997765,
+          "bytes": 4
+        }
+      ]
+    },
+    {
+      "action": "recent-next",
+      "correct_dom_ms": 71.1,
+      "value": "codex:range-59-3",
+      "requests": 1,
+      "bytes": 4714,
+      "by_endpoint": {
+        "api/statistics/recent-sessions": 1
+      },
+      "trace": [
+        {
+          "start": 3076.7999999970198,
+          "name": "api/statistics/recent-sessions",
+          "query": "?as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20&cursor=eyJzY29wZSI6IlBWUzJCaW5yUFBHTl81azN0em1JZkpCZ0g4alU1VHpuRy1wT2c5V093N28iLCJkYXRhYmFzZSI6IkNFRjNFQzBBODQ3MTE0RkJEQTkwOEJGMUY1NUZDQUFDIiwicmV2aXNpb24iOjAsImFmdGVyIjpbIjIwMjYtMTItMDNUMDQ6MTU6MDAuMDAwMDAwMDAwWiIsImNsYXVkZTpyYW5nZS01OS00Il19",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 3144.2999999970198,
+          "status": 200,
+          "end": 3144.5,
+          "bytes": 4714
+        }
+      ]
+    },
+    {
+      "action": "outside-session",
+      "correct_dom_ms": 69.4,
+      "value": "codex:range-fixture:59:3:15",
+      "requests": 3,
+      "bytes": 34509,
+      "by_endpoint": {
+        "api/logs": 1,
+        "api/statistics/distribution": 1,
+        "api/heatmap": 1
+      },
+      "trace": [
+        {
+          "start": 3572.5,
+          "name": "api/logs",
+          "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&canonical_session=codex%3Arange-59-3&page_size=20",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 3635.89999999851,
+          "status": 200,
+          "end": 3636.199999999255,
+          "bytes": 13807
+        },
+        {
+          "start": 3572.699999999255,
+          "name": "api/statistics/distribution",
+          "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&canonical_session=codex%3Arange-59-3&metric=tokens&split=model",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 3733.5,
+          "status": 200,
+          "end": 3733.7999999970198,
+          "bytes": 568
+        },
+        {
+          "start": 3638,
+          "name": "api/heatmap",
+          "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&canonical_session=codex%3Arange-59-3&days=366",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 3685.699999999255,
+          "status": 200,
+          "end": 3686.099999997765,
+          "bytes": 20134
+        }
+      ]
+    },
+    {
+      "action": "return-to-page-two",
+      "correct_dom_ms": 3.6,
+      "value": "codex:range-59-3",
+      "requests": 1,
+      "bytes": 4,
+      "by_endpoint": {
+        "api/statistics/recent-sessions": 1
+      },
+      "trace": [
+        {
+          "start": 4164.599999997765,
+          "name": "api/statistics/recent-sessions",
+          "query": "?as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20&cursor=eyJzY29wZSI6IlBWUzJCaW5yUFBHTl81azN0em1JZkpCZ0g4alU1VHpuRy1wT2c5V093N28iLCJkYXRhYmFzZSI6IkNFRjNFQzBBODQ3MTE0RkJEQTkwOEJGMUY1NUZDQUFDIiwicmV2aXNpb24iOjAsImFmdGVyIjpbIjIwMjYtMTItMDNUMDQ6MTU6MDAuMDAwMDAwMDAwWiIsImNsYXVkZTpyYW5nZS01OS00Il19&validate_cursor=true",
+          "channel": "HTTP",
+          "req_bytes": 0,
+          "headers_at": 4169.79999999702,
+          "status": 200,
+          "end": 4170.199999999255,
+          "bytes": 4
+        }
+      ]
+    }
+  ],
+  "outside_rank": "codex:range-59-3",
+  "outside_facts": {
+    "records": 16,
+    "tokens": 384
+  },
+  "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+  "warm_sections": [
+    {
+      "section": "overview",
+      "endpoint": "api/dashboard",
+      "samples": [
+        {
+          "ms": 76.28,
+          "bytes": 468
+        },
+        {
+          "ms": 82.55,
+          "bytes": 468
+        },
+        {
+          "ms": 57.22,
+          "bytes": 468
+        },
+        {
+          "ms": 78.32,
+          "bytes": 468
+        },
+        {
+          "ms": 77.96,
+          "bytes": 468
+        }
+      ],
+      "p95_ms": 82.55,
+      "max_bytes": 468
+    },
+    {
+      "section": "overview",
+      "endpoint": "api/statistics/distribution",
+      "samples": [
+        {
+          "ms": 90.93,
+          "bytes": 1393
+        },
+        {
+          "ms": 76.33,
+          "bytes": 1393
+        },
+        {
+          "ms": 97.73,
+          "bytes": 1393
+        },
+        {
+          "ms": 75.47,
+          "bytes": 1393
+        },
+        {
+          "ms": 90.63,
+          "bytes": 1393
+        }
+      ],
+      "p95_ms": 97.73,
+      "max_bytes": 1393
+    },
+    {
+      "section": "first-records",
+      "endpoint": "api/statistics/distribution",
+      "samples": [
+        {
+          "ms": 119.73,
+          "bytes": 2271
+        },
+        {
+          "ms": 125.72,
+          "bytes": 2271
+        },
+        {
+          "ms": 124.65,
+          "bytes": 2271
+        },
+        {
+          "ms": 125.25,
+          "bytes": 2271
+        },
+        {
+          "ms": 121.6,
+          "bytes": 2271
+        }
+      ],
+      "p95_ms": 125.72,
+      "max_bytes": 2271
+    },
+    {
+      "section": "first-records",
+      "endpoint": "api/logs",
+      "samples": [
+        {
+          "ms": 4.82,
+          "bytes": 17691
+        },
+        {
+          "ms": 4.31,
+          "bytes": 17691
+        },
+        {
+          "ms": 20.69,
+          "bytes": 17691
+        },
+        {
+          "ms": 29.76,
+          "bytes": 17691
+        },
+        {
+          "ms": 15.03,
+          "bytes": 17691
+        }
+      ],
+      "p95_ms": 29.76,
+      "max_bytes": 17691
+    },
+    {
+      "section": "first-records",
+      "endpoint": "api/heatmap",
+      "samples": [
+        {
+          "ms": 31.75,
+          "bytes": 20431
+        },
+        {
+          "ms": 31.24,
+          "bytes": 20431
+        },
+        {
+          "ms": 30.49,
+          "bytes": 20431
+        },
+        {
+          "ms": 31.96,
+          "bytes": 20431
+        },
+        {
+          "ms": 31.01,
+          "bytes": 20431
+        }
+      ],
+      "p95_ms": 31.96,
+      "max_bytes": 20431
+    },
+    {
+      "section": "first-sessions",
+      "endpoint": "api/statistics/sessions",
+      "samples": [
+        {
+          "ms": 148.41,
+          "bytes": 5743
+        },
+        {
+          "ms": 141.32,
+          "bytes": 5743
+        },
+        {
+          "ms": 142.94,
+          "bytes": 5743
+        },
+        {
+          "ms": 156.68,
+          "bytes": 5743
+        },
+        {
+          "ms": 152.56,
+          "bytes": 5743
+        }
+      ],
+      "p95_ms": 156.68,
+      "max_bytes": 5743
+    },
+    {
+      "section": "first-sessions",
+      "endpoint": "api/sessions",
+      "samples": [
+        {
+          "ms": 137.96,
+          "bytes": 3212
+        },
+        {
+          "ms": 138.31,
+          "bytes": 3212
+        },
+        {
+          "ms": 122.64,
+          "bytes": 3212
+        },
+        {
+          "ms": 126.32,
+          "bytes": 3212
+        },
+        {
+          "ms": 126.19,
+          "bytes": 3212
+        }
+      ],
+      "p95_ms": 138.31,
+      "max_bytes": 3212
+    },
+    {
+      "section": "first-sessions",
+      "endpoint": "api/hour_of_week",
+      "samples": [
+        {
+          "ms": 6.85,
+          "bytes": 9675
+        },
+        {
+          "ms": 23.8,
+          "bytes": 9675
+        },
+        {
+          "ms": 30.76,
+          "bytes": 9675
+        },
+        {
+          "ms": 31.02,
+          "bytes": 9675
+        },
+        {
+          "ms": 31.17,
+          "bytes": 9675
+        }
+      ],
+      "p95_ms": 31.17,
+      "max_bytes": 9675
+    },
+    {
+      "section": "first-sessions",
+      "endpoint": "api/statistics/recent-sessions",
+      "samples": [
+        {
+          "ms": 92.15,
+          "bytes": 4901
+        },
+        {
+          "ms": 68.37,
+          "bytes": 4901
+        },
+        {
+          "ms": 84.76,
+          "bytes": 4901
+        },
+        {
+          "ms": 77.62,
+          "bytes": 4901
+        },
+        {
+          "ms": 68.54,
+          "bytes": 4901
+        }
+      ],
+      "p95_ms": 92.15,
+      "max_bytes": 4901
+    },
+    {
+      "section": "recent-next",
+      "endpoint": "api/statistics/recent-sessions",
+      "samples": [
+        {
+          "ms": 91.55,
+          "bytes": 4714
+        },
+        {
+          "ms": 94.6,
+          "bytes": 4714
+        },
+        {
+          "ms": 88.21,
+          "bytes": 4714
+        },
+        {
+          "ms": 67.73,
+          "bytes": 4714
+        },
+        {
+          "ms": 91.01,
+          "bytes": 4714
+        }
+      ],
+      "p95_ms": 94.6,
+      "max_bytes": 4714
+    },
+    {
+      "section": "return-to-page-two",
+      "endpoint": "api/statistics/recent-sessions",
+      "samples": [
+        {
+          "ms": 14.98,
+          "bytes": 4
+        },
+        {
+          "ms": 15.16,
+          "bytes": 4
+        },
+        {
+          "ms": 15.38,
+          "bytes": 4
+        },
+        {
+          "ms": 14.71,
+          "bytes": 4
+        },
+        {
+          "ms": 16.13,
+          "bytes": 4
+        }
+      ],
+      "p95_ms": 16.13,
+      "max_bytes": 4
+    }
+  ]
+}

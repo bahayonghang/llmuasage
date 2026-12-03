@@ -1,0 +1,1382 @@
+{
+  "product": "a3604ba508194e9ce9489aea6777b54ec767ff49",
+  "fixture_sha256": "22e7d13e67011da2be20fa06b2caf0ae6bfc864fec8c143db85a9742dafb6746",
+  "cli_sha256": "51498f13c7dc94daea4c2b18664ae56f4e24105f275560a47982b1d97139d389",
+  "clock": "2026-12-03T12:00:00Z",
+  "viewport": [
+    1440,
+    900
+  ],
+  "rounds": [
+    {
+      "generated_at": "2026-12-03T16:17:00.564Z",
+      "budgets": {
+        "click_feedback_p95_ms": 100,
+        "interactive_api_p95_ms": 400,
+        "interactive_bytes": 131072
+      },
+      "as_of": "2026-12-03T12:00:00.000Z",
+      "http": {
+        "today": {
+          "median_ms": 5.92,
+          "p95_ms": 7.09,
+          "median_bytes": 465,
+          "max_bytes": 465,
+          "samples": [
+            {
+              "duration_ms": 7.09,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 5.92,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 6.05,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 5.4,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 5.72,
+              "bytes": 465,
+              "total_tokens": 8848
+            }
+          ]
+        },
+        "rolling24h": {
+          "median_ms": 5.34,
+          "p95_ms": 5.62,
+          "median_bytes": 508,
+          "max_bytes": 508,
+          "samples": [
+            {
+              "duration_ms": 5.24,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.62,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.34,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.55,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.25,
+              "bytes": 508,
+              "total_tokens": 8896
+            }
+          ]
+        },
+        "1d": {
+          "median_ms": 6.17,
+          "p95_ms": 6.35,
+          "median_bytes": 466,
+          "max_bytes": 466,
+          "samples": [
+            {
+              "duration_ms": 6.28,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 5.95,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 6.17,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 6.35,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 5.88,
+              "bytes": 466,
+              "total_tokens": 17648
+            }
+          ]
+        },
+        "7d": {
+          "median_ms": 12.68,
+          "p95_ms": 13.26,
+          "median_bytes": 474,
+          "max_bytes": 474,
+          "samples": [
+            {
+              "duration_ms": 12.66,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 12.68,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 13.26,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 13.07,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 12.64,
+              "bytes": 474,
+              "total_tokens": 61728
+            }
+          ]
+        },
+        "30d": {
+          "median_ms": 36.36,
+          "p95_ms": 37.79,
+          "median_bytes": 480,
+          "max_bytes": 480,
+          "samples": [
+            {
+              "duration_ms": 37.31,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 37.79,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 36.36,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 34.79,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 36,
+              "bytes": 480,
+              "total_tokens": 264160
+            }
+          ]
+        },
+        "all": {
+          "median_ms": 60.52,
+          "p95_ms": 62.06,
+          "median_bytes": 468,
+          "max_bytes": 468,
+          "samples": [
+            {
+              "duration_ms": 62.06,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 60.44,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 60.86,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 60.52,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 60.45,
+              "bytes": 468,
+              "total_tokens": 528240
+            }
+          ]
+        }
+      },
+      "browser": {
+        "clicks": [
+          {
+            "preset": "7d",
+            "feedback_ms": 1.6,
+            "interactive_response_ms": 14.5,
+            "critical_render_ms": 17.7,
+            "visible_tokens": 61728,
+            "secondary_complete_ms": 35.8,
+            "request_count": 2,
+            "payload_bytes": 2873
+          },
+          {
+            "preset": "30d",
+            "feedback_ms": 0.9,
+            "interactive_response_ms": 36.4,
+            "critical_render_ms": 39.1,
+            "visible_tokens": 264160,
+            "secondary_complete_ms": 83.8,
+            "request_count": 2,
+            "payload_bytes": 8819
+          },
+          {
+            "preset": "all",
+            "feedback_ms": 0.8,
+            "interactive_response_ms": 57.6,
+            "critical_render_ms": 60.3,
+            "visible_tokens": 528240,
+            "secondary_complete_ms": 150.9,
+            "request_count": 2,
+            "payload_bytes": 1861
+          },
+          {
+            "preset": "today",
+            "feedback_ms": 1.1,
+            "interactive_response_ms": 8.2,
+            "critical_render_ms": 11,
+            "visible_tokens": 8848,
+            "secondary_complete_ms": 34,
+            "request_count": 2,
+            "payload_bytes": 7523
+          },
+          {
+            "preset": "rolling24h",
+            "feedback_ms": 0.9,
+            "interactive_response_ms": 7.8,
+            "critical_render_ms": 10.9,
+            "visible_tokens": 8896,
+            "secondary_complete_ms": 34.3,
+            "request_count": 2,
+            "payload_bytes": 7565
+          }
+        ],
+        "long_tasks": [],
+        "rapid_switch": {
+          "latest_feedback_ms": 0.8,
+          "latest_response_ms": 74.4,
+          "complete_ms": 166.8,
+          "active_preset": "all",
+          "request_count": 9,
+          "visible_tokens": 528240,
+          "interactive_requests": 4,
+          "payload_bytes": 19794
+        }
+      }
+    },
+    {
+      "generated_at": "2026-12-03T16:17:16.757Z",
+      "budgets": {
+        "click_feedback_p95_ms": 100,
+        "interactive_api_p95_ms": 400,
+        "interactive_bytes": 131072
+      },
+      "as_of": "2026-12-03T12:00:00.000Z",
+      "http": {
+        "today": {
+          "median_ms": 7.22,
+          "p95_ms": 10.11,
+          "median_bytes": 465,
+          "max_bytes": 465,
+          "samples": [
+            {
+              "duration_ms": 10.11,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 7.22,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 6.91,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 6.94,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 7.41,
+              "bytes": 465,
+              "total_tokens": 8848
+            }
+          ]
+        },
+        "rolling24h": {
+          "median_ms": 5.8,
+          "p95_ms": 7.38,
+          "median_bytes": 508,
+          "max_bytes": 508,
+          "samples": [
+            {
+              "duration_ms": 5.8,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.54,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.66,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 6.07,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 7.38,
+              "bytes": 508,
+              "total_tokens": 8896
+            }
+          ]
+        },
+        "1d": {
+          "median_ms": 6.9,
+          "p95_ms": 7.24,
+          "median_bytes": 466,
+          "max_bytes": 466,
+          "samples": [
+            {
+              "duration_ms": 7.08,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 7.24,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 6.17,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 6.21,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 6.9,
+              "bytes": 466,
+              "total_tokens": 17648
+            }
+          ]
+        },
+        "7d": {
+          "median_ms": 11.49,
+          "p95_ms": 12.32,
+          "median_bytes": 474,
+          "max_bytes": 474,
+          "samples": [
+            {
+              "duration_ms": 11.34,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 11.48,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 11.92,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 11.49,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 12.32,
+              "bytes": 474,
+              "total_tokens": 61728
+            }
+          ]
+        },
+        "30d": {
+          "median_ms": 34.41,
+          "p95_ms": 35.8,
+          "median_bytes": 480,
+          "max_bytes": 480,
+          "samples": [
+            {
+              "duration_ms": 34.41,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 35.8,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 34.72,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 34.35,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 33.47,
+              "bytes": 480,
+              "total_tokens": 264160
+            }
+          ]
+        },
+        "all": {
+          "median_ms": 61.94,
+          "p95_ms": 67.29,
+          "median_bytes": 468,
+          "max_bytes": 468,
+          "samples": [
+            {
+              "duration_ms": 67.29,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 65.2,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 61.94,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 61.87,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 60.51,
+              "bytes": 468,
+              "total_tokens": 528240
+            }
+          ]
+        }
+      },
+      "browser": {
+        "clicks": [
+          {
+            "preset": "7d",
+            "feedback_ms": 1.7,
+            "interactive_response_ms": 13.8,
+            "critical_render_ms": 17.1,
+            "visible_tokens": 61728,
+            "secondary_complete_ms": 35.8,
+            "request_count": 2,
+            "payload_bytes": 2873
+          },
+          {
+            "preset": "30d",
+            "feedback_ms": 0.8,
+            "interactive_response_ms": 34.4,
+            "critical_render_ms": 37.3,
+            "visible_tokens": 264160,
+            "secondary_complete_ms": 83.8,
+            "request_count": 2,
+            "payload_bytes": 8819
+          },
+          {
+            "preset": "all",
+            "feedback_ms": 0.9,
+            "interactive_response_ms": 58.6,
+            "critical_render_ms": 61.6,
+            "visible_tokens": 528240,
+            "secondary_complete_ms": 150.9,
+            "request_count": 2,
+            "payload_bytes": 1861
+          },
+          {
+            "preset": "today",
+            "feedback_ms": 1,
+            "interactive_response_ms": 8.2,
+            "critical_render_ms": 11.2,
+            "visible_tokens": 8848,
+            "secondary_complete_ms": 34.6,
+            "request_count": 2,
+            "payload_bytes": 7523
+          },
+          {
+            "preset": "rolling24h",
+            "feedback_ms": 0.9,
+            "interactive_response_ms": 8.3,
+            "critical_render_ms": 11.7,
+            "visible_tokens": 8896,
+            "secondary_complete_ms": 35.8,
+            "request_count": 2,
+            "payload_bytes": 7565
+          }
+        ],
+        "long_tasks": [],
+        "rapid_switch": {
+          "latest_feedback_ms": 0.8,
+          "latest_response_ms": 62.5,
+          "complete_ms": 154.6,
+          "active_preset": "all",
+          "request_count": 8,
+          "visible_tokens": 528240,
+          "interactive_requests": 4,
+          "payload_bytes": 12737
+        }
+      }
+    },
+    {
+      "generated_at": "2026-12-03T16:17:32.062Z",
+      "budgets": {
+        "click_feedback_p95_ms": 100,
+        "interactive_api_p95_ms": 400,
+        "interactive_bytes": 131072
+      },
+      "as_of": "2026-12-03T12:00:00.000Z",
+      "http": {
+        "today": {
+          "median_ms": 5.43,
+          "p95_ms": 6.02,
+          "median_bytes": 465,
+          "max_bytes": 465,
+          "samples": [
+            {
+              "duration_ms": 6.02,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 5.43,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 5.38,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 5.4,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 5.51,
+              "bytes": 465,
+              "total_tokens": 8848
+            }
+          ]
+        },
+        "rolling24h": {
+          "median_ms": 4.81,
+          "p95_ms": 5.35,
+          "median_bytes": 508,
+          "max_bytes": 508,
+          "samples": [
+            {
+              "duration_ms": 4.54,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 4.73,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.12,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.35,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 4.81,
+              "bytes": 508,
+              "total_tokens": 8896
+            }
+          ]
+        },
+        "1d": {
+          "median_ms": 5.56,
+          "p95_ms": 5.91,
+          "median_bytes": 466,
+          "max_bytes": 466,
+          "samples": [
+            {
+              "duration_ms": 5.3,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 5.65,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 5.17,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 5.56,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 5.91,
+              "bytes": 466,
+              "total_tokens": 17648
+            }
+          ]
+        },
+        "7d": {
+          "median_ms": 10.91,
+          "p95_ms": 11.39,
+          "median_bytes": 474,
+          "max_bytes": 474,
+          "samples": [
+            {
+              "duration_ms": 10.45,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 11.39,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 10.91,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 11.09,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 10.43,
+              "bytes": 474,
+              "total_tokens": 61728
+            }
+          ]
+        },
+        "30d": {
+          "median_ms": 33.14,
+          "p95_ms": 33.26,
+          "median_bytes": 480,
+          "max_bytes": 480,
+          "samples": [
+            {
+              "duration_ms": 32.03,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 33.14,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 33.26,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 33.23,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 32.56,
+              "bytes": 480,
+              "total_tokens": 264160
+            }
+          ]
+        },
+        "all": {
+          "median_ms": 56.33,
+          "p95_ms": 56.52,
+          "median_bytes": 468,
+          "max_bytes": 468,
+          "samples": [
+            {
+              "duration_ms": 55.11,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 56.33,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 55.98,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 56.34,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 56.52,
+              "bytes": 468,
+              "total_tokens": 528240
+            }
+          ]
+        }
+      },
+      "browser": {
+        "clicks": [
+          {
+            "preset": "7d",
+            "feedback_ms": 1.8,
+            "interactive_response_ms": 15,
+            "critical_render_ms": 18.2,
+            "visible_tokens": 61728,
+            "secondary_complete_ms": 36.7,
+            "request_count": 2,
+            "payload_bytes": 2873
+          },
+          {
+            "preset": "30d",
+            "feedback_ms": 1,
+            "interactive_response_ms": 36.5,
+            "critical_render_ms": 39.2,
+            "visible_tokens": 264160,
+            "secondary_complete_ms": 84.2,
+            "request_count": 2,
+            "payload_bytes": 8819
+          },
+          {
+            "preset": "all",
+            "feedback_ms": 0.9,
+            "interactive_response_ms": 60.4,
+            "critical_render_ms": 63.3,
+            "visible_tokens": 528240,
+            "secondary_complete_ms": 152.6,
+            "request_count": 2,
+            "payload_bytes": 1861
+          },
+          {
+            "preset": "today",
+            "feedback_ms": 1,
+            "interactive_response_ms": 7.8,
+            "critical_render_ms": 10.3,
+            "visible_tokens": 8848,
+            "secondary_complete_ms": 34.2,
+            "request_count": 2,
+            "payload_bytes": 7523
+          },
+          {
+            "preset": "rolling24h",
+            "feedback_ms": 1,
+            "interactive_response_ms": 7.8,
+            "critical_render_ms": 12.3,
+            "visible_tokens": 8896,
+            "secondary_complete_ms": 34.5,
+            "request_count": 2,
+            "payload_bytes": 7565
+          }
+        ],
+        "long_tasks": [],
+        "rapid_switch": {
+          "latest_feedback_ms": 0.8,
+          "latest_response_ms": 73.4,
+          "complete_ms": 153.4,
+          "active_preset": "all",
+          "request_count": 8,
+          "visible_tokens": 528240,
+          "interactive_requests": 4,
+          "payload_bytes": 12737
+        }
+      }
+    },
+    {
+      "generated_at": "2026-12-03T16:17:47.438Z",
+      "budgets": {
+        "click_feedback_p95_ms": 100,
+        "interactive_api_p95_ms": 400,
+        "interactive_bytes": 131072
+      },
+      "as_of": "2026-12-03T12:00:00.000Z",
+      "http": {
+        "today": {
+          "median_ms": 5.56,
+          "p95_ms": 6.82,
+          "median_bytes": 465,
+          "max_bytes": 465,
+          "samples": [
+            {
+              "duration_ms": 6.82,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 5.56,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 5.62,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 5,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 5.22,
+              "bytes": 465,
+              "total_tokens": 8848
+            }
+          ]
+        },
+        "rolling24h": {
+          "median_ms": 5.16,
+          "p95_ms": 5.9,
+          "median_bytes": 508,
+          "max_bytes": 508,
+          "samples": [
+            {
+              "duration_ms": 4.75,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.11,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.9,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.16,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.35,
+              "bytes": 508,
+              "total_tokens": 8896
+            }
+          ]
+        },
+        "1d": {
+          "median_ms": 5.85,
+          "p95_ms": 6.56,
+          "median_bytes": 466,
+          "max_bytes": 466,
+          "samples": [
+            {
+              "duration_ms": 5.81,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 5.85,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 5.8,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 5.96,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 6.56,
+              "bytes": 466,
+              "total_tokens": 17648
+            }
+          ]
+        },
+        "7d": {
+          "median_ms": 10.71,
+          "p95_ms": 17.49,
+          "median_bytes": 474,
+          "max_bytes": 474,
+          "samples": [
+            {
+              "duration_ms": 10.71,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 10.59,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 9.81,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 17.49,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 10.96,
+              "bytes": 474,
+              "total_tokens": 61728
+            }
+          ]
+        },
+        "30d": {
+          "median_ms": 32.06,
+          "p95_ms": 33.25,
+          "median_bytes": 480,
+          "max_bytes": 480,
+          "samples": [
+            {
+              "duration_ms": 31.87,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 32.06,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 32.12,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 33.25,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 31.99,
+              "bytes": 480,
+              "total_tokens": 264160
+            }
+          ]
+        },
+        "all": {
+          "median_ms": 57.11,
+          "p95_ms": 61.13,
+          "median_bytes": 468,
+          "max_bytes": 468,
+          "samples": [
+            {
+              "duration_ms": 55.21,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 57.11,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 55.87,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 61.13,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 59.14,
+              "bytes": 468,
+              "total_tokens": 528240
+            }
+          ]
+        }
+      },
+      "browser": {
+        "clicks": [
+          {
+            "preset": "7d",
+            "feedback_ms": 1.7,
+            "interactive_response_ms": 13.9,
+            "critical_render_ms": 17.3,
+            "visible_tokens": 61728,
+            "secondary_complete_ms": 36.4,
+            "request_count": 2,
+            "payload_bytes": 2873
+          },
+          {
+            "preset": "30d",
+            "feedback_ms": 1,
+            "interactive_response_ms": 37.5,
+            "critical_render_ms": 40.1,
+            "visible_tokens": 264160,
+            "secondary_complete_ms": 87.1,
+            "request_count": 2,
+            "payload_bytes": 8819
+          },
+          {
+            "preset": "all",
+            "feedback_ms": 0.8,
+            "interactive_response_ms": 57.8,
+            "critical_render_ms": 60.9,
+            "visible_tokens": 528240,
+            "secondary_complete_ms": 152,
+            "request_count": 2,
+            "payload_bytes": 1861
+          },
+          {
+            "preset": "today",
+            "feedback_ms": 1.1,
+            "interactive_response_ms": 8.2,
+            "critical_render_ms": 10.8,
+            "visible_tokens": 8848,
+            "secondary_complete_ms": 35.5,
+            "request_count": 2,
+            "payload_bytes": 7523
+          },
+          {
+            "preset": "rolling24h",
+            "feedback_ms": 1.1,
+            "interactive_response_ms": 7.7,
+            "critical_render_ms": 10.9,
+            "visible_tokens": 8896,
+            "secondary_complete_ms": 35.4,
+            "request_count": 2,
+            "payload_bytes": 7565
+          }
+        ],
+        "long_tasks": [],
+        "rapid_switch": {
+          "latest_feedback_ms": 0.7,
+          "latest_response_ms": 63,
+          "complete_ms": 153.8,
+          "active_preset": "all",
+          "request_count": 8,
+          "visible_tokens": 528240,
+          "interactive_requests": 4,
+          "payload_bytes": 12737
+        }
+      }
+    },
+    {
+      "generated_at": "2026-12-03T16:18:02.762Z",
+      "budgets": {
+        "click_feedback_p95_ms": 100,
+        "interactive_api_p95_ms": 400,
+        "interactive_bytes": 131072
+      },
+      "as_of": "2026-12-03T12:00:00.000Z",
+      "http": {
+        "today": {
+          "median_ms": 6.06,
+          "p95_ms": 7.18,
+          "median_bytes": 465,
+          "max_bytes": 465,
+          "samples": [
+            {
+              "duration_ms": 7.18,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 5.59,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 6.2,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 6.06,
+              "bytes": 465,
+              "total_tokens": 8848
+            },
+            {
+              "duration_ms": 5.7,
+              "bytes": 465,
+              "total_tokens": 8848
+            }
+          ]
+        },
+        "rolling24h": {
+          "median_ms": 5.3,
+          "p95_ms": 5.64,
+          "median_bytes": 508,
+          "max_bytes": 508,
+          "samples": [
+            {
+              "duration_ms": 4.69,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.36,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.64,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 4.96,
+              "bytes": 508,
+              "total_tokens": 8896
+            },
+            {
+              "duration_ms": 5.3,
+              "bytes": 508,
+              "total_tokens": 8896
+            }
+          ]
+        },
+        "1d": {
+          "median_ms": 5.97,
+          "p95_ms": 6.26,
+          "median_bytes": 466,
+          "max_bytes": 466,
+          "samples": [
+            {
+              "duration_ms": 5.97,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 5.51,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 5.41,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 6.26,
+              "bytes": 466,
+              "total_tokens": 17648
+            },
+            {
+              "duration_ms": 6.09,
+              "bytes": 466,
+              "total_tokens": 17648
+            }
+          ]
+        },
+        "7d": {
+          "median_ms": 10.46,
+          "p95_ms": 11.04,
+          "median_bytes": 474,
+          "max_bytes": 474,
+          "samples": [
+            {
+              "duration_ms": 11.04,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 10.46,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 10.37,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 10.8,
+              "bytes": 474,
+              "total_tokens": 61728
+            },
+            {
+              "duration_ms": 10.2,
+              "bytes": 474,
+              "total_tokens": 61728
+            }
+          ]
+        },
+        "30d": {
+          "median_ms": 33.23,
+          "p95_ms": 33.39,
+          "median_bytes": 480,
+          "max_bytes": 480,
+          "samples": [
+            {
+              "duration_ms": 32.96,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 33.39,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 33.34,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 33.23,
+              "bytes": 480,
+              "total_tokens": 264160
+            },
+            {
+              "duration_ms": 33.11,
+              "bytes": 480,
+              "total_tokens": 264160
+            }
+          ]
+        },
+        "all": {
+          "median_ms": 57.8,
+          "p95_ms": 60.36,
+          "median_bytes": 468,
+          "max_bytes": 468,
+          "samples": [
+            {
+              "duration_ms": 60.36,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 58.2,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 57.8,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 56.49,
+              "bytes": 468,
+              "total_tokens": 528240
+            },
+            {
+              "duration_ms": 57.04,
+              "bytes": 468,
+              "total_tokens": 528240
+            }
+          ]
+        }
+      },
+      "browser": {
+        "clicks": [
+          {
+            "preset": "7d",
+            "feedback_ms": 1.6,
+            "interactive_response_ms": 15,
+            "critical_render_ms": 18.7,
+            "visible_tokens": 61728,
+            "secondary_complete_ms": 36.7,
+            "request_count": 2,
+            "payload_bytes": 2873
+          },
+          {
+            "preset": "30d",
+            "feedback_ms": 0.8,
+            "interactive_response_ms": 34.1,
+            "critical_render_ms": 37.4,
+            "visible_tokens": 264160,
+            "secondary_complete_ms": 86.7,
+            "request_count": 2,
+            "payload_bytes": 8819
+          },
+          {
+            "preset": "all",
+            "feedback_ms": 0.8,
+            "interactive_response_ms": 57.7,
+            "critical_render_ms": 60.6,
+            "visible_tokens": 528240,
+            "secondary_complete_ms": 151.1,
+            "request_count": 2,
+            "payload_bytes": 1861
+          },
+          {
+            "preset": "today",
+            "feedback_ms": 0.9,
+            "interactive_response_ms": 7.2,
+            "critical_render_ms": 9.7,
+            "visible_tokens": 8848,
+            "secondary_complete_ms": 34.4,
+            "request_count": 2,
+            "payload_bytes": 7523
+          },
+          {
+            "preset": "rolling24h",
+            "feedback_ms": 0.9,
+            "interactive_response_ms": 7.3,
+            "critical_render_ms": 11.4,
+            "visible_tokens": 8896,
+            "secondary_complete_ms": 34.5,
+            "request_count": 2,
+            "payload_bytes": 7565
+          }
+        ],
+        "long_tasks": [],
+        "rapid_switch": {
+          "latest_feedback_ms": 0.8,
+          "latest_response_ms": 74.9,
+          "complete_ms": 167.4,
+          "active_preset": "all",
+          "request_count": 8,
+          "visible_tokens": 528240,
+          "interactive_requests": 4,
+          "payload_bytes": 12737
+        }
+      }
+    }
+  ]
+}
