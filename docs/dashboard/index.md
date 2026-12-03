@@ -67,7 +67,7 @@ SSH sessions automatically skip browser launching.
 
 ## First-screen workflow
 
-Use the three links under **Statistics** with the keyboard or pointer. The applied filters follow you across pages. In the browser, Back and Forward restore the destination.
+Use the three links under **Statistics** with the keyboard or pointer. The applied filters follow you across pages. In the browser, Back and Forward restore the destination. Existing bookmarks still work. For example, `#logs` opens Usage records and `#top-sessions` opens Sessions.
 
 - **Overview** opens with the filtered Token total and composition, priced USD, records, canonical sessions and active days. The trend and source/model rankings follow.
 - **Usage records** shows the selected Token total, event count and known USD cost. Compare time buckets by model or source, then select a bucket, ranked name or active calendar date to inspect its events.
@@ -184,7 +184,7 @@ Core `/api/dashboard` data should remain responsive even when Activity categorie
 
 ## CSV export and static export
 
-Choose **Export CSV** after the current page has loaded. The app reuses completed sections and reads any missing summary, daily trends and session ranking for the applied filters. A failed export can be retried.
+Choose **Export CSV** from Overview, Usage records or Sessions. Each exports the same report for the applied filters, regardless of the currently displayed page of records or sessions. The browser downloads the file. Windows opens **Save As** for the destination you choose. Export reads any missing sections on demand, including the CSV session ranking. A failed export can be retried.
 
 The live dashboard exports the currently loaded summary, daily trends, projects,
 models, sources, and sessions as a UTF-8 BOM CSV. The visual removal of technical
@@ -207,6 +207,8 @@ Live mode can start, poll, and cancel in-process sync jobs. Jobs share the same 
 - Automatic refresh (`30s` or `60s`) and a completed sync reuse the interactive dashboard path, including custom `since`/`until` filters. Unchanged panel data is not written to the DOM again.
 - Filesystem diagnostics are cached for 30 seconds at the web-request boundary and shared by `/api/diagnostics` and dashboard scopes. A completed/failed/cancelled sync or an explicit diagnostics forget invalidates the entry immediately; direct library calls to `Dashboard::diagnostics()` remain cold reads.
 - Embedded CSS, JavaScript, and SVG assets return `Cache-Control: no-cache` plus a content ETag, so browsers can revalidate to `304` without stale versioned URLs. Text assets and JSON responses negotiate gzip or Brotli compression. API JSON remains uncached.
+
+To reproduce the three-view comparison, use the same synthetic events, report timezone and cutoff on both builds. The acceptance report includes the Web and native protocols, sample counts and raw timing files. [Three-view acceptance](../reports/spec-69/76-acceptance.md)
 
 ## Screenshot fixture for docs maintainers
 

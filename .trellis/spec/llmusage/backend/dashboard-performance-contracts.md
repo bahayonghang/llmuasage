@@ -97,7 +97,8 @@ TimeWindow::query_filter(&QueryFilter)
   requests and completes after its aggregate core arrives.
 - Explicit CSV export reuses the current filter's canonical statistics summary and daily
   trends if ready, requesting missing sections through the bounded loader. CSV explicitly requests the original ranking projection. Modern on-screen ranking requests priced-record coverage and excludes amounts lacking a pricing basis.
-  Public CSV uses the public aggregates. Static export uses snapshot fields.
+  In the local Web dashboard the browser downloads the CSV. In Windows each of the three statistics pages opens the native Save As dialog. Its CSV writer uses the on-demand export projection even when the visible ranking has been sorted or paged. Preserve one UTF-8 BOM, CRLF separators, formula neutralization and the legacy column order. Public CSV uses the public aggregates. Static export uses snapshot fields.
+- Windows statistics navigation validates completed reads against the database identifier, usage-event revision, database-file identity and SQLite data version. The data version is compared on one read-only connection. Keep at most 32 successful projections for 10 seconds plus the displayed recent-session page. The key includes the command, resolved range/cutoff, filters and query options. Explicit refresh, automatic refresh and completed sync invalidate these reads. Cursor movement and raw-event expansion still contact Rust. A cached recent-session page can reappear only after validation of the matching scope and cursor.
 - Live response caching keeps normalized request keys for 10 seconds, is
   capped at 32 entries, and aborts in-flight requests during invalidation.
 - Server-side dashboard work remains on `spawn_blocking`, holds one of four
@@ -207,6 +208,7 @@ TimeWindow::query_filter(&QueryFilter)
 
 ### 6. Tests Required
 
+- When comparing the three-view statistics flow, record cold Windows process launch, input feedback, IPC response bytes and the first correct rendered content separately from Web HTTP measurements. Use the same source rows and report timezone on both versions. Compare the matching 7-day, 30-day and all-time ranges. Measure Today and rolling 24 hours independently of the legacy yesterday-plus-today preset.
 - Rust contract tests assert interactive fields, one selected trend, no cursor
   array, and unchanged full/core behavior.
 - Rust cancellation tests force both an interruptible SQLite statement and an

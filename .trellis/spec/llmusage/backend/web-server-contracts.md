@@ -142,6 +142,7 @@ GET /api/dashboard (public) -> PublicDashboardPayload
 GET /api/health    (public) -> { status: "ok", exposure: "public_read_only" }
 GET /api/sessions      (loopback only)
 GET /api/hour_of_week  (loopback only)
+GET /api/statistics/recent-sessions?cursor=...&validate_cursor=true  (loopback only)
 ```
 
 ### 3. Contracts
@@ -153,12 +154,13 @@ GET /api/hour_of_week  (loopback only)
   name with the bound port. These headers never select the public vs loopback router.
 - `public_router` is built from a positive allowlist containing only `/`, `/assets/{*path}`,
   `/api/dashboard`, and `/api/health`. Loopback routes are not merged into it.
+- A loopback recent-session cursor validation checks the same database revision and selection as paging. A valid cursor returns JSON `null`. Changed facts or a different scope expire the cursor. This check does not enumerate the page again.
 - The public dashboard DTO copies an explicit set of aggregate overview, trend, model, source, and
   cost fields. It never serializes query-layer project, health, diagnostics, sync-command-center,
   log, or job DTOs wholesale.
 - The public dashboard ignores `project` and `project_hash` query selectors so omitted project
   identities cannot be inferred by probing aggregate totals. Other aggregate filters remain
-  available.
+  available. A public `#logs`, `#records`, or `#sessions` deep link loads only the public dashboard projection. The corresponding local event and session paging endpoints remain outside the allowlist.
 - Public `projects` is always empty, `health` contains no local details, and `diagnostics` only says
   that local details are unavailable. The health endpoint is a fixed DTO and performs no local
   diagnostic query.
