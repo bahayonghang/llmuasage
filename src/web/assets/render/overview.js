@@ -58,7 +58,7 @@ export function rangeDescription(raw, state) {
 
 export function renderOverviewNotice(raw, state) {
   const notice = document.getElementById('overview-notice');
-  if (!notice || !state || raw?.statistics) return;
+  if (!notice || !state || raw?.statistics || document.getElementById('legacy-overview')?.hidden) return;
   const copy = UI_COPY.hero;
   const publicView = raw?.access?.mode === 'public_read_only';
   const snapshot = state.mode === 'snapshot';

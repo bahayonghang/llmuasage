@@ -1256,6 +1256,20 @@ test('session ranking keeps canonical ids internal and fences sort refreshes', a
   state.secondaryRefreshing = false;
 });
 
+test('leaving the local overview preserves its visible total for a warm return', async () => {
+  const { renderOverviewNotice } = await import('../../src/web/assets/render/overview.js');
+  const legacy = getElement('legacy-overview');
+  const total = getElement('overview-total');
+  legacy.hidden = true;
+  total.textContent = '528,240';
+  try {
+    renderOverviewNotice({}, { mode: 'live', page: 'records', loadState: { phase: 'complete' } });
+    assert.equal(total.textContent, '528,240');
+  } finally {
+    legacy.hidden = false;
+  }
+});
+
 test('ready-widget render lifecycle rejects stale results and waits for every section', () => {
   for (const target of ['home_overview', 'heatmap', 'trends_daily']) {
     let state = loadState.reduceDashboardLoadState(loadState.createDashboardLoadState(4), {
