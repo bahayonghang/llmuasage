@@ -23,33 +23,35 @@ fn blocks_report_reuses_dashboard_connection() -> Result<()> {
 #[test]
 fn dashboard_and_daily_report_share_dst_date_bounds() -> Result<()> {
     let fixture = Fixture::new()?;
+    // The New York spring-forward day starts at 05:00Z and ends the next day at 04:00Z.
+    // The four weights identify exactly which side of each midnight the reports include.
     for event in [
         SeedEvent {
             event_key: "codex:dst-bounds:before",
-            event_at: "2026-03-07T05:30:00Z",
-            input_tokens: 10,
-            total_tokens: 10,
+            event_at: "2026-03-08T04:59:59.999999999Z",
+            input_tokens: 1,
+            total_tokens: 1,
             ..Default::default()
         },
         SeedEvent {
             event_key: "codex:dst-bounds:start",
-            event_at: "2026-03-08T05:30:00Z",
+            event_at: "2026-03-08T05:00:00Z",
             input_tokens: 20,
             total_tokens: 20,
             ..Default::default()
         },
         SeedEvent {
             event_key: "codex:dst-bounds:end",
-            event_at: "2026-03-09T03:30:00Z",
+            event_at: "2026-03-09T03:59:59.999999999Z",
             input_tokens: 30,
             total_tokens: 30,
             ..Default::default()
         },
         SeedEvent {
             event_key: "codex:dst-bounds:after",
-            event_at: "2026-03-09T04:30:00Z",
-            input_tokens: 40,
-            total_tokens: 40,
+            event_at: "2026-03-09T04:00:00Z",
+            input_tokens: 100,
+            total_tokens: 100,
             ..Default::default()
         },
     ] {
@@ -62,17 +64,6 @@ fn dashboard_and_daily_report_share_dst_date_bounds() -> Result<()> {
         timezone: ReportTimezone::Iana(chrono_tz::America::New_York),
         ..QueryFilter::default()
     };
-    // NY springs forward 2026-03-08 02:00 EST -> 03:00 EDT, so Mar 8 is
-    // [2026-03-08T05:00:00Z, 2026-03-09T04:00:00Z). A second date SQL generator
-    // that kept a fixed EST-5 until bound (05:00Z) would also count the 04:30Z row.
-    assert_eq!(
-        query.bucket_filter(None).params(),
-        &[
-            rusqlite::types::Value::Text("2026-03-08T05:00:00".to_string()),
-            rusqlite::types::Value::Text("2026-03-09T04:00:00".to_string()),
-        ]
-    );
-
     let filter = super::reports::ReportFilter {
         filter: query,
         order: super::reports::SortOrder::Asc,
