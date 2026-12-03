@@ -4,6 +4,26 @@ globalThis.window = { console, localStorage: { getItem: () => null, setItem: () 
 globalThis.document = {};
 const viewer = await import('../../src/web/assets/render/logs-viewer.js');
 const { logsGenerationIsCurrent, logsTimeContent, logsTextContent, isLogsRowActivationKey } = viewer;
+test('a warm records visit reuses its first page until the live cache is invalidated', async (t) => {
+  const { clearLiveRequestCache } = await import('../../src/web/assets/data/fetch.js');
+  const read = t.mock.method(globalThis, 'fetch', async () => Response.json({ records: [], next_cursor: null }));
+  const state = { mode: 'live', page: 'records', rawData: {}, filters: {}, rangePreset: 'all' };
+  document.getElementById = () => null;
+  try {
+    clearLiveRequestCache();
+    await viewer.loadInitialLogs(state);
+    viewer.resetLogsViewer(state);
+    await viewer.loadInitialLogs(state);
+    assert.equal(read.mock.callCount(), 1);
+    clearLiveRequestCache();
+    await viewer.loadInitialLogs(state);
+    assert.equal(read.mock.callCount(), 2);
+  } finally {
+    clearLiveRequestCache();
+    delete document.getElementById;
+  }
+});
+
 test('logs viewer rejects stale generations and filter signatures', () => {
   assert.equal(logsGenerationIsCurrent(3, 3, 'a', 'a'), true);
   assert.equal(logsGenerationIsCurrent(4, 3, 'a', 'a'), false);

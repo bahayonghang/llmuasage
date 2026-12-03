@@ -117,7 +117,7 @@ async function loadPage(state, append = false, scheduled = false, focusPage = fa
   view.error = null;
   render(state);
   try {
-    const options = { session: view.session, cursor: append ? view.cursor : null, cache: false, signal: controller.signal };
+    const options = { session: view.session, cursor: append ? view.cursor : null, cache: scheduled && !append, signal: controller.signal };
     const load = () => fetchLogs(state, options);
     const page = await (scheduled ? load() : state.enqueueSecondary(load, true));
     if (!logsGenerationIsCurrent(view.generation, generation, signature(state), nextSignature)) return;
