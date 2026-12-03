@@ -70,7 +70,7 @@ SSH sessions automatically skip browser launching.
 Use the three links under **Statistics** with the keyboard or pointer. The applied filters follow you across pages. In the browser, Back and Forward restore the destination.
 
 - **Overview** opens first with totals, trends, model and source breakdowns, hosts, projects and costs.
-- **Usage records** opens the calendar and event log. Expand a row to load retained details.
+- **Usage records** shows the selected Token total, event count and known USD cost. Compare time buckets by model or source, then select a bucket, ranked name or active calendar date to inspect its events.
 - **Sessions** shows the session ranking and weekly activity. Select a session to open its records.
 
 Behavior analysis, Usage analysis and runtime status have separate links. Open runtime status to inspect sync and diagnostics. CSV export remains in the toolbar. In Windows, opening **Quota** starts the cache and provider lookup. Browsing or refreshing statistics reads the local usage database.
@@ -117,12 +117,11 @@ Usage analysis adds its own query controls on top of the shared filters:
 
 The six summary cards use the current filter to show sessions, requests, token
 usage, estimated cost, active days, and cache-read share. The highlighted Token
-usage card also names the top source. Daily activity switches between token usage
-and request intensity, supports keyboard focus and tooltips, and
-clicks a date to drill the global filter into that day; clicking it again
-restores the previous range. Today and the legacy two-day preset hide this calendar. Ranges of about a month or less render a labeled
-day strip. The all-time range keeps the week-column calendar and stretches it
-to the panel width.
+usage card also names the top source.
+
+On **Usage records**, choose Tokens, Records or Estimated cost. The chart splits each period into the five leading models or sources and an Other group. The priced-record count accompanies known USD, including measured zero. Unpriced records have no displayed dollar amount. Select a named rank, a time bar or a nonempty calendar cell with the pointer or Enter. Each drill intersects the applied filters and the original time window. **Undo drill-down** restores the previous selection. Repeated local hours carry their UTC offset. Short ranges use a calendar strip. Longer ranges show the covered dates above the calendar, up to 366 days on Web and 365 on Windows. The event list continues to cover the full applied range.
+
+Records load in groups of 20. Web appends the next page and Windows shows it in place. Historical pages retain their cursor across automatic refreshes. Expand one row to inspect its Token channels, pricing and retained local JSON. A missing archive is identified beside the event.
 
 Token usage mix treats persisted `total_tokens` as the authoritative total. It
 separates input, cache read, cache creation, and output tokens, then shows any

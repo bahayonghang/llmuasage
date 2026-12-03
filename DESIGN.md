@@ -118,7 +118,7 @@ The browser and Windows app open **Overview / 总览** on a fresh launch. Keep t
 | Destination | Content and existing links |
 | --- | --- |
 | Overview · 总览 | Summary, daily Token mix and trends, models, sources, hosts, projects and costs. Their previous section fragments still open this page. |
-| Usage records · 用量记录 | Calendar and paginated event log. `#records`, `#logs` and the calendar fragment enter here. Expand a row to request its retained detail. |
+| Usage records · 用量记录 | Filtered subtotals, grouped trend and ranking, bounded activity calendar and paginated event log. Each drill keeps the applied reporting window and offers Undo. `#records`, `#logs` and the calendar fragment enter here. Expand a row to request its retained detail. |
 | Sessions · 会话 | Session consumption ranking and weekly activity. `#sessions`, `#top-sessions` and `#hour-of-week` enter here. Choosing a ranked session opens its filtered records. |
 | Analysis and operations | Behavior analysis, multidimensional Usage analysis and the sync center with diagnostics have separate links. CSV export stays in the toolbar and reads its missing sections when selected. Windows Quota opens its cache and providers only on demand. |
 
