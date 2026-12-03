@@ -86,6 +86,7 @@ async fn ipc_rolling_window_and_calendar_drill_keep_the_spring_forward_events() 
     ] {
         fixture.seed_event(llmusage::SeedEvent {
             event_key: key,
+            source: if key == "end" { "claude" } else { "codex" },
             event_at: at,
             total_tokens: tokens,
             input_tokens: tokens,
@@ -124,6 +125,34 @@ async fn ipc_rolling_window_and_calendar_drill_keep_the_spring_forward_events() 
             ("2026-03-08T03:00:00-04:00", 8)
         ]
     );
+    let usage = llmusage_desktop_lib::commands::query::dashboard_usage(
+        &state,
+        InteractiveRequest {
+            request_id: 703,
+            filter: filter.clone(),
+            window: "day".into(),
+        },
+    )
+    .await?;
+    let secondary = llmusage_desktop_lib::SecondaryRequest {
+        request_id: 704,
+        filter: filter.clone(),
+    };
+    let home =
+        llmusage_desktop_lib::commands::query::home_overview_compact(&state, secondary).await?;
+    assert_eq!(
+        (usage.overview.total.total_tokens, home.summary.total_tokens),
+        (14, 14)
+    );
+    let sources = llmusage_desktop_lib::commands::query::source_options(
+        &state,
+        llmusage_desktop_lib::SecondaryRequest {
+            request_id: 705,
+            filter: filter.clone(),
+        },
+    )
+    .await?;
+    assert_eq!(sources, ["codex"]);
     let logs = llmusage_desktop_lib::commands::query::logs(
         &state,
         llmusage_desktop_lib::LogsDto {

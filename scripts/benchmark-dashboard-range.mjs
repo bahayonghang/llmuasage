@@ -56,7 +56,7 @@ function summarize(samples) {
 
 async function requestSample(baseUrl, range, asOf) {
   const url = new URL('/api/dashboard', baseUrl);
-  url.searchParams.set('scope', 'interactive');
+  url.searchParams.set('scope', 'usage');
   url.searchParams.set('as_of', asOf);
   url.searchParams.set('timezone', 'UTC');
   url.searchParams.set('range', range);
@@ -228,8 +228,7 @@ function browserClickBenchmarkExpression() {
         'initial dashboard render',
       );
 
-      // Initial live bootstrap now uses the same interactive 1d request as the
-      // first click. Let the documented 10s request cache expire so every
+      // The first visit can leave a preset in the live request cache. Let the documented 10s request cache expire so every
       // benchmark click measures a real response instead of a cache hit.
       await sleep(10100);
 
@@ -251,7 +250,7 @@ function browserClickBenchmarkExpression() {
           preset + ' click feedback',
         );
         const interactive = await waitFor(
-          () => apiEntries(started).find((entry) => entry.name.includes('scope=interactive') && entry.responseEnd > 0),
+          () => apiEntries(started).find((entry) => entry.name.includes('scope=usage') && entry.responseEnd > 0),
           15000,
           preset + ' interactive response',
         );
@@ -318,7 +317,7 @@ function rapidBrowserBenchmarkExpression() {
       const latestResponse = await waitFor(
         () => performance.getEntriesByType('resource').find((entry) =>
           entry.name.includes('/api/dashboard') &&
-          entry.name.includes('scope=interactive') &&
+          entry.name.includes('scope=usage') &&
           entry.name.includes('range=all') &&
           entry.responseEnd > 0
         ),
@@ -338,7 +337,7 @@ function rapidBrowserBenchmarkExpression() {
         complete_ms: Number((completeAt - finalClickAt).toFixed(2)),
         active_preset: document.querySelector('[data-range-preset][aria-pressed="true"]')?.dataset?.rangePreset || null,
         request_count: resources.length,
-        interactive_requests: resources.filter((entry) => entry.name.includes('scope=interactive')).length,
+        interactive_requests: resources.filter((entry) => entry.name.includes('scope=usage')).length,
         payload_bytes: resources.reduce((sum, entry) => sum + (entry.encodedBodySize || entry.decodedBodySize || 0), 0),
       };
     })()

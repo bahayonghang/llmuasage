@@ -13,7 +13,7 @@ use crate::{
     dto::{ExplorerDto, InteractiveRequest, LogsDto, SecondaryRequest, TopSessionsDto},
     error::DesktopError,
     state::AppState,
-    supervisor::{run_query, run_window_query},
+    supervisor::run_window_query,
 };
 
 const INTERACTIVE_TIMEOUT: Duration = Duration::from_secs(6);
@@ -27,9 +27,10 @@ pub async fn dashboard_usage(
 ) -> Result<llmusage::query::DashboardUsageSnapshot, DesktopError> {
     let filter = crate::dto::convert_filter(&request.filter)?;
     let window = crate::dto::convert_window(&request.window)?;
-    run_query(
+    run_window_query(
         state,
         request.request_id,
+        request.filter.statistics_window()?,
         INTERACTIVE_TIMEOUT,
         move |dashboard| dashboard.usage_snapshot(&filter, &window),
     )
@@ -41,9 +42,10 @@ pub async fn source_options(
     request: SecondaryRequest,
 ) -> Result<Vec<String>, DesktopError> {
     let filter = crate::dto::convert_filter(&request.filter)?;
-    run_query(
+    run_window_query(
         state,
         request.request_id,
+        request.filter.statistics_window()?,
         SECONDARY_TIMEOUT,
         move |dashboard| {
             Ok(dashboard
@@ -80,9 +82,10 @@ pub async fn home_overview_compact(
     request: SecondaryRequest,
 ) -> Result<llmusage::query::HomeOverviewSnapshot, DesktopError> {
     let filter = crate::dto::convert_filter(&request.filter)?;
-    run_query(
+    run_window_query(
         state,
         request.request_id,
+        request.filter.statistics_window()?,
         SECONDARY_TIMEOUT,
         move |dashboard| dashboard.home_overview_compact(&filter),
     )

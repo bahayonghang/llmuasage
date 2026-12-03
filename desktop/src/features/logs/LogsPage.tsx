@@ -59,8 +59,11 @@ export function LogsPage({ query, copy, session, onClearSession, schedule }: {
     }
   }, [loading, records]);
   const inflight = useRef(new Set<number>());
-  const [history, setHistory] = useState<{ query: LogsQuery; session: string } | null>(null);
-  const applied = history?.query.state === query.state && history.session === session ? history.query : query;
+  // A cursor belongs to its original cutoff, including when a manual refresh advances the clock.
+  const { asOf: _cutoff, ...selection } = query.state;
+  const selectionKey = JSON.stringify(selection);
+  const [history, setHistory] = useState<{ query: LogsQuery; session: string; selectionKey: string } | null>(null);
+  const applied = history?.selectionKey === selectionKey && history.session === session ? history.query : query;
 
   async function readLogs(options: { includeRawJson: boolean; cursor?: string; eventKey?: string }) {
     const requestId = allocateRequestId();
@@ -120,7 +123,7 @@ export function LogsPage({ query, copy, session, onClearSession, schedule }: {
     }
     focusPage.current = true;
     const previousPage = history;
-    setHistory({ query: applied, session });
+    setHistory({ query: applied, session, selectionKey });
     const generation = ++generationRef.current;
     setLoading(true);
     setError(null);

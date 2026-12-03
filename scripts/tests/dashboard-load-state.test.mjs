@@ -239,3 +239,31 @@ test('manual requests share free slots and cancellation never starts queued work
   await Promise.all([active, urgent, rejection]);
   assert.deepEqual(started, ['first','retry']);
 });
+
+test('history restores the selected rolling cutoff once for same-page and cross-page traversal', async () => {
+  const t0 = '2026-12-03T12:00:00Z';
+  const t1 = '2026-12-03T13:03:00Z';
+  const location = new URL('http://localhost/?range=rolling24h&timezone=UTC&as_of=' + t1 + '#overview');
+  const events = new EventTarget();
+  globalThis.window = { console, location, addEventListener: events.addEventListener.bind(events) };
+  globalThis.document = {
+    readyState: 'loading', addEventListener() {}, body: { dataset: { mode: 'live' } },
+    querySelector() { return null; }, querySelectorAll() { return []; }, getElementById() { return null; },
+  };
+  const { setupNavigation } = await import('../../src/web/assets/app.js?navigation');
+  const { buildFilterQuery } = await import('../../src/web/assets/data/fetch.js');
+  const state = { mode: 'live', rangePreset: 'rolling24h', asOf: t1, trendWindow: 'day', filters: { timezone: 'UTC' } };
+  const calls = [];
+  setupNavigation(state, async (current) => {
+    calls.push([current.page, new URLSearchParams(buildFilterQuery(current)).get('as_of')]);
+  });
+
+  location.searchParams.set('as_of', t0);
+  events.dispatchEvent(new Event('popstate'));
+  assert.deepEqual(calls, [['overview', t0]]);
+  location.searchParams.set('as_of', t1);
+  location.hash = 'records';
+  events.dispatchEvent(new Event('popstate'));
+  events.dispatchEvent(new Event('hashchange'));
+  assert.deepEqual(calls, [['overview', t0], ['records', t1]]);
+});

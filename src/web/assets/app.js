@@ -133,10 +133,6 @@ async function main() {
   syncFilterControls(state);
   setupNavigation(state);
   setupFilterControls(state);
-  if (state.mode === 'live') document.getElementById('refresh-window')?.addEventListener('click', () => {
-    state.asOf = new Date().toISOString();
-    void reloadDashboard(state, { invalidate: true }).catch((error) => renderBootstrapError(error, state));
-  });
   setupExplorerControls(state);
   setupPanelToggles(state);
   setupExport(state);
@@ -892,6 +888,8 @@ function setupDashboardRetry(state) {
       const { since, until, ...remaining } = state.filters || {};
       state.filters = remaining;
       state.rangePreset = 'all';
+      state.asOf = new Date().toISOString();
+      state.heatmapDrill = null;
       state.trendWindow = 'all';
       syncFilterControls(state);
       void reloadDashboardFastRange(state).catch((error) => logger.warn('Range reload failed', error));
@@ -943,24 +941,27 @@ function showPage(state, page, publicMode = false) {
   }
 }
 
-function setupNavigation(state) {
+export function setupNavigation(state, reload = loadDashboardProgressive) {
   const readPage = () => {
     const id = window.location.hash.slice(1);
     return document.getElementById(id)?.closest('[data-page]')?.dataset.page || pageForAnchor(id);
   };
   const publicShell = document.body.dataset.mode === 'public';
   showPage(state, publicShell ? 'overview' : readPage(), publicShell);
-  window.addEventListener('hashchange', () => {
+  const navigate = () => {
     const publicMode = publicShell || state.rawData?.access?.mode === 'public_read_only';
     const next = publicMode ? 'overview' : readPage();
     const previous = state.page;
-    const changedFilters = state.mode === 'live' && buildFilterQuery(state) !== buildFilterQuery({
-      ...state, rangePreset: initialRangePresetFromUrl(), trendWindow: initialTrendWindowFromUrl(), filters: readFiltersFromUrl(),
-    });
+    const selection = {
+      asOf: new URLSearchParams(window.location.search).get('as_of') || state.asOf,
+      rangePreset: initialRangePresetFromUrl(),
+      trendWindow: initialTrendWindowFromUrl(),
+      filters: readFiltersFromUrl(),
+    };
+    const changedFilters = state.mode === 'live' && buildFilterQuery(state) !== buildFilterQuery(selection);
     if (changedFilters) {
-      state.filters = readFiltersFromUrl();
-      state.rangePreset = initialRangePresetFromUrl();
-      state.trendWindow = initialTrendWindowFromUrl();
+      Object.assign(state, selection);
+      state.heatmapDrill = null;
       syncFilterControls(state);
     }
     showPage(state, next, publicMode);
@@ -969,11 +970,13 @@ function setupNavigation(state) {
       if (state.mode === 'snapshot') {
         if (state.rawData) renderDashboard(state.rawData);
       } else {
-        void loadDashboardProgressive(state).catch((error) => logger.error('Dashboard navigation failed', error));
+        void reload(state).catch((error) => logger.error('Dashboard navigation failed', error));
       }
     }
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' });
-  });
+  };
+  window.addEventListener('popstate', navigate);
+  window.addEventListener('hashchange', navigate);
 }
 
 function sourceOptions() {
@@ -1042,7 +1045,7 @@ function syncFilterControls(state, context = null) {
   }
 
   document
-    .querySelectorAll('#filter-rail [data-filter], #filter-rail [data-range-preset], #filters-apply, #filters-reset, #refresh-window')
+    .querySelectorAll('#filter-rail [data-filter], #filter-rail [data-range-preset], #filters-apply, #filters-reset')
     .forEach((el) => {
       el.disabled = snapshotMode;
       if (snapshotMode) {
@@ -1486,6 +1489,7 @@ function setupAutoRefresh(state) {
   if (refresh) {
     refresh.hidden = state.mode === 'snapshot';
     refresh.addEventListener('click', () => {
+      state.asOf = new Date().toISOString();
       clearLiveRequestCache();
       void reloadDashboardFastRange(state).catch((error) => logger.error('Dashboard refresh failed', error));
     });

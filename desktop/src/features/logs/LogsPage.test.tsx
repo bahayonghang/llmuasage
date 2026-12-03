@@ -49,8 +49,12 @@ describe("LogsPage", () => {
       return { records: first, next_cursor: "cursor-2" };
     });
 
-    const filter = { since: "2026-04-01", until: "2026-04-04", source: "codex" };
-    const query = { state: { range: "custom" as const, ...filter }, filter };
+    const dates = { since: "2026-04-01", until: "2026-04-04", source: "codex" };
+    const cutoff = "2026-04-04T12:00:00Z";
+    const query = {
+      state: { range: "custom" as const, ...dates, asOf: cutoff },
+      filter: { ...dates, as_of: cutoff },
+    };
     const clear = vi.fn();
     const schedule = createSectionQueue();
     const { rerender } = render(<LogsPage query={query} schedule={schedule} session="" onClearSession={clear} copy={COPY.zh} />);
@@ -84,6 +88,12 @@ describe("LogsPage", () => {
     expect(second[0]?.event_key).not.toBe(first[19]?.event_key);
     expect(screen.queryByTestId("logs-row-ev-01")).not.toBeInTheDocument();
 
+    const refreshedCutoff = "2026-04-04T13:03:00Z";
+    const refreshed = {
+      state: { ...query.state, asOf: refreshedCutoff },
+      filter: { ...query.filter, as_of: refreshedCutoff },
+    };
+    rerender(<LogsPage query={refreshed} schedule={schedule} session="codex:sky-session-a" onClearSession={clear} copy={COPY.zh} />);
     await user.click(screen.getByTestId("logs-row-ev-21"));
     await waitFor(() => expect(screen.getByTestId("logs-raw-ev-21")).toBeInTheDocument());
     const expandRequest = logsRequest(
@@ -93,6 +103,7 @@ describe("LogsPage", () => {
     );
     expect(expandRequest.event_key).toBe("ev-21");
     expect(expandRequest.include_raw_json).toBe(true);
+    expect(expandRequest.filter).toMatchObject({ as_of: cutoff });
     expect(expandRequest.page_size).toBe(20);
     expect(screen.getByTestId("logs-raw-ev-21")).toHaveTextContent('{"event_key":"ev-21"}');
 

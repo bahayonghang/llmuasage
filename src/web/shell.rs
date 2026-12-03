@@ -276,7 +276,6 @@ fn html_shell(mode: &str) -> String {
         </div>
         <div class="filter-actions">
           <button class="btn btn-primary" id="filters-apply" type="button" data-i18n="shell.filters.apply">应用筛选</button>
-          <button class="btn" id="refresh-window" data-i18n="shell.filters.refreshWindow">刷新</button>
           <button class="btn" id="filters-reset" type="button" data-i18n="shell.filters.reset">重置</button>
         </div>
       </div>

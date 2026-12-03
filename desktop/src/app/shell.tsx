@@ -571,7 +571,7 @@ export function Shell() {
           <div className="topbar-actions">
             {page !== "quota" && (
               <button type="button" className="btn" data-testid="refresh-stats" disabled={!prefsReady}
-                onClick={() => void controllerRef.current.loadDashboardProgressive(filter)}>
+                onClick={() => setFilter((current) => ({ ...current, asOf: new Date().toISOString() }))}>
                 {copy.refreshRange}
               </button>
             )}

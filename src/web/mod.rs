@@ -1819,32 +1819,38 @@ async fn load_dashboard_snapshot_resilient(
     scope: DashboardScope,
     window: String,
 ) -> LlmusageResult<serde_json::Value> {
-    if scope == DashboardScope::Usage {
-        let bounds = json!({ "since": filter.since, "until": filter.until });
-        let usage = load_via_dashboard(state, "dashboard:usage", move |dashboard| {
-            dashboard.usage_snapshot(&filter, &window)
-        })
-        .await?;
-        let mut payload = json!(usage);
-        payload["resolved_range"] = bounds;
-        return Ok(payload);
-    }
-    if scope == DashboardScope::Interactive {
-        let diagnostics = load_diagnostics_cached(&state).await?;
-        let sources = load_cached(
-            &state,
-            &state.source_cache,
-            "source-summary",
-            source_summary::load,
-        )
-        .await?;
-        let bounds = json!({ "since": filter.since, "until": filter.until, "rolling": state.statistics_window.rolling_bounds(), "as_of": state.statistics_window.as_of() });
-        let interactive = load_via_dashboard(state, "dashboard:interactive", move |dashboard| {
-            dashboard.interactive_snapshot_with_diagnostics(&filter, &window, &diagnostics)
-        })
-        .await?;
-        let mut payload = json!(interactive);
-        payload["source_summary"] = json!(sources);
+    if matches!(scope, DashboardScope::Usage | DashboardScope::Interactive) {
+        let bounds = json!({
+            "since": filter.since,
+            "until": filter.until,
+            "rolling": state.statistics_window.rolling_bounds(),
+            "as_of": state.statistics_window.as_of(),
+        });
+        let mut payload = if scope == DashboardScope::Usage {
+            json!(
+                load_via_dashboard(state, "dashboard:usage", move |dashboard| {
+                    dashboard.usage_snapshot(&filter, &window)
+                })
+                .await?
+            )
+        } else {
+            let diagnostics = load_diagnostics_cached(&state).await?;
+            let sources = load_cached(
+                &state,
+                &state.source_cache,
+                "source-summary",
+                source_summary::load,
+            )
+            .await?;
+            let interactive =
+                load_via_dashboard(state, "dashboard:interactive", move |dashboard| {
+                    dashboard.interactive_snapshot_with_diagnostics(&filter, &window, &diagnostics)
+                })
+                .await?;
+            let mut payload = json!(interactive);
+            payload["source_summary"] = json!(sources);
+            payload
+        };
         payload["resolved_range"] = bounds;
         return Ok(payload);
     }
@@ -6613,6 +6619,19 @@ mod tests {
                 expect
             );
             if range == "rolling24h" {
+                let (_, usage) = route_json(
+                    local,
+                    "GET",
+                    &format!("/api/dashboard?scope=usage&{rolling}&window=day"),
+                    None,
+                )
+                .await?;
+                assert_eq!(usage["resolved_range"], page["resolved_range"]);
+                assert_eq!(
+                    usage["resolved_range"]["rolling"],
+                    json!(["2026-11-01T05:17:23.125Z", "2026-11-02T05:17:23.125Z"])
+                );
+                assert_eq!(usage["trends"], page["trends"]);
                 assert_eq!(
                     bins.iter()
                         .map(|row| (&row["label"], &row["total_tokens"]))
