@@ -330,7 +330,11 @@ unchanged, and let the human adapter choose its language.
   `antigravity-ide` and `antigravity` directories. Resolve cross-root identities
   before applying filters. CLI uses enum 17. Enum 1 requires the regular
   App or IDE root. The monitor still reports inaccessible roots and .pb-only
-  desktop directories as restricted inputs. A copied 1 in CLI and enum 22 have unresolved ownership.
+  desktop directories as restricted inputs. Enum 22 in the regular App root
+  attributes to `antigravity_app`; a copied `1` in CLI, enum `22` outside the
+  App root, and App-root missing/unspecified metadata have unresolved ownership.
+  Local diagnostics resolve safe basenames for unresolved native DBs from the
+  regular product roots without adding them to tracked `source_file` membership.
   For established CLI/IDE sources, absent or unspecified native metadata
   retains root fallback. A recognized empty database contributes zero tokens and
   no attribution diagnostic. For each database supplying a committed request
@@ -858,15 +862,16 @@ pub use crate::sync::DefaultSyncExecutor as CommandSyncExecutor;
   diagnostic class counts separately; one record can produce multiple accounting
   anomalies. These counters do not count distinct physical records.
 - Codex classifies an oversized prefix from the first 8 KiB of payload/msg
-  type: other types are skipped; a complete `token_count` JSON prefix (trailing
+  type: other types are silently skipped with zero parse issues (matching
+  in-limit non-usage records); a complete `token_count` JSON prefix (trailing
   whitespace allowed) is recovered with no issue; a `token_count` prefix that
   cannot be parsed stays oversized. Peek-none (unclassified junk) stays
-  oversized, not skipped. The stable skip reason is `oversized_non_usage_record`.
+  oversized, not skipped.
 - Pi, Oh My Pi, and Cindy classify an oversized prefix with
   `parsers::json_prefix`, which keeps only object members whose values end
   inside the 4 MiB prefix and never guesses a truncated value. A prefix proving
-  a non-`message` type or a non-`assistant` role is skipped with
-  `oversized_non_usage_record`. An assistant prefix holding a complete
+  a non-`message` type or a non-`assistant` role is silently skipped with zero
+  parse issues (matching in-limit non-usage records). An assistant prefix holding a complete
   `message.usage` (Oh My Pi writes `usage` before the large `providerPayload`)
   is recovered through the normal ingest path with the record start offset, so
   its `event_key` equals the unbounded parse. Members cut by the limit are

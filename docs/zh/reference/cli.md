@@ -1,6 +1,6 @@
 # CLI 参考
 
-本页说明版本 `2.1.0` 的 CLI。顶层 help 使用紧凑表格；根命令、嵌套命令的帮助和参数诊断均跟随已保存的界面语言。
+本页说明版本 `2.2.0` 的 CLI。顶层 help 使用紧凑表格；根命令、嵌套命令的帮助和参数诊断均跟随已保存的界面语言。
 
 ## 顶层 help
 
@@ -205,7 +205,7 @@ OpenCode 同时支持旧版 `message`／`session` 表和 v2 的 `session_message
 
 Antigravity CLI 和 IDE 的产品表缺失、无记录或产品枚举为 0 时，可以按目录判定来源。已识别的空库会安静完成同步。本次导入的用量需要按目录归属时，每个受影响产品提示一次。`--verbose` 和 `source-status` 会展示代表性的原因及可定位的库文件名。分类总数包含重复原因，同一原因共用一个样本。库不可读或结构未知时，同步会报告故障并保留既有用量。
 
-Codex 工具输出记录超过 4 MiB 上限时，可以使用 `oversized_non_usage_record` 原因码跳过；有界读取器继续处理后续 usage 记录。Pi、Oh My Pi 和 Cindy 的超限记录如果完整的 `usage` 落在 4 MiB 前缀内，会被恢复入库（Oh My Pi 把很大的 `providerPayload` 写在 `usage` 之后）；前缀能证明不是 assistant 消息的超限记录同样使用该跳过原因码。在此恢复逻辑之前已读过的行，可用 `llmusage sync --rebuild --source omp`（或 `pi` / `cindy`）补录。Antigravity 的 `metadata_unreadable` 故障会在同步时输出告警，带 `metadata_*` 原因码和完整原因，同时保存在 `llmusage logs --level warn` 中。Grok 的 `usageIsIncomplete` 记录保留已报告的 token 数值和 accounting 警告，解析器不会用 fallback 估计值替换已报告数值。这些信息类诊断不表示整个来源失败。
+Codex 超过 4 MiB 上限的记录若前缀能证明不是 `token_count`（如超大用户消息或工具输出），会静默跳过且不计入跳过诊断，有界读取器继续处理后续 usage 记录；无法解析的 `token_count` 或未知前缀仍报告 `oversized` 故障。Pi、Oh My Pi 和 Cindy 的超限记录如果完整的 `usage` 落在 4 MiB 前缀内，会被恢复入库（Oh My Pi 把很大的 `providerPayload` 写在 `usage` 之后）；前缀能证明不是 assistant 消息的超限记录同样静默跳过。在此恢复逻辑之前已读过的行，可用 `llmusage sync --rebuild --source omp`（或 `pi` / `cindy`）补录。Antigravity 的 `metadata_unreadable` 故障会在同步时输出告警，带 `metadata_*` 原因码和完整原因，同时保存在 `llmusage logs --level warn` 中。Grok 的 `usageIsIncomplete` 记录保留已报告的 token 数值和 accounting 警告，解析器不会用 fallback 估计值替换已报告数值。这些信息类诊断不表示整个来源失败。
 
 已跟踪的 Antigravity 数据库缺失等来源故障单独报告，不计入格式错误记录数。命令退出后，持久化来源状态仍保留故障。受阻来源保留已导入历史，不能被认证为无错误的 accounting 修复。文件库存反映最近一次完成的观察；持久化的 `live` 状态不保证路径当前仍存在。
 
@@ -249,7 +249,7 @@ llmusage source-status
 
 使用 `llmusage sync --source antigravity_app` 导入 `~/.gemini/antigravity/conversations/*.db` 的已验证桌面元数据，设置 `GEMINI_CLI_HOME` 可替换基目录。使用 `llmusage daily --source antigravity_app --json --all` 查看桌面历史。桌面原件和 CLI 副本若保留相同的响应或提供方请求 ID 且各通道一致，该请求只计入桌面一次。CLI 新增的独立调用计入 CLI。原生导入是否改写 ID 仍待验证。
 
-如需核对旧账，对相同日期范围分别运行三次 `daily --source <id> --json`。限定来源的同步若发现所有者变化，会提示运行无来源、无日期限制的 `llmusage sync`。先在隔离副本中保留三个产品的正规目录和已存数据库，再比较全量同步前后三端分项与合计。完整证据能复现旧记录时，同一事务会更正归属。App 根的原生枚举 22 归属未明，见 `source-status` 的 `unresolved_product_metadata`。缺少原件或发生冲突时保留旧账。
+如需核对旧账，对相同日期范围分别运行三次 `daily --source <id> --json`。限定来源的同步若发现所有者变化，会提示运行无来源、无日期限制的 `llmusage sync`。先在隔离副本中保留三个产品的正规目录和已存数据库，再比较全量同步前后三端分项与合计。完整证据能复现旧记录时，同一事务会更正归属。App 根的原生枚举 1 与 22 均归属 `antigravity_app`；App 根缺失/未指定元数据或非 App 根下的枚举 22 归属未明，见 `source-status` 的 `unresolved_product_metadata` 并显示安全文件名。缺少原件或发生冲突时保留旧账。
 
 SSH 分片接收端若是无法识别 `antigravity_app` 的旧版本，会拒绝列有该 ID 的流头。读取既有 CLI/IDE 时可指定对应来源，读取三端时需更新接收端。
 

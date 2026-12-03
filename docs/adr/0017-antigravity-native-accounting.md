@@ -84,7 +84,7 @@ and [CLI import](https://antigravity.google/docs/cli/commands/resume/).
 | `antigravity/conversations` | 1 (`CASCADE_CLIENT`) | The App's installed language server held a DB created during the running App process's lifetime. Its parent was the independent Antigravity App. The sampled generation and step agree on request identities and usage. |
 | `antigravity-ide/conversations` | 1 | Same enum, separate IDE control. A 1 moved or copied across products needs ownership evidence. |
 | `antigravity-cli/conversations` | 17 (`CLI`), 0 (`UNSPECIFIED`) | A 17 sample carries usage. Six 0 DBs had no chargeable generation or step. Zero provides no native product identity. |
-| `antigravity/conversations` | 22 (`VSCODE`) | One DB had chargeable usage and the CLI index referenced the App data directory. Its calling product is unresolved. Preserve this boundary even though the bytes decode. |
+| `antigravity/conversations` | 22 (`VSCODE`) | Observed in the standalone App 2.x root alongside same-day enum-1 App databases carrying identical `antigravity/builtin` and `jetski` metadata and `app_data_dir = 'antigravity'` in `conversation_summaries.db` (while `antigravity-ide` only emitted enum 1). Attributed to `antigravity_app` when discovered under the regular App root; enum 22 outside the App root remains unresolved. |
 | Any root | Unknown or mixed | The path and filename locate a snapshot. Neither establishes the origin of every request within it. Preserve unresolved history pending attribution evidence. |
 
 The [stripped SQLite row fixtures and independent expectations](../../tests/fixtures/antigravity-app-native.json)
@@ -132,14 +132,17 @@ post-import call.
 ## Three-product replay
 
 `antigravity_app` shares the v3 native decoder and atomic writer with CLI and
-IDE. Enum 1 is accepted in the regular App or IDE root. In the CLI root it
-cannot identify the original product. App-root missing or unspecified product
-metadata and enum 22 are unresolved. A new unresolved file produces a skipped
-diagnostic and keeps no completed cursor. While it remains unresolved the
-family may reread unchanged inputs on the next sync. A previously tracked owner
-keeps its history unless independent inputs reproduce every attributed request
-and all six token values. Unknown/mixed enums, inaccessible inputs, conflicting
-product evidence and inconsistent counts retain the existing failure guards.
+IDE. Enum 1 is accepted in the regular App or IDE root, and enum 22 is accepted
+in the regular App root. In the CLI root enum 1 cannot identify the original
+product, and enum 22 outside the App root remains unresolved. App-root missing
+or unspecified product metadata (`0`) is unresolved. A new unresolved file
+produces a skipped diagnostic (resolving its safe basename locally without
+adding it to tracked `source_file` membership) and keeps no completed cursor.
+While it remains unresolved the family may reread unchanged inputs on the next
+sync. A previously tracked owner keeps its history unless independent inputs
+reproduce every attributed request and all six token values. Unknown/mixed
+enums, inaccessible inputs, conflicting product evidence and inconsistent counts
+retain the existing failure guards.
 
 In a supported App-to-CLI replay, a matching native response or provider ID,
 equal token channels, an enum-1 App original and an enum-17 CLI continuation

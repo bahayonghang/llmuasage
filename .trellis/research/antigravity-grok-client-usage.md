@@ -2,7 +2,7 @@
 
 ## 当前结论
 
-2026-12-01，以 Windows 本机只读盘点和 llmusage `73178e1` 为基线。独立 Antigravity App 与 CLI 都在修复范围内。当前代码扫描 CLI 和 IDE 两个目录，漏掉桌面 App。桌面和 IDE 的大部分样本使用相同产品枚举，直接添加第三个扫描目录会造成误归属。Grok 本机的标准会话根和全部已跟踪文件均缺失，现有历史先保留，普通同步跳过。2.0 文件兼容性仍待原生样本验证。本次为规划研究。[发现逻辑](../../src/parsers/source_files.rs) · [产品判定](../../src/parsers/antigravity/decode.rs) · [现有同步契约](../spec/llmusage/backend/source-sync-contracts.md)
+2026-12-02 补充核实（基于 2026-12-01 基线）：App 根目录下的唯一 `source=22` 数据库与同日同目录 `source=1` 库共享相同的 `antigravity/builtin`、`jetski` 特征与 `conversation_summaries.db` `app_data_dir='antigravity'`，而 `antigravity-ide` 仅含 `source=1`；据此 App 根目录下的枚举 `22` 已归属为 `antigravity_app`（非 App 根下的 `22` 仍保持 `unresolved_product_metadata`），并在本地诊断中按正规产品目录解析安全文件名。本机 Grok 1.0.100 已恢复 `~/.grok/sessions/` 并新建 1 个空会话，但旧 92 个已跟踪 sidecar 仍缺失；库内 34 条历史记录已逐条核验均为精确 `:usage:` 逐轮事件且与 30m 桶一致。[发现逻辑](../../src/parsers/source_files.rs) · [产品判定](../../src/parsers/antigravity/decode.rs) · [现有同步契约](../spec/llmusage/backend/source-sync-contracts.md)
 
 ## Antigravity 的三个客户端
 
