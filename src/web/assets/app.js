@@ -132,7 +132,7 @@ async function main() {
     reloadRecords: () => void loadDashboardProgressive(state).catch(error => renderBootstrapError(error, state)),
     onRecordDrill: (drill) => {
       if (JSON.stringify(state.recordTrail.at(-1)?.filter) === JSON.stringify(drill.filter)) return;
-      state.recordTrail = [...state.recordTrail, drill];
+      state.recordTrail = [...state.recordTrail, { ...drill, metric: state.recordMetric, split: state.recordSplit }];
       window.history.pushState({ ...window.history.state, recordTrail: state.recordTrail }, '');
       state.reloadRecords();
       const logs = document.getElementById('logs');
@@ -652,6 +652,11 @@ async function loadDashboardProgressive(state, options = {}) {
   state.rangeReloadController?.abort();
   const controller = new AbortController();
   state.rangeReloadController = controller;
+  let returnDrill = options.returnDrill;
+  if (returnDrill) {
+    // Respect any focus the reader moves while the originating chart is loading.
+    document.addEventListener('focusin', () => { returnDrill = null; }, { once: true, signal: controller.signal });
+  }
   state.enqueueSecondary = createSecondaryQueue(SECONDARY_LOAD_CONCURRENCY, controller.signal);
   state.topSessionsLoading = false;
   state.topSessionsError = null;
@@ -726,7 +731,17 @@ async function loadDashboardProgressive(state, options = {}) {
     if (!options.silent) renderCurrentLoadState(state);
     updateSyncButton(state);
 
-    void settleSecondarySections(state, generation, controller, { silent: Boolean(options.silent) });
+    void settleSecondarySections(state, generation, controller, {
+      silent: Boolean(options.silent),
+      restoreFocus: returnDrill && (section => {
+        if (!returnDrill || section !== (returnDrill.calendar ? 'heatmap' : 'record_distribution')) return;
+        // Chromium can restore the old history entry's focus after the current layout.
+        // Let the restored chart paint before focusing its control.
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (returnDrill && !controller.signal.aborted) restoreRecordDrillFocus(returnDrill, state.rawData);
+        }));
+      }),
+    });
     return state.rawData;
   } catch (error) {
     if (generation !== state.reloadGeneration) return state.rawData;
@@ -772,6 +787,7 @@ async function settleSecondarySections(state, generation, controller, options = 
       degraded,
     });
     renderSecondarySection(section, state.rawData);
+    if (!degraded) options.restoreFocus?.(section);
     if (HOME_PANELS[section]) renderOverviewNotice(state.rawData, state);
     if (!options.silent) renderCurrentLoadState(state);
     updateExportButton(state);
@@ -1149,6 +1165,21 @@ function showPage(state, page, publicMode = false) {
   }
 }
 
+function restoreRecordDrillFocus(drill, data) {
+  if (drill.calendar) {
+    document.querySelector(`#calendar-heatmap [data-date="${CSS.escape(drill.calendar)}"]`)?.focus();
+  } else {
+    const distribution = data.record_distribution;
+    const filter = drill.filter;
+    const isPeriod = Boolean(filter.start_at);
+    const split = filter.model ? 'model' : 'source';
+    const index = isPeriod
+      ? distribution?.periods?.findIndex(row => row.start_at === filter.start_at && row.end_at === filter.end_at)
+      : distribution?.[split === 'model' ? 'models' : 'sources']?.findIndex(row => row.name === filter[split]);
+    if (index >= 0) document.querySelector(`#record-chart [data-${isPeriod ? 'period' : 'rank'}="${index}"]`)?.focus();
+  }
+}
+
 export function setupNavigation(state, reload = loadDashboardProgressive) {
   const readPage = () => {
     const id = window.location.hash.slice(1);
@@ -1192,14 +1223,20 @@ export function setupNavigation(state, reload = loadDashboardProgressive) {
     showPage(state, next, publicMode);
     const trail = next === 'records' ? window.history?.state?.recordTrail || [] : [];
     const changedDrill = JSON.stringify(trail) !== JSON.stringify(state.recordTrail || []);
+    const returnDrill = !changedFilters && previous === 'records' && next === 'records'
+      && trail.length < state.recordTrail?.length ? state.recordTrail[trail.length] : null;
+    // Park focus before replacing the previous view's buttons, so its ordinary
+    // rerender does not re-focus an old metric or split during Back navigation.
+    if (returnDrill) document.getElementById('record-chart')?.focus({preventScroll:true});
+    if (returnDrill?.metric) state.recordMetric = returnDrill.metric;
+    if (returnDrill?.split) state.recordSplit = returnDrill.split;
     state.recordTrail = trail;
-    if (changedDrill && next === 'records') document.getElementById('record-chart')?.focus({preventScroll:true});
     if (previous !== next || changedFilters || changedDrill || changedSession) {
       resetLogsViewer(state);
       if (state.mode === 'snapshot') {
         if (state.rawData) renderDashboard(state.rawData);
       } else {
-        void reload(state).catch((error) => logger.error('Dashboard navigation failed', error));
+        void reload(state, { returnDrill }).catch((error) => logger.error('Dashboard navigation failed', error));
       }
     }
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' });
