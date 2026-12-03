@@ -212,7 +212,7 @@ impl RecordScope {
             sql.intersect_instants(&column(alias, "event_at"), start, end);
         }
         if let Some(session) = &self.session {
-            let identity = super::top_sessions::session_identity_sql(alias.unwrap_or(""));
+            let identity = super::top_sessions::report_session_identity_sql(alias.unwrap_or(""));
             sql.push(format!("({identity}) = ?"), session.clone());
         }
     }

@@ -1,7 +1,7 @@
 use rusqlite::params_from_iter;
 use serde::Serialize;
 
-use super::{Dashboard, QueryFilter, StatisticsSummary, top_sessions::session_identity_sql};
+use super::{Dashboard, QueryFilter, StatisticsSummary, top_sessions::report_session_identity_sql};
 use crate::error::Result;
 
 /// The most recent 120 active reporting days and the top ten named groups per dimension.
@@ -39,7 +39,7 @@ impl Dashboard {
         let window = self.window.bind(filter);
         let scope = window.event_filter(None);
         let day = window.local_date_expr("event_at");
-        let identity = session_identity_sql("");
+        let identity = report_session_identity_sql("");
         self.with_read_snapshot(|| {
             let summary = self.statistics_summary(filter)?;
             let daily_sql = format!("SELECT {day} AS day, COUNT(DISTINCT {identity}), COUNT(*),

@@ -2075,7 +2075,7 @@ fn event_sql_filter(
     }
     if let Some(session_id) = session_id_filter {
         let wanted = session_id.to_ascii_lowercase();
-        let identity = report_session_identity_sql();
+        let identity = super::top_sessions::report_session_identity_sql("");
         sql.push_raw(format!(
             "(LOWER({identity}) = ? OR INSTR(LOWER({identity}), ?) > 0)"
         ));
@@ -2113,7 +2113,7 @@ fn load_conversation_counts(
     push_exact_project_hashes(&mut sql_filter, "project_hash", project_hashes)?;
     let where_clause = sql_filter.where_sql();
     let local_date_expr = filter.local_date_expr("event_at");
-    let session_identity = report_session_identity_sql();
+    let session_identity = super::top_sessions::report_session_identity_sql("");
     let project_projection = if scope == ConversationScope::Project {
         "COALESCE(project_hash, '') AS project_hash,"
     } else {
@@ -2192,26 +2192,6 @@ fn load_conversation_counts(
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-}
-
-fn report_session_identity_sql() -> String {
-    let after_first = "substr(event_key, instr(event_key, ':') + 1)";
-    let second = format!("instr({after_first}, ':')");
-    let after_second = format!("substr({after_first}, {second} + 1)");
-    let third = format!("instr({after_second}, ':')");
-    format!(
-        "CASE \
-         WHEN trim(COALESCE(session_id, '')) <> '' \
-           THEN source || ':' || trim(session_id) \
-         WHEN source_path_hash IS NOT NULL \
-           THEN source || ':' || source_path_hash \
-         WHEN source IN ('codex', 'claude') \
-           AND instr(event_key, ':') > 0 AND {second} > 0 AND {third} > 0 \
-           THEN source || ':' \
-             || substr({after_first}, 1, {second} - 1) || ':' \
-             || substr({after_second}, 1, {third} - 1) \
-         ELSE event_key END"
-    )
 }
 
 fn parse_sql_local_date(value: String, column: usize) -> rusqlite::Result<NaiveDate> {

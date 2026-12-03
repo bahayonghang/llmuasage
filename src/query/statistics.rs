@@ -1,4 +1,4 @@
-use super::{Dashboard, QueryFilter, top_sessions::session_identity_sql};
+use super::{Dashboard, QueryFilter, top_sessions::report_session_identity_sql};
 use crate::error::Result;
 use rusqlite::params_from_iter;
 use serde::{Deserialize, Serialize};
@@ -39,7 +39,7 @@ impl Dashboard {
         let window = self.window.bind(filter);
         let scope = window.event_filter(None);
         let day = window.local_date_expr("event_at");
-        let identity = session_identity_sql("");
+        let identity = report_session_identity_sql("");
         let gap = "total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning";
         // Certified Antigravity native snapshots store visible output and reasoning separately.
         // Hook and legacy events can include the same reasoning in their output.

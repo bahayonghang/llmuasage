@@ -145,7 +145,13 @@ pub(crate) fn load(
     include_pricing: bool,
 ) -> Result<Vec<TopSessionRow>> {
     let limit = normalize_limit(query.limit);
-    let (sql, filter) = grouped_sql(query, dashboard.window, include_pricing);
+    // Keep the original machine projection and v24 expression index readable for existing consumers.
+    let identity = if include_pricing {
+        report_session_identity_sql("e")
+    } else {
+        session_identity_sql("e")
+    };
+    let (sql, filter) = grouped_sql(query, dashboard.window, include_pricing, &identity);
     let mut params = filter.params().to_vec();
     if query.sort != TopSessionsSort::Duration {
         params.push(Value::Integer(i64::from(limit)));
@@ -177,7 +183,7 @@ pub(crate) fn load(
             .map(|row| row.session_id.clone())
             .collect::<Vec<_>>()
     });
-    let times = load_session_times(dashboard, &query.filter, session_ids.as_deref())?;
+    let times = load_session_times(dashboard, &query.filter, session_ids.as_deref(), &identity)?;
     let mut rows = Vec::with_capacity(candidates.len());
     for mut row in candidates {
         let event_times = times.get(&row.session_id).cloned().unwrap_or_default();
@@ -199,8 +205,8 @@ fn grouped_sql(
     query: &TopSessionsQuery,
     window: super::StatisticsWindow,
     include_pricing: bool,
+    identity: &str,
 ) -> (String, super::filter::SqlFilter) {
-    let identity = session_identity_sql("e");
     let filter = window.bind(&query.filter).event_filter(Some("e"));
     let from = if window.rolling_bounds().is_none()
         && query.filter.since.is_none()
@@ -259,13 +265,13 @@ fn load_session_times(
     dashboard: &Dashboard,
     filter: &QueryFilter,
     session_ids: Option<&[String]>,
+    identity: &str,
 ) -> Result<HashMap<String, Vec<String>>> {
     if let Some(session_ids) = session_ids
         && session_ids.is_empty()
     {
         return Ok(HashMap::new());
     }
-    let identity = session_identity_sql("e");
     let mut sql_filter = dashboard.window.bind(filter).event_filter(Some("e"));
     if let Some(session_ids) = session_ids {
         let placeholders = std::iter::repeat_n("?", session_ids.len())
@@ -294,7 +300,7 @@ fn load_session_times(
 
 #[cfg(test)]
 fn projection_sql(query: &TopSessionsQuery) -> (String, super::filter::SqlFilter) {
-    grouped_sql(query, Default::default(), false)
+    grouped_sql(query, Default::default(), false, &session_identity_sql("e"))
 }
 
 #[cfg(test)]
@@ -512,7 +518,20 @@ fn normalize_limit(limit: u32) -> u32 {
     }
 }
 
+/// Exact SQL expression used by the historical v24 ranking index.
 pub(super) fn session_identity_sql(alias: &str) -> String {
+    identity_sql(alias, "")
+}
+
+/// The session report uses Rust str::trim, which includes Unicode White_Space.
+pub(super) fn report_session_identity_sql(alias: &str) -> String {
+    identity_sql(
+        alias,
+        ", char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)",
+    )
+}
+
+fn identity_sql(alias: &str, trim_characters: &str) -> String {
     let column = |name: &str| {
         if alias.is_empty() {
             name.to_string()
@@ -530,8 +549,8 @@ pub(super) fn session_identity_sql(alias: &str) -> String {
     let third = format!("instr({after_second}, ':')");
     format!(
         "CASE \
-         WHEN trim(COALESCE({session_id}, '')) <> '' \
-           THEN {source} || ':' || trim({session_id}) \
+         WHEN trim(COALESCE({session_id}, ''){trim_characters}) <> '' \
+           THEN {source} || ':' || trim({session_id}{trim_characters}) \
          WHEN {source_path_hash} IS NOT NULL \
            THEN {source} || ':' || {source_path_hash} \
          WHEN {source} IN ('codex', 'claude') AND {second} > 0 AND {third} > 0 \
@@ -812,7 +831,7 @@ mod tests {
             .conn
             .execute_batch(&exact_top_sessions_cover_index_sql())?;
         assert_eq!(
-            serde_json::to_vec(&load(&dashboard, &query)?).expect("candidate rows serialize"),
+            serde_json::to_vec(&load(&dashboard, &query, false)?).expect("candidate rows serialize"),
             legacy
         );
         Ok(())
@@ -895,7 +914,7 @@ mod tests {
             .conn
             .execute_batch(&exact_top_sessions_cover_index_sql())?;
         for (query, legacy) in legacy_oracles {
-            let candidate = load(&dashboard, &query)?;
+            let candidate = load(&dashboard, &query, false)?;
             assert_eq!(
                 serde_json::to_vec(&candidate).expect("candidate rows serialize"),
                 legacy,

@@ -223,7 +223,7 @@ fn session_analysis_counts_each_day_and_the_entire_scope_independently() -> Resu
         INSERT INTO usage_event(event_key, source, model, event_at, hour_start, input_tokens,
             cache_creation_tokens, cache_read_tokens, output_tokens, reasoning_output_tokens,
             total_tokens, session_id, project_hash, project_label, created_at) VALUES
-        ('a','codex','A','2026-03-01T23:50:00Z','',5,0,0,0,0,5,' shared ','p','Work',''),
+        ('a','codex','A','2026-03-01T23:50:00Z','',5,0,0,0,0,5,char(9)||'shared'||char(12288),'p','Work',''),
         ('b','codex','B','2026-03-02T00:05:00Z','',0,0,2,0,0,2,'shared','p','Work',''),
         ('c','claude','','2026-03-02T08:00:00Z','',1,0,0,0,0,1,'shared','',NULL,'');",
     )?;
@@ -245,6 +245,26 @@ fn session_analysis_counts_each_day_and_the_entire_scope_independently() -> Resu
             .map(|day| (day.session_count, day.event_count, day.total_tokens))
             .collect::<Vec<_>>(),
         [(1, 1, 5), (2, 2, 3)]
+    );
+    let dashboard = Dashboard::open(&store)?;
+    let rank = dashboard.ranked_sessions(&Default::default())?;
+    assert_eq!(
+        (
+            rank[0].session_id.as_str(),
+            rank[0].active_minutes,
+            rank[0].event_count
+        ),
+        ("codex:shared", 15, 2)
+    );
+    let scope = llmusage::query::RecordScope::parse(None, None, Some("codex:shared")).unwrap();
+    assert_eq!(
+        dashboard
+            .record_logs(&Default::default(), &scope)?
+            .records
+            .iter()
+            .map(|row| row.event_key.as_str())
+            .collect::<Vec<_>>(),
+        ["b", "a"]
     );
     for groups in [&analysis.projects, &analysis.models] {
         assert_eq!(
