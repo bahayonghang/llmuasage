@@ -35,8 +35,9 @@ export function toLogsDto(args: {
 
 type LogsQuery = { state: FilterState; filter: FilterDto };
 
-export function LogsPage({ query, copy, session, sessionLabel, backLabel, onRankBack, onClearSession, schedule }: {
+export function LogsPage({ query, copy, session, sessionLabel, backLabel, onRankBack, onClearSession, schedule, read = invokeCommand }: {
   query: LogsQuery;
+  read?: typeof invokeCommand;
   schedule: ReturnType<typeof createSectionQueue>;
   copy: Copy;
   session: string;
@@ -76,7 +77,7 @@ export function LogsPage({ query, copy, session, sessionLabel, backLabel, onRank
       if (generation !== generationRef.current) throw new Error("cancelled");
       inflight.current.add(requestId);
       try {
-        return await invokeCommand<LogsPage>("logs", {
+        return await read<LogsPage>("logs", {
           request: toLogsDto({ ...options, requestId, filter: applied.filter, session: applied.filter.canonical_session ? null : session || null }),
         });
       } finally {

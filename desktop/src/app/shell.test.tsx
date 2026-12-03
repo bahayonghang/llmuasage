@@ -109,6 +109,34 @@ function lastCall(command: string) {
 describe("Shell", () => {
   afterEach(() => window.history.replaceState(null, "", window.location.pathname));
 
+  it("reuses hot statistics reads only for the same database version and re-reads on refresh", async () => {
+    const user = userEvent.setup();
+    const info = Object.assign(runtimeInfo(), { statistics_revision: "fixture:1:1" });
+    installInvoke(undefined, info);
+    render(<Shell />);
+    await screen.findByTestId("summary-cards");
+    const visit = async (id: string, panel: string) => {
+      await user.click(screen.getByTestId("nav-" + id));
+      await screen.findByTestId(panel);
+      await act(async () => {});
+    };
+    await visit("records", "logs-panel");
+    await visit("sessions", "top-sessions-panel");
+    const reads = () => invokeMock.mock.calls.filter(([cmd]) =>
+      ["statistics_summary","statistics_distribution","logs","top_sessions","hour_of_week","heatmap","session_analysis","recent_sessions"].includes(cmd)).length;
+    const initial = reads();
+    await visit("overview", "summary-cards");
+    await visit("records", "logs-panel");
+    await visit("sessions", "top-sessions-panel");
+    expect(reads()).toBe(initial);
+    info.statistics_revision = "fixture:1:2";
+    await visit("records", "logs-panel");
+    expect(reads()).toBeGreaterThan(initial);
+    const updated = reads();
+    await user.click(screen.getByTestId("refresh-stats"));
+    await waitFor(() => expect(reads()).toBeGreaterThan(updated));
+  });
+
   it("gives the first Logs page a slot before loading source choices", async () => {
     const page = deferred<unknown>();
     const heatmap = deferred<unknown>();
@@ -760,9 +788,10 @@ describe("Shell", () => {
 
   });
 
-  it("cancels secondary request_ids when the range changes", async () => {
+  it("cancels pending secondary request_ids when the range changes", async () => {
     const user = userEvent.setup();
-    installInvoke();
+    const pending = deferred<typeof distribution>();
+    installInvoke(undefined, undefined, { statistics_distribution: pending.promise });
     render(<Shell />);
     await waitFor(() => {
       const secondary = invokeMock.mock.calls.filter((call) =>
@@ -783,6 +812,7 @@ describe("Shell", () => {
       const ids = (cancel?.[1] as { request: { request_ids: number[] } }).request.request_ids;
       expect(ids).toEqual(expect.arrayContaining(secondaryIds));
     });
+    await act(async () => pending.resolve(distribution));
   });
 
   it("reloads only explorer when an explorer control changes", async () => {

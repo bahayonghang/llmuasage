@@ -247,6 +247,44 @@ async fn ac2_fixture_snapshot_matches_interactive_snapshot() -> anyhow::Result<(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn statistics_revision_detects_external_commits_and_ignores_rollbacks() -> anyhow::Result<()>
+{
+    let fixture = Fixture::new()?;
+    fixture.seed_dashboard(8)?;
+    suppress_startup_repair(fixture.store())?;
+    let state = startup(AppContext::with_cli_home(Some(
+        fixture.paths().root_dir.clone(),
+    ))?)
+    .await?;
+    let revision = || -> anyhow::Result<String> {
+        let info = serde_json::to_value(llmusage_desktop_lib::commands::runtime::runtime_info(
+            &state,
+        )?)?;
+        Ok(info["statistics_revision"]
+            .as_str()
+            .expect("cache validation token")
+            .into())
+    };
+    let initial = revision()?;
+    let mut writer = fixture.store().open_connection()?;
+    let update = "UPDATE usage_bucket_30m SET total_tokens=total_tokens+1";
+    let tx = writer.transaction()?;
+    assert!(tx.execute(update, [])? > 0);
+    tx.rollback()?;
+    assert_eq!(initial, revision()?);
+    assert!(writer.execute(update, [])? > 0);
+    let buckets_changed = revision()?;
+    assert_ne!(initial, buckets_changed);
+    assert_eq!(buckets_changed, revision()?);
+    writer.execute(
+        "UPDATE usage_revision SET database_id=hex(randomblob(16))",
+        [],
+    )?;
+    assert_ne!(buckets_changed, revision()?);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ac3_lock_busy_and_runtime_info() -> anyhow::Result<()> {
     let fixture = Fixture::new()?;
     fixture.seed_dashboard(8)?;

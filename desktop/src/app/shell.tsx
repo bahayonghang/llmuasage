@@ -34,6 +34,7 @@ import {
 import { COPY, NAV_ITEMS, type Copy } from "./i18n";
 import { applyRange, windowFromState, syncOptionsFromState } from "./filters";
 import { createLoadController } from "./load-state";
+import { StatisticsReads } from "./statistics-reads";
 import {
   AUTO_REFRESH_OPTIONS,
   createAutoRefreshController,
@@ -208,11 +209,44 @@ export function Shell() {
   }
 
   const [queue] = useState(createSectionQueue);
+  const [statisticsReads] = useState(() => new StatisticsReads());
+
+  async function trackedRead<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+    const id = (args?.request as {request_id?: number} | undefined)?.request_id;
+    try {
+      return await statisticsReads.read<T>(command, args);
+    } finally {
+      if (id !== undefined) {
+        const ids = controllerRef.current.inflightIds;
+        const at = ids.indexOf(id);
+        if (at >= 0) ids.splice(at, 1);
+      }
+    }
+  }
+
+  function updateRuntime(current: () => boolean) {
+    return invokeCommand<RuntimeInfoDto>("runtime_info").then(info => {
+      if (current()) {
+        setRuntimeInfo(info);
+        if (!info.lock) setSyncError(previous => previous?.code === "lock_busy" ? null : previous);
+      }
+      return info.statistics_revision ?? undefined;
+    }).catch(error => {
+      if (current()) setCommandError(normalizeInvokeError(error));
+      return undefined;
+    });
+  }
+
+  function refreshCurrent() {
+    statisticsReads.invalidate();
+    void controllerRef.current.loadDashboardProgressive(filterRef.current);
+  }
 
   function requestSection(section: SecondarySection, generation: number, filter: FilterDto, forCsv = false, recentCursor?: string | null) {
     const explorer = explorerQueryRef.current;
     const sort = sessionsSortRef.current;
     const loaders = createSecondaryLoaders({
+      invokeCommand: forCsv ? invokeCommand : trackedRead,
       recentCursor,
       filter: section === "heatmap" && logsSession ? { ...filter, canonical_session: logsSession } : filter, explorer, sessionsSort: sort, includePricing: !forCsv, onRequestId: trackRequestId,
       isCurrent: () => isCurrentGeneration(generation) &&
@@ -230,8 +264,15 @@ export function Shell() {
       (section !== "top_sessions" || sort === sessionsSortRef.current) &&
       (section !== "explorer" || explorer === explorerQueryRef.current);
     if (section === "recent_sessions") {
-      await recentSessions.activate(JSON.stringify(filter),
-        cursor => requestSection(section,generation,filter,false,cursor) as Promise<RecentPage>,
+      const scope = JSON.stringify(filter);
+      let entering = true;
+      await recentSessions.activate(scope,
+        cursor => {
+          const restore = entering;
+          entering = false;
+          return statisticsReads.recentPage(scope, cursor, restore,
+            () => requestSection(section,generation,filter,false,cursor) as Promise<RecentPage>);
+        },
         () => { if (current()) setRecentPaint(last => ({generation, revision:last.revision + 1})); });
       return;
     }
@@ -260,6 +301,7 @@ export function Shell() {
 
   const controllerRef = useRef(
     createLoadController({
+      invokeCommand: trackedRead,
       coreCommand: () => {
         if (pageRef.current === "overview") return "statistics_summary";
         if (pageRef.current === "status") return "dashboard_interactive";
@@ -269,6 +311,9 @@ export function Shell() {
         recentSessions.version++;
         const scope = { generation, state, filter, page: pageRef.current };
         scopeRef.current = scope;
+        const revision = updateRuntime(() => scopeRef.current === scope && pageRef.current === scope.page);
+        if (["overview", "records", "sessions"].includes(scope.page)) statisticsReads.begin(revision);
+        else statisticsReads.invalidate();
         setActiveLoad(scope);
         if (pageRef.current !== "overview" && pageRef.current !== "status") setSecondary({});
         setLoadError(null);
@@ -319,14 +364,11 @@ export function Shell() {
   }, [theme]);
 
   useEffect(() => {
+    if (!job) return;
     let current = true;
-    void invokeCommand<RuntimeInfoDto>("runtime_info").then((info) => {
-      if (!current) return;
-      setRuntimeInfo(info);
-      if (!info.lock) setSyncError((previous) => previous?.code === "lock_busy" ? null : previous);
-    }).catch((error) => { if (current) setCommandError(normalizeInvokeError(error)); });
+    void updateRuntime(() => current);
     return () => { current = false; };
-  }, [activeLoad?.generation, job?.status]);
+  }, [job?.status]);
 
   useEffect(() => {
     let cancelled = false;
@@ -363,9 +405,7 @@ export function Shell() {
     if (!prefsReady || page === "quota") {
       return;
     }
-    const refresh = createAutoRefreshController(autoRefreshMs, () => {
-      void controllerRef.current.loadDashboardProgressive(filterRef.current);
-    });
+    const refresh = createAutoRefreshController(autoRefreshMs, refreshCurrent);
     return () => refresh.stop();
   }, [prefsReady, autoRefreshMs, page]);
 
@@ -375,6 +415,7 @@ export function Shell() {
     }
     setSlow(false);
     if (page === "quota") {
+      statisticsReads.invalidate();
       controllerRef.current.generation++;
       const ids = controllerRef.current.inflightIds.splice(0);
       if (ids.length) void invokeCommand("cancel_queries", { request: { request_ids: ids } });
@@ -398,7 +439,7 @@ export function Shell() {
         if (job.status === "cancelling" && next.status === "running") return;
         setJob(next);
         if (next.status !== "running" && next.status !== "cancelling") {
-          if (pageRef.current !== "quota") void controllerRef.current.loadDashboardProgressive(filter);
+          if (pageRef.current !== "quota") refreshCurrent();
         }
       }).catch((cause) => {
         if (current) setSyncPollError(normalizeInvokeError(cause));
@@ -538,7 +579,7 @@ export function Shell() {
         },
       );
       const exportSummary = summary?.generation === generation ? summary.value
-        : requestSection("statistics_summary",generation,appliedFilter) as Promise<StatisticsSummary>;
+        : requestSection("statistics_summary",generation,appliedFilter,true) as Promise<StatisticsSummary>;
       const missingSections = required.map(async (key) => {
         if (key === "top_sessions" || parts[key]?.status !== "ready") {
           const payload = await requestSection(key, generation, appliedFilter, true);
@@ -560,7 +601,7 @@ export function Shell() {
     }
   }
 
-  const renderedPage = page === "overview" ? (summary?.state === filter ? page : null)
+  const renderedPage = page === "overview" ? (currentLoad && summary?.generation === currentLoad.generation ? page : null)
     : needsCore ? snapshot?.page : activeLoad?.page;
   useEffect(() => {
     if (!anchor || renderedPage !== page) return;
@@ -667,7 +708,10 @@ export function Shell() {
           <div className="topbar-actions">
             {page !== "quota" && (
               <button type="button" className="btn" data-testid="refresh-stats" disabled={!prefsReady}
-                onClick={() => setFilter(current => ({ ...current, asOf: new Date().toISOString() }))}>
+                onClick={() => {
+                  statisticsReads.invalidate();
+                  setFilter(current => ({ ...current, asOf: new Date().toISOString() }));
+                }}>
                 {copy.refreshRange}
               </button>
             )}
@@ -779,7 +823,7 @@ export function Shell() {
         {loadError ? (
           <div className="alert filter-query-error" role="alert" data-testid="core-failed">
             <span>{copy.loadFailed}: {loadError}</span>
-            <button type="button" className="btn" onClick={() => void controllerRef.current.loadDashboardProgressive(filter)}>
+            <button type="button" className="btn" onClick={refreshCurrent}>
               {copy.retry}
             </button>
           </div>
@@ -801,7 +845,7 @@ export function Shell() {
             {page === "records" && recordsQuery && (
               <div id="records">
                 <h1 className="section-title">{copy.navRecords}</h1>
-                <RecordChart filter={recordsQuery.filter} schedule={queue} locale={locale} trail={recordTrail} onDrill={applyRecordDrill} onUndo={undoRecordDrill} />
+                <RecordChart read={statisticsReads.read} filter={recordsQuery.filter} schedule={queue} locale={locale} trail={recordTrail} onDrill={applyRecordDrill} onUndo={undoRecordDrill} />
                 <HeatmapPanel
                   status={readSection<HeatmapPoint[]>(secondary, "heatmap").status}
                   rows={readSection<HeatmapPoint[]>(secondary, "heatmap").payload}
@@ -814,7 +858,7 @@ export function Shell() {
                 />
                 {recordTrail.length > 0 && <div className="record-drill"><strong>{recordTrail.map(item => item.label).join(" › ")}</strong>
                   <button type="button" className="btn" onClick={undoRecordDrill}>{copy.logsUndo}</button></div>}
-                <LogsPage query={recordsQuery} schedule={queue} session={logsSession} sessionLabel={rankOrigin.current?.label}
+                <LogsPage read={statisticsReads.read} query={recordsQuery} schedule={queue} session={logsSession} sessionLabel={rankOrigin.current?.label}
                   backLabel={rankOrigin.current?.recent ? copy.recentBack : copy.rankBack}
                   onRankBack={rankOrigin.current ? () => { window.location.hash = "sessions"; } : undefined}
                   onClearSession={() => { rankOrigin.current = null; setLogsSession(""); }} copy={copy} />

@@ -115,6 +115,7 @@ pub struct RuntimeInfoDto {
     pub version: String,
     pub root_dir: std::path::PathBuf,
     pub db_path: std::path::PathBuf,
+    pub statistics_revision: Option<String>,
     pub schema_version: u32,
     pub lock: Option<llmusage::store::WorkerLockMeta>,
 }

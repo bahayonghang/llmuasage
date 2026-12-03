@@ -31,6 +31,7 @@ pub fn runtime_info(state: &AppState) -> Result<RuntimeInfoDto, DesktopError> {
         root_dir: state.paths.root_dir.clone(),
         db_path: state.paths.db_path.clone(),
         schema_version,
+        statistics_revision: state.statistics_revision().ok(),
         lock: state
             .store
             .current_worker_lock()

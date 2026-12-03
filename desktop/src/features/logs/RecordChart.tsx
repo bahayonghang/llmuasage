@@ -4,7 +4,8 @@ import { allocateRequestId, invokeCommand, normalizeInvokeError } from "../../ru
 import type { FilterDto, Locale } from "../../app/types";
 import type { createSectionQueue } from "../../app/secondary";
 
-export function RecordChart({ filter, schedule, locale, trail, onDrill, onUndo }: {
+export function RecordChart({ filter, schedule, read = invokeCommand, locale, trail, onDrill, onUndo }: {
+  read?: typeof invokeCommand;
   filter: FilterDto; schedule: ReturnType<typeof createSectionQueue>; locale: Locale; trail: RecordDrill[];
   onDrill: (drill: RecordDrill) => void; onUndo: () => void;
 }) {
@@ -26,7 +27,7 @@ export function RecordChart({ filter, schedule, locale, trail, onDrill, onUndo }
       if (!active) return;
       started = true;
       try {
-        return await invokeCommand<RecordDistribution>("statistics_distribution", {
+        return await read<RecordDistribution>("statistics_distribution", {
           request: {request_id: requestId, filter: selection.filter, metric: selection.metric, split: selection.split},
         });
       } finally {
@@ -38,7 +39,7 @@ export function RecordChart({ filter, schedule, locale, trail, onDrill, onUndo }
       active = false;
       if (started) void invokeCommand("cancel_queries", {request: {request_ids: [requestId]}});
     };
-  }, [selection, schedule]);
+  }, [selection, schedule, read]);
   useLayoutEffect(() => {
     if (!panel.current) return;
     const visible = result?.selection === selection ? result : {status: "loading" as const};

@@ -231,6 +231,7 @@ export type RuntimeInfoDto = {
   version: string;
   root_dir: string;
   db_path: string;
+  statistics_revision?: string | null;
   schema_version: number;
   lock: WorkerLockMeta | null;
 };
