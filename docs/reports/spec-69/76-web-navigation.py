@@ -74,6 +74,14 @@ def sample_sections(origin, cold, visits):
             "return-to-page-two",
         ):
             sections[visit["action"]] = visit["trace"]
+    rank = next(
+        row for row in sections["first-sessions"] if row["name"] == "api/sessions"
+    )
+    assert "sort=tokens" in rank["query"]
+    for order in ("duration", "cost"):
+        sections[f"rank-{order}"] = [
+            {**rank, "query": rank["query"].replace("sort=tokens", f"sort={order}")}
+        ]
     timings = []
     for section, rows in sections.items():
         for row in rows:

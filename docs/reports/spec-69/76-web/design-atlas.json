@@ -1,7 +1,7 @@
 {
   "version": "0.10.0",
   "baseline": "2e96ac2a6b06a1f677eb39e43cec4dc905fd6090",
-  "candidate": "a3604ba508194e9ce9489aea6777b54ec767ff49",
+  "candidate": "8f520723e108e2c9373fc8f75bba697a0b0d573e",
   "runs": [
     {
       "id": "baseline_web",

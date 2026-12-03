@@ -1,6 +1,6 @@
 {
-  "product": "a3604ba508194e9ce9489aea6777b54ec767ff49",
-  "cli_sha256": "51498f13c7dc94daea4c2b18664ae56f4e24105f275560a47982b1d97139d389",
+  "product": "8f520723e108e2c9373fc8f75bba697a0b0d573e",
+  "cli_sha256": "b18f35f024ef1e4c8d032acde11f94c71886a9f0e8bf2140028c951328a4f1d0",
   "fixture_sha256": "22e7d13e67011da2be20fa06b2caf0ae6bfc864fec8c143db85a9742dafb6746",
   "clock": "2026-12-03T12:00:00Z",
   "cold": {
@@ -12,34 +12,34 @@
     },
     "trace": [
       {
-        "start": 66.89999999850988,
+        "start": 89.5,
         "name": "api/dashboard",
         "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&scope=statistics",
         "channel": "HTTP",
         "req_bytes": 0,
-        "headers_at": 132.29999999701977,
+        "headers_at": 175.09999999776483,
         "status": 200,
-        "end": 132.59999999776483,
+        "end": 175.59999999776483,
         "bytes": 468
       },
       {
-        "start": 135.89999999850988,
+        "start": 179.39999999850988,
         "name": "api/statistics/distribution",
         "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC",
         "channel": "HTTP",
         "req_bytes": 0,
-        "headers_at": 223.29999999701977,
+        "headers_at": 283.5999999977648,
         "status": 200,
-        "end": 223.5,
+        "end": 283.8999999985099,
         "bytes": 1393
       }
     ],
-    "correct_dom_ms": 136
+    "correct_dom_ms": 179.69999999925494
   },
   "visits": [
     {
       "action": "first-records",
-      "correct_dom_ms": 27.8,
+      "correct_dom_ms": 41.3,
       "value": "opencode:range-fixture:59:23:15",
       "requests": 3,
       "bytes": 40393,
@@ -50,43 +50,43 @@
       },
       "trace": [
         {
-          "start": 665.0999999977648,
+          "start": 736.6999999992549,
           "name": "api/statistics/distribution",
           "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&metric=tokens&split=model",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 785.3999999985099,
+          "headers_at": 885.0999999977648,
           "status": 200,
-          "end": 785.6999999992549,
+          "end": 885.5,
           "bytes": 2271
         },
         {
-          "start": 665.5999999977648,
+          "start": 737.3999999985099,
           "name": "api/logs",
           "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 681.6999999992549,
+          "headers_at": 763.8999999985099,
           "status": 200,
-          "end": 682,
+          "end": 764.3000000007451,
           "bytes": 17691
         },
         {
-          "start": 688.5999999977648,
+          "start": 773,
           "name": "api/heatmap",
           "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&days=366",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 699.6999999992549,
+          "headers_at": 784.8000000007451,
           "status": 200,
-          "end": 700.0999999977648,
+          "end": 786.0999999977648,
           "bytes": 20431
         }
       ]
     },
     {
       "action": "first-return-overview",
-      "correct_dom_ms": 2.7,
+      "correct_dom_ms": 3.5,
       "value": "528240",
       "requests": 0,
       "bytes": 0,
@@ -95,7 +95,7 @@
     },
     {
       "action": "hot-records",
-      "correct_dom_ms": 4.8,
+      "correct_dom_ms": 4.9,
       "value": "opencode:range-fixture:59:23:15",
       "requests": 0,
       "bytes": 0,
@@ -104,7 +104,7 @@
     },
     {
       "action": "hot-overview",
-      "correct_dom_ms": 2.7,
+      "correct_dom_ms": 3.5,
       "value": "528240",
       "requests": 0,
       "bytes": 0,
@@ -113,7 +113,7 @@
     },
     {
       "action": "first-sessions",
-      "correct_dom_ms": 169.1,
+      "correct_dom_ms": 194.0,
       "value": "1440",
       "requests": 4,
       "bytes": 23531,
@@ -125,54 +125,54 @@
       },
       "trace": [
         {
-          "start": 1370,
+          "start": 1473.3999999985099,
           "name": "api/statistics/sessions",
           "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 1532.5,
+          "headers_at": 1660.0999999977648,
           "status": 200,
-          "end": 1532.7999999970198,
+          "end": 1660.5,
           "bytes": 5743
         },
         {
-          "start": 1370.199999999255,
+          "start": 1473.699999999255,
           "name": "api/sessions",
           "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&sort=tokens&limit=10&include_pricing=true",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 1537.7999999970198,
+          "headers_at": 1620.8999999985099,
           "status": 200,
-          "end": 1538.0999999977648,
+          "end": 1621.5,
           "bytes": 3212
         },
         {
-          "start": 1536.2999999970198,
+          "start": 1622.699999999255,
           "name": "api/hour_of_week",
           "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 1548.199999999255,
+          "headers_at": 1631.199999999255,
           "status": 200,
-          "end": 1548.5999999977648,
+          "end": 1631.5,
           "bytes": 9675
         },
         {
-          "start": 1539.7999999970198,
+          "start": 1634.199999999255,
           "name": "api/statistics/recent-sessions",
           "query": "?as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 1610.0999999977648,
+          "headers_at": 1718.0999999977648,
           "status": 200,
-          "end": 1610.3999999985099,
+          "end": 1718.5,
           "bytes": 4901
         }
       ]
     },
     {
       "action": "ranked-session",
-      "correct_dom_ms": 91.2,
+      "correct_dom_ms": 102.7,
       "value": "opencode:range-fixture:11:11:15",
       "requests": 3,
       "bytes": 34766,
@@ -183,43 +183,43 @@
       },
       "trace": [
         {
-          "start": 2044.199999999255,
+          "start": 2150.199999999255,
           "name": "api/logs",
           "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&canonical_session=opencode%3Arange-11-11&page_size=20",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 2128.89999999851,
+          "headers_at": 2244.800000000745,
           "status": 200,
-          "end": 2129.2999999970198,
+          "end": 2245.300000000745,
           "bytes": 14063
         },
         {
-          "start": 2044.5,
+          "start": 2150.5,
           "name": "api/statistics/distribution",
           "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&canonical_session=opencode%3Arange-11-11&metric=tokens&split=model",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 2212.099999997765,
+          "headers_at": 2327.89999999851,
           "status": 200,
-          "end": 2212.39999999851,
+          "end": 2328.199999999255,
           "bytes": 569
         },
         {
-          "start": 2131.39999999851,
+          "start": 2247.599999997765,
           "name": "api/heatmap",
           "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&canonical_session=opencode%3Arange-11-11&days=366",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 2176,
+          "headers_at": 2298.599999997765,
           "status": 200,
-          "end": 2176.2999999970198,
+          "end": 2299,
           "bytes": 20134
         }
       ]
     },
     {
       "action": "return-from-rank",
-      "correct_dom_ms": 3.6,
+      "correct_dom_ms": 3.7,
       "value": "1440",
       "requests": 1,
       "bytes": 4,
@@ -228,21 +228,21 @@
       },
       "trace": [
         {
-          "start": 2644.7999999970198,
+          "start": 2763.699999999255,
           "name": "api/statistics/recent-sessions",
-          "query": "?as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20&cursor=eyJzY29wZSI6IlBWUzJCaW5yUFBHTl81azN0em1JZkpCZ0g4alU1VHpuRy1wT2c5V093N28iLCJkYXRhYmFzZSI6IkNFRjNFQzBBODQ3MTE0RkJEQTkwOEJGMUY1NUZDQUFDIiwicmV2aXNpb24iOjAsImFmdGVyIjpudWxsfQ&validate_cursor=true",
+          "query": "?as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20&cursor=eyJzY29wZSI6ImdzbTVkczktM0dOT1g2MlB0Q3QzLWw0MXRvSHNkamRtMzNwWGhGbldxT2siLCJkYXRhYmFzZSI6IkNFRjNFQzBBODQ3MTE0RkJEQTkwOEJGMUY1NUZDQUFDIiwicmV2aXNpb24iOjAsImFmdGVyIjpudWxsfQ&validate_cursor=true",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 2650.39999999851,
+          "headers_at": 2770.39999999851,
           "status": 200,
-          "end": 2650.599999997765,
+          "end": 2772.300000000745,
           "bytes": 4
         }
       ]
     },
     {
       "action": "recent-next",
-      "correct_dom_ms": 71.1,
+      "correct_dom_ms": 91.0,
       "value": "codex:range-59-3",
       "requests": 1,
       "bytes": 4714,
@@ -251,21 +251,21 @@
       },
       "trace": [
         {
-          "start": 3076.7999999970198,
+          "start": 3215.699999999255,
           "name": "api/statistics/recent-sessions",
-          "query": "?as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20&cursor=eyJzY29wZSI6IlBWUzJCaW5yUFBHTl81azN0em1JZkpCZ0g4alU1VHpuRy1wT2c5V093N28iLCJkYXRhYmFzZSI6IkNFRjNFQzBBODQ3MTE0RkJEQTkwOEJGMUY1NUZDQUFDIiwicmV2aXNpb24iOjAsImFmdGVyIjpbIjIwMjYtMTItMDNUMDQ6MTU6MDAuMDAwMDAwMDAwWiIsImNsYXVkZTpyYW5nZS01OS00Il19",
+          "query": "?as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20&cursor=eyJzY29wZSI6ImdzbTVkczktM0dOT1g2MlB0Q3QzLWw0MXRvSHNkamRtMzNwWGhGbldxT2siLCJkYXRhYmFzZSI6IkNFRjNFQzBBODQ3MTE0RkJEQTkwOEJGMUY1NUZDQUFDIiwicmV2aXNpb24iOjAsImFmdGVyIjpbIjIwMjYtMTItMDNUMDQ6MTU6MDAuMDAwMDAwMDAwWiIsImNsYXVkZTpyYW5nZS01OS00Il19",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 3144.2999999970198,
+          "headers_at": 3302.39999999851,
           "status": 200,
-          "end": 3144.5,
+          "end": 3302.699999999255,
           "bytes": 4714
         }
       ]
     },
     {
       "action": "outside-session",
-      "correct_dom_ms": 69.4,
+      "correct_dom_ms": 72.4,
       "value": "codex:range-fixture:59:3:15",
       "requests": 3,
       "bytes": 34509,
@@ -276,43 +276,43 @@
       },
       "trace": [
         {
-          "start": 3572.5,
+          "start": 3733.300000000745,
           "name": "api/logs",
           "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&canonical_session=codex%3Arange-59-3&page_size=20",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 3635.89999999851,
+          "headers_at": 3798,
           "status": 200,
-          "end": 3636.199999999255,
+          "end": 3798.39999999851,
           "bytes": 13807
         },
         {
-          "start": 3572.699999999255,
+          "start": 3733.5,
           "name": "api/statistics/distribution",
           "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&canonical_session=codex%3Arange-59-3&metric=tokens&split=model",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 3733.5,
+          "headers_at": 3894.800000000745,
           "status": 200,
-          "end": 3733.7999999970198,
+          "end": 3895.099999997765,
           "bytes": 568
         },
         {
-          "start": 3638,
+          "start": 3800.599999997765,
           "name": "api/heatmap",
           "query": "?window=all&as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&canonical_session=codex%3Arange-59-3&days=366",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 3685.699999999255,
+          "headers_at": 3847.89999999851,
           "status": 200,
-          "end": 3686.099999997765,
+          "end": 3848.199999999255,
           "bytes": 20134
         }
       ]
     },
     {
       "action": "return-to-page-two",
-      "correct_dom_ms": 3.6,
+      "correct_dom_ms": 3.4,
       "value": "codex:range-59-3",
       "requests": 1,
       "bytes": 4,
@@ -321,14 +321,14 @@
       },
       "trace": [
         {
-          "start": 4164.599999997765,
+          "start": 4330.39999999851,
           "name": "api/statistics/recent-sessions",
-          "query": "?as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20&cursor=eyJzY29wZSI6IlBWUzJCaW5yUFBHTl81azN0em1JZkpCZ0g4alU1VHpuRy1wT2c5V093N28iLCJkYXRhYmFzZSI6IkNFRjNFQzBBODQ3MTE0RkJEQTkwOEJGMUY1NUZDQUFDIiwicmV2aXNpb24iOjAsImFmdGVyIjpbIjIwMjYtMTItMDNUMDQ6MTU6MDAuMDAwMDAwMDAwWiIsImNsYXVkZTpyYW5nZS01OS00Il19&validate_cursor=true",
+          "query": "?as_of=2026-12-03T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20&cursor=eyJzY29wZSI6ImdzbTVkczktM0dOT1g2MlB0Q3QzLWw0MXRvSHNkamRtMzNwWGhGbldxT2siLCJkYXRhYmFzZSI6IkNFRjNFQzBBODQ3MTE0RkJEQTkwOEJGMUY1NUZDQUFDIiwicmV2aXNpb24iOjAsImFmdGVyIjpbIjIwMjYtMTItMDNUMDQ6MTU6MDAuMDAwMDAwMDAwWiIsImNsYXVkZTpyYW5nZS01OS00Il19&validate_cursor=true",
           "channel": "HTTP",
           "req_bytes": 0,
-          "headers_at": 4169.79999999702,
+          "headers_at": 4337,
           "status": 200,
-          "end": 4170.199999999255,
+          "end": 4337.39999999851,
           "bytes": 4
         }
       ]
@@ -346,27 +346,27 @@
       "endpoint": "api/dashboard",
       "samples": [
         {
-          "ms": 76.28,
+          "ms": 64.12,
           "bytes": 468
         },
         {
-          "ms": 82.55,
+          "ms": 61.89,
           "bytes": 468
         },
         {
-          "ms": 57.22,
+          "ms": 64.02,
           "bytes": 468
         },
         {
-          "ms": 78.32,
+          "ms": 71.88,
           "bytes": 468
         },
         {
-          "ms": 77.96,
+          "ms": 76.85,
           "bytes": 468
         }
       ],
-      "p95_ms": 82.55,
+      "p95_ms": 76.85,
       "max_bytes": 468
     },
     {
@@ -374,27 +374,27 @@
       "endpoint": "api/statistics/distribution",
       "samples": [
         {
-          "ms": 90.93,
+          "ms": 92.67,
           "bytes": 1393
         },
         {
-          "ms": 76.33,
+          "ms": 103.71,
           "bytes": 1393
         },
         {
-          "ms": 97.73,
+          "ms": 120.75,
           "bytes": 1393
         },
         {
-          "ms": 75.47,
+          "ms": 124.89,
           "bytes": 1393
         },
         {
-          "ms": 90.63,
+          "ms": 123.93,
           "bytes": 1393
         }
       ],
-      "p95_ms": 97.73,
+      "p95_ms": 124.89,
       "max_bytes": 1393
     },
     {
@@ -402,27 +402,27 @@
       "endpoint": "api/statistics/distribution",
       "samples": [
         {
-          "ms": 119.73,
+          "ms": 157.08,
           "bytes": 2271
         },
         {
-          "ms": 125.72,
+          "ms": 157.84,
           "bytes": 2271
         },
         {
-          "ms": 124.65,
+          "ms": 134.76,
           "bytes": 2271
         },
         {
-          "ms": 125.25,
+          "ms": 146.97,
           "bytes": 2271
         },
         {
-          "ms": 121.6,
+          "ms": 115.44,
           "bytes": 2271
         }
       ],
-      "p95_ms": 125.72,
+      "p95_ms": 157.84,
       "max_bytes": 2271
     },
     {
@@ -430,27 +430,27 @@
       "endpoint": "api/logs",
       "samples": [
         {
-          "ms": 4.82,
+          "ms": 31.54,
           "bytes": 17691
         },
         {
-          "ms": 4.31,
+          "ms": 29.62,
           "bytes": 17691
         },
         {
-          "ms": 20.69,
+          "ms": 31.32,
           "bytes": 17691
         },
         {
-          "ms": 29.76,
+          "ms": 30.43,
           "bytes": 17691
         },
         {
-          "ms": 15.03,
+          "ms": 6.23,
           "bytes": 17691
         }
       ],
-      "p95_ms": 29.76,
+      "p95_ms": 31.54,
       "max_bytes": 17691
     },
     {
@@ -458,27 +458,27 @@
       "endpoint": "api/heatmap",
       "samples": [
         {
-          "ms": 31.75,
+          "ms": 7.37,
           "bytes": 20431
         },
         {
-          "ms": 31.24,
+          "ms": 7.57,
           "bytes": 20431
         },
         {
-          "ms": 30.49,
+          "ms": 20.24,
           "bytes": 20431
         },
         {
-          "ms": 31.96,
+          "ms": 31.19,
           "bytes": 20431
         },
         {
-          "ms": 31.01,
+          "ms": 8.25,
           "bytes": 20431
         }
       ],
-      "p95_ms": 31.96,
+      "p95_ms": 31.19,
       "max_bytes": 20431
     },
     {
@@ -486,27 +486,27 @@
       "endpoint": "api/statistics/sessions",
       "samples": [
         {
-          "ms": 148.41,
+          "ms": 171.2,
           "bytes": 5743
         },
         {
-          "ms": 141.32,
+          "ms": 160.08,
           "bytes": 5743
         },
         {
-          "ms": 142.94,
+          "ms": 138.61,
           "bytes": 5743
         },
         {
-          "ms": 156.68,
+          "ms": 164.18,
           "bytes": 5743
         },
         {
-          "ms": 152.56,
+          "ms": 177.43,
           "bytes": 5743
         }
       ],
-      "p95_ms": 156.68,
+      "p95_ms": 177.43,
       "max_bytes": 5743
     },
     {
@@ -514,27 +514,27 @@
       "endpoint": "api/sessions",
       "samples": [
         {
-          "ms": 137.96,
+          "ms": 135.41,
           "bytes": 3212
         },
         {
-          "ms": 138.31,
+          "ms": 134.22,
           "bytes": 3212
         },
         {
-          "ms": 122.64,
+          "ms": 140.61,
           "bytes": 3212
         },
         {
-          "ms": 126.32,
+          "ms": 153.71,
           "bytes": 3212
         },
         {
-          "ms": 126.19,
+          "ms": 135.83,
           "bytes": 3212
         }
       ],
-      "p95_ms": 138.31,
+      "p95_ms": 153.71,
       "max_bytes": 3212
     },
     {
@@ -542,27 +542,27 @@
       "endpoint": "api/hour_of_week",
       "samples": [
         {
-          "ms": 6.85,
+          "ms": 21.78,
           "bytes": 9675
         },
         {
-          "ms": 23.8,
+          "ms": 30.96,
           "bytes": 9675
         },
         {
-          "ms": 30.76,
+          "ms": 10.12,
           "bytes": 9675
         },
         {
-          "ms": 31.02,
+          "ms": 9.69,
           "bytes": 9675
         },
         {
-          "ms": 31.17,
+          "ms": 27.0,
           "bytes": 9675
         }
       ],
-      "p95_ms": 31.17,
+      "p95_ms": 30.96,
       "max_bytes": 9675
     },
     {
@@ -570,27 +570,27 @@
       "endpoint": "api/statistics/recent-sessions",
       "samples": [
         {
-          "ms": 92.15,
+          "ms": 111.67,
           "bytes": 4901
         },
         {
-          "ms": 68.37,
+          "ms": 107.49,
           "bytes": 4901
         },
         {
-          "ms": 84.76,
+          "ms": 107.13,
           "bytes": 4901
         },
         {
-          "ms": 77.62,
+          "ms": 93.92,
           "bytes": 4901
         },
         {
-          "ms": 68.54,
+          "ms": 109.54,
           "bytes": 4901
         }
       ],
-      "p95_ms": 92.15,
+      "p95_ms": 111.67,
       "max_bytes": 4901
     },
     {
@@ -598,27 +598,27 @@
       "endpoint": "api/statistics/recent-sessions",
       "samples": [
         {
-          "ms": 91.55,
+          "ms": 107.91,
           "bytes": 4714
         },
         {
-          "ms": 94.6,
+          "ms": 82.81,
           "bytes": 4714
         },
         {
-          "ms": 88.21,
+          "ms": 83.89,
           "bytes": 4714
         },
         {
-          "ms": 67.73,
+          "ms": 89.71,
           "bytes": 4714
         },
         {
-          "ms": 91.01,
+          "ms": 88.2,
           "bytes": 4714
         }
       ],
-      "p95_ms": 94.6,
+      "p95_ms": 107.91,
       "max_bytes": 4714
     },
     {
@@ -626,28 +626,84 @@
       "endpoint": "api/statistics/recent-sessions",
       "samples": [
         {
-          "ms": 14.98,
+          "ms": 15.21,
           "bytes": 4
         },
         {
-          "ms": 15.16,
+          "ms": 16.38,
           "bytes": 4
         },
         {
-          "ms": 15.38,
+          "ms": 15.72,
           "bytes": 4
         },
         {
-          "ms": 14.71,
+          "ms": 14.52,
           "bytes": 4
         },
         {
-          "ms": 16.13,
+          "ms": 15.77,
           "bytes": 4
         }
       ],
-      "p95_ms": 16.13,
+      "p95_ms": 16.38,
       "max_bytes": 4
+    },
+    {
+      "section": "rank-duration",
+      "endpoint": "api/sessions",
+      "samples": [
+        {
+          "ms": 186.26,
+          "bytes": 3155
+        },
+        {
+          "ms": 210.95,
+          "bytes": 3155
+        },
+        {
+          "ms": 223.9,
+          "bytes": 3155
+        },
+        {
+          "ms": 227.84,
+          "bytes": 3155
+        },
+        {
+          "ms": 230.48,
+          "bytes": 3155
+        }
+      ],
+      "p95_ms": 230.48,
+      "max_bytes": 3155
+    },
+    {
+      "section": "rank-cost",
+      "endpoint": "api/sessions",
+      "samples": [
+        {
+          "ms": 155.44,
+          "bytes": 3155
+        },
+        {
+          "ms": 158.44,
+          "bytes": 3155
+        },
+        {
+          "ms": 158.38,
+          "bytes": 3155
+        },
+        {
+          "ms": 150.47,
+          "bytes": 3155
+        },
+        {
+          "ms": 136.64,
+          "bytes": 3155
+        }
+      ],
+      "p95_ms": 158.44,
+      "max_bytes": 3155
     }
   ]
 }
