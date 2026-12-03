@@ -101,6 +101,10 @@ pub struct StatisticsMetrics {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct StatisticsPeriod {
+    pub label: String,
+    pub unit: &'static str,
+    pub start_at: chrono::DateTime<chrono::Utc>,
+    pub end_at: chrono::DateTime<chrono::Utc>,
     pub since: String,
     pub until: String,
     pub input_tokens: i64,
@@ -142,7 +146,7 @@ fn read_metrics(row: &rusqlite::Row<'_>) -> rusqlite::Result<StatisticsMetrics> 
 }
 
 impl Dashboard {
-    /// At most 48 reporting-calendar periods and five named entries plus a remainder per ranking.
+    /// At most 120 reporting-calendar periods and five named entries plus a remainder per ranking.
     pub fn statistics_distribution(
         &self,
         filter: &QueryFilter,
@@ -151,21 +155,30 @@ impl Dashboard {
         let window = self.window.bind(filter);
         let scope = window.event_filter(None);
         let where_sql = scope.where_sql();
-        let day = window.local_date_expr("event_at");
         let columns = metric_columns();
         self.with_read_snapshot(|| {
-            let sql = format!("WITH days AS MATERIALIZED (
-                SELECT {day} AS day, SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
-                    {columns} FROM usage_event {where_sql} GROUP BY day),
-                bounds AS (SELECT julianday(MIN(day)) AS first,
-                    1 + CAST((julianday(MAX(day))-julianday(MIN(day)))/48 AS INTEGER) AS width FROM days)
-                SELECT MIN(day), MAX(day), SUM(input_tokens), SUM(output_tokens),
-                    SUM(total_tokens) AS total_tokens, SUM(event_count) AS event_count,
-                    SUM(priced_records) AS priced_records, SUM(cost_usd) AS cost_usd
-                FROM days CROSS JOIN bounds GROUP BY CAST((julianday(day)-first)/width AS INTEGER) ORDER BY MIN(day)");
+            let key = self.statistics_bucket_expr(filter, "all", "event_at")?;
+            let sql = format!("SELECT {key} AS label, MIN(event_at), MAX(event_at),
+                SUM(input_tokens), SUM(output_tokens), {columns}
+                FROM usage_event {where_sql} GROUP BY label ORDER BY MIN(event_at)");
+            let zone = filter.timezone.resolved();
             let periods = self.conn.prepare(&sql)?.query_map(params_from_iter(scope.params().iter()), |row| {
-                Ok(StatisticsPeriod { since: row.get(0)?, until: row.get(1)?, input_tokens: row.get(2)?,
-                    output_tokens: row.get(3)?, metrics: read_metrics(row)? })
+                use chrono::{DateTime, Duration, Utc};
+                let label: String = row.get(0)?;
+                let since = zone.date_at(row.get::<_,DateTime<Utc>>(1)?);
+                let until = zone.date_at(row.get::<_,DateTime<Utc>>(2)?);
+                let (unit, mut start_at, mut end_at) = if let Ok(hour) = DateTime::parse_from_rfc3339(&label) {
+                    ("hour", hour.to_utc(), hour.to_utc()+Duration::hours(1))
+                } else {
+                    let unit = match label.len() { 10 => "day", 7 => "month", 4 => "year", _ => "years" };
+                    (unit, zone.local_date_start_utc(since), zone.local_date_start_utc(until.succ_opt().unwrap_or(until)))
+                };
+                if let Some((start,end)) = self.window.rolling_bounds() {
+                    start_at = start_at.max(start);
+                    end_at = end_at.min(end);
+                }
+                Ok(StatisticsPeriod { label, unit, since:since.to_string(), until:until.to_string(), start_at, end_at,
+                    input_tokens: row.get(3)?, output_tokens: row.get(4)?, metrics: read_metrics(row)? })
             })?.collect::<rusqlite::Result<_>>()?;
             let ranking = |dimension: &str| -> Result<Vec<StatisticsRank>> {
                 let order = metric.column();

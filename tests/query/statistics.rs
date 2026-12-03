@@ -67,7 +67,7 @@ fn bounded_distributions_keep_tail_and_every_day() -> Result<()> {
     let dashboard = Dashboard::open(&store)?;
     let dist =
         dashboard.statistics_distribution(&QueryFilter::default(), StatisticsMetric::Tokens)?;
-    assert!(dist.periods.len() <= 48);
+    assert!(dist.periods.len() <= 120);
     assert_eq!(
         dist.periods
             .iter()
@@ -81,5 +81,34 @@ fn bounded_distributions_keep_tail_and_every_day() -> Result<()> {
     assert_eq!(dist.models[5].name, None);
     assert_eq!(dist.models[5].metrics.event_count, 92);
     assert_eq!(dist.models[5].metrics.total_tokens, 4278);
+    Ok(())
+}
+
+#[test]
+fn both_occurrences_of_the_fall_back_hour_have_distinct_utc_bounds() -> Result<()> {
+    use llmusage::query::{StatisticsMetric, StatisticsWindow};
+    let temp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+    store.bootstrap()?;
+    store.open_connection()?.execute_batch("
+        INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,
+          cache_read_tokens,cache_creation_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at)
+        VALUES ('early','codex','a','2026-11-01T05:20:00Z','',1,0,0,0,0,1,''),
+               ('late','codex','a','2026-11-01T06:20:00Z','',2,0,0,0,0,2,'');")?;
+    let window = StatisticsWindow::parse(Some("today"), Some("2026-11-01T17:00:00Z")).unwrap();
+    let mut filter = QueryFilter {
+        timezone: llmusage::ReportTimezone::Iana(chrono_tz::America::New_York),
+        ..Default::default()
+    };
+    filter.apply_statistics_range("today", window.as_of().unwrap(), false);
+    let dist = Dashboard::open(&store)?
+        .with_statistics_window(window)
+        .statistics_distribution(&filter, StatisticsMetric::Tokens)?;
+    assert_eq!(dist.periods.len(), 2);
+    let periods = serde_json::to_value(dist.periods)?;
+    assert_eq!(periods[0]["start_at"], "2026-11-01T05:00:00Z");
+    assert_eq!(periods[0]["end_at"], "2026-11-01T06:00:00Z");
+    assert_eq!(periods[1]["label"], "2026-11-01T01:00:00-05:00");
+    assert_eq!(periods[1]["unit"], "hour");
     Ok(())
 }
