@@ -1,12 +1,16 @@
 
 .local-statistics { color: var(--text-primary); font-variant-numeric: tabular-nums; min-width: 0; }
 .local-statistics h1 { font-size: clamp(24px, 2.6vw, 34px); margin: 0; line-height: 1.2; }
-.local-statistics .applied-scope { margin: 5px 0 10px; color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; }
+.local-statistics .applied-scope { margin: 5px 0 10px; color: var(--text-primary); font-size: 13px; overflow-wrap: anywhere; }
+.local-statistics #statistics-summary { background: var(--sheet); border-radius: 14px; padding-inline: 14px; }
 .stat-headline, .stat-channels { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 0; }
 .stat-headline { padding: 12px 0; border-block: 1px solid var(--line); }
 .stat-metric { min-width: 0; }
 .stat-headline { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(150px, 1.35fr); }
-@media (max-width: 720px) { .stat-headline { display: flex; } }
+@media (max-width: 720px) {
+  .local-statistics .applied-scope { margin: 4px 0 6px; }
+  .stat-headline { display: flex; padding-block: 6px; }
+}
 .stat-metric dt, .stat-note, .stat-axis, .stat-dates, .stat-legend, .stat-details, [data-stat-readout] { color: var(--text-muted); font-size: 12px; }
 .stat-metric dd { margin: 3px 0 0; color: var(--text-primary); line-height: 1.2; }
 .stat-metric small, .local-statistics h2 small, .local-statistics h3 small { font-size: 12px; font-weight: 500; color: var(--text-muted); }

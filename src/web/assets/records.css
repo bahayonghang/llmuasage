@@ -29,9 +29,9 @@
 .record-key { height: .6rem; width: .6rem; border-radius: 2px; }
 .record-s0 { background: var(--input); }
 .record-s1 { background: var(--output); }
-.record-s2 { background: var(--accent-purple, #9359aa); }
-.record-s3 { background: var(--accent-amber, #ad791e); }
-.record-s4 { background: var(--accent-teal, #287e83); }
+.record-s2 { background: var(--accent-purple); }
+.record-s3 { background: var(--accent-amber); }
+.record-s4 { background: var(--accent-teal); }
 .record-s5 { background: var(--text-muted); }
 @media(max-width:780px) { .record-compare { grid-template-columns: minmax(0,1fr); gap: .75rem; } }
 @media(forced-colors:active) { .record-bar span, .record-key { background: Highlight; border: 1px solid CanvasText; } }
