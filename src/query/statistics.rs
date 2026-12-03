@@ -1,0 +1,199 @@
+use super::{Dashboard, QueryFilter, top_sessions::session_identity_sql};
+use crate::error::Result;
+use rusqlite::params_from_iter;
+use serde::{Deserialize, Serialize};
+
+const PRICED: &str = "pricing_status IN ('static', 'snapshot', 'source_reported')";
+
+/// Exact range totals for the local statistics clients, independent of auxiliary queries.
+#[derive(Debug, Clone, Serialize)]
+pub struct StatisticsSummary {
+    pub total_tokens: i64,
+    pub input_tokens: i64,
+    pub cache_read_tokens: i64,
+    pub cache_creation_tokens: i64,
+    pub output_tokens: i64,
+    pub reasoning_output_tokens: i64,
+    pub unclassified_tokens: i64,
+    pub excess_tokens: i64,
+    pub event_count: i64,
+    pub session_count: i64,
+    pub active_days: i64,
+    pub priced_records: i64,
+    pub source_reported_records: i64,
+    pub cost_usd: Option<f64>,
+    pub cache_read_share: Option<f64>,
+}
+
+impl Dashboard {
+    /// Reads normalized events once. Resolve gaps on each event so surplus and deficit cannot cancel.
+    pub fn statistics_summary(&self, filter: &QueryFilter) -> Result<StatisticsSummary> {
+        let window = self.window.bind(filter);
+        let scope = window.event_filter(None);
+        let day = window.local_date_expr("event_at");
+        let identity = session_identity_sql("");
+        let gap = "total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens";
+        let sql = format!("SELECT
+            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),
+            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),
+            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),
+            COALESCE(SUM(MAX({gap},0)),0), COALESCE(SUM(MAX(-({gap}),0)),0),
+            COUNT(*), COUNT(DISTINCT {identity}), COUNT(DISTINCT {day}),
+            COUNT(*) FILTER (WHERE {PRICED}), COUNT(*) FILTER (WHERE pricing_status='source_reported'),
+            SUM(cost_with_cache_usd) FILTER (WHERE {PRICED})
+            FROM usage_event {}", scope.where_sql());
+        Ok(self
+            .conn
+            .query_row(&sql, params_from_iter(scope.params().iter()), |row| {
+                let input_tokens: i64 = row.get(1)?;
+                let cache_read_tokens: i64 = row.get(2)?;
+                let cache_creation_tokens: i64 = row.get(3)?;
+                let inputs = input_tokens + cache_read_tokens + cache_creation_tokens;
+                Ok(StatisticsSummary {
+                    total_tokens: row.get(0)?,
+                    input_tokens,
+                    cache_read_tokens,
+                    cache_creation_tokens,
+                    output_tokens: row.get(4)?,
+                    reasoning_output_tokens: row.get(5)?,
+                    unclassified_tokens: row.get(6)?,
+                    excess_tokens: row.get(7)?,
+                    event_count: row.get(8)?,
+                    session_count: row.get(9)?,
+                    active_days: row.get(10)?,
+                    priced_records: row.get(11)?,
+                    source_reported_records: row.get(12)?,
+                    cost_usd: row.get(13)?,
+                    cache_read_share: (inputs > 0)
+                        .then(|| cache_read_tokens as f64 / inputs as f64),
+                })
+            })?)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StatisticsMetric {
+    #[default]
+    Tokens,
+    Records,
+    Cost,
+}
+
+impl StatisticsMetric {
+    fn column(self) -> &'static str {
+        match self {
+            Self::Tokens => "total_tokens",
+            Self::Records => "event_count",
+            Self::Cost => "cost_usd",
+        }
+    }
+}
+
+/// Aggregates have the same units and pricing basis for every period and dimension.
+#[derive(Debug, Clone, Serialize)]
+pub struct StatisticsMetrics {
+    pub total_tokens: i64,
+    pub event_count: i64,
+    pub priced_records: i64,
+    pub cost_usd: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatisticsPeriod {
+    pub label: String,
+    pub unit: &'static str,
+    pub start_at: chrono::DateTime<chrono::Utc>,
+    pub end_at: chrono::DateTime<chrono::Utc>,
+    pub since: String,
+    pub until: String,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    #[serde(flatten)]
+    pub metrics: StatisticsMetrics,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatisticsRank {
+    /// Null is the combined remainder after the named Top 5.
+    pub name: Option<String>,
+    #[serde(flatten)]
+    pub metrics: StatisticsMetrics,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatisticsDistribution {
+    pub periods: Vec<StatisticsPeriod>,
+    pub models: Vec<StatisticsRank>,
+    pub sources: Vec<StatisticsRank>,
+}
+
+fn metric_columns() -> String {
+    format!(
+        "SUM(total_tokens) AS total_tokens, COUNT(*) AS event_count,
+        COUNT(*) FILTER (WHERE {PRICED}) AS priced_records,
+        SUM(cost_with_cache_usd) FILTER (WHERE {PRICED}) AS cost_usd"
+    )
+}
+
+fn read_metrics(row: &rusqlite::Row<'_>) -> rusqlite::Result<StatisticsMetrics> {
+    Ok(StatisticsMetrics {
+        total_tokens: row.get("total_tokens")?,
+        event_count: row.get("event_count")?,
+        priced_records: row.get("priced_records")?,
+        cost_usd: row.get("cost_usd")?,
+    })
+}
+
+impl Dashboard {
+    /// At most 120 reporting-calendar periods and five named entries plus a remainder per ranking.
+    pub fn statistics_distribution(
+        &self,
+        filter: &QueryFilter,
+        metric: StatisticsMetric,
+    ) -> Result<StatisticsDistribution> {
+        let window = self.window.bind(filter);
+        let scope = window.event_filter(None);
+        let where_sql = scope.where_sql();
+        let columns = metric_columns();
+        self.with_read_snapshot(|| {
+            let key = self.statistics_bucket_expr(filter, "all", "event_at")?;
+            let sql = format!("SELECT {key} AS label, MIN(event_at), MAX(event_at),
+                SUM(input_tokens), SUM(output_tokens), {columns}
+                FROM usage_event {where_sql} GROUP BY label ORDER BY MIN(event_at)");
+            let zone = filter.timezone.resolved();
+            let periods = self.conn.prepare(&sql)?.query_map(params_from_iter(scope.params().iter()), |row| {
+                use chrono::{DateTime, Duration, Utc};
+                let label: String = row.get(0)?;
+                let since = zone.date_at(row.get::<_,DateTime<Utc>>(1)?);
+                let until = zone.date_at(row.get::<_,DateTime<Utc>>(2)?);
+                let (unit, mut start_at, mut end_at) = if let Ok(hour) = DateTime::parse_from_rfc3339(&label) {
+                    ("hour", hour.to_utc(), hour.to_utc()+Duration::hours(1))
+                } else {
+                    let unit = match label.len() { 10 => "day", 7 => "month", 4 => "year", _ => "years" };
+                    (unit, zone.local_date_start_utc(since), zone.local_date_start_utc(until.succ_opt().unwrap_or(until)))
+                };
+                if let Some((start,end)) = self.window.rolling_bounds() {
+                    start_at = start_at.max(start);
+                    end_at = end_at.min(end);
+                }
+                Ok(StatisticsPeriod { label, unit, since:since.to_string(), until:until.to_string(), start_at, end_at,
+                    input_tokens: row.get(3)?, output_tokens: row.get(4)?, metrics: read_metrics(row)? })
+            })?.collect::<rusqlite::Result<_>>()?;
+            let ranking = |dimension: &str| -> Result<Vec<StatisticsRank>> {
+                let order = metric.column();
+                let sql = format!("WITH grouped AS (
+                    SELECT {dimension} AS name, {columns} FROM usage_event {where_sql} GROUP BY {dimension}),
+                    ranked AS (SELECT *, ROW_NUMBER() OVER (ORDER BY {order} DESC, name) AS pos FROM grouped)
+                    SELECT CASE WHEN pos<=5 THEN name END AS label,
+                        SUM(total_tokens) AS total_tokens, SUM(event_count) AS event_count,
+                        SUM(priced_records) AS priced_records, SUM(cost_usd) AS cost_usd
+                    FROM ranked GROUP BY label ORDER BY MIN(pos)");
+                Ok(self.conn.prepare(&sql)?.query_map(params_from_iter(scope.params().iter()), |row| {
+                    Ok(StatisticsRank { name: row.get(0)?, metrics: read_metrics(row)? })
+                })?.collect::<rusqlite::Result<_>>()?)
+            };
+            Ok(StatisticsDistribution { periods, sources: ranking("source")?, models: ranking("model")? })
+        })
+    }
+}

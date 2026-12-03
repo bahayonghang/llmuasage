@@ -54,6 +54,11 @@ mod optimize;
 pub(crate) use optimize::{OptimizeEvidence, OptimizePresentation};
 mod overview;
 mod snapshot;
+mod statistics;
+pub use statistics::{
+    StatisticsDistribution, StatisticsMetric, StatisticsMetrics, StatisticsPeriod, StatisticsRank,
+    StatisticsSummary,
+};
 mod tools;
 
 pub use activity::{ActivityBreakdown, ActivityPayload, BehaviorSupport};

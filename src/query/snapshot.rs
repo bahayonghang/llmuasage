@@ -324,7 +324,7 @@ impl Dashboard {
     /// Starts a deferred read transaction on the first snapshot entry and
     /// reuses it for nested composite snapshot calls. Independent health and
     /// diagnostics endpoints do not enter this boundary.
-    fn with_read_snapshot<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    pub(super) fn with_read_snapshot<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
         if !self.conn.is_autocommit() {
             return f();
         }
