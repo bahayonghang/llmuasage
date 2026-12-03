@@ -137,6 +137,49 @@ fn both_occurrences_of_the_fall_back_hour_have_distinct_utc_bounds() -> Result<(
 }
 
 #[test]
+fn normal_date_and_rolling_selections_include_equivalent_offset_instants() -> Result<()> {
+    use llmusage::query::{LogsQuery, StatisticsWindow};
+    let temp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+    store.bootstrap()?;
+    store.open_connection()?.execute_batch("INSERT INTO usage_event(event_key,source,model,session_id,event_at,hour_start,input_tokens,
+        cache_read_tokens,cache_creation_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at)
+        VALUES ('a','codex','gpt-5','s','2026-11-01T03:59:59.999999999Z','',1,0,0,0,0,1,''),
+               ('b','codex','gpt-5','s','2026-11-01T04:15:00Z','',1,0,0,0,0,1,''),
+               ('c','codex','gpt-5','s','2026-10-31T21:15:00-08:00','',130,0,0,0,0,130,''),
+               ('d','codex','gpt-5','s','2026-11-01T01:15:00-05:00','',5,0,0,0,0,5,'');")?;
+    for preset in ["today", "rolling24h", "custom"] {
+        let window = StatisticsWindow::parse(Some(preset), Some("2026-11-01T12:00:00Z")).unwrap();
+        let mut filter = QueryFilter {
+            timezone: llmusage::ReportTimezone::Utc,
+            model: Some("gpt-5".into()),
+            ..Default::default()
+        };
+        if preset == "custom" {
+            filter.since = Some("2026-11-01".parse()?);
+            filter.until = filter.since;
+        } else {
+            filter.apply_statistics_range(preset, window.as_of().unwrap(), false);
+        }
+        let dashboard = Dashboard::open(&store)?.with_statistics_window(window);
+        let summary = dashboard.statistics_summary(&filter)?;
+        assert_eq!((summary.event_count, summary.total_tokens), (4, 137));
+        let logs = dashboard.logs(&LogsQuery {
+            filter: filter.clone(),
+            ..Default::default()
+        })?;
+        assert_eq!(
+            logs.records
+                .iter()
+                .map(|r| r.event_key.as_str())
+                .collect::<Vec<_>>(),
+            ["d", "c", "b", "a"]
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn certified_native_reasoning_is_known_even_without_visible_output() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;

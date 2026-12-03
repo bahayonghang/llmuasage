@@ -153,7 +153,7 @@ impl WindowFilter<'_> {
             // Event rows preserve both partial half-hour buckets. Indexed whole-second
             // bounds cover all historical UTC spellings, including fractional seconds.
             sql.exact_bucket_events |= buckets;
-            sql.intersect_instants(&column(alias, name), start, end);
+            sql.intersect_instants(&column(alias, name), Some(start), Some(end));
         }
         sql
     }
@@ -208,47 +208,10 @@ impl RecordScope {
     }
 
     pub(crate) fn event_filter(&self, window: &WindowFilter<'_>, alias: Option<&str>) -> SqlFilter {
-        let mut sql = if let Some((mut start, mut end)) = self.period {
-            // Combine the calendar selection, rolling window and drill before comparing exact
-            // instants. A legacy offset can put the stored wall time on the adjacent date.
-            if let Some(since) = window.since {
-                start = start.max(window.local_date_start_utc(since));
-            }
-            if let Some(exclusive) = window.until.and_then(|day| day.succ_opt()) {
-                end = end.min(window.local_date_start_utc(exclusive));
-            }
-            if let Some((from, to)) = window.window.rolling_bounds() {
-                start = start.max(from);
-                end = end.min(to);
-            }
-            let stable = QueryFilter {
-                since: None,
-                until: None,
-                ..window.filter.clone()
-            };
-            let mut selection = stable.event_filter(alias);
-            let time = column(alias, "event_at");
-            let instant = utc_instant_sql(&time);
-            selection.push(
-                format!("{time} >= strftime('%Y-%m-%dT%H:%M:%S', ?, '-1 day')"),
-                start.format("%Y-%m-%dT%H:%M:%S").to_string(),
-            );
-            selection.push(
-                format!("{time} < strftime('%Y-%m-%dT%H:%M:%S', ?, '+1 day', '+1 second')"),
-                end.format("%Y-%m-%dT%H:%M:%S").to_string(),
-            );
-            selection.push(
-                format!("{instant} >= ?"),
-                start.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
-            );
-            selection.push(
-                format!("{instant} < ?"),
-                end.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
-            );
-            selection
-        } else {
-            window.event_filter(alias)
-        };
+        let mut sql = window.event_filter(alias);
+        if let Some((start, end)) = self.period {
+            sql.intersect_instants(&column(alias, "event_at"), Some(start), Some(end));
+        }
         if let Some(session) = &self.session {
             let identity = super::top_sessions::report_session_identity_sql(alias.unwrap_or(""));
             sql.push(format!("({identity}) = ?"), session.clone());
@@ -380,30 +343,14 @@ impl QueryFilter {
                 project_hash.to_string(),
             );
         }
-        if let Some(since) = self.since {
-            filter.push(
-                format!("{} >= ?", column(alias, time_column)),
-                self.utc_boundary_prefix(since),
-            );
-        }
-        if let Some(until) = self.until
-            && let Some(exclusive) = until.succ_opt()
-        {
-            filter.push(
-                format!("{} < ?", column(alias, time_column)),
-                self.utc_boundary_prefix(exclusive),
-            );
-        }
-
+        filter.intersect_instants(
+            &column(alias, time_column),
+            self.since.map(|day| self.local_date_start_utc(day)),
+            self.until
+                .and_then(|day| day.succ_opt())
+                .map(|day| self.local_date_start_utc(day)),
+        );
         filter
-    }
-
-    // The whole-second prefix sorts before every spelling of that UTC second
-    // (Z, +00:00, and fractional seconds). Keep the indexed column bare.
-    fn utc_boundary_prefix(&self, date: NaiveDate) -> String {
-        self.local_date_start_utc(date)
-            .format("%Y-%m-%dT%H:%M:%S")
-            .to_string()
     }
 
     /// UTC instant at which `date` begins in the filter's timezone.
@@ -443,47 +390,55 @@ pub(crate) struct SqlFilter {
 
 /// A sortable UTC RFC 3339 instant. Strip fractions before the offset conversion
 /// because SQLite rounds subsecond date/time arguments to milliseconds.
-pub(super) fn utc_instant_sql(column: &str) -> String {
+pub(super) fn utc_second_sql(column: &str) -> String {
     format!(
         "(CASE WHEN substr({column},-1)='Z' OR substr({column},-6)='+00:00'
         THEN substr({column},1,19)
         ELSE strftime('%Y-%m-%dT%H:%M:%S',substr({column},1,19) ||
-             ltrim(substr({column},20),'.0123456789')) END ||
-        printf('.%09dZ',llmusage_fraction_ns({column})))"
+             ltrim(substr({column},20),'.0123456789')) END)"
     )
 }
 
+pub(super) fn utc_instant_sql(column: &str) -> String {
+    let second = utc_second_sql(column);
+    format!("({second} || printf('.%09dZ',llmusage_fraction_ns({column})))")
+}
+
 impl SqlFilter {
-    fn intersect_instants(&mut self, time: &str, start: DateTime<Utc>, end: DateTime<Utc>) {
-        self.push(
-            format!("{time} >= ?"),
-            start.format("%Y-%m-%dT%H:%M:%S").to_string(),
-        );
-        let ceil_end = if end.timestamp_subsec_nanos() == 0 {
-            end
-        } else {
-            end + chrono::Duration::seconds(1)
-        };
-        self.push(
-            format!("{time} < ?"),
-            ceil_end.format("%Y-%m-%dT%H:%M:%S").to_string(),
-        );
-        if start.timestamp_subsec_nanos() != 0 {
-            let after_start = (start + chrono::Duration::seconds(1))
-                .format("%Y-%m-%dT%H:%M:%S")
-                .to_string();
-            self.push(
-                format!("({time} >= ? OR llmusage_fraction_ns({time}) >= ?)"),
-                after_start,
-            );
-            self.push_value(Value::Integer(i64::from(start.timestamp_subsec_nanos())));
-        }
-        if end.timestamp_subsec_nanos() != 0 {
-            self.push(
-                format!("({time} < ? OR llmusage_fraction_ns({time}) < ?)"),
-                end.format("%Y-%m-%dT%H:%M:%S").to_string(),
-            );
-            self.push_value(Value::Integer(i64::from(end.timestamp_subsec_nanos())));
+    fn intersect_instants(
+        &mut self,
+        time: &str,
+        start: Option<DateTime<Utc>>,
+        end: Option<DateTime<Utc>>,
+    ) {
+        for (bound, operator, margin) in [
+            (start, ">=", -chrono::Duration::seconds(86_401)),
+            (end, "<", chrono::Duration::seconds(86_401)),
+        ] {
+            let Some(at) = bound else { continue };
+            // RFC 3339 offsets are strictly less than a day. Retain a direct index range
+            // on stored wall time and normalize only within a day of the selected boundary.
+            let wall = |date: DateTime<Utc>| date.format("%Y-%m-%dT%H:%M:%S").to_string();
+            if let Some(outer) = at.checked_add_signed(margin) {
+                self.push(format!("{time} {operator} ?"), wall(outer));
+            }
+            let (instant, cutoff) = if at.timestamp_subsec_nanos() == 0 {
+                (utc_second_sql(time), wall(at))
+            } else {
+                (
+                    utc_instant_sql(time),
+                    at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
+                )
+            };
+            if let Some(inner) = at.checked_sub_signed(margin) {
+                self.push(
+                    format!("({time} {operator} ? OR {instant} {operator} ?)"),
+                    wall(inner),
+                );
+                self.push_value(Value::Text(cutoff));
+            } else {
+                self.push(format!("{instant} {operator} ?"), cutoff);
+            }
         }
     }
     pub(crate) fn bucket_rows(&self) -> &'static str {
@@ -560,6 +515,32 @@ mod tests {
     use chrono_tz::Tz;
     use rusqlite::types::Value;
 
+    fn assert_date_bounds(filter: &QueryFilter, start: &str, end: Option<&str>) {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::store::sqlite_functions::register_functions(&conn).unwrap();
+        let selection = filter.event_filter(None);
+        let sql = format!(
+            "SELECT EXISTS(SELECT 1 FROM (SELECT ? AS event_at){})",
+            selection.where_sql()
+        );
+        for (boundary, inclusive) in std::iter::once((start, true)).chain(end.map(|at| (at, false)))
+        {
+            let utc = chrono::DateTime::parse_from_rfc3339(&format!("{boundary}Z")).unwrap();
+            let offset = FixedOffset::west_opt(8 * 3600).unwrap();
+            for (at, expected) in [
+                (utc - chrono::Duration::nanoseconds(1), !inclusive),
+                (utc, inclusive),
+            ] {
+                let values = std::iter::once(Value::Text(at.with_timezone(&offset).to_rfc3339()))
+                    .chain(selection.params().iter().cloned());
+                let found: bool = conn
+                    .query_row(&sql, rusqlite::params_from_iter(values), |r| r.get(0))
+                    .unwrap();
+                assert_eq!(found, expected, "{at} against {boundary}");
+            }
+        }
+    }
+
     #[test]
     fn default_filter_timezone_is_local() {
         assert!(matches!(
@@ -588,19 +569,7 @@ mod tests {
             ..QueryFilter::default()
         };
 
-        let sql_filter = filter.event_filter(None);
-
-        assert_eq!(
-            sql_filter.where_sql(),
-            " WHERE event_at >= ? AND event_at < ?"
-        );
-        assert_eq!(
-            sql_filter.params(),
-            &[
-                Value::Text("2026-03-08T08:00:00".to_string()),
-                Value::Text("2026-03-09T08:00:00".to_string())
-            ]
-        );
+        assert_date_bounds(&filter, "2026-03-08T08:00:00", Some("2026-03-09T08:00:00"));
     }
 
     #[test]
@@ -630,13 +599,7 @@ mod tests {
             }
         };
 
-        let sql_filter = filter.event_filter(None);
-
-        assert_eq!(
-            sql_filter.params(),
-            &[Value::Text(expected_start), Value::Text(expected_end)],
-            "`local` must use system IANA rules, with a fixed-offset fallback"
-        );
+        assert_date_bounds(&filter, &expected_start, Some(&expected_end));
     }
 
     fn local_midnight_to_utc_text(date: NaiveDate, zone: impl TimeZone) -> String {
@@ -670,20 +633,7 @@ mod tests {
                 ..QueryFilter::default()
             };
 
-            let sql_filter = filter.event_filter(None);
-
-            assert_eq!(
-                sql_filter.where_sql(),
-                " WHERE event_at >= ? AND event_at < ?"
-            );
-            assert_eq!(
-                sql_filter.params(),
-                &[
-                    Value::Text(expected_start.to_string()),
-                    Value::Text(expected_end.to_string()),
-                ],
-                "Chicago date bounds for {date} must use each midnight's offset"
-            );
+            assert_date_bounds(&filter, expected_start, Some(expected_end));
         }
     }
 
@@ -742,11 +692,6 @@ mod tests {
             ..QueryFilter::default()
         };
 
-        let sql_filter = filter.event_filter(None);
-        assert_eq!(sql_filter.where_sql(), " WHERE event_at >= ?");
-        assert_eq!(
-            sql_filter.params(),
-            &[Value::Text("2026-01-01T00:00:00".to_string())]
-        );
+        assert_date_bounds(&filter, "2026-01-01T00:00:00", None);
     }
 }
