@@ -1,9 +1,9 @@
 {
-  "host_sha256": "28e88466fb3c453888e731bbd23bb9715d811c82f4907a202869251123483bf5",
+  "host_sha256": "401819156f3a074d748c26f3e77277402f2c0330560cd1333651c39196fc5d1e",
   "fixture_sha256": "8a3760d8ac60b521f3428b27fac74b880977f53c88ff25bf82561d5e7416307f",
   "window": [
     {
-      "hwnd": 1445486,
+      "hwnd": 1900758,
       "title": "llmusage",
       "client_px": [
         1600,
@@ -12,7 +12,7 @@
       "dpi": 120
     },
     {
-      "hwnd": 4329744,
+      "hwnd": 13238298,
       "title": "com.bahayonghang.llmusage-siw",
       "client_px": [
         0,
@@ -21,7 +21,7 @@
       "dpi": 120
     },
     {
-      "hwnd": 9504650,
+      "hwnd": 26480474,
       "title": "",
       "client_px": [
         0,
@@ -33,7 +33,7 @@
   "startup": [
     {
       "name": "runtime_info",
-      "bytes": 245
+      "bytes": 273
     },
     {
       "name": "load_prefs",
@@ -49,7 +49,7 @@
     },
     {
       "name": "runtime_info",
-      "bytes": 245
+      "bytes": 273
     },
     {
       "name": "statistics_distribution",
@@ -57,7 +57,7 @@
     },
     {
       "name": "runtime_info",
-      "bytes": 245
+      "bytes": 273
     }
   ],
   "viewport": {
@@ -68,6 +68,11 @@
   },
   "keyboard_bucket": "2026-11 · Total 3,027 · Non-cached input 2,944 · Output 34 Token",
   "visible_summary": "Total usage\n3,028 Token\nRecords\n96\nSessions\n63\nActive days\n3\nEstimated cost\n0.375 USD\nPartially priced · 3 / 96 priced\nNon-cached input\n2,945 Token\nOutput\n34 Token\nCache read\n42 Token\nCache write\n6 Token\nCache read share\n1.4%\nToken details · Data anomaly · excess components 1 Token",
+  "empty_range_recovery": {
+    "latest": "Latest matching record · 2026-11-02 01:07:13",
+    "source": "codex",
+    "restored_tokens": 3016
+  },
   "cases": {
     "all": {
       "summary": {

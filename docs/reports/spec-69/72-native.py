@@ -1,6 +1,6 @@
 """Compare the native app's real IPC and rendered overview against the independently annotated fixture."""
 import argparse
-import ctypes
+import base64
 import functools
 import http.server
 import json
@@ -9,16 +9,25 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
-import uuid
 
 parser = argparse.ArgumentParser()
 for option in ("baseline", "fixture", "host", "dist", "output"):
     parser.add_argument("--" + option, required=True, type=Path)
 args = parser.parse_args()
-sys.path.insert(0, str(args.baseline))
-from common import backup, digest, FLAGS, isolate, save, stop, wait_url
+sys.dont_write_bytecode = True
+args.baseline = args.baseline.resolve()
+args.fixture = args.fixture.resolve()
+args.host = args.host.resolve()
+args.dist = args.dist.resolve()
+drivers = args.baseline / "drivers"
+workspace = tempfile.TemporaryDirectory(prefix="llmusage-72-native-")
+os.environ["LLMUSAGE_BENCH_OUTPUT"] = workspace.name
+os.environ["LLMUSAGE_BENCH_FIXTURE"] = str(args.fixture / "edge/llmusage.db")
+sys.path.insert(0, str(drivers))
+from common import backup, digest, FLAGS, isolate, save, stop
 from native_rect import window_info
 import psutil
 from playwright.sync_api import sync_playwright
@@ -93,6 +102,20 @@ def exercise(page, result):
         page.keyboard.press("Enter")
         wait_total(page,3028)
     result["visible_summary"]=summary.inner_text()
+    page.clock.set_fixed_time("2026-12-03T12:00:00Z")
+    page.locator('[data-stat-filter="source"][data-value="codex"]').click()
+    wait_total(page,3016)
+    page.get_by_test_id("range-today").click()
+    recovery=page.get_by_role("button",name="View all time")
+    recovery.wait_for()
+    assert page.locator("#overview-total").inner_text()=="0"
+    latest=summary.get_by_text("Latest matching record",exact=False).inner_text()
+    assert "2026-11-02" in latest, latest
+    recovery.focus()
+    page.keyboard.press("Enter")
+    wait_total(page,3016)
+    assert page.locator('[data-stat-filter="source"][data-value="codex"]').get_attribute("aria-pressed")=="true"
+    result["empty_range_recovery"]={"latest":latest,"source":"codex","restored_tokens":3016}
 
 def rendered_cases(page, fixtures):
     readings = {}
@@ -134,22 +157,23 @@ def check_csv(page, proc, env):
     destination.parent.mkdir(exist_ok=True)
     assert not destination.exists()
     page.get_by_test_id("export-csv").click()
-    driver=args.baseline/"baseline-receipt/drivers"
-    subprocess.run([sys.executable,"-c","from edge_csv import save_dialog; from pathlib import Path; import sys; save_dialog(int(sys.argv[1]),Path(sys.argv[2]))",
-        str(proc.pid),str(destination)],cwd=driver,env={**os.environ,"LLMUSAGE_BENCH_OUTPUT":str(args.output),
-        "LLMUSAGE_BENCH_FIXTURE":str(args.fixture/"edge/llmusage.db")},check=True,timeout=15)
+    subprocess.run([sys.executable,"-B","-c","from edge_csv import save_dialog; from pathlib import Path; import sys; save_dialog(int(sys.argv[1]),Path(sys.argv[2]))",
+        str(proc.pid),str(destination)],cwd=drivers,check=True,timeout=15)
     for _ in range(100):
         if destination.is_file() and destination.stat().st_size: break
         page.wait_for_timeout(50)
-    previous=(args.baseline/"edge-csv-runs/edge1-native/download.csv").read_bytes()
+    golden=json.loads((args.baseline/"edge-csv.json").read_text(encoding="utf8"))
+    previous=base64.b64decode(golden["golden_base64"],validate=True)
     assert previous.count(b"Sessions,66\r\n")==1
     assert destination.read_bytes()==previous.replace(b"Sessions,66\r\n",b"Sessions,63\r\n")
     return {"bytes":destination.stat().st_size,"sha256":digest(destination),"diff":"Sessions,66 -> Sessions,63"}
 
 def main():
     args.output.mkdir(parents=True,exist_ok=True)
-    suite="ticket72-native-"+uuid.uuid4().hex[:6]
-    env=isolate(suite)
+    env=isolate("ticket72-native")
+    known_paths=subprocess.check_output([sys.executable,str(drivers/"knownfolders.py"),"--child"],env=env,text=True)
+    for key in ("USERPROFILE","APPDATA","LOCALAPPDATA"):
+        assert str(Path(env[key])) in known_paths, (key,known_paths)
     paths=Path(env["LLMUSAGE_HOME"])
     backup(args.fixture/"edge/llmusage.db",paths/"llmusage.db")
     save(paths/"desktop.json",{"theme":"dark","locale":"en","auto_refresh_ms":0,"filter":{"timezone":"America/New_York"},"window":"all","range_preset":"all"})
@@ -159,6 +183,11 @@ def main():
     env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]=f"--remote-debugging-port={port} --disable-background-networking"
     class Assets(http.server.SimpleHTTPRequestHandler):
         def log_message(self,*args): pass
+        def handle(self):
+            try:
+                super().handle()
+            except ConnectionResetError:
+                pass  # WebView2 can close an idle connection on reload.
     server=http.server.ThreadingHTTPServer(("127.0.0.1",43173), functools.partial(Assets,directory=str(args.dist)))
     threading.Thread(target=server.serve_forever,daemon=True).start()
     proc=None
@@ -181,7 +210,7 @@ def main():
             page=ctx.pages[0]
             page.set_default_timeout(8000)
             page.wait_for_url("http://127.0.0.1:43173/**")
-            ctx.add_init_script(path=args.baseline/"probe.js")
+            ctx.add_init_script(path=drivers/"probe.js")
             page.reload()
             wait_total(page,3028)
             root=page.evaluate("async()=> (await window.__TAURI_INTERNALS__.invoke('runtime_info')).root_dir")
@@ -212,4 +241,5 @@ def main():
         save(args.output/"72-native.json",result)
 
 if __name__=="__main__":
-    main()
+    with workspace:
+        main()
