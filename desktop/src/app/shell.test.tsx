@@ -51,6 +51,7 @@ function installInvoke(
     if (ops !== undefined) {
       return ops;
     }
+    if (command === "recent_sessions") return {rows:[],next_cursor:null};
     if (command === "session_analysis") return {summary:statisticsSummary, days:[], models:[], projects:[]};
     if (command === "statistics_summary") return statisticsSummary;
     if (command === "statistics_distribution") return secondary.statistics_distribution ?? distribution;

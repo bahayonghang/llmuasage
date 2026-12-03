@@ -46,6 +46,8 @@ import { renderExplorer } from './render/explorer.js';
 import { renderSummaryCards } from './render/summary-cards.js';
 import { fetchRecordDistribution } from './data/fetch.js';
 import { renderSessionAnalysis } from './render/session-analysis.js';
+import { RecentSessions, renderRecentSessions } from './render/recent-sessions.js';
+import { loadJson } from './data/fetch.js';
 import { renderRecordChart } from './render/records.js';
 import { renderCalendarHeatmap } from './render/calendar-heatmap.js';
 import { renderTrendsDaily } from './render/trends-daily.js';
@@ -177,6 +179,7 @@ async function main() {
     }
     if (renderMode === 'data') {
       renderDashboard(state.rawData);
+      if (state.page === 'sessions' && state.recentSessions) paintRecentSessions(state);
       updateSyncButton(state);
     }
     renderDashboardLoadInstrument(state.loadState);
@@ -333,6 +336,25 @@ async function refreshRecordChart(state) {
   }
   if (current()) renderRecords(state.rawData, state);
 }
+function paintRecentSessions(state) {
+  const root = document.getElementById('recent-sessions');
+  if (root && state.page === 'sessions') renderRecentSessions(root, state.recentSessions, {
+    locale: getLocale(), timezone: state.filters?.timezone, snapshot: state.mode === 'snapshot',
+    onOpen: (id,label) => state.openRankedSession(id,label,'recent'),
+  });
+}
+
+function refreshRecentSessions(state, controller) {
+  const query = buildFilterQuery(state, {includeWindow:false});
+  const list = state.recentSessions ??= new RecentSessions();
+  return list.activate(query, cursor => state.enqueueSecondary(() => {
+    const params = new URLSearchParams(query);
+    params.set('page_size','20');
+    if (cursor) params.set('cursor',cursor);
+    return loadJson('/api/statistics/recent-sessions?' + params, {signal:controller.signal});
+  }), () => paintRecentSessions(state));
+}
+
 function renderSessions(raw, state) {
   if (state?.page !== 'sessions') return;
   const root = document.getElementById('session-analysis');
@@ -346,6 +368,7 @@ function renderSessions(raw, state) {
 
 function renderDashboard(rawData) {
   renderSessions(rawData,dashboardState);
+  if (dashboardState?.page === 'sessions' && dashboardState.mode === 'snapshot') paintRecentSessions(dashboardState);
   renderRecords(rawData, dashboardState);
   renderPrimaryDashboard(rawData);
   renderBehaviorSections(rawData);
@@ -604,7 +627,13 @@ async function loadDashboardProgressive(state, options = {}) {
     window.history.replaceState({ ...window.history.state, recordTrail: [] }, '');
   }
   state.recordBase = query;
+  const recentKey = buildFilterQuery(state, {includeWindow:false});
+  if (state.recentSessions && state.recentSessions.key !== recentKey) {
+    state.recentSessions.reset(recentKey);
+    paintRecentSessions(state);
+  }
   const generation = ++state.reloadGeneration;
+  if (state.recentSessions) state.recentSessions.version++;
   if (state.loadCompletionFrame !== null) {
     window.cancelAnimationFrame(state.loadCompletionFrame);
     state.loadCompletionFrame = null;
@@ -685,6 +714,7 @@ async function loadDashboardProgressive(state, options = {}) {
     if (!options.silent) renderCurrentLoadState(state);
     updateSyncButton(state);
 
+    if (state.page === 'sessions') void refreshRecentSessions(state, controller);
     void settleSecondarySections(state, generation, controller, { silent: Boolean(options.silent) });
     return state.rawData;
   } catch (error) {
@@ -1132,9 +1162,20 @@ export function setupNavigation(state, reload = loadDashboardProgressive) {
     const changedSession = (state.recordSession || '') !== (ranked?.id || '');
     state.recordSession = ranked?.id || '';
     state.recordSessionLabel = ranked?.label || '';
-    if (next === 'sessions' && previous === 'records' && entry.rankOrigin) {
-      state.pendingRankFocus = entry.rankOrigin.id;
-      state.topSessionsSort = entry.rankOrigin.sort;
+    state.recordSessionKind = ranked?.kind;
+    if (next === 'sessions' && previous === 'records') {
+      const origin = entry.rankOrigin || state.lastSessionOrigin;
+      if (origin && new URL(origin.url).search === window.location.search) {
+        if (origin.kind === 'recent') {
+          const list = state.recentSessions ??= new RecentSessions();
+          list.reset(buildFilterQuery(state, {includeWindow:false}));
+          list.pages = origin.pages;
+          list.index = origin.index;
+          list.focus = origin.id;
+        } else state.pendingRankFocus = origin.id;
+        state.topSessionsSort = origin.sort;
+      }
+      state.lastSessionOrigin = null;
     }
     showPage(state, next, publicMode);
     const trail = next === 'records' ? window.history?.state?.recordTrail || [] : [];
@@ -1151,9 +1192,11 @@ export function setupNavigation(state, reload = loadDashboardProgressive) {
     }
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' });
   };
-  state.openRankedSession = (id, label) => {
+  state.openRankedSession = (id, label, kind = 'rank') => {
     if (state.mode !== 'live') return;
-    const origin = { id, label, url: window.location.href, sort: state.topSessionsSort || 'tokens' };
+    const origin = { id, label, kind, url: window.location.href, sort: state.topSessionsSort || 'tokens',
+      ...(kind === 'recent' ? {pages:[...state.recentSessions.pages],index:state.recentSessions.index} : {}) };
+    state.lastSessionOrigin = origin;
     window.history.replaceState({ ...window.history.state, rankOrigin: origin }, '');
     window.history.pushState({ rankedSession: origin }, '', '#logs');
     navigate();
@@ -1168,6 +1211,7 @@ export function setupNavigation(state, reload = loadDashboardProgressive) {
   const ranked = state.page === 'records' && window.history?.state?.rankedSession;
   state.recordSession = ranked?.id || '';
   state.recordSessionLabel = ranked?.label || '';
+  state.recordSessionKind = ranked?.kind;
   window.addEventListener('popstate', navigate);
   window.addEventListener('hashchange', navigate);
 }

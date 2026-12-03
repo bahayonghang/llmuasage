@@ -38,7 +38,7 @@ function render(state) {
   const copy = UI_COPY.sessionAnalytics.logs;
   if (state.rawData?.access?.mode === 'public_read_only') { root.textContent = UI_COPY.hero.unavailable; return; }
   if (state.mode === 'snapshot') { root.innerHTML = `<div class="empty-state">${escapeHtml(copy.liveOnly)}</div>`; return; }
-  const filter = view.session ? `<div class="logs-session-filter"><span>${escapeHtml(copy.session)}: <strong>${escapeHtml(state.recordSessionLabel || view.session)}</strong></span><button type="button" class="btn" data-rank-back>${escapeHtml(UI_COPY.sessionAnalytics.topSessions.back)}</button><button type="button" class="btn" data-clear-session>${escapeHtml(copy.clear)}</button></div>` : '';
+  const filter = view.session ? `<div class="logs-session-filter"><span>${escapeHtml(copy.session)}: <strong>${escapeHtml(state.recordSessionLabel || view.session)}</strong></span><button type="button" class="btn" data-rank-back>${escapeHtml(state.recordSessionKind === 'recent' ? UI_COPY.sessionAnalytics.topSessions.recentBack : UI_COPY.sessionAnalytics.topSessions.back)}</button><button type="button" class="btn" data-clear-session>${escapeHtml(copy.clear)}</button></div>` : '';
   const drill = state.recordTrail?.length ? `<div class="record-drill"><strong>${state.recordTrail.map(item => escapeHtml(item.label)).join(' › ')}</strong> <button type="button" class="btn" data-clear-drill>${escapeHtml(UI_COPY.statistics.restore)}</button></div>` : '';
   const rows = view.rows.map((row) => {
     const eventKey = row.event_key;

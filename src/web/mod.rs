@@ -3821,6 +3821,7 @@ mod tests {
                 "render/summary-cards.js",
                 "render/calendar-heatmap.js",
                 "render/trends-daily.js",
+                "render/recent-sessions.js",
                 "render/session-analysis.js",
                 "render/top-sessions.js",
                 "render/logs-viewer.js",

@@ -51,3 +51,20 @@
 .session-groups small { color: var(--text-muted); font-size: inherit; }
 @media(max-width:720px) { .session-daily .record-choices button { min-height: 44px; } .session-groups { grid-template-columns: minmax(0,1fr); } }
 @media(forced-colors:active) { .session-bars i { background: Highlight; } }
+
+#recent-sessions h3 { margin: 0 0 .7rem; font-size: 1rem; }
+#recent-sessions { min-width: 0; margin-block-start: 1rem; }
+.recent-scroll { overflow-x: auto; }
+.recent-scroll table { width: 100%; min-width: 39rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.recent-scroll :is(th,td) { padding: .38rem .55rem; text-align: end; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.recent-scroll :is(th,td):is(:first-child,:nth-child(2)) { text-align: start; }
+.recent-scroll :is(th,small) { color: var(--text-muted); font-size: .8rem; }
+.recent-scroll small { display: block; }
+.recent-name { color: inherit; font: inherit; font-weight: 600; padding: .2rem 0; cursor: pointer; background: none; border: none; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.recent-name:hover { text-decoration: underline; }
+.recent-controls { display: flex; align-items: center; gap: .75rem; padding-top: .65rem; }
+.recent-controls span { font-size: .85rem; }
+@media(max-width:720px) {
+  .recent-scroll td:first-child { min-width: 8rem; max-width: 12rem; }
+  .recent-controls button, .recent-name { min-height: 44px; }
+}

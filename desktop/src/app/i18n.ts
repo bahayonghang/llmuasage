@@ -147,7 +147,7 @@ export type Copy = {
   hourOfWeekTitle: string;
   topSessionsTitle: string;
   rankRange: string;
-  rankBack: string;
+  recentBack: string; rankBack: string;
   recordsUnit: string;
   unnamedSession: string;
   supportNormalized: string;
@@ -356,7 +356,7 @@ export const COPY: Record<Locale, Copy> = {
     hourOfWeekTitle: "每周活跃时段",
     topSessionsTitle: "会话消耗排行",
     rankRange: "当前选区前 10 个会话。活跃时长只累计相邻事件间不超过 30 分钟的正分钟间隔。",
-    rankBack: "返回会话排行", recordsUnit: "记录", unnamedSession: "会话",
+    recentBack: "返回最近活动", rankBack: "返回会话排行", recordsUnit: "记录", unnamedSession: "会话",
     supportNormalized: "数据完整",
     supportNoData: "暂无数据",
     supportDegraded: "部分数据",
@@ -561,7 +561,7 @@ export const COPY: Record<Locale, Copy> = {
     hourOfWeekTitle: "Weekly activity",
     topSessionsTitle: "Session ranking",
     rankRange: "Top 10 in this range. Active minutes add positive gaps of up to 30 minutes between consecutive records.",
-    rankBack: "Back to session ranking", recordsUnit: "records", unnamedSession: "Session",
+    recentBack: "Back to recent activity", rankBack: "Back to session ranking", recordsUnit: "records", unnamedSession: "Session",
     supportNormalized: "Complete data",
     supportNoData: "No data",
     supportDegraded: "Partial data",

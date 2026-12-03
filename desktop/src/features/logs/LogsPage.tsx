@@ -35,13 +35,14 @@ export function toLogsDto(args: {
 
 type LogsQuery = { state: FilterState; filter: FilterDto };
 
-export function LogsPage({ query, copy, session, sessionLabel, onRankBack, onClearSession, schedule }: {
+export function LogsPage({ query, copy, session, sessionLabel, backLabel, onRankBack, onClearSession, schedule }: {
   query: LogsQuery;
   schedule: ReturnType<typeof createSectionQueue>;
   copy: Copy;
   session: string;
   onClearSession: () => void;
   sessionLabel?: string;
+  backLabel?: string;
   onRankBack?: () => void;
 }) {
   const [records, setRecords] = useState<LogRecord[]>([]);
@@ -191,7 +192,7 @@ export function LogsPage({ query, copy, session, sessionLabel, onRankBack, onCle
           <span>
             {copy.logsSession}: <strong>{sessionLabel || session}</strong>
           </span>
-          {onRankBack && <button type="button" className="btn" data-rank-back onClick={onRankBack}>{copy.rankBack}</button>}
+          {onRankBack && <button type="button" className="btn" data-rank-back onClick={onRankBack}>{backLabel ?? copy.rankBack}</button>}
           <button type="button" className="btn" data-testid="logs-clear-session" onClick={() => { focusPage.current = true; onClearSession(); }}>
             {copy.logsClear}
           </button>

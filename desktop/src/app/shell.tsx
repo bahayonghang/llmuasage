@@ -16,6 +16,8 @@ import { OverviewPanel } from "../features/overview/OverviewPanel";
 import { ProjectsPanel } from "../features/projects/ProjectsPanel";
 import { QuotaPage } from "../features/quota/QuotaPage";
 import { SessionAnalysisPanel } from "../features/sessions/SessionAnalysisPanel";
+import { RecentSessionsPanel } from "../features/sessions/RecentSessionsPanel";
+import { RecentSessions } from "../../../src/web/assets/render/recent-sessions.js";
 import { readableSessionLabel, type SessionAnalysis } from "../../../src/web/assets/render/session-analysis.js";
 import { TopSessionsPanel } from "../features/sessions/TopSessionsPanel";
 import { SourcesPanel } from "../features/sources/SourcesPanel";
@@ -116,14 +118,16 @@ export function Shell() {
   const pageRef = useRef(page);
   pageRef.current = page;
   const [logsSession, setLogsSession] = useState("");
-  const rankOrigin = useRef<{ id: string; label: string; state: FilterState } | null>(null);
+  const [recentSessions] = useState(() => new RecentSessions());
+  const rankOrigin = useRef<{ id: string; label: string; state: FilterState; recent?: boolean } | null>(null);
   const focusRank = useRef("");
   useEffect(() => {
     const followLocation = () => {
       const next = window.location.hash.slice(1);
       if (pageRef.current === "records" && pageForAnchor(next) !== "records") {
         if (pageForAnchor(next) === "sessions" && rankOrigin.current) {
-          focusRank.current = rankOrigin.current.id;
+          if (rankOrigin.current.recent) recentSessions.focus = rankOrigin.current.id;
+          else focusRank.current = rankOrigin.current.id;
           setFilter(rankOrigin.current.state);
           setRecordTrail([]);
         }
@@ -464,6 +468,10 @@ export function Shell() {
   }
 
   function changeSelection(update: (base: FilterState) => FilterState) {
+    if (page === "records" && rankOrigin.current) {
+      setLogsSession("");
+      rankOrigin.current = null;
+    }
     const base = recordTrail[0]?.previous ?? filter;
     setRecordTrail([]);
     setFilter(update(base));
@@ -496,6 +504,12 @@ export function Shell() {
 
 
   const currentLoad = activeLoad?.page === page && activeLoad.state === filter ? activeLoad : null;
+  function openSession(id: string, label: string, applied: FilterDto, recent = false) {
+    const state = { ...filter, asOf: applied.as_of ?? filter.asOf };
+    rankOrigin.current = { id, label, state, recent };
+    setFilter(state);
+    emitLogsNavigationIntent(id);
+  }
   const needsCore = page === "overview" || page === "status";
   const canExport = currentLoad !== null && !loadError &&
     (!needsCore || (page === "overview" ? summary : snapshot)?.generation === currentLoad.generation);
@@ -790,6 +804,7 @@ export function Shell() {
                 {recordTrail.length > 0 && <div className="record-drill"><strong>{recordTrail.map(item => item.label).join(" › ")}</strong>
                   <button type="button" className="btn" onClick={undoRecordDrill}>{copy.logsUndo}</button></div>}
                 <LogsPage query={recordsQuery} schedule={queue} session={logsSession} sessionLabel={rankOrigin.current?.label}
+                  backLabel={rankOrigin.current?.recent ? copy.recentBack : copy.rankBack}
                   onRankBack={rankOrigin.current ? () => { window.location.hash = "sessions"; } : undefined}
                   onClearSession={() => { rankOrigin.current = null; setLogsSession(""); }} copy={copy} />
               </div>
@@ -810,11 +825,8 @@ export function Shell() {
                     onSessionClick={(session) => {
                       const row = readSection<TopSessionRow[]>(secondary, "top_sessions").payload?.find(item => item.session_id === session);
                       if (!row || !currentLoad) return;
-                      const state = { ...filter, asOf: currentLoad.filter.as_of ?? filter.asOf };
                       const label = readableSessionLabel(row) || row.project_label || [row.source, copy.unnamedSession].filter(Boolean).join(" ");
-                      rankOrigin.current = {id:session,label,state};
-                      setFilter(state);
-                      emitLogsNavigationIntent(session);
+                      openSession(session, label, currentLoad.filter);
                     }}
                   />
                   <HourOfWeekPanel
@@ -824,6 +836,8 @@ export function Shell() {
                     copy={copy}
                   />
                 </div>
+                {currentLoad && <RecentSessionsPanel list={recentSessions} filter={currentLoad.filter} generation={currentLoad.generation}
+                  schedule={queue} locale={locale} onOpen={(id,label,applied) => openSession(id,label,applied,true)} />}
               </div>
             )}
             {page === "behavior" && (
