@@ -1,0 +1,1726 @@
+{
+  "suite": "#76 Web compatibility",
+  "inputs": {
+    "old_db_sha256": "8a3760d8ac60b521f3428b27fac74b880977f53c88ff25bf82561d5e7416307f",
+    "candidate_db_sha256": "aa9d7ab95879b7ba4d03d3892513aaa9cd19b95ebd72c47b811c228b626baa6b",
+    "expected_json_sha256": "28a63aedcbdb18ba84e889f5950df7b14ef2747654d24a8dca37e72c27581e5c",
+    "old_cli_sha256": "7d3cb50d91ca1abbb33df655c90c7a64b629ada1863614c73bfb69dbf5b0032a",
+    "candidate_cli_sha256": "51498f13c7dc94daea4c2b18664ae56f4e24105f275560a47982b1d97139d389",
+    "legacy_commit": "2e96ac2a6b06a1f677eb39e43cec4dc905fd6090",
+    "candidate_commit": "a3604ba508194e9ce9489aea6777b54ec767ff49",
+    "query": "range=all&timezone=UTC&as_of=2026-11-04T12:00:00Z",
+    "timezone": "UTC",
+    "locale": "en",
+    "fixture": {
+      "events": 96,
+      "tokens": 3028,
+      "buckets": 14,
+      "legacy_sessions": 66,
+      "canonical_sessions": 63,
+      "legacy_keys_split_by_canonical_group": {
+        "claude:archive:run": [
+          "claude:claude:archive:run:1",
+          "claude:claude:archive:run:2"
+        ],
+        "codex:archive:run": [
+          "codex:codex:archive:run:1",
+          "codex:codex:archive:run:2"
+        ],
+        "codex:shared": [
+          "codex: shared ",
+          "codex:shared"
+        ]
+      },
+      "events_row_sha256": "b3846882e04c63de931b11e94d2fa99246034f51c941900a266b57bbf0b3bf80",
+      "buckets_row_sha256": "5f9b4a12d52440eb37a8501519da990d287892c2c6b9fc352c88ef9ba03f8de7"
+    }
+  },
+  "static": {
+    "old": {
+      "shell_assets_sha256": "136ddb90f92532e9031ea621117a8332105efb72483c6b8be9177150cc579799",
+      "index_html_sha256": "471126892d06bafcf169dbf5711e204d6e7e14ec4e92884704c475bef3a52a4f",
+      "snapshot_sha256": "8b432b8a290fd3235cc9c08fde929dba3c430de012c9879bd6a6e78350ec0653",
+      "checks": {
+        "resource_paths": [
+          "/",
+          "/assets/base.css",
+          "/assets/layout.css",
+          "/assets/components.css",
+          "/assets/charts.css",
+          "/assets/app.js",
+          "/assets/data/format.js",
+          "/assets/copy.js",
+          "/assets/data.js",
+          "/assets/data/render-key.js",
+          "/assets/load-state.js",
+          "/assets/render/hero.js",
+          "/assets/render/sync-command-center.js",
+          "/assets/render/trends.js",
+          "/assets/render/models.js",
+          "/assets/render/sources.js",
+          "/assets/render/hosts.js",
+          "/assets/render/projects.js",
+          "/assets/render/costs.js",
+          "/assets/render/insights.js",
+          "/assets/render/behavior.js",
+          "/assets/render/explorer.js",
+          "/assets/render/summary-cards.js",
+          "/assets/render/calendar-heatmap.js",
+          "/assets/render/trends-daily.js",
+          "/assets/render/top-sessions.js",
+          "/assets/render/overview.js",
+          "/assets/render/hour-of-week.js",
+          "/assets/render/logs-viewer.js",
+          "/assets/csv-export.js",
+          "/assets/i18n.js",
+          "/assets/theme.js",
+          "/assets/runtime.js",
+          "/assets/data/fetch.js",
+          "/assets/data/derive.js",
+          "/assets/data/source-catalog.js",
+          "/snapshot.json",
+          "/assets/favicon.svg",
+          "/assets/agent-logos/codex.svg",
+          "/assets/agent-logos/claude.svg",
+          "/assets/agent-logos/opencode.svg",
+          "/assets/agent-logos/omp.svg"
+        ],
+        "overview": {
+          "requested_hash": "overview",
+          "static_requests": 42,
+          "resource_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41
+          ],
+          "snapshot_reads": 1,
+          "api": [],
+          "failed_statuses": [],
+          "page_errors": [],
+          "pending_core_visible": false,
+          "visible_total_3028": true,
+          "ranking_tokens": [
+            1375,
+            135,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            47
+          ],
+          "visible_fallbacks": [
+            "Event logs are available only in the live dashboard."
+          ]
+        },
+        "records": {
+          "requested_hash": "records",
+          "static_requests": 42,
+          "resource_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41
+          ],
+          "snapshot_reads": 1,
+          "api": [],
+          "failed_statuses": [],
+          "page_errors": [],
+          "pending_core_visible": false,
+          "visible_total_3028": true,
+          "ranking_tokens": [
+            1375,
+            135,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            47
+          ],
+          "visible_fallbacks": [
+            "Event logs are available only in the live dashboard."
+          ]
+        },
+        "sessions": {
+          "requested_hash": "sessions",
+          "static_requests": 42,
+          "resource_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41
+          ],
+          "snapshot_reads": 1,
+          "api": [],
+          "failed_statuses": [],
+          "page_errors": [],
+          "pending_core_visible": false,
+          "visible_total_3028": true,
+          "ranking_tokens": [
+            1375,
+            135,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            47
+          ],
+          "visible_fallbacks": [
+            "Event logs are available only in the live dashboard."
+          ]
+        }
+      }
+    },
+    "candidate": {
+      "shell_assets_sha256": "6e14d5114be58a2d0ab78c02b37c822511798010bf1d0577524c1a3d2686bd28",
+      "index_html_sha256": "64542c30ce208716145478466a5652abbf74d908c6d6fe87fc874290791837d3",
+      "snapshot_sha256": "f075a003a3374cf76841b7790afd2c7e760ba80bf6673ad5b8b320e2f5914e92",
+      "checks": {
+        "resource_paths": [
+          "/",
+          "/assets/base.css",
+          "/assets/layout.css",
+          "/assets/components.css",
+          "/assets/charts.css",
+          "/assets/statistics.css",
+          "/assets/records.css",
+          "/assets/app.js",
+          "/assets/data/format.js",
+          "/assets/copy.js",
+          "/assets/data.js",
+          "/assets/data/render-key.js",
+          "/assets/load-state.js",
+          "/assets/render/hero.js",
+          "/assets/render/statistics.js",
+          "/assets/render/overview.js",
+          "/assets/render/sync-command-center.js",
+          "/assets/render/trends.js",
+          "/assets/render/models.js",
+          "/assets/render/sources.js",
+          "/assets/render/hosts.js",
+          "/assets/render/projects.js",
+          "/assets/render/costs.js",
+          "/assets/render/insights.js",
+          "/assets/render/behavior.js",
+          "/assets/render/explorer.js",
+          "/assets/render/summary-cards.js",
+          "/assets/data/fetch.js",
+          "/assets/render/session-analysis.js",
+          "/assets/render/recent-sessions.js",
+          "/assets/render/records.js",
+          "/assets/render/calendar-heatmap.js",
+          "/assets/render/trends-daily.js",
+          "/assets/render/top-sessions.js",
+          "/assets/render/hour-of-week.js",
+          "/assets/render/logs-viewer.js",
+          "/assets/csv-export.js",
+          "/assets/i18n.js",
+          "/assets/theme.js",
+          "/assets/runtime.js",
+          "/assets/data/derive.js",
+          "/assets/data/source-catalog.js",
+          "/snapshot.json",
+          "/assets/favicon.svg",
+          "/assets/agent-logos/codex.svg",
+          "/assets/agent-logos/claude.svg",
+          "/assets/agent-logos/opencode.svg",
+          "/assets/agent-logos/omp.svg"
+        ],
+        "overview": {
+          "requested_hash": "overview",
+          "static_requests": 48,
+          "resource_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47
+          ],
+          "snapshot_reads": 1,
+          "api": [],
+          "failed_statuses": [],
+          "page_errors": [],
+          "pending_core_visible": false,
+          "visible_total_3028": true,
+          "ranking_tokens": [],
+          "visible_fallbacks": []
+        },
+        "records": {
+          "requested_hash": "records",
+          "static_requests": 44,
+          "resource_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43
+          ],
+          "snapshot_reads": 1,
+          "api": [],
+          "failed_statuses": [],
+          "page_errors": [],
+          "pending_core_visible": false,
+          "visible_total_3028": false,
+          "ranking_tokens": [],
+          "visible_fallbacks": [
+            "This snapshot does not contain a local record distribution.",
+            "Event logs are available only in the live dashboard."
+          ]
+        },
+        "sessions": {
+          "requested_hash": "sessions",
+          "static_requests": 44,
+          "resource_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43
+          ],
+          "snapshot_reads": 1,
+          "api": [],
+          "failed_statuses": [],
+          "page_errors": [],
+          "pending_core_visible": false,
+          "visible_total_3028": false,
+          "ranking_tokens": [
+            1375,
+            135,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            47
+          ],
+          "visible_fallbacks": [
+            "Daily session activity and project/model distributions are available in the local dashboard.",
+            "The full session list is available in the live local dashboard."
+          ]
+        },
+        "retry": {
+          "snapshot_statuses": [
+            503,
+            200
+          ],
+          "before_click": "!\nThe local service returned an error\n\nSynthetic snapshot read unavailable\n\nRetry dashboard",
+          "after_click": "This snapshot does not contain a local record distribution.",
+          "resource_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            42
+          ],
+          "visible_error_after": false,
+          "api": [],
+          "page_errors": []
+        }
+      }
+    },
+    "candidate_with_old_json": {
+      "shell_assets_sha256": "6e14d5114be58a2d0ab78c02b37c822511798010bf1d0577524c1a3d2686bd28",
+      "index_html_sha256": "64542c30ce208716145478466a5652abbf74d908c6d6fe87fc874290791837d3",
+      "snapshot_sha256": "8b432b8a290fd3235cc9c08fde929dba3c430de012c9879bd6a6e78350ec0653",
+      "checks": {
+        "resource_paths": [
+          "/",
+          "/assets/base.css",
+          "/assets/layout.css",
+          "/assets/components.css",
+          "/assets/charts.css",
+          "/assets/statistics.css",
+          "/assets/records.css",
+          "/assets/app.js",
+          "/assets/data/format.js",
+          "/assets/copy.js",
+          "/assets/data.js",
+          "/assets/data/render-key.js",
+          "/assets/load-state.js",
+          "/assets/render/hero.js",
+          "/assets/render/statistics.js",
+          "/assets/render/overview.js",
+          "/assets/render/sync-command-center.js",
+          "/assets/render/trends.js",
+          "/assets/render/models.js",
+          "/assets/render/sources.js",
+          "/assets/render/hosts.js",
+          "/assets/render/projects.js",
+          "/assets/render/costs.js",
+          "/assets/render/insights.js",
+          "/assets/render/behavior.js",
+          "/assets/render/explorer.js",
+          "/assets/render/summary-cards.js",
+          "/assets/data/fetch.js",
+          "/assets/render/session-analysis.js",
+          "/assets/render/recent-sessions.js",
+          "/assets/render/records.js",
+          "/assets/render/calendar-heatmap.js",
+          "/assets/render/trends-daily.js",
+          "/assets/render/top-sessions.js",
+          "/assets/render/hour-of-week.js",
+          "/assets/render/logs-viewer.js",
+          "/assets/csv-export.js",
+          "/assets/i18n.js",
+          "/assets/theme.js",
+          "/assets/runtime.js",
+          "/assets/data/derive.js",
+          "/assets/data/source-catalog.js",
+          "/snapshot.json",
+          "/assets/favicon.svg",
+          "/assets/agent-logos/codex.svg",
+          "/assets/agent-logos/claude.svg",
+          "/assets/agent-logos/opencode.svg",
+          "/assets/agent-logos/omp.svg"
+        ],
+        "overview": {
+          "requested_hash": "overview",
+          "static_requests": 48,
+          "resource_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47
+          ],
+          "snapshot_reads": 1,
+          "api": [],
+          "failed_statuses": [],
+          "page_errors": [],
+          "pending_core_visible": false,
+          "visible_total_3028": true,
+          "ranking_tokens": [],
+          "visible_fallbacks": []
+        },
+        "records": {
+          "requested_hash": "records",
+          "static_requests": 44,
+          "resource_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43
+          ],
+          "snapshot_reads": 1,
+          "api": [],
+          "failed_statuses": [],
+          "page_errors": [],
+          "pending_core_visible": false,
+          "visible_total_3028": false,
+          "ranking_tokens": [],
+          "visible_fallbacks": [
+            "This snapshot does not contain a local record distribution.",
+            "Event logs are available only in the live dashboard."
+          ]
+        },
+        "sessions": {
+          "requested_hash": "sessions",
+          "static_requests": 44,
+          "resource_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43
+          ],
+          "snapshot_reads": 1,
+          "api": [],
+          "failed_statuses": [],
+          "page_errors": [],
+          "pending_core_visible": false,
+          "visible_total_3028": false,
+          "ranking_tokens": [
+            1375,
+            135,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            47
+          ],
+          "visible_fallbacks": [
+            "Daily session activity and project/model distributions are available in the local dashboard.",
+            "The full session list is available in the live local dashboard."
+          ]
+        },
+        "retry": {
+          "snapshot_statuses": [
+            503,
+            200
+          ],
+          "before_click": "!\nThe local service returned an error\n\nSynthetic snapshot read unavailable\n\nRetry dashboard",
+          "after_click": "This snapshot does not contain a local record distribution.",
+          "resource_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            42
+          ],
+          "visible_error_after": false,
+          "api": [],
+          "page_errors": []
+        }
+      }
+    }
+  },
+  "csv": {
+    "old": {
+      "overview": {
+        "filename": "llmusage-analytics-20261203.csv",
+        "destination": "browser download",
+        "before_click": [
+          "/api/dashboard?window=all&range=all&timezone=UTC&scope=interactive",
+          "/api/home_overview?window=all&range=all&timezone=UTC&compact=true",
+          "/api/heatmap?window=all&range=all&timezone=UTC&days=366",
+          "/api/hour_of_week?window=all&range=all&timezone=UTC",
+          "/api/sessions?window=all&range=all&timezone=UTC&sort=tokens&limit=10",
+          "/api/trends_daily?window=all&range=all&timezone=UTC",
+          "/api/activity?window=all&range=all&timezone=UTC",
+          "/api/tools?window=all&range=all&timezone=UTC",
+          "/api/optimize?window=all&range=all&timezone=UTC",
+          "/api/explorer?range=all&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true",
+          "/api/compare?window=all&range=all&timezone=UTC"
+        ],
+        "after_click": [],
+        "format": {
+          "bytes": 955,
+          "sha256": "17393b5b79e83f3517119d4bfd3355f06259be8cadc04fa45a80ad8eda1475e3",
+          "encoding": "UTF-8",
+          "bom_count": 1,
+          "line_ending": "CRLF",
+          "crlf_count": 47,
+          "trailing_crlf": false,
+          "sections": [
+            {
+              "title": "Summary",
+              "headers": [
+                "Metric",
+                "Value"
+              ],
+              "data_rows": 6
+            },
+            {
+              "title": "Daily token usage",
+              "headers": [
+                "Date",
+                "Token usage",
+                "Estimated cost"
+              ],
+              "data_rows": 2
+            },
+            {
+              "title": "Projects",
+              "headers": [
+                "Project",
+                "Token usage",
+                "Estimated cost"
+              ],
+              "data_rows": 2
+            },
+            {
+              "title": "Models",
+              "headers": [
+                "Model",
+                "Token usage",
+                "Estimated cost"
+              ],
+              "data_rows": 7
+            },
+            {
+              "title": "Sources",
+              "headers": [
+                "Source",
+                "Token usage"
+              ],
+              "data_rows": 4
+            },
+            {
+              "title": "Highest-usage sessions",
+              "headers": [
+                "Session",
+                "Token usage",
+                "Active minutes",
+                "Estimated cost"
+              ],
+              "data_rows": 10
+            }
+          ],
+          "formula_row": "\"'=synthetic,\"\"routed\"\"\",9,0.25",
+          "formula_model_after_csv_parse": "'=synthetic,\"routed\""
+        },
+        "differing_byte_offsets_from_old_zero_based": [],
+        "different_rows_from_old": [],
+        "total_rows_with_blanks": 48
+      }
+    },
+    "candidate": {
+      "overview": {
+        "filename": "llmusage-analytics-20261203.csv",
+        "destination": "browser download",
+        "before_click": [
+          "/api/dashboard?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&scope=statistics",
+          "/api/statistics/distribution?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC"
+        ],
+        "after_click": [
+          "/api/dashboard?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&scope=usage",
+          "/api/trends_daily?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC",
+          "/api/sessions?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&sort=tokens&limit=10"
+        ],
+        "format": {
+          "bytes": 955,
+          "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+          "encoding": "UTF-8",
+          "bom_count": 1,
+          "line_ending": "CRLF",
+          "crlf_count": 47,
+          "trailing_crlf": false,
+          "sections": [
+            {
+              "title": "Summary",
+              "headers": [
+                "Metric",
+                "Value"
+              ],
+              "data_rows": 6
+            },
+            {
+              "title": "Daily token usage",
+              "headers": [
+                "Date",
+                "Token usage",
+                "Estimated cost"
+              ],
+              "data_rows": 2
+            },
+            {
+              "title": "Projects",
+              "headers": [
+                "Project",
+                "Token usage",
+                "Estimated cost"
+              ],
+              "data_rows": 2
+            },
+            {
+              "title": "Models",
+              "headers": [
+                "Model",
+                "Token usage",
+                "Estimated cost"
+              ],
+              "data_rows": 7
+            },
+            {
+              "title": "Sources",
+              "headers": [
+                "Source",
+                "Token usage"
+              ],
+              "data_rows": 4
+            },
+            {
+              "title": "Highest-usage sessions",
+              "headers": [
+                "Session",
+                "Token usage",
+                "Active minutes",
+                "Estimated cost"
+              ],
+              "data_rows": 10
+            }
+          ],
+          "formula_row": "\"'=synthetic,\"\"routed\"\"\",9,0.25",
+          "formula_model_after_csv_parse": "'=synthetic,\"routed\""
+        },
+        "differing_byte_offsets_from_old_zero_based": [
+          36
+        ],
+        "different_rows_from_old": [
+          {
+            "line": 3,
+            "old": [
+              "Sessions",
+              "66"
+            ],
+            "new": [
+              "Sessions",
+              "63"
+            ]
+          }
+        ],
+        "total_rows_with_blanks": 48
+      },
+      "records": {
+        "filename": "llmusage-analytics-20261203.csv",
+        "destination": "browser download",
+        "before_click": [
+          "/api/statistics/distribution?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&metric=tokens&split=model",
+          "/api/logs?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20",
+          "/api/heatmap?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&days=366"
+        ],
+        "after_click": [
+          "/api/dashboard?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&scope=statistics",
+          "/api/dashboard?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&scope=usage",
+          "/api/trends_daily?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC",
+          "/api/sessions?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&sort=tokens&limit=10"
+        ],
+        "format": {
+          "bytes": 955,
+          "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+          "encoding": "UTF-8",
+          "bom_count": 1,
+          "line_ending": "CRLF",
+          "crlf_count": 47,
+          "trailing_crlf": false,
+          "sections": [
+            {
+              "title": "Summary",
+              "headers": [
+                "Metric",
+                "Value"
+              ],
+              "data_rows": 6
+            },
+            {
+              "title": "Daily token usage",
+              "headers": [
+                "Date",
+                "Token usage",
+                "Estimated cost"
+              ],
+              "data_rows": 2
+            },
+            {
+              "title": "Projects",
+              "headers": [
+                "Project",
+                "Token usage",
+                "Estimated cost"
+              ],
+              "data_rows": 2
+            },
+            {
+              "title": "Models",
+              "headers": [
+                "Model",
+                "Token usage",
+                "Estimated cost"
+              ],
+              "data_rows": 7
+            },
+            {
+              "title": "Sources",
+              "headers": [
+                "Source",
+                "Token usage"
+              ],
+              "data_rows": 4
+            },
+            {
+              "title": "Highest-usage sessions",
+              "headers": [
+                "Session",
+                "Token usage",
+                "Active minutes",
+                "Estimated cost"
+              ],
+              "data_rows": 10
+            }
+          ],
+          "formula_row": "\"'=synthetic,\"\"routed\"\"\",9,0.25",
+          "formula_model_after_csv_parse": "'=synthetic,\"routed\""
+        },
+        "differing_byte_offsets_from_old_zero_based": [
+          36
+        ],
+        "different_rows_from_old": [
+          {
+            "line": 3,
+            "old": [
+              "Sessions",
+              "66"
+            ],
+            "new": [
+              "Sessions",
+              "63"
+            ]
+          }
+        ],
+        "total_rows_with_blanks": 48
+      },
+      "sessions": {
+        "filename": "llmusage-analytics-20261203.csv",
+        "destination": "browser download",
+        "before_click": [
+          "/api/statistics/sessions?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC",
+          "/api/sessions?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&sort=tokens&limit=10&include_pricing=true",
+          "/api/hour_of_week?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC",
+          "/api/statistics/recent-sessions?as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&page_size=20"
+        ],
+        "after_click": [
+          "/api/dashboard?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&scope=statistics",
+          "/api/dashboard?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&scope=usage",
+          "/api/trends_daily?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC",
+          "/api/sessions?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&timezone=UTC&sort=tokens&limit=10"
+        ],
+        "format": {
+          "bytes": 955,
+          "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+          "encoding": "UTF-8",
+          "bom_count": 1,
+          "line_ending": "CRLF",
+          "crlf_count": 47,
+          "trailing_crlf": false,
+          "sections": [
+            {
+              "title": "Summary",
+              "headers": [
+                "Metric",
+                "Value"
+              ],
+              "data_rows": 6
+            },
+            {
+              "title": "Daily token usage",
+              "headers": [
+                "Date",
+                "Token usage",
+                "Estimated cost"
+              ],
+              "data_rows": 2
+            },
+            {
+              "title": "Projects",
+              "headers": [
+                "Project",
+                "Token usage",
+                "Estimated cost"
+              ],
+              "data_rows": 2
+            },
+            {
+              "title": "Models",
+              "headers": [
+                "Model",
+                "Token usage",
+                "Estimated cost"
+              ],
+              "data_rows": 7
+            },
+            {
+              "title": "Sources",
+              "headers": [
+                "Source",
+                "Token usage"
+              ],
+              "data_rows": 4
+            },
+            {
+              "title": "Highest-usage sessions",
+              "headers": [
+                "Session",
+                "Token usage",
+                "Active minutes",
+                "Estimated cost"
+              ],
+              "data_rows": 10
+            }
+          ],
+          "formula_row": "\"'=synthetic,\"\"routed\"\"\",9,0.25",
+          "formula_model_after_csv_parse": "'=synthetic,\"routed\""
+        },
+        "differing_byte_offsets_from_old_zero_based": [
+          36
+        ],
+        "different_rows_from_old": [
+          {
+            "line": 3,
+            "old": [
+              "Sessions",
+              "66"
+            ],
+            "new": [
+              "Sessions",
+              "63"
+            ]
+          }
+        ],
+        "total_rows_with_blanks": 48
+      }
+    }
+  },
+  "edge": "158.0.4370.45",
+  "public": {
+    "allowed_aggregate_fields": {
+      "access": [
+        "local_details_available",
+        "mode"
+      ],
+      "overview": [
+        "bucket_count",
+        "cache_efficiency",
+        "generated_at",
+        "last_24h",
+        "last_24h_events",
+        "last_export_at",
+        "last_sync_at",
+        "source_count",
+        "total",
+        "total_cost_usd",
+        "total_events"
+      ],
+      "trends": [
+        "label",
+        "total_tokens"
+      ],
+      "models": [
+        "cache_creation_tokens",
+        "cache_read_tokens",
+        "cache_savings_usd",
+        "cost_with_cache_usd",
+        "cost_without_cache_usd",
+        "event_count",
+        "input_tokens",
+        "model",
+        "output_tokens",
+        "pricing_status",
+        "reasoning_output_tokens",
+        "total_tokens"
+      ],
+      "sources": [
+        "event_count",
+        "last_event_at",
+        "source",
+        "total_tokens"
+      ],
+      "projects": [],
+      "costs": [
+        "estimated_cost_usd",
+        "event_count",
+        "model",
+        "source",
+        "total_tokens"
+      ],
+      "health": [
+        "available"
+      ],
+      "diagnostics": [
+        "available"
+      ]
+    },
+    "token_fields": [
+      "cache_creation_tokens",
+      "cache_read_tokens",
+      "input_tokens",
+      "output_tokens",
+      "reasoning_output_tokens",
+      "total_tokens"
+    ],
+    "permitted_response": {
+      "access": {
+        "mode": "public_read_only",
+        "local_details_available": false
+      },
+      "overview": {
+        "generated_at": "2026-12-03T16:04:20Z",
+        "total": {
+          "input_tokens": 2945,
+          "cache_creation_tokens": 6,
+          "cache_read_tokens": 42,
+          "output_tokens": 34,
+          "reasoning_output_tokens": 10,
+          "total_tokens": 3028
+        },
+        "last_24h": {
+          "input_tokens": 0,
+          "cache_creation_tokens": 0,
+          "cache_read_tokens": 0,
+          "output_tokens": 0,
+          "reasoning_output_tokens": 0,
+          "total_tokens": 0
+        },
+        "source_count": 4,
+        "bucket_count": 14,
+        "total_events": 96,
+        "last_24h_events": 0,
+        "total_cost_usd": 0.375,
+        "cache_efficiency": 0.014032743067156699,
+        "last_sync_at": null,
+        "last_export_at": null
+      },
+      "trends": [
+        {
+          "label": "2026-11",
+          "total_tokens": 3028
+        }
+      ],
+      "models": [
+        {
+          "model": "ties",
+          "input_tokens": 2860,
+          "cache_creation_tokens": 0,
+          "cache_read_tokens": 0,
+          "output_tokens": 0,
+          "reasoning_output_tokens": 0,
+          "total_tokens": 2860,
+          "event_count": 79,
+          "cost_with_cache_usd": 0.0,
+          "cost_without_cache_usd": 0.0,
+          "cache_savings_usd": 0.0,
+          "pricing_status": "unpriced"
+        },
+        {
+          "model": "gpt-5",
+          "input_tokens": 64,
+          "cache_creation_tokens": 3,
+          "cache_read_tokens": 40,
+          "output_tokens": 30,
+          "reasoning_output_tokens": 10,
+          "total_tokens": 139,
+          "event_count": 6,
+          "cost_with_cache_usd": 0.125,
+          "cost_without_cache_usd": 0.125,
+          "cache_savings_usd": 0.0,
+          "pricing_status": "mixed"
+        },
+        {
+          "model": "bounds",
+          "input_tokens": 15,
+          "cache_creation_tokens": 0,
+          "cache_read_tokens": 0,
+          "output_tokens": 0,
+          "reasoning_output_tokens": 0,
+          "total_tokens": 15,
+          "event_count": 4,
+          "cost_with_cache_usd": 0.0,
+          "cost_without_cache_usd": 0.0,
+          "cache_savings_usd": 0.0,
+          "pricing_status": "unpriced"
+        },
+        {
+          "model": "=synthetic,\"routed\"",
+          "input_tokens": 1,
+          "cache_creation_tokens": 3,
+          "cache_read_tokens": 2,
+          "output_tokens": 4,
+          "reasoning_output_tokens": 0,
+          "total_tokens": 9,
+          "event_count": 1,
+          "cost_with_cache_usd": 0.25,
+          "cost_without_cache_usd": 0.25,
+          "cache_savings_usd": 0.0,
+          "pricing_status": "source_reported"
+        },
+        {
+          "model": "legacy",
+          "input_tokens": 4,
+          "cache_creation_tokens": 0,
+          "cache_read_tokens": 0,
+          "output_tokens": 0,
+          "reasoning_output_tokens": 0,
+          "total_tokens": 4,
+          "event_count": 4,
+          "cost_with_cache_usd": 0.0,
+          "cost_without_cache_usd": 0.0,
+          "cache_savings_usd": 0.0,
+          "pricing_status": "unpriced"
+        },
+        {
+          "model": "long-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-",
+          "input_tokens": 1,
+          "cache_creation_tokens": 0,
+          "cache_read_tokens": 0,
+          "output_tokens": 0,
+          "reasoning_output_tokens": 0,
+          "total_tokens": 1,
+          "event_count": 1,
+          "cost_with_cache_usd": 0.0,
+          "cost_without_cache_usd": 0.0,
+          "cache_savings_usd": 0.0,
+          "pricing_status": "unpriced"
+        },
+        {
+          "model": "sonnet",
+          "input_tokens": 0,
+          "cache_creation_tokens": 0,
+          "cache_read_tokens": 0,
+          "output_tokens": 0,
+          "reasoning_output_tokens": 0,
+          "total_tokens": 0,
+          "event_count": 1,
+          "cost_with_cache_usd": 0.0,
+          "cost_without_cache_usd": 0.0,
+          "cache_savings_usd": 0.0,
+          "pricing_status": "snapshot"
+        }
+      ],
+      "sources": [
+        {
+          "source": "codex",
+          "total_tokens": 3016,
+          "last_event_at": "2026-11-02T06:07:13Z",
+          "event_count": 91
+        },
+        {
+          "source": "omp",
+          "total_tokens": 9,
+          "last_event_at": "2026-11-01T06:45:00Z",
+          "event_count": 1
+        },
+        {
+          "source": "claude",
+          "total_tokens": 2,
+          "last_event_at": "2026-11-01T07:02:00Z",
+          "event_count": 3
+        },
+        {
+          "source": "opencode",
+          "total_tokens": 1,
+          "last_event_at": "2026-11-01T08:00:00Z",
+          "event_count": 1
+        }
+      ],
+      "projects": [],
+      "costs": [
+        {
+          "source": "codex",
+          "model": "ties",
+          "total_tokens": 2860,
+          "estimated_cost_usd": 0.0,
+          "event_count": 79
+        },
+        {
+          "source": "codex",
+          "model": "gpt-5",
+          "total_tokens": 139,
+          "estimated_cost_usd": 0.125,
+          "event_count": 6
+        },
+        {
+          "source": "codex",
+          "model": "bounds",
+          "total_tokens": 15,
+          "estimated_cost_usd": 0.0,
+          "event_count": 4
+        },
+        {
+          "source": "omp",
+          "model": "=synthetic,\"routed\"",
+          "total_tokens": 9,
+          "estimated_cost_usd": 0.25,
+          "event_count": 1
+        },
+        {
+          "source": "claude",
+          "model": "legacy",
+          "total_tokens": 2,
+          "estimated_cost_usd": 0.0,
+          "event_count": 2
+        },
+        {
+          "source": "codex",
+          "model": "legacy",
+          "total_tokens": 2,
+          "estimated_cost_usd": 0.0,
+          "event_count": 2
+        },
+        {
+          "source": "opencode",
+          "model": "long-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-",
+          "total_tokens": 1,
+          "estimated_cost_usd": 0.0,
+          "event_count": 1
+        },
+        {
+          "source": "claude",
+          "model": "sonnet",
+          "total_tokens": 0,
+          "estimated_cost_usd": 0.0,
+          "event_count": 1
+        }
+      ],
+      "health": {
+        "available": false
+      },
+      "diagnostics": {
+        "available": false
+      }
+    },
+    "health": {
+      "status": "ok",
+      "exposure": "public_read_only"
+    },
+    "checked_private_values": [
+      "North",
+      "South",
+      "lab",
+      "codex:exact",
+      "codex:tied-00",
+      "Shared",
+      "fixture-path",
+      "stable-path",
+      "single-event-fallback",
+      "SPEC76_PRIVATE_RAW_9EB",
+      "/fixture/private/retained-76.jsonl"
+    ],
+    "local_raw_positive_control": true,
+    "aggregate_sha256_without_generated_at": "a7368e21a0a81c3e3b9c9d693f173451e19fa0f906db03d6b5e0701263b9d31e",
+    "selection_probes": {
+      "project=north": "a7368e21a0a81c3e3b9c9d693f173451e19fa0f906db03d6b5e0701263b9d31e",
+      "project=south": "a7368e21a0a81c3e3b9c9d693f173451e19fa0f906db03d6b5e0701263b9d31e",
+      "project=absent": "a7368e21a0a81c3e3b9c9d693f173451e19fa0f906db03d6b5e0701263b9d31e",
+      "project_hash=north": "a7368e21a0a81c3e3b9c9d693f173451e19fa0f906db03d6b5e0701263b9d31e",
+      "project_hash=south": "a7368e21a0a81c3e3b9c9d693f173451e19fa0f906db03d6b5e0701263b9d31e",
+      "project_hash=absent": "a7368e21a0a81c3e3b9c9d693f173451e19fa0f906db03d6b5e0701263b9d31e",
+      "host=local": "a7368e21a0a81c3e3b9c9d693f173451e19fa0f906db03d6b5e0701263b9d31e",
+      "host=lab": "a7368e21a0a81c3e3b9c9d693f173451e19fa0f906db03d6b5e0701263b9d31e",
+      "host=absent": "a7368e21a0a81c3e3b9c9d693f173451e19fa0f906db03d6b5e0701263b9d31e",
+      "host_id=local": "a7368e21a0a81c3e3b9c9d693f173451e19fa0f906db03d6b5e0701263b9d31e",
+      "host_id=lab": "a7368e21a0a81c3e3b9c9d693f173451e19fa0f906db03d6b5e0701263b9d31e",
+      "host_id=absent": "a7368e21a0a81c3e3b9c9d693f173451e19fa0f906db03d6b5e0701263b9d31e"
+    },
+    "closed_routes": {
+      "/api/statistics/recent-sessions": 404,
+      "/api/statistics/sessions": 404,
+      "/api/statistics/distribution": 404,
+      "/api/overview": 404,
+      "/api/trends": 404,
+      "/api/trends_daily": 404,
+      "/api/models": 404,
+      "/api/sources": 404,
+      "/api/projects": 404,
+      "/api/costs": 404,
+      "/api/activity": 404,
+      "/api/tools": 404,
+      "/api/explorer": 404,
+      "/api/optimize": 404,
+      "/api/compare/models": 404,
+      "/api/compare": 404,
+      "/api/home_overview": 404,
+      "/api/source-summary": 404,
+      "/api/heatmap": 404,
+      "/api/sessions": 404,
+      "/api/hour_of_week": 404,
+      "/api/logs": 404,
+      "/api/diagnostics": 404,
+      "/api/jobs/receipt": 404,
+      "/api/logs?event_key=codex%3Aexact": 404
+    },
+    "private_deep_links": {
+      "records": {
+        "visible_view": "overview",
+        "visible_tokens": 3028,
+        "private_navigation_visible": false,
+        "pending_core_visible": false,
+        "api": [
+          "/api/dashboard?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&project_hash=absent&host_id=lab&timezone=UTC&scope=statistics"
+        ],
+        "page_errors": []
+      },
+      "sessions": {
+        "visible_view": "overview",
+        "visible_tokens": 3028,
+        "private_navigation_visible": false,
+        "pending_core_visible": false,
+        "api": [
+          "/api/dashboard?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&project_hash=absent&host_id=lab&timezone=UTC&scope=statistics"
+        ],
+        "page_errors": []
+      },
+      "logs": {
+        "visible_view": "overview",
+        "visible_tokens": 3028,
+        "private_navigation_visible": false,
+        "pending_core_visible": false,
+        "api": [
+          "/api/dashboard?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&project_hash=absent&host_id=lab&timezone=UTC&scope=statistics"
+        ],
+        "page_errors": []
+      },
+      "top-sessions": {
+        "visible_view": "overview",
+        "visible_tokens": 3028,
+        "private_navigation_visible": false,
+        "pending_core_visible": false,
+        "api": [
+          "/api/dashboard?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&project_hash=absent&host_id=lab&timezone=UTC&scope=statistics"
+        ],
+        "page_errors": []
+      }
+    }
+  },
+  "public_loading_before_fix": {
+    "cli_sha256": "1b2f2cc48cf48892fe0b70abb6fad692e5bb458bcf4d768d28ca02f0e777fbe7",
+    "fragment": "records",
+    "visible_tokens": 3028,
+    "api": [
+      "/api/dashboard?window=all&as_of=2026-11-04T12%3A00%3A00Z&range=all&project_hash=absent&host_id=lab&timezone=UTC&scope=statistics"
+    ],
+    "samples": [
+      {
+        "ms_after_networkidle": 0,
+        "visible_state": "Sync\nLoading the core dashboard\n\nReading overview, trends, models, sources, projects, and costs."
+      },
+      {
+        "ms_after_networkidle": 2000,
+        "visible_state": "Sync\nLoading the core dashboard\n\nReading overview, trends, models, sources, projects, and costs."
+      },
+      {
+        "ms_after_networkidle": 6000,
+        "visible_state": "Sync\nLoading the core dashboard\n\nReading overview, trends, models, sources, projects, and costs."
+      }
+    ]
+  }
+}
