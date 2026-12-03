@@ -39,7 +39,7 @@ Edge 158.0.4370.45 上，宽屏和窄屏都能从本地总览按模型进入准�
 
 ## 复验
 
-使用与候选源码匹配的 debug CLI、安装版 Microsoft Edge、Python 3.11 或更高版本以及 Playwright、Pillow、tzdata。本次 Python 包版本分别为 1.65.3、13.0.0、2026.6。参数 `--db` 指向通过候选正常迁移的 96 条合成事件库。脚本只读原库，使用 SQLite backup 建立运行副本，创建临时浏览器配置，在随机回环端口启动服务，退出时释放进程和临时目录。[浏览器脚本](76-web-views.py)
+使用与候选源码匹配的 debug CLI、安装版 Microsoft Edge、Python 3.11 或更高版本以及 Playwright、Pillow、tzdata。本次 Python 包版本分别为 1.65.3、13.0.0、2026.6。参数 `--db` 指向通过候选正常迁移的 96 条合成事件库。脚本只读原库，使用 SQLite backup 建立运行副本，创建临时浏览器配置，在随机回环端口启动服务，退出时释放进程和临时目录。浏览器脚本为同目录的 `76-web-views.py`。
 
 ```powershell
 python docs/reports/spec-69/72-web/accounting-oracle.py "$fixture/edge" "$fixture/views-oracle.json"
