@@ -1,0 +1,1262 @@
+{
+  "missing": {
+    "steps": {
+      "startup": {
+        "runtime_info": 2,
+        "load_prefs": 1,
+        "save_prefs": 1,
+        "dashboard_usage": 1,
+        "home_overview_compact": 1,
+        "trends_daily": 1
+      },
+      "keyboard-records": {
+        "cancel_queries": 1,
+        "dashboard_usage": 1,
+        "heatmap": 1,
+        "logs": 1,
+        "runtime_info": 1
+      },
+      "sessions": {
+        "cancel_queries": 2,
+        "dashboard_usage": 1,
+        "top_sessions": 1,
+        "hour_of_week": 1,
+        "runtime_info": 1
+      },
+      "return-overview": {
+        "save_prefs": 2,
+        "cancel_queries": 1,
+        "dashboard_usage": 1,
+        "home_overview_compact": 1,
+        "trends_daily": 1,
+        "runtime_info": 1
+      },
+      "filter": {
+        "save_prefs": 1,
+        "cancel_queries": 1,
+        "dashboard_usage": 1,
+        "home_overview_compact": 1,
+        "trends_daily": 1,
+        "runtime_info": 1
+      },
+      "manual-refresh": {
+        "cancel_queries": 1,
+        "dashboard_usage": 1,
+        "home_overview_compact": 1,
+        "trends_daily": 1,
+        "runtime_info": 1
+      },
+      "auto-refresh": {
+        "save_prefs": 1,
+        "cancel_queries": 1,
+        "dashboard_usage": 1,
+        "home_overview_compact": 1,
+        "trends_daily": 1,
+        "runtime_info": 1
+      },
+      "sync-scope": {
+        "save_prefs": 3,
+        "cancel_queries": 2,
+        "dashboard_usage": 2,
+        "home_overview_compact": 2,
+        "trends_daily": 2,
+        "runtime_info": 2
+      },
+      "sync-completed": {
+        "start_sync": 1,
+        "runtime_info": 3,
+        "job_snapshot": 7,
+        "cancel_queries": 1,
+        "dashboard_usage": 1,
+        "home_overview_compact": 1,
+        "trends_daily": 1
+      },
+      "explicit-quota-fresh-cache": {
+        "fetch_quota": 1,
+        "cancel_queries": 1
+      }
+    },
+    "window": [
+      {
+        "hwnd": 8262772,
+        "title": "llmusage",
+        "client_px": [
+          1600,
+          1000
+        ],
+        "dpi": 120
+      },
+      {
+        "hwnd": 22482438,
+        "title": "com.bahayonghang.llmusage-siw",
+        "client_px": [
+          0,
+          0
+        ],
+        "dpi": 120
+      },
+      {
+        "hwnd": 8914966,
+        "title": "",
+        "client_px": [
+          0,
+          0
+        ],
+        "dpi": 120
+      }
+    ],
+    "viewport": {
+      "width": 1280,
+      "height": 800,
+      "dpr": 1.25
+    },
+    "ipc": [
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "load_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 201
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 201
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 4823
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 837
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 506
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 4823
+      },
+      {
+        "name": "heatmap",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 20081
+      },
+      {
+        "name": "logs",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 16465
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 4823
+      },
+      {
+        "name": "top_sessions",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 2762
+      },
+      {
+        "name": "hour_of_week",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 8842
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 202
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 202
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 4823
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 837
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 506
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 202
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 561
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 808
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 2
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 561
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 808
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 2
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 206
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 561
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 808
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 2
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 202
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 202
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 4823
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 837
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 506
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 205
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York",
+          "source": "codex"
+        },
+        "status": "ok",
+        "bytes": 2669
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York",
+          "source": "codex"
+        },
+        "status": "ok",
+        "bytes": 837
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York",
+          "source": "codex"
+        },
+        "status": "ok",
+        "bytes": 506
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "start_sync",
+        "filter": null,
+        "status": "ok",
+        "bytes": 138
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 172
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 172
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 172
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 172
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 172
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 172
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 299
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York",
+          "source": "codex"
+        },
+        "status": "ok",
+        "bytes": 2687
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York",
+          "source": "codex"
+        },
+        "status": "ok",
+        "bytes": 837
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York",
+          "source": "codex"
+        },
+        "status": "ok",
+        "bytes": 506
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "fetch_quota",
+        "filter": null,
+        "status": "ok",
+        "bytes": 59
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      }
+    ]
+  },
+  "expired": {
+    "steps": {
+      "startup": {
+        "runtime_info": 2,
+        "load_prefs": 1,
+        "save_prefs": 1,
+        "dashboard_usage": 1,
+        "home_overview_compact": 1,
+        "trends_daily": 1
+      },
+      "keyboard-records": {
+        "cancel_queries": 1,
+        "dashboard_usage": 1,
+        "heatmap": 1,
+        "logs": 1,
+        "runtime_info": 1
+      },
+      "sessions": {
+        "cancel_queries": 2,
+        "dashboard_usage": 1,
+        "top_sessions": 1,
+        "hour_of_week": 1,
+        "runtime_info": 1
+      },
+      "return-overview": {
+        "save_prefs": 2,
+        "cancel_queries": 1,
+        "dashboard_usage": 1,
+        "home_overview_compact": 1,
+        "trends_daily": 1,
+        "runtime_info": 1
+      },
+      "filter": {
+        "save_prefs": 1,
+        "cancel_queries": 1,
+        "dashboard_usage": 1,
+        "home_overview_compact": 1,
+        "trends_daily": 1,
+        "runtime_info": 1
+      },
+      "manual-refresh": {
+        "cancel_queries": 1,
+        "dashboard_usage": 1,
+        "home_overview_compact": 1,
+        "trends_daily": 1,
+        "runtime_info": 1
+      },
+      "auto-refresh": {
+        "save_prefs": 1,
+        "cancel_queries": 1,
+        "dashboard_usage": 1,
+        "home_overview_compact": 1,
+        "trends_daily": 1,
+        "runtime_info": 1
+      },
+      "sync-scope": {
+        "save_prefs": 3,
+        "cancel_queries": 2,
+        "dashboard_usage": 2,
+        "home_overview_compact": 2,
+        "trends_daily": 2,
+        "runtime_info": 2
+      },
+      "sync-completed": {
+        "start_sync": 1,
+        "runtime_info": 3,
+        "job_snapshot": 7,
+        "cancel_queries": 1,
+        "dashboard_usage": 1,
+        "home_overview_compact": 1,
+        "trends_daily": 1
+      },
+      "explicit-quota-fresh-cache": {
+        "fetch_quota": 1,
+        "cancel_queries": 1
+      }
+    },
+    "window": [
+      {
+        "hwnd": 24054500,
+        "title": "llmusage",
+        "client_px": [
+          1600,
+          1000
+        ],
+        "dpi": 120
+      },
+      {
+        "hwnd": 13243316,
+        "title": "com.bahayonghang.llmusage-siw",
+        "client_px": [
+          0,
+          0
+        ],
+        "dpi": 120
+      },
+      {
+        "hwnd": 7476224,
+        "title": "",
+        "client_px": [
+          0,
+          0
+        ],
+        "dpi": 120
+      }
+    ],
+    "viewport": {
+      "width": 1280,
+      "height": 800,
+      "dpr": 1.25
+    },
+    "ipc": [
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "load_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 201
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 201
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 4841
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 837
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 506
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 4841
+      },
+      {
+        "name": "heatmap",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 20081
+      },
+      {
+        "name": "logs",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 16465
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 4841
+      },
+      {
+        "name": "top_sessions",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 2762
+      },
+      {
+        "name": "hour_of_week",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 8842
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 202
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 202
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 4841
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 837
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 506
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 202
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 579
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 808
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 2
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 579
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 808
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 2
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 206
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 579
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 808
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York",
+          "since": "2026-11-27",
+          "until": "2026-12-03"
+        },
+        "status": "ok",
+        "bytes": 2
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 202
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 202
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 4841
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 837
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 506
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "save_prefs",
+        "filter": null,
+        "status": "ok",
+        "bytes": 205
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York",
+          "source": "codex"
+        },
+        "status": "ok",
+        "bytes": 2687
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York",
+          "source": "codex"
+        },
+        "status": "ok",
+        "bytes": 837
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York",
+          "source": "codex"
+        },
+        "status": "ok",
+        "bytes": 506
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "start_sync",
+        "filter": null,
+        "status": "ok",
+        "bytes": 138
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 172
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 172
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 172
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 172
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 172
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 172
+      },
+      {
+        "name": "job_snapshot",
+        "filter": null,
+        "status": "ok",
+        "bytes": 299
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York",
+          "source": "codex"
+        },
+        "status": "ok",
+        "bytes": 2687
+      },
+      {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York",
+          "source": "codex"
+        },
+        "status": "ok",
+        "bytes": 837
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York",
+          "source": "codex"
+        },
+        "status": "ok",
+        "bytes": 506
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "fetch_quota",
+        "filter": null,
+        "status": "ok",
+        "bytes": 59
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4
+      }
+    ]
+  }
+}

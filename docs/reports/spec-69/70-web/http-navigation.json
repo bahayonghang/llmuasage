@@ -1,0 +1,627 @@
+{
+  "exe_sha256": "c46065ab2e6ec53d7c51452e6ed60055f35a8fa1f0bda170deb8ae9913596765",
+  "fixture": "96 rows, 63 canonical sessions, 3028 Token, #69 boundary fixture",
+  "date_zone": "UTC, Oct 31–Nov 3, 2026",
+  "edge": "158.0.4370.45",
+  "local": {
+    "requests": [
+      {
+        "path": "/api/dashboard",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "scope": [
+            "usage"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/home_overview",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "compact": [
+            "true"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/trends_daily",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/source-summary",
+        "params": {},
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/logs",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "page_size": [
+            "20"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/heatmap",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "days": [
+            "4"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/sessions",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "sort": [
+            "tokens"
+          ],
+          "limit": [
+            "10"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/hour_of_week",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/logs",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "page_size": [
+            "20"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      }
+    ],
+    "errors": [],
+    "readings": [
+      "2,860 Token",
+      "20 event rows",
+      "codex:tied-00"
+    ],
+    "cold_requests": {
+      "/api/dashboard": 1,
+      "/api/home_overview": 1,
+      "/api/trends_daily": 1,
+      "/api/source-summary": 1
+    },
+    "history": [
+      "records",
+      "sessions",
+      "sessions"
+    ]
+  },
+  "narrow_direct_session": {
+    "requests": [
+      {
+        "path": "/api/dashboard",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "scope": [
+            "usage"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/sessions",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "sort": [
+            "tokens"
+          ],
+          "limit": [
+            "10"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/hour_of_week",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      }
+    ],
+    "errors": [],
+    "readings": [],
+    "screen": {
+      "viewport": 390,
+      "document": 390
+    }
+  },
+  "late_record_response": {
+    "requests": [
+      {
+        "path": "/api/dashboard",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "scope": [
+            "usage"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/logs",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "page_size": [
+            "20"
+          ]
+        },
+        "method": "GET"
+      },
+      {
+        "path": "/api/heatmap",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "days": [
+            "4"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/sessions",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "sort": [
+            "tokens"
+          ],
+          "limit": [
+            "10"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/hour_of_week",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      }
+    ],
+    "errors": [],
+    "readings": []
+  },
+  "public_deep_link": {
+    "requests": [
+      {
+        "path": "/api/dashboard",
+        "params": {
+          "window": [
+            "all"
+          ],
+          "range": [
+            "all"
+          ],
+          "project_hash": [
+            "absent"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "scope": [
+            "usage"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      }
+    ],
+    "errors": [],
+    "readings": [
+      "3,028 Token despite unmatched private project filter"
+    ]
+  },
+  "offline_legacy_payload": {
+    "requests": [],
+    "errors": [],
+    "readings": [
+      "captured session ranking",
+      "codex:tied-00"
+    ]
+  }
+}
