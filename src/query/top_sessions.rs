@@ -831,7 +831,8 @@ mod tests {
             .conn
             .execute_batch(&exact_top_sessions_cover_index_sql())?;
         assert_eq!(
-            serde_json::to_vec(&load(&dashboard, &query, false)?).expect("candidate rows serialize"),
+            serde_json::to_vec(&load(&dashboard, &query, false)?)
+                .expect("candidate rows serialize"),
             legacy
         );
         Ok(())
