@@ -3,7 +3,7 @@
   "fixture_sha256": "8a3760d8ac60b521f3428b27fac74b880977f53c88ff25bf82561d5e7416307f",
   "window": [
     {
-      "hwnd": 10881980,
+      "hwnd": 1445486,
       "title": "llmusage",
       "client_px": [
         1600,
@@ -12,7 +12,7 @@
       "dpi": 120
     },
     {
-      "hwnd": 9112960,
+      "hwnd": 4329744,
       "title": "com.bahayonghang.llmusage-siw",
       "client_px": [
         0,
@@ -21,7 +21,7 @@
       "dpi": 120
     },
     {
-      "hwnd": 13306500,
+      "hwnd": 9504650,
       "title": "",
       "client_px": [
         0,
@@ -244,7 +244,90 @@
       "periods": 7,
       "sources": 4,
       "models": 6
+    },
+    "codex_130": {
+      "summary": {
+        "total_tokens": 130,
+        "input_tokens": 60,
+        "cache_read_tokens": 40,
+        "cache_creation_tokens": 0,
+        "output_tokens": 30,
+        "reasoning_output_tokens": 10,
+        "unclassified_tokens": 0,
+        "excess_tokens": 0,
+        "event_count": 1,
+        "session_count": 1,
+        "active_days": 1,
+        "priced_records": 1,
+        "source_reported_records": 0,
+        "cost_usd": 0.125,
+        "cache_read_share": 0.4
+      },
+      "periods": 1,
+      "sources": 1,
+      "models": 1
     }
+  },
+  "rendered_cases": {
+    "all": {
+      "tokens": 3028,
+      "sessions": 63,
+      "cost": "Estimated cost\n0.375 USD\nPartially priced · 3 / 96 priced",
+      "cache_share": "Cache read share\n1.4%"
+    },
+    "codex": {
+      "tokens": 3016,
+      "sessions": 59,
+      "cost": "Estimated cost\n0.125 USD\nPartially priced · 1 / 91 priced",
+      "cache_share": "Cache read share\n1.34%"
+    },
+    "unpriced": {
+      "tokens": 2860,
+      "sessions": 55,
+      "cost": "Estimated cost\n— USD\nNo pricing · 0 / 79 priced",
+      "cache_share": "Cache read share\n0%"
+    },
+    "priced_zero": {
+      "tokens": 0,
+      "sessions": 1,
+      "cost": "Estimated cost\n0.00 USD\nFully priced · 1 / 1 priced",
+      "cache_share": "Cache read share\nNo input to calculate"
+    },
+    "reported": {
+      "tokens": 9,
+      "sessions": 1,
+      "cost": "Estimated cost\n0.25 USD\nFully priced · 1 / 1 priced",
+      "cache_share": "Cache read share\n33.33%"
+    },
+    "empty": {
+      "tokens": 0,
+      "sessions": 0,
+      "cost": "Estimated cost\n— USD\nNo pricing · 0 / 0 priced",
+      "cache_share": "Cache read share\nNo input to calculate"
+    },
+    "rolling": {
+      "tokens": 2887,
+      "sessions": 63,
+      "cost": "Estimated cost\n0.25 USD\nPartially priced · 2 / 91 priced",
+      "cache_share": "Cache read share\n0.07%"
+    },
+    "fall_day": {
+      "tokens": 3014,
+      "sessions": 63,
+      "cost": "Estimated cost\n0.375 USD\nPartially priced · 3 / 92 priced",
+      "cache_share": "Cache read share\n1.41%"
+    },
+    "codex_130": {
+      "tokens": 130,
+      "sessions": 1,
+      "cost": "Estimated cost\n0.125 USD\nFully priced · 1 / 1 priced",
+      "cache_share": "Cache read share\n40%"
+    }
+  },
+  "csv": {
+    "bytes": 955,
+    "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+    "diff": "Sessions,66 -> Sessions,63"
   },
   "pass": true
 }

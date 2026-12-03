@@ -94,6 +94,58 @@ def exercise(page, result):
         wait_total(page,3028)
     result["visible_summary"]=summary.inner_text()
 
+def rendered_cases(page, fixtures):
+    readings = {}
+    for name, item in fixtures.items():
+        q = item["query"]
+        page.clock.set_fixed_time(q.get("as_of","2026-12-03T12:00:00Z"))
+        prefs = {"theme":"dark","locale":"en","auto_refresh_ms":0,"window":"all","range_preset":q["range"],
+                 "filter":{k:v for k,v in q.items() if k not in ("as_of","range")}}
+        page.evaluate("prefs=>window.__TAURI_INTERNALS__.invoke('save_prefs',{prefs})",prefs)
+        page.reload()
+        if name=="codex_130":
+            page.get_by_test_id("nav-records").click()
+            page.get_by_test_id("heatmap-date-2026-11-01").click()
+            page.get_by_test_id("nav-overview").click()
+        expected=item["summary"]
+        page.wait_for_function("v=>document.querySelector('#overview-total')?.textContent.replaceAll(',','')===String(v)",arg=expected["tokens"])
+        panel=page.locator("#statistics-summary")
+        panel.locator("summary").click()
+        for key in ("event_count","session_count","active_days","input_tokens","output_tokens","cache_read_tokens","cache_creation_tokens","reasoning_output_tokens","unclassified_tokens","excess_tokens"):
+            text=panel.locator(f"[data-stat-metric={key}] b").inner_text()
+            assert int(text.replace(",",""))==expected[mapping[key]],(name,key,text)
+        cost=panel.locator("[data-stat-metric=cost_usd]").inner_text()
+        share=panel.locator("[data-stat-metric=cache_read_share]").inner_text()
+        if name=="codex_130":
+            assert "40%" in share
+            page.screenshot(path=args.output/"72-native-codex.png")
+        if name=="priced_zero": assert "0.00" in cost
+        if not expected["priced"]: assert "No pricing" in cost
+        readings[name]={"tokens":expected["tokens"],"sessions":expected["sessions"],"cost":cost,"cache_share":share}
+    return readings
+
+def check_csv(page, proc, env):
+    # Reuse the baseline's PID/owner-checked native file-dialog driver.
+    prefs={"theme":"dark","locale":"en","auto_refresh_ms":0,"window":"all","range_preset":"all","filter":{"timezone":"UTC"}}
+    page.evaluate("prefs=>window.__TAURI_INTERNALS__.invoke('save_prefs',{prefs})",prefs)
+    page.reload()
+    wait_total(page,3028)
+    destination=Path(env["USERPROFILE"])/"Documents"/"statistics-export.csv"
+    destination.parent.mkdir(exist_ok=True)
+    assert not destination.exists()
+    page.get_by_test_id("export-csv").click()
+    driver=args.baseline/"baseline-receipt/drivers"
+    subprocess.run([sys.executable,"-c","from edge_csv import save_dialog; from pathlib import Path; import sys; save_dialog(int(sys.argv[1]),Path(sys.argv[2]))",
+        str(proc.pid),str(destination)],cwd=driver,env={**os.environ,"LLMUSAGE_BENCH_OUTPUT":str(args.output),
+        "LLMUSAGE_BENCH_FIXTURE":str(args.fixture/"edge/llmusage.db")},check=True,timeout=15)
+    for _ in range(100):
+        if destination.is_file() and destination.stat().st_size: break
+        page.wait_for_timeout(50)
+    previous=(args.baseline/"edge-csv-runs/edge1-native/download.csv").read_bytes()
+    assert previous.count(b"Sessions,66\r\n")==1
+    assert destination.read_bytes()==previous.replace(b"Sessions,66\r\n",b"Sessions,63\r\n")
+    return {"bytes":destination.stat().st_size,"sha256":digest(destination),"diff":"Sessions,66 -> Sessions,63"}
+
 def main():
     args.output.mkdir(parents=True,exist_ok=True)
     suite="ticket72-native-"+uuid.uuid4().hex[:6]
@@ -142,7 +194,10 @@ def main():
             assert {"statistics_summary","statistics_distribution"}.issubset(names)
             assert not {"logs","top_sessions","fetch_quota","dashboard_usage","diagnostics","home_overview","source_options"}.intersection(names),names
             exercise(page,result)
-            result["cases"]=verify_native(page,json.loads((args.fixture/"views-oracle.json").read_text(encoding="utf8")))
+            fixtures=json.loads((args.fixture/"views-oracle.json").read_text(encoding="utf8"))
+            result["cases"]=verify_native(page,fixtures)
+            result["rendered_cases"]=rendered_cases(page,fixtures)
+            result["csv"]=check_csv(page,proc,env)
             result["pass"]=True
     finally:
         server.shutdown()
