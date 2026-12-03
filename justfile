@@ -97,7 +97,7 @@ version-sync version:
         @{ Path = "docs/index.md"; Prefix = '- Version `'; Suffix = '`.' },
         @{ Path = "docs/zh/index.md"; Prefix = '- 版本：`'; Suffix = '`。' },
         @{ Path = "docs/reference/cli.md"; Prefix = 'for version `'; Suffix = '`.' },
-        @{ Path = "docs/zh/reference/cli.md"; Prefix = '本页按版本 `'; Suffix = '` 的' }
+        @{ Path = "docs/zh/reference/cli.md"; Prefix = '本页说明版本 `'; Suffix = '` 的' }
     )
     foreach ($target in $targets) {
         $content = [System.IO.File]::ReadAllText($target.Path)
