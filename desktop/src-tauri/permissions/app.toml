@@ -4,7 +4,7 @@ commands.allow = ["runtime_info"]
 
 [[permission]]
 identifier = "allow-dashboard-interactive"
-commands.allow = ["dashboard_interactive", "dashboard_usage", "source_options"]
+commands.allow = ["dashboard_interactive", "dashboard_usage", "source_options", "statistics_summary", "statistics_distribution"]
 
 [[permission]]
 identifier = "allow-home-overview"

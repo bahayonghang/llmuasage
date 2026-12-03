@@ -68,6 +68,8 @@ fn bounded_distributions_keep_tail_and_every_day() -> Result<()> {
     let dist =
         dashboard.statistics_distribution(&QueryFilter::default(), StatisticsMetric::Tokens)?;
     assert!(dist.periods.len() <= 120);
+    assert_eq!(dist.periods[0].since, "2026-01-01");
+    assert_eq!(dist.periods.last().unwrap().until, "2026-04-30");
     assert_eq!(
         dist.periods
             .iter()

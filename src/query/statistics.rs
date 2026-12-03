@@ -128,6 +128,23 @@ pub struct StatisticsDistribution {
     pub sources: Vec<StatisticsRank>,
 }
 
+fn calendar_bounds(label: &str) -> Option<(&'static str, chrono::NaiveDate, chrono::NaiveDate)> {
+    use chrono::NaiveDate;
+    if let Ok(day) = label.parse::<NaiveDate>() {
+        return Some(("day", day, day));
+    }
+    if let Some((start, end)) = super::month_date_bounds(label) {
+        return Some(("month", start, end));
+    }
+    let (first, last) = label.split_once('–').unwrap_or((label, label));
+    let unit = if first == last { "year" } else { "years" };
+    Some((
+        unit,
+        NaiveDate::from_ymd_opt(first.parse().ok()?, 1, 1)?,
+        NaiveDate::from_ymd_opt(last.parse().ok()?, 12, 31)?,
+    ))
+}
+
 fn metric_columns() -> String {
     format!(
         "SUM(total_tokens) AS total_tokens, COUNT(*) AS event_count,
@@ -158,27 +175,34 @@ impl Dashboard {
         let columns = metric_columns();
         self.with_read_snapshot(|| {
             let key = self.statistics_bucket_expr(filter, "all", "event_at")?;
-            let sql = format!("SELECT {key} AS label, MIN(event_at), MAX(event_at),
+            let sql = format!("SELECT {key} AS label,
                 SUM(input_tokens), SUM(output_tokens), {columns}
                 FROM usage_event {where_sql} GROUP BY label ORDER BY MIN(event_at)");
             let zone = filter.timezone.resolved();
             let periods = self.conn.prepare(&sql)?.query_map(params_from_iter(scope.params().iter()), |row| {
-                use chrono::{DateTime, Duration, Utc};
+                use chrono::{DateTime, Duration};
                 let label: String = row.get(0)?;
-                let since = zone.date_at(row.get::<_,DateTime<Utc>>(1)?);
-                let until = zone.date_at(row.get::<_,DateTime<Utc>>(2)?);
                 let (unit, mut start_at, mut end_at) = if let Ok(hour) = DateTime::parse_from_rfc3339(&label) {
-                    ("hour", hour.to_utc(), hour.to_utc()+Duration::hours(1))
+                    ("hour", hour.to_utc(), hour.to_utc() + Duration::hours(1))
                 } else {
-                    let unit = match label.len() { 10 => "day", 7 => "month", 4 => "year", _ => "years" };
-                    (unit, zone.local_date_start_utc(since), zone.local_date_start_utc(until.succ_opt().unwrap_or(until)))
+                    let (unit, since, until) = calendar_bounds(&label).ok_or(rusqlite::Error::InvalidQuery)?;
+                    let end = until.succ_opt().ok_or(rusqlite::Error::InvalidQuery)?;
+                    (unit, zone.local_date_start_utc(since), zone.local_date_start_utc(end))
                 };
+                if let Some(since) = filter.since {
+                    start_at = start_at.max(zone.local_date_start_utc(since));
+                }
+                if let Some(end) = filter.until.and_then(|day| day.succ_opt()) {
+                    end_at = end_at.min(zone.local_date_start_utc(end));
+                }
                 if let Some((start,end)) = self.window.rolling_bounds() {
                     start_at = start_at.max(start);
                     end_at = end_at.min(end);
                 }
+                let since = zone.date_at(start_at);
+                let until = zone.date_at(end_at - Duration::nanoseconds(1));
                 Ok(StatisticsPeriod { label, unit, since:since.to_string(), until:until.to_string(), start_at, end_at,
-                    input_tokens: row.get(3)?, output_tokens: row.get(4)?, metrics: read_metrics(row)? })
+                    input_tokens: row.get(1)?, output_tokens: row.get(2)?, metrics: read_metrics(row)? })
             })?.collect::<rusqlite::Result<_>>()?;
             let ranking = |dimension: &str| -> Result<Vec<StatisticsRank>> {
                 let order = metric.column();
