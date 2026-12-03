@@ -1,12 +1,14 @@
 """Compare the native app's real IPC and rendered overview against the independently annotated fixture."""
 import argparse
 import base64
+from contextlib import closing
 import functools
 import http.server
 import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -126,10 +128,6 @@ def rendered_cases(page, fixtures):
                  "filter":{k:v for k,v in q.items() if k not in ("as_of","range")}}
         page.evaluate("prefs=>window.__TAURI_INTERNALS__.invoke('save_prefs',{prefs})",prefs)
         page.reload()
-        if name=="codex_130":
-            page.get_by_test_id("nav-records").click()
-            page.get_by_test_id("heatmap-date-2026-11-01").click()
-            page.get_by_test_id("nav-overview").click()
         expected=item["summary"]
         page.wait_for_function("v=>document.querySelector('#overview-total')?.textContent.replaceAll(',','')===String(v)",arg=expected["tokens"])
         panel=page.locator("#statistics-summary")
@@ -168,14 +166,18 @@ def check_csv(page, proc, env):
     assert destination.read_bytes()==previous.replace(b"Sessions,66\r\n",b"Sessions,63\r\n")
     return {"bytes":destination.stat().st_size,"sha256":digest(destination),"diff":"Sessions,66 -> Sessions,63"}
 
-def main():
+def verify_host(result, fixtures, singleton=False):
     args.output.mkdir(parents=True,exist_ok=True)
-    env=isolate("ticket72-native")
+    env=isolate("ticket72-single-native" if singleton else "ticket72-native")
     known_paths=subprocess.check_output([sys.executable,str(drivers/"knownfolders.py"),"--child"],env=env,text=True)
     for key in ("USERPROFILE","APPDATA","LOCALAPPDATA"):
         assert str(Path(env[key])) in known_paths, (key,known_paths)
     paths=Path(env["LLMUSAGE_HOME"])
     backup(args.fixture/"edge/llmusage.db",paths/"llmusage.db")
+    if singleton:
+        with closing(sqlite3.connect(paths/"llmusage.db")) as db, db:
+            db.execute("DELETE FROM usage_event WHERE event_key <> ?", ("codex:exact",))
+            assert db.execute("SELECT event_key,total_tokens FROM usage_event").fetchall()==[("codex:exact",130)]
     save(paths/"desktop.json",{"theme":"dark","locale":"en","auto_refresh_ms":0,"filter":{"timezone":"America/New_York"},"window":"all","range_preset":"all"})
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
@@ -191,7 +193,6 @@ def main():
     server=http.server.ThreadingHTTPServer(("127.0.0.1",43173), functools.partial(Assets,directory=str(args.dist)))
     threading.Thread(target=server.serve_forever,daemon=True).start()
     proc=None
-    result={"host_sha256":digest(args.host),"fixture_sha256":digest(args.fixture/"edge/llmusage.db")}
     try:
         with sync_playwright() as pw:
             startup=subprocess.STARTUPINFO()
@@ -212,9 +213,17 @@ def main():
             page.wait_for_url("http://127.0.0.1:43173/**")
             ctx.add_init_script(path=drivers/"probe.js")
             page.reload()
-            wait_total(page,3028)
+            wait_total(page,130 if singleton else 3028)
             root=page.evaluate("async()=> (await window.__TAURI_INTERNALS__.invoke('runtime_info')).root_dir")
             assert Path(root).resolve()==paths.resolve()
+            if singleton:
+                # A record drill belongs to Records. Use a second SQLite backup for its
+                # exact event and the normal global date control on the native overview.
+                item=fixtures["codex_130"]
+                date_selection={**item, "query":{**item["query"], "range":"custom"}}
+                sample=rendered_cases(page,{"codex_130":date_selection})["codex_130"]
+                result["singleton_visible"]={"event_key":"codex:exact", "range":"custom", **sample}
+                return
             result["window"]=window_info(proc.pid)
             page.wait_for_timeout(200)
             calls=page.evaluate("window.__bench.requests.map(r=>({name:r.name,bytes:r.bytes}))")
@@ -223,11 +232,19 @@ def main():
             assert {"statistics_summary","statistics_distribution"}.issubset(names)
             assert not {"logs","top_sessions","fetch_quota","dashboard_usage","diagnostics","home_overview","source_options"}.intersection(names),names
             exercise(page,result)
-            fixtures=json.loads((args.fixture/"views-oracle.json").read_text(encoding="utf8"))
             result["cases"]=verify_native(page,fixtures)
-            result["rendered_cases"]=rendered_cases(page,fixtures)
+            result["rendered_cases"]=rendered_cases(page,{name:item for name,item in fixtures.items() if name!="codex_130"})
             result["csv"]=check_csv(page,proc,env)
-            result["pass"]=True
+            page.get_by_test_id("nav-records").click()
+            page.wait_for_function("document.querySelector('.record-subtotals dd')?.textContent==='3,028'")
+            page.wait_for_function("document.querySelectorAll('[data-testid^=logs-row-]').length===20")
+            page.locator('#record-chart [data-split="source"]').click()
+            page.locator('#record-chart [data-rank]').filter(has_text="omp").press("Enter")
+            page.wait_for_function("document.querySelector('.record-subtotals dd')?.textContent==='9'")
+            page.wait_for_function("document.querySelectorAll('[data-testid^=logs-row-]').length===1")
+            page.get_by_test_id("nav-overview").click()
+            wait_total(page,3028)
+            result["records_navigation"]={"full_tokens":3028,"first_page":20,"omp_tokens":9,"omp_rows":1,"returned_overview":3028}
     finally:
         server.shutdown()
         server.server_close()
@@ -238,8 +255,13 @@ def main():
                 try: child.terminate()
                 except psutil.NoSuchProcess: pass
             psutil.wait_procs(children,timeout=3)
-        save(args.output/"72-native.json",result)
-
 if __name__=="__main__":
     with workspace:
-        main()
+        fixtures=json.loads((args.fixture/"views-oracle.json").read_text(encoding="utf8"))
+        result={"host_sha256":digest(args.host),"fixture_sha256":digest(args.fixture/"edge/llmusage.db")}
+        try:
+            verify_host(result,fixtures)
+            verify_host(result,fixtures,singleton=True)
+            result["pass"]=True
+        finally:
+            save(args.output/"72-native.json",result)

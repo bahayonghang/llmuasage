@@ -1,9 +1,9 @@
 {
-  "host_sha256": "401819156f3a074d748c26f3e77277402f2c0330560cd1333651c39196fc5d1e",
+  "host_sha256": "d2e1c052737cea481ab6cc0b32638dabeeb6561c46a38c97bd787dd044b3522c",
   "fixture_sha256": "8a3760d8ac60b521f3428b27fac74b880977f53c88ff25bf82561d5e7416307f",
   "window": [
     {
-      "hwnd": 1900758,
+      "hwnd": 3015030,
       "title": "llmusage",
       "client_px": [
         1600,
@@ -12,7 +12,7 @@
       "dpi": 120
     },
     {
-      "hwnd": 13238298,
+      "hwnd": 8585434,
       "title": "com.bahayonghang.llmusage-siw",
       "client_px": [
         0,
@@ -21,7 +21,7 @@
       "dpi": 120
     },
     {
-      "hwnd": 26480474,
+      "hwnd": 31985454,
       "title": "",
       "client_px": [
         0,
@@ -37,11 +37,11 @@
     },
     {
       "name": "load_prefs",
-      "bytes": 241
+      "bytes": 296
     },
     {
       "name": "save_prefs",
-      "bytes": 241
+      "bytes": 296
     },
     {
       "name": "statistics_summary",
@@ -321,18 +321,27 @@
       "sessions": 63,
       "cost": "Estimated cost\n0.375 USD\nPartially priced · 3 / 92 priced",
       "cache_share": "Cache read share\n1.41%"
-    },
-    "codex_130": {
-      "tokens": 130,
-      "sessions": 1,
-      "cost": "Estimated cost\n0.125 USD\nFully priced · 1 / 1 priced",
-      "cache_share": "Cache read share\n40%"
     }
   },
   "csv": {
     "bytes": 955,
     "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
     "diff": "Sessions,66 -> Sessions,63"
+  },
+  "records_navigation": {
+    "full_tokens": 3028,
+    "first_page": 20,
+    "omp_tokens": 9,
+    "omp_rows": 1,
+    "returned_overview": 3028
+  },
+  "singleton_visible": {
+    "event_key": "codex:exact",
+    "range": "custom",
+    "tokens": 130,
+    "sessions": 1,
+    "cost": "Estimated cost\n0.125 USD\nFully priced · 1 / 1 priced",
+    "cache_share": "Cache read share\n40%"
   },
   "pass": true
 }
