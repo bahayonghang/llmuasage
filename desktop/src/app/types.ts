@@ -414,6 +414,14 @@ export type LogRecord = {
   event_at: string;
   total_tokens: number;
   cost_usd: number;
+  pricing_status?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_tokens?: number;
+  cache_creation_tokens?: number;
+  reasoning_output_tokens?: number;
+  pricing_source?: string | null;
+  project_path?: string | null;
   project_label?: string | null;
   session_id?: string | null;
   session_label?: string | null;

@@ -45,6 +45,7 @@ export function LogsPage({ query, copy, session, onClearSession, schedule }: {
   const [records, setRecords] = useState<LogRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [attempt, retryFirst] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [rawMap, setRawMap] = useState<Record<string, string>>({});
@@ -115,7 +116,15 @@ export function LogsPage({ query, copy, session, onClearSession, schedule }: {
       inflight.current.clear();
       if (ids.length) void invokeCommand("cancel_queries", { request: { request_ids: ids } });
     };
-  }, [applied, session]);
+  }, [applied, session, attempt]);
+
+  function cancelRead() {
+    generationRef.current++;
+    const ids = [...inflight.current];
+    if (ids.length) void invokeCommand("cancel_queries", { request: { request_ids: ids } });
+    setLoading(false);
+    setError(copy.logsCancelled);
+  }
 
   async function loadNext(): Promise<void> {
     if (!nextCursor || loading) {
@@ -187,7 +196,7 @@ export function LogsPage({ query, copy, session, onClearSession, schedule }: {
       ) : null}
       {error ? (
         <p className="alert" role="alert" data-testid="logs-error">
-          {error}
+          {error} <button type="button" className="btn" onClick={() => nextCursor ? void loadNext() : retryFirst(value => value + 1)}>{copy.retry}</button>
         </p>
       ) : null}
       {loading && records.length === 0 ? (
@@ -233,12 +242,20 @@ export function LogsPage({ query, copy, session, onClearSession, schedule }: {
                     <td>{row.model || "--"}</td>
                     <td>{row.session_label || row.session_id || "--"}</td>
                     <td className="num">{row.total_tokens}</td>
-                    <td className="num">${Number(row.cost_usd || 0).toFixed(2)}</td>
+                    <td className="num">{!row.pricing_status || row.pricing_status === "unpriced" ? copy.unpriced :
+                      <>{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 8 }).format(row.cost_usd)} <small>{row.pricing_status === "source_reported" ? copy.reportedPrice : copy.catalogPrice}</small></>}</td>
                     <td>{row.project_label || "--"}</td>
                   </tr>
                   {expanded === row.event_key ? (
                     <tr className="log-raw-row" data-testid={`logs-raw-${row.event_key}`}>
                       <td colSpan={7}>
+                        <dl className="record-detail">
+                          {[[copy.inputTokens, row.input_tokens], [copy.cacheReadTokens, row.cache_read_tokens],
+                            [copy.cacheCreationTokens, row.cache_creation_tokens], [copy.outputTokens, row.output_tokens],
+                            [copy.reasoningTokens, row.reasoning_output_tokens], [copy.pricingStatus, row.pricing_source],
+                            [copy.logsProject, row.project_path]].filter(([, value]) => value != null).map(([label, value]) =>
+                            <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+                        </dl>
                         <pre>{rawMap[row.event_key] ?? copy.logsRawLoading}</pre>
                       </td>
                     </tr>
@@ -249,7 +266,9 @@ export function LogsPage({ query, copy, session, onClearSession, schedule }: {
           </table>
         </div>
       )}
-      {nextCursor ? (
+      {loading && <button type="button" className="btn" onClick={cancelRead}>{copy.logsCancel}</button>}
+      {!nextCursor && !loading && records.length > 0 && <p className="muted" role="status">{copy.logsEnd}</p>}
+      {nextCursor && !error ? (
         <button
           type="button"
           className="btn"

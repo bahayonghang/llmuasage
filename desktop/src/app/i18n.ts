@@ -84,6 +84,13 @@ export type Copy = {
   logsEmpty: string;
   logsMore: string;
   logsRawLoading: string;
+  logsEnd: string;
+  logsCancel: string;
+  logsCancelled: string;
+  unpriced: string;
+  catalogPrice: string;
+  reportedPrice: string;
+  reasoningTokens: string;
   logsRawUnavailable: string;
   quotaRefresh: string;
   quotaEmpty: string;
@@ -282,6 +289,13 @@ export const COPY: Record<Locale, Copy> = {
     logsEmpty: "当前筛选暂无事件。",
     logsMore: "下一页",
     logsRawLoading: "正在读取原始记录…",
+    logsEnd: "已到最后一条记录",
+    logsCancel: "取消读取",
+    logsCancelled: "已取消读取",
+    unpriced: "未定价",
+    catalogPrice: "目录估算",
+    reportedPrice: "来源报告",
+    reasoningTokens: "推理 Token",
     logsRawUnavailable: "未保留原始记录。",
     quotaRefresh: "刷新",
     quotaEmpty: "无本地凭证，额度不可用。",
@@ -478,6 +492,13 @@ export const COPY: Record<Locale, Copy> = {
     logsEmpty: "No events match these filters.",
     logsMore: "Next page",
     logsRawLoading: "Loading raw record…",
+    logsEnd: "End of records",
+    logsCancel: "Cancel read",
+    logsCancelled: "Read cancelled",
+    unpriced: "Unpriced",
+    catalogPrice: "Catalog estimate",
+    reportedPrice: "Source reported",
+    reasoningTokens: "Reasoning tokens",
     logsRawUnavailable: "Raw record was not retained.",
     quotaRefresh: "Refresh",
     quotaEmpty: "No local credentials, quota is unavailable.",

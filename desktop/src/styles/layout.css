@@ -860,3 +860,9 @@ main {
 @media (max-width: 1050px) {
   .session-layout { grid-template-columns: minmax(0, 1fr); }
 }
+
+.record-detail { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: .5rem 0; }
+.record-detail div { display: grid; gap: .15rem; }
+.record-detail dt, .logs-table small { font-size: .8rem; }
+.record-detail dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.logs-table small { display: block; }
