@@ -695,6 +695,7 @@ async function loadDashboardProgressive(state, options = {}) {
       resetLogsViewer(state);
       syncUrlFromState(state);
       renderDashboard(state.rawData);
+      renderDashboardLoadInstrument(state.loadState);
       updateSyncButton(state);
       return state.rawData;
     }
