@@ -1,0 +1,771 @@
+{
+  "browser": "Edge 158.0.4370.45 (Windows 11)",
+  "executable_sha256": "37851284deb8e36ec754743fea82ed32ebd7714eac0323bbf54257dd3173228f",
+  "fixture_sha256": "8a3760d8ac60b521f3428b27fac74b880977f53c88ff25bf82561d5e7416307f",
+  "private_cold_overview": [
+    {
+      "path": "/api/dashboard",
+      "params": {
+        "window": [
+          "all"
+        ],
+        "as_of": [
+          "2026-11-02T06:07:13Z"
+        ],
+        "range": [
+          "all"
+        ],
+        "timezone": [
+          "America/New_York"
+        ],
+        "scope": [
+          "statistics"
+        ]
+      },
+      "status": 200
+    },
+    {
+      "path": "/api/statistics/distribution",
+      "params": {
+        "window": [
+          "all"
+        ],
+        "as_of": [
+          "2026-11-02T06:07:13Z"
+        ],
+        "range": [
+          "all"
+        ],
+        "timezone": [
+          "America/New_York"
+        ]
+      },
+      "status": 200
+    }
+  ],
+  "cases": {
+    "all": {
+      "params": {
+        "as_of": "2026-11-02T06:07:13Z",
+        "range": "all",
+        "timezone": "America/New_York"
+      },
+      "summary": {
+        "active_days": 3,
+        "cache_creation_tokens": 6,
+        "cache_read_share": 0.014032743067156699,
+        "cache_read_tokens": 42,
+        "cost_usd": 0.375,
+        "event_count": 96,
+        "excess_tokens": 1,
+        "input_tokens": 2945,
+        "output_tokens": 34,
+        "priced_records": 3,
+        "reasoning_output_tokens": 10,
+        "session_count": 63,
+        "source_reported_records": 1,
+        "total_tokens": 3028,
+        "unclassified_tokens": 2
+      },
+      "summary_bytes": 442,
+      "distributions": {
+        "tokens": {
+          "bytes": 1414,
+          "periods": 2,
+          "models": 6,
+          "sources": 4
+        },
+        "records": {
+          "bytes": 1414,
+          "periods": 2,
+          "models": 6,
+          "sources": 4
+        },
+        "cost": {
+          "bytes": 1416,
+          "periods": 2,
+          "models": 6,
+          "sources": 4
+        }
+      },
+      "screen": {
+        "numbers": {
+          "total_tokens": "3,028",
+          "event_count": "96",
+          "session_count": "63",
+          "active_days": "3",
+          "cost_usd": "0.375",
+          "input_tokens": "2,945",
+          "output_tokens": "34",
+          "cache_read_tokens": "42",
+          "cache_creation_tokens": "6",
+          "cache_read_share": "1.4%",
+          "reasoning_output_tokens": "10",
+          "unclassified_tokens": "2",
+          "excess_tokens": "1"
+        },
+        "cost": "Estimated cost\n0.375 USD\nPartially priced · 3 / 96 priced",
+        "scope": "All time · America/New_York · All sources"
+      }
+    },
+    "codex": {
+      "params": {
+        "as_of": "2026-11-02T06:07:13Z",
+        "range": "all",
+        "timezone": "America/New_York",
+        "source": "codex"
+      },
+      "summary": {
+        "active_days": 3,
+        "cache_creation_tokens": 3,
+        "cache_read_share": 0.013404825737265416,
+        "cache_read_tokens": 40,
+        "cost_usd": 0.125,
+        "event_count": 91,
+        "excess_tokens": 0,
+        "input_tokens": 2941,
+        "output_tokens": 30,
+        "priced_records": 1,
+        "reasoning_output_tokens": 10,
+        "session_count": 59,
+        "source_reported_records": 0,
+        "total_tokens": 3016,
+        "unclassified_tokens": 2
+      },
+      "summary_bytes": 442,
+      "distributions": {
+        "tokens": {
+          "bytes": 976,
+          "periods": 2,
+          "models": 4,
+          "sources": 1
+        },
+        "records": {
+          "bytes": 976,
+          "periods": 2,
+          "models": 4,
+          "sources": 1
+        },
+        "cost": {
+          "bytes": 976,
+          "periods": 2,
+          "models": 4,
+          "sources": 1
+        }
+      },
+      "screen": {
+        "numbers": {
+          "total_tokens": "3,016",
+          "event_count": "91",
+          "session_count": "59",
+          "active_days": "3",
+          "cost_usd": "0.125",
+          "input_tokens": "2,941",
+          "output_tokens": "30",
+          "cache_read_tokens": "40",
+          "cache_creation_tokens": "3",
+          "cache_read_share": "1.34%",
+          "reasoning_output_tokens": "10",
+          "unclassified_tokens": "2",
+          "excess_tokens": "0"
+        },
+        "cost": "Estimated cost\n0.125 USD\nPartially priced · 1 / 91 priced",
+        "scope": "All time · America/New_York · codex"
+      }
+    },
+    "unpriced": {
+      "params": {
+        "as_of": "2026-11-02T06:07:13Z",
+        "range": "all",
+        "timezone": "America/New_York",
+        "model": "ties",
+        "host_id": "local",
+        "project_hash": "north"
+      },
+      "summary": {
+        "active_days": 1,
+        "cache_creation_tokens": 0,
+        "cache_read_share": 0.0,
+        "cache_read_tokens": 0,
+        "cost_usd": null,
+        "event_count": 79,
+        "excess_tokens": 0,
+        "input_tokens": 2860,
+        "output_tokens": 0,
+        "priced_records": 0,
+        "reasoning_output_tokens": 0,
+        "session_count": 55,
+        "source_reported_records": 0,
+        "total_tokens": 2860,
+        "unclassified_tokens": 0
+      },
+      "summary_bytes": 421,
+      "distributions": {
+        "tokens": {
+          "bytes": 466,
+          "periods": 1,
+          "models": 1,
+          "sources": 1
+        },
+        "records": {
+          "bytes": 466,
+          "periods": 1,
+          "models": 1,
+          "sources": 1
+        },
+        "cost": {
+          "bytes": 466,
+          "periods": 1,
+          "models": 1,
+          "sources": 1
+        }
+      },
+      "screen": {
+        "numbers": {
+          "total_tokens": "2,860",
+          "event_count": "79",
+          "session_count": "55",
+          "active_days": "1",
+          "cost_usd": "—",
+          "input_tokens": "2,860",
+          "output_tokens": "0",
+          "cache_read_tokens": "0",
+          "cache_creation_tokens": "0",
+          "cache_read_share": "0%",
+          "reasoning_output_tokens": "0",
+          "unclassified_tokens": "0",
+          "excess_tokens": "0"
+        },
+        "cost": "Estimated cost\n— USD\nNo pricing · 0 / 79 priced",
+        "scope": "All time · America/New_York · All sources · ties · local · north"
+      }
+    },
+    "priced_zero": {
+      "params": {
+        "as_of": "2026-11-02T06:07:13Z",
+        "range": "all",
+        "timezone": "America/New_York",
+        "model": "sonnet"
+      },
+      "summary": {
+        "active_days": 1,
+        "cache_creation_tokens": 0,
+        "cache_read_share": null,
+        "cache_read_tokens": 0,
+        "cost_usd": 0.0,
+        "event_count": 1,
+        "excess_tokens": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "priced_records": 1,
+        "reasoning_output_tokens": 0,
+        "session_count": 1,
+        "source_reported_records": 0,
+        "total_tokens": 0,
+        "unclassified_tokens": 0
+      },
+      "summary_bytes": 413,
+      "distributions": {
+        "tokens": {
+          "bytes": 451,
+          "periods": 1,
+          "models": 1,
+          "sources": 1
+        },
+        "records": {
+          "bytes": 451,
+          "periods": 1,
+          "models": 1,
+          "sources": 1
+        },
+        "cost": {
+          "bytes": 451,
+          "periods": 1,
+          "models": 1,
+          "sources": 1
+        }
+      },
+      "screen": {
+        "numbers": {
+          "total_tokens": "0",
+          "event_count": "1",
+          "session_count": "1",
+          "active_days": "1",
+          "cost_usd": "0.00",
+          "input_tokens": "0",
+          "output_tokens": "0",
+          "cache_read_tokens": "0",
+          "cache_creation_tokens": "0",
+          "cache_read_share": "No input to calculate",
+          "reasoning_output_tokens": "0",
+          "unclassified_tokens": "0",
+          "excess_tokens": "0"
+        },
+        "cost": "Estimated cost\n0.00 USD\nFully priced · 1 / 1 priced",
+        "scope": "All time · America/New_York · All sources · sonnet"
+      }
+    },
+    "reported": {
+      "params": {
+        "as_of": "2026-11-02T06:07:13Z",
+        "range": "all",
+        "timezone": "America/New_York",
+        "source": "omp"
+      },
+      "summary": {
+        "active_days": 1,
+        "cache_creation_tokens": 3,
+        "cache_read_share": 0.3333333333333333,
+        "cache_read_tokens": 2,
+        "cost_usd": 0.25,
+        "event_count": 1,
+        "excess_tokens": 1,
+        "input_tokens": 1,
+        "output_tokens": 4,
+        "priced_records": 1,
+        "reasoning_output_tokens": 0,
+        "session_count": 1,
+        "source_reported_records": 1,
+        "total_tokens": 9,
+        "unclassified_tokens": 0
+      },
+      "summary_bytes": 428,
+      "distributions": {
+        "tokens": {
+          "bytes": 466,
+          "periods": 1,
+          "models": 1,
+          "sources": 1
+        },
+        "records": {
+          "bytes": 466,
+          "periods": 1,
+          "models": 1,
+          "sources": 1
+        },
+        "cost": {
+          "bytes": 466,
+          "periods": 1,
+          "models": 1,
+          "sources": 1
+        }
+      },
+      "screen": {
+        "numbers": {
+          "total_tokens": "9",
+          "event_count": "1",
+          "session_count": "1",
+          "active_days": "1",
+          "cost_usd": "0.25",
+          "input_tokens": "1",
+          "output_tokens": "4",
+          "cache_read_tokens": "2",
+          "cache_creation_tokens": "3",
+          "cache_read_share": "33.33%",
+          "reasoning_output_tokens": "0",
+          "unclassified_tokens": "0",
+          "excess_tokens": "1"
+        },
+        "cost": "Estimated cost\n0.25 USD\nFully priced · 1 / 1 priced",
+        "scope": "All time · America/New_York · omp"
+      }
+    },
+    "empty": {
+      "params": {
+        "as_of": "2026-11-02T06:07:13Z",
+        "range": "all",
+        "timezone": "America/New_York",
+        "model": "fixture-absent"
+      },
+      "summary": {
+        "active_days": 0,
+        "cache_creation_tokens": 0,
+        "cache_read_share": null,
+        "cache_read_tokens": 0,
+        "cost_usd": null,
+        "event_count": 0,
+        "excess_tokens": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "priced_records": 0,
+        "reasoning_output_tokens": 0,
+        "session_count": 0,
+        "source_reported_records": 0,
+        "total_tokens": 0,
+        "unclassified_tokens": 0
+      },
+      "summary_bytes": 414,
+      "distributions": {
+        "tokens": {
+          "bytes": 39,
+          "periods": 0,
+          "models": 0,
+          "sources": 0
+        },
+        "records": {
+          "bytes": 39,
+          "periods": 0,
+          "models": 0,
+          "sources": 0
+        },
+        "cost": {
+          "bytes": 39,
+          "periods": 0,
+          "models": 0,
+          "sources": 0
+        }
+      },
+      "screen": {
+        "numbers": {
+          "total_tokens": "0",
+          "event_count": "0",
+          "session_count": "0",
+          "active_days": "0",
+          "cost_usd": "—",
+          "input_tokens": "0",
+          "output_tokens": "0",
+          "cache_read_tokens": "0",
+          "cache_creation_tokens": "0",
+          "cache_read_share": "No input to calculate",
+          "reasoning_output_tokens": "0",
+          "unclassified_tokens": "0",
+          "excess_tokens": "0"
+        },
+        "cost": "Estimated cost\n— USD\nNo pricing · 0 / 0 priced",
+        "scope": "All time · America/New_York · All sources · fixture-absent"
+      }
+    },
+    "rolling": {
+      "params": {
+        "as_of": "2026-11-02T06:07:13Z",
+        "range": "rolling24h",
+        "timezone": "America/New_York"
+      },
+      "summary": {
+        "active_days": 2,
+        "cache_creation_tokens": 6,
+        "cache_read_share": 0.0006939625260235947,
+        "cache_read_tokens": 2,
+        "cost_usd": 0.25,
+        "event_count": 91,
+        "excess_tokens": 1,
+        "input_tokens": 2874,
+        "output_tokens": 4,
+        "priced_records": 2,
+        "reasoning_output_tokens": 0,
+        "session_count": 63,
+        "source_reported_records": 1,
+        "total_tokens": 2887,
+        "unclassified_tokens": 2
+      },
+      "summary_bytes": 498,
+      "distributions": {
+        "tokens": {
+          "bytes": 2757,
+          "periods": 7,
+          "models": 6,
+          "sources": 4
+        },
+        "records": {
+          "bytes": 2757,
+          "periods": 7,
+          "models": 6,
+          "sources": 4
+        },
+        "cost": {
+          "bytes": 2759,
+          "periods": 7,
+          "models": 6,
+          "sources": 4
+        }
+      },
+      "screen": {
+        "numbers": {
+          "total_tokens": "2,887",
+          "event_count": "91",
+          "session_count": "63",
+          "active_days": "2",
+          "cost_usd": "0.25",
+          "input_tokens": "2,874",
+          "output_tokens": "4",
+          "cache_read_tokens": "2",
+          "cache_creation_tokens": "6",
+          "cache_read_share": "0.07%",
+          "reasoning_output_tokens": "0",
+          "unclassified_tokens": "2",
+          "excess_tokens": "1"
+        },
+        "cost": "Estimated cost\n0.25 USD\nPartially priced · 2 / 91 priced",
+        "scope": "Last 24 hours · 2026-11-01 01:07:13 – 2026-11-02 01:07:13 · America/New_York · America/New_York · All sources"
+      }
+    },
+    "fall_day": {
+      "params": {
+        "as_of": "2026-11-01T17:00:00Z",
+        "range": "today",
+        "timezone": "America/New_York"
+      },
+      "summary": {
+        "active_days": 1,
+        "cache_creation_tokens": 6,
+        "cache_read_share": 0.014098690835850957,
+        "cache_read_tokens": 42,
+        "cost_usd": 0.375,
+        "event_count": 92,
+        "excess_tokens": 1,
+        "input_tokens": 2931,
+        "output_tokens": 34,
+        "priced_records": 3,
+        "reasoning_output_tokens": 10,
+        "session_count": 63,
+        "source_reported_records": 1,
+        "total_tokens": 3014,
+        "unclassified_tokens": 2
+      },
+      "summary_bytes": 458,
+      "distributions": {
+        "tokens": {
+          "bytes": 2766,
+          "periods": 7,
+          "models": 6,
+          "sources": 4
+        },
+        "records": {
+          "bytes": 2766,
+          "periods": 7,
+          "models": 6,
+          "sources": 4
+        },
+        "cost": {
+          "bytes": 2768,
+          "periods": 7,
+          "models": 6,
+          "sources": 4
+        }
+      },
+      "hours": [
+        {
+          "label": "2026-11-01T00:00:00-04:00",
+          "unit": "hour",
+          "start_at": "2026-11-01T04:00:00Z",
+          "end_at": "2026-11-01T05:00:00Z",
+          "since": "2026-11-01",
+          "until": "2026-11-01",
+          "input_tokens": 1,
+          "output_tokens": 0,
+          "total_tokens": 1,
+          "event_count": 1,
+          "priced_records": 0,
+          "cost_usd": null
+        },
+        {
+          "label": "2026-11-01T01:00:00-04:00",
+          "unit": "hour",
+          "start_at": "2026-11-01T05:00:00Z",
+          "end_at": "2026-11-01T06:00:00Z",
+          "since": "2026-11-01",
+          "until": "2026-11-01",
+          "input_tokens": 60,
+          "output_tokens": 30,
+          "total_tokens": 130,
+          "event_count": 1,
+          "priced_records": 1,
+          "cost_usd": 0.125
+        },
+        {
+          "label": "2026-11-01T01:00:00-05:00",
+          "unit": "hour",
+          "start_at": "2026-11-01T06:00:00Z",
+          "end_at": "2026-11-01T07:00:00Z",
+          "since": "2026-11-01",
+          "until": "2026-11-01",
+          "input_tokens": 4,
+          "output_tokens": 4,
+          "total_tokens": 17,
+          "event_count": 5,
+          "priced_records": 2,
+          "cost_usd": 0.25
+        },
+        {
+          "label": "2026-11-01T02:00:00-05:00",
+          "unit": "hour",
+          "start_at": "2026-11-01T07:00:00Z",
+          "end_at": "2026-11-01T08:00:00Z",
+          "since": "2026-11-01",
+          "until": "2026-11-01",
+          "input_tokens": 4,
+          "output_tokens": 0,
+          "total_tokens": 4,
+          "event_count": 4,
+          "priced_records": 0,
+          "cost_usd": null
+        },
+        {
+          "label": "2026-11-01T03:00:00-05:00",
+          "unit": "hour",
+          "start_at": "2026-11-01T08:00:00Z",
+          "end_at": "2026-11-01T09:00:00Z",
+          "since": "2026-11-01",
+          "until": "2026-11-01",
+          "input_tokens": 1,
+          "output_tokens": 0,
+          "total_tokens": 1,
+          "event_count": 1,
+          "priced_records": 0,
+          "cost_usd": null
+        },
+        {
+          "label": "2026-11-01T05:00:00-05:00",
+          "unit": "hour",
+          "start_at": "2026-11-01T10:00:00Z",
+          "end_at": "2026-11-01T11:00:00Z",
+          "since": "2026-11-01",
+          "until": "2026-11-01",
+          "input_tokens": 2860,
+          "output_tokens": 0,
+          "total_tokens": 2860,
+          "event_count": 79,
+          "priced_records": 0,
+          "cost_usd": null
+        },
+        {
+          "label": "2026-11-01T23:00:00-05:00",
+          "unit": "hour",
+          "start_at": "2026-11-02T04:00:00Z",
+          "end_at": "2026-11-02T05:00:00Z",
+          "since": "2026-11-01",
+          "until": "2026-11-01",
+          "input_tokens": 1,
+          "output_tokens": 0,
+          "total_tokens": 1,
+          "event_count": 1,
+          "priced_records": 0,
+          "cost_usd": null
+        }
+      ],
+      "screen": {
+        "numbers": {
+          "total_tokens": "3,014",
+          "event_count": "92",
+          "session_count": "63",
+          "active_days": "1",
+          "cost_usd": "0.375",
+          "input_tokens": "2,931",
+          "output_tokens": "34",
+          "cache_read_tokens": "42",
+          "cache_creation_tokens": "6",
+          "cache_read_share": "1.41%",
+          "reasoning_output_tokens": "10",
+          "unclassified_tokens": "2",
+          "excess_tokens": "1"
+        },
+        "cost": "Estimated cost\n0.375 USD\nPartially priced · 3 / 92 priced",
+        "scope": "2026-11-01 · America/New_York · All sources"
+      }
+    },
+    "codex_130": {
+      "params": {
+        "as_of": "2026-11-01T05:30:00Z",
+        "range": "rolling24h",
+        "timezone": "America/Lima",
+        "since": "2026-11-01",
+        "until": "2026-11-01",
+        "source": "codex",
+        "model": "gpt-5"
+      },
+      "summary": {
+        "active_days": 1,
+        "cache_creation_tokens": 0,
+        "cache_read_share": 0.4,
+        "cache_read_tokens": 40,
+        "cost_usd": 0.125,
+        "event_count": 1,
+        "excess_tokens": 0,
+        "input_tokens": 60,
+        "output_tokens": 30,
+        "priced_records": 1,
+        "reasoning_output_tokens": 10,
+        "session_count": 1,
+        "source_reported_records": 0,
+        "total_tokens": 130,
+        "unclassified_tokens": 0
+      },
+      "summary_bytes": 479,
+      "distributions": {
+        "tokens": {
+          "bytes": 480,
+          "periods": 1,
+          "models": 1,
+          "sources": 1
+        },
+        "records": {
+          "bytes": 480,
+          "periods": 1,
+          "models": 1,
+          "sources": 1
+        },
+        "cost": {
+          "bytes": 480,
+          "periods": 1,
+          "models": 1,
+          "sources": 1
+        }
+      },
+      "screen": {
+        "numbers": {
+          "total_tokens": "130",
+          "event_count": "1",
+          "session_count": "1",
+          "active_days": "1",
+          "cost_usd": "0.125",
+          "input_tokens": "60",
+          "output_tokens": "30",
+          "cache_read_tokens": "40",
+          "cache_creation_tokens": "0",
+          "cache_read_share": "40%",
+          "reasoning_output_tokens": "10",
+          "unclassified_tokens": "0",
+          "excess_tokens": "0"
+        },
+        "cost": "Estimated cost\n0.125 USD\nFully priced · 1 / 1 priced",
+        "scope": "Last 24 hours · 2026-10-31 00:30 – 2026-11-01 00:30 · America/Lima · 2026-11-01 · America/Lima · codex · gpt-5"
+      }
+    }
+  },
+  "public": {
+    "total_tokens": 3028,
+    "distribution_status": 404,
+    "bytes": 4084
+  },
+  "keyboard_filter": [
+    3028,
+    3016,
+    3028
+  ],
+  "auxiliary_failure": {
+    "summary_while_pending": 3028,
+    "summary_after_503": 3028,
+    "retry_restored_trend": true
+  },
+  "layout": {
+    "desktop_width": 1440,
+    "chart_before_ranking": "horizontal",
+    "narrow_width": 390,
+    "narrow_chart_before_ranking": "vertical",
+    "endpoint_matches_listener": true
+  },
+  "csv": {
+    "overview": {
+      "filename": "llmusage-analytics-20261203.csv",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "sole_changed_cell": "Sessions: 66 → 63"
+    },
+    "logs": {
+      "filename": "llmusage-analytics-20261203.csv",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "sole_changed_cell": "Sessions: 66 → 63"
+    }
+  }
+}
