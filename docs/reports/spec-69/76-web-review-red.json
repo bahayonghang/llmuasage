@@ -1,0 +1,529 @@
+{
+  "revision": "a3604ba508194e9ce9489aea6777b54ec767ff49",
+  "edge": "158.0.4370.45",
+  "viewport": [
+    1440,
+    900
+  ],
+  "db_sha256": "aa9d7ab95879b7ba4d03d3892513aaa9cd19b95ebd72c47b811c228b626baa6b",
+  "cli_sha256": "51498f13c7dc94daea4c2b18664ae56f4e24105f275560a47982b1d97139d389",
+  "history": {
+    "initial": {
+      "location": "?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#records",
+      "history_filters": [
+        {
+          "model": "gpt-5"
+        }
+      ],
+      "record_keys": [
+        "codex:cross:3",
+        "codex:cross:2",
+        "codex:second-hour",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "subtotal": [
+        "139",
+        "6",
+        "$0.125"
+      ],
+      "undo": 1,
+      "last_log_request": "/api/logs?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&model=gpt-5&page_size=20"
+    },
+    "changed": {
+      "location": "?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&model=spec69-missing-model&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#overview",
+      "history_filters": [],
+      "record_keys": [],
+      "subtotal": [
+        "139",
+        "6",
+        "$0.125"
+      ],
+      "undo": 1,
+      "last_log_request": "/api/logs?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&model=gpt-5&page_size=20"
+    },
+    "back": {
+      "location": "?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#records",
+      "history_filters": [],
+      "record_keys": [
+        "codex:boundary:3",
+        "codex:boundary:2",
+        "codex:cross:3",
+        "codex:cross:2",
+        "codex:tied:54:00",
+        "codex:tied:53:00",
+        "codex:tied:52:00",
+        "codex:tied:51:00",
+        "codex:tied:50:00",
+        "codex:tied:49:00",
+        "codex:tied:48:00",
+        "codex:tied:47:00",
+        "codex:tied:46:00",
+        "codex:tied:45:00",
+        "codex:tied:44:00",
+        "codex:tied:43:00",
+        "codex:tied:42:00",
+        "codex:tied:41:00",
+        "codex:tied:40:00",
+        "codex:tied:39:00"
+      ],
+      "subtotal": [
+        "3,028",
+        "96",
+        "$0.375"
+      ],
+      "undo": 0,
+      "last_log_request": "/api/logs?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&page_size=20"
+    },
+    "forward": {
+      "location": "?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&model=spec69-missing-model&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#overview",
+      "history_filters": [],
+      "record_keys": [],
+      "subtotal": [
+        "3,028",
+        "96",
+        "$0.375"
+      ],
+      "undo": 0,
+      "last_log_request": "/api/logs?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&page_size=20"
+    },
+    "second_back": {
+      "location": "?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#records",
+      "history_filters": [],
+      "record_keys": [
+        "codex:boundary:3",
+        "codex:boundary:2",
+        "codex:cross:3",
+        "codex:cross:2",
+        "codex:tied:54:00",
+        "codex:tied:53:00",
+        "codex:tied:52:00",
+        "codex:tied:51:00",
+        "codex:tied:50:00",
+        "codex:tied:49:00",
+        "codex:tied:48:00",
+        "codex:tied:47:00",
+        "codex:tied:46:00",
+        "codex:tied:45:00",
+        "codex:tied:44:00",
+        "codex:tied:43:00",
+        "codex:tied:42:00",
+        "codex:tied:41:00",
+        "codex:tied:40:00",
+        "codex:tied:39:00"
+      ],
+      "subtotal": [
+        "3,028",
+        "96",
+        "$0.375"
+      ],
+      "undo": 0,
+      "last_log_request": "/api/logs?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&page_size=20"
+    },
+    "undo_parent": null,
+    "forward_drill": null,
+    "checks": {
+      "initial_drill": true,
+      "restored_back": false,
+      "restored_forward": true,
+      "restored_second_back": false,
+      "undo_parent": false,
+      "forward_drill": false
+    }
+  },
+  "exports": {
+    "all": {
+      "page": {
+        "location": "?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#records",
+        "history_filters": [],
+        "record_keys": [
+          "codex:boundary:3",
+          "codex:boundary:2",
+          "codex:cross:3",
+          "codex:cross:2",
+          "codex:tied:54:00",
+          "codex:tied:53:00",
+          "codex:tied:52:00",
+          "codex:tied:51:00",
+          "codex:tied:50:00",
+          "codex:tied:49:00",
+          "codex:tied:48:00",
+          "codex:tied:47:00",
+          "codex:tied:46:00",
+          "codex:tied:45:00",
+          "codex:tied:44:00",
+          "codex:tied:43:00",
+          "codex:tied:42:00",
+          "codex:tied:41:00",
+          "codex:tied:40:00",
+          "codex:tied:39:00"
+        ],
+        "subtotal": [
+          "3,028",
+          "96",
+          "$0.375"
+        ],
+        "undo": 0,
+        "last_log_request": "/api/logs?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&page_size=20"
+      },
+      "export_http": [
+        "/api/dashboard?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&scope=statistics",
+        "/api/dashboard?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&scope=usage",
+        "/api/trends_daily?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC",
+        "/api/sessions?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&sort=tokens&limit=10"
+      ],
+      "summary": {
+        "Sessions": "63",
+        "Requests": "96",
+        "Token usage": "3028",
+        "Estimated cost": "0.375",
+        "Active days": "2",
+        "Cache-read share": "1.4%"
+      },
+      "file": "llmusage-analytics-20261203.csv",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "crlf": 47
+    },
+    "global_model_overview": {
+      "page": {
+        "location": "?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&model=gpt-5&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#overview",
+        "history_filters": [],
+        "record_keys": [],
+        "subtotal": [],
+        "undo": 0,
+        "last_log_request": null
+      },
+      "export_http": [
+        "/api/dashboard?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&model=gpt-5&timezone=UTC&scope=usage",
+        "/api/trends_daily?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&model=gpt-5&timezone=UTC",
+        "/api/sessions?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&model=gpt-5&timezone=UTC&sort=tokens&limit=10"
+      ],
+      "summary": {
+        "Sessions": "2",
+        "Requests": "6",
+        "Token usage": "139",
+        "Estimated cost": "0.125",
+        "Active days": "2",
+        "Cache-read share": "37.4%"
+      },
+      "file": "llmusage-analytics-20261203.csv",
+      "bytes": 503,
+      "sha256": "79d55dc528c9cfff890727793e592318098c27d96216641ee94c541c320b8a06",
+      "crlf": 29
+    },
+    "global_model_records": {
+      "page": {
+        "location": "?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&model=gpt-5&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#records",
+        "history_filters": [],
+        "record_keys": [
+          "codex:cross:3",
+          "codex:cross:2",
+          "codex:second-hour",
+          "codex:exact",
+          "codex:cross:1",
+          "codex:cross:0"
+        ],
+        "subtotal": [
+          "139",
+          "6",
+          "$0.125"
+        ],
+        "undo": 0,
+        "last_log_request": "/api/logs?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&model=gpt-5&timezone=UTC&page_size=20"
+      },
+      "export_http": [
+        "/api/dashboard?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&model=gpt-5&timezone=UTC&scope=statistics",
+        "/api/dashboard?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&model=gpt-5&timezone=UTC&scope=usage",
+        "/api/trends_daily?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&model=gpt-5&timezone=UTC",
+        "/api/sessions?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&model=gpt-5&timezone=UTC&sort=tokens&limit=10"
+      ],
+      "summary": {
+        "Sessions": "2",
+        "Requests": "6",
+        "Token usage": "139",
+        "Estimated cost": "0.125",
+        "Active days": "2",
+        "Cache-read share": "37.4%"
+      },
+      "file": "llmusage-analytics-20261203.csv",
+      "bytes": 503,
+      "sha256": "79d55dc528c9cfff890727793e592318098c27d96216641ee94c541c320b8a06",
+      "crlf": 29
+    },
+    "transient_model": {
+      "page": {
+        "location": "?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#records",
+        "history_filters": [
+          {
+            "model": "gpt-5"
+          }
+        ],
+        "record_keys": [
+          "codex:cross:3",
+          "codex:cross:2",
+          "codex:second-hour",
+          "codex:exact",
+          "codex:cross:1",
+          "codex:cross:0"
+        ],
+        "subtotal": [
+          "139",
+          "6",
+          "$0.125"
+        ],
+        "undo": 1,
+        "last_log_request": "/api/logs?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&model=gpt-5&page_size=20"
+      },
+      "export_http": [
+        "/api/dashboard?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&scope=statistics",
+        "/api/dashboard?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&scope=usage",
+        "/api/trends_daily?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC",
+        "/api/sessions?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&sort=tokens&limit=10"
+      ],
+      "summary": {
+        "Sessions": "63",
+        "Requests": "96",
+        "Token usage": "3028",
+        "Estimated cost": "0.375",
+        "Active days": "2",
+        "Cache-read share": "1.4%"
+      },
+      "file": "llmusage-analytics-20261203.csv",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "crlf": 47
+    },
+    "transient_source": {
+      "page": {
+        "location": "?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#records",
+        "history_filters": [
+          {
+            "source": "codex"
+          }
+        ],
+        "record_keys": [
+          "codex:boundary:3",
+          "codex:boundary:2",
+          "codex:cross:3",
+          "codex:cross:2",
+          "codex:tied:54:00",
+          "codex:tied:53:00",
+          "codex:tied:52:00",
+          "codex:tied:51:00",
+          "codex:tied:50:00",
+          "codex:tied:49:00",
+          "codex:tied:48:00",
+          "codex:tied:47:00",
+          "codex:tied:46:00",
+          "codex:tied:45:00",
+          "codex:tied:44:00",
+          "codex:tied:43:00",
+          "codex:tied:42:00",
+          "codex:tied:41:00",
+          "codex:tied:40:00",
+          "codex:tied:39:00"
+        ],
+        "subtotal": [
+          "3,016",
+          "91",
+          "$0.125"
+        ],
+        "undo": 1,
+        "last_log_request": "/api/logs?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&source=codex&page_size=20"
+      },
+      "export_http": [
+        "/api/dashboard?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&scope=statistics",
+        "/api/dashboard?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&scope=usage",
+        "/api/trends_daily?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC",
+        "/api/sessions?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&sort=tokens&limit=10"
+      ],
+      "summary": {
+        "Sessions": "63",
+        "Requests": "96",
+        "Token usage": "3028",
+        "Estimated cost": "0.375",
+        "Active days": "2",
+        "Cache-read share": "1.4%"
+      },
+      "file": "llmusage-analytics-20261203.csv",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "crlf": 47
+    },
+    "transient_day": {
+      "page": {
+        "location": "?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#records",
+        "history_filters": [
+          {
+            "since": "2026-11-01",
+            "until": "2026-11-01"
+          }
+        ],
+        "record_keys": [
+          "codex:tied:54:00",
+          "codex:tied:53:00",
+          "codex:tied:52:00",
+          "codex:tied:51:00",
+          "codex:tied:50:00",
+          "codex:tied:49:00",
+          "codex:tied:48:00",
+          "codex:tied:47:00",
+          "codex:tied:46:00",
+          "codex:tied:45:00",
+          "codex:tied:44:00",
+          "codex:tied:43:00",
+          "codex:tied:42:00",
+          "codex:tied:41:00",
+          "codex:tied:40:00",
+          "codex:tied:39:00",
+          "codex:tied:38:00",
+          "codex:tied:37:00",
+          "codex:tied:36:00",
+          "codex:tied:35:00"
+        ],
+        "subtotal": [
+          "3,014",
+          "92",
+          "$0.375"
+        ],
+        "undo": 1,
+        "last_log_request": "/api/logs?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&since=2026-11-01&until=2026-11-01&page_size=20"
+      },
+      "export_http": [
+        "/api/dashboard?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&scope=statistics",
+        "/api/dashboard?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&scope=usage",
+        "/api/trends_daily?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC",
+        "/api/sessions?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&sort=tokens&limit=10"
+      ],
+      "summary": {
+        "Sessions": "63",
+        "Requests": "96",
+        "Token usage": "3028",
+        "Estimated cost": "0.375",
+        "Active days": "2",
+        "Cache-read share": "1.4%"
+      },
+      "file": "llmusage-analytics-20261203.csv",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "crlf": 47
+    },
+    "transient_session": {
+      "page": {
+        "location": "?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#logs",
+        "history_filters": [],
+        "record_keys": [
+          "codex:boundary:3",
+          "codex:boundary:2",
+          "codex:boundary:1",
+          "codex:boundary:0"
+        ],
+        "subtotal": [
+          "15",
+          "4",
+          "Unpriced"
+        ],
+        "undo": 0,
+        "last_log_request": "/api/logs?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&canonical_session=codex%3Aboundary&page_size=20"
+      },
+      "export_http": [
+        "/api/dashboard?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&scope=statistics",
+        "/api/dashboard?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&scope=usage",
+        "/api/trends_daily?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC",
+        "/api/sessions?window=all&as_of=2026-11-02T06%3A07%3A13Z&range=all&timezone=UTC&sort=tokens&limit=10"
+      ],
+      "summary": {
+        "Sessions": "63",
+        "Requests": "96",
+        "Token usage": "3028",
+        "Estimated cost": "0.375",
+        "Active days": "2",
+        "Cache-read share": "1.4%"
+      },
+      "file": "llmusage-analytics-20261203.csv",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "crlf": 47
+    },
+    "global_today": {
+      "page": {
+        "location": "?window=day&as_of=2026-11-02T06%3A07%3A13Z&range=today&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#records",
+        "history_filters": [],
+        "record_keys": [
+          "codex:boundary:3",
+          "codex:boundary:2",
+          "codex:cross:3",
+          "codex:cross:2"
+        ],
+        "subtotal": [
+          "14",
+          "4",
+          "Unpriced"
+        ],
+        "undo": 0,
+        "last_log_request": "/api/logs?window=day&as_of=2026-11-02T06%3A07%3A13Z&range=today&timezone=UTC&page_size=20"
+      },
+      "export_http": [
+        "/api/dashboard?window=day&as_of=2026-11-02T06%3A07%3A13Z&range=today&timezone=UTC&scope=statistics",
+        "/api/dashboard?window=day&as_of=2026-11-02T06%3A07%3A13Z&range=today&timezone=UTC&scope=usage",
+        "/api/trends_daily?window=day&as_of=2026-11-02T06%3A07%3A13Z&range=today&timezone=UTC",
+        "/api/sessions?window=day&as_of=2026-11-02T06%3A07%3A13Z&range=today&timezone=UTC&sort=tokens&limit=10"
+      ],
+      "summary": {
+        "Sessions": "2",
+        "Requests": "4",
+        "Token usage": "14",
+        "Estimated cost": "0",
+        "Active days": "1",
+        "Cache-read share": "0.0%"
+      },
+      "file": "llmusage-analytics-20261203.csv",
+      "bytes": 479,
+      "sha256": "b029a7f9f6bb29f71c191fa8919833314b3a02d57bb1538ff2c598437d2ecbed",
+      "crlf": 29
+    },
+    "transient_hour": {
+      "page": {
+        "location": "?window=day&as_of=2026-11-02T06%3A07%3A13Z&range=today&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true#records",
+        "history_filters": [
+          {
+            "since": "2026-11-02",
+            "until": "2026-11-02",
+            "start_at": "2026-11-02T04:00:00Z",
+            "end_at": "2026-11-02T05:00:00Z"
+          }
+        ],
+        "record_keys": [
+          "codex:cross:2"
+        ],
+        "subtotal": [
+          "1",
+          "1",
+          "Unpriced"
+        ],
+        "undo": 1,
+        "last_log_request": "/api/logs?window=day&as_of=2026-11-02T06%3A07%3A13Z&range=today&timezone=UTC&since=2026-11-02&until=2026-11-02&start_at=2026-11-02T04%3A00%3A00Z&end_at=2026-11-02T05%3A00%3A00Z&page_size=20"
+      },
+      "export_http": [
+        "/api/dashboard?window=day&as_of=2026-11-02T06%3A07%3A13Z&range=today&timezone=UTC&scope=statistics",
+        "/api/dashboard?window=day&as_of=2026-11-02T06%3A07%3A13Z&range=today&timezone=UTC&scope=usage",
+        "/api/trends_daily?window=day&as_of=2026-11-02T06%3A07%3A13Z&range=today&timezone=UTC",
+        "/api/sessions?window=day&as_of=2026-11-02T06%3A07%3A13Z&range=today&timezone=UTC&sort=tokens&limit=10"
+      ],
+      "summary": {
+        "Sessions": "2",
+        "Requests": "4",
+        "Token usage": "14",
+        "Estimated cost": "0",
+        "Active days": "1",
+        "Cache-read share": "0.0%"
+      },
+      "file": "llmusage-analytics-20261203.csv",
+      "bytes": 479,
+      "sha256": "b029a7f9f6bb29f71c191fa8919833314b3a02d57bb1538ff2c598437d2ecbed",
+      "crlf": 29
+    }
+  }
+}

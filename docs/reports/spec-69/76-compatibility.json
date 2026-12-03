@@ -5,9 +5,9 @@
     "candidate_db_sha256": "aa9d7ab95879b7ba4d03d3892513aaa9cd19b95ebd72c47b811c228b626baa6b",
     "expected_json_sha256": "28a63aedcbdb18ba84e889f5950df7b14ef2747654d24a8dca37e72c27581e5c",
     "old_cli_sha256": "7d3cb50d91ca1abbb33df655c90c7a64b629ada1863614c73bfb69dbf5b0032a",
-    "candidate_cli_sha256": "51498f13c7dc94daea4c2b18664ae56f4e24105f275560a47982b1d97139d389",
+    "candidate_cli_sha256": "b18f35f024ef1e4c8d032acde11f94c71886a9f0e8bf2140028c951328a4f1d0",
     "legacy_commit": "2e96ac2a6b06a1f677eb39e43cec4dc905fd6090",
-    "candidate_commit": "a3604ba508194e9ce9489aea6777b54ec767ff49",
+    "candidate_commit": "8f520723e108e2c9373fc8f75bba697a0b0d573e",
     "query": "range=all&timezone=UTC&as_of=2026-11-04T12:00:00Z",
     "timezone": "UTC",
     "locale": "en",
@@ -79,11 +79,11 @@
           "/assets/data/derive.js",
           "/assets/data/source-catalog.js",
           "/snapshot.json",
-          "/assets/favicon.svg",
           "/assets/agent-logos/codex.svg",
           "/assets/agent-logos/claude.svg",
           "/assets/agent-logos/opencode.svg",
-          "/assets/agent-logos/omp.svg"
+          "/assets/agent-logos/omp.svg",
+          "/assets/favicon.svg"
         ],
         "overview": {
           "requested_hash": "overview",
@@ -264,11 +264,11 @@
             34,
             35,
             36,
+            41,
             37,
             38,
             39,
-            40,
-            41
+            40
           ],
           "snapshot_reads": 1,
           "api": [],
@@ -295,9 +295,9 @@
       }
     },
     "candidate": {
-      "shell_assets_sha256": "6e14d5114be58a2d0ab78c02b37c822511798010bf1d0577524c1a3d2686bd28",
+      "shell_assets_sha256": "99d3f99812a10d198a369f2da6f10dee391618d2a55c663a2f04f9b9d76285bf",
       "index_html_sha256": "64542c30ce208716145478466a5652abbf74d908c6d6fe87fc874290791837d3",
-      "snapshot_sha256": "f075a003a3374cf76841b7790afd2c7e760ba80bf6673ad5b8b320e2f5914e92",
+      "snapshot_sha256": "0c2bdc0f73768e5bd42fc52c6be7dfd947f3931c9067ebe2a59da7b6f5b6bb7a",
       "checks": {
         "resource_paths": [
           "/",
@@ -605,7 +605,7 @@
       }
     },
     "candidate_with_old_json": {
-      "shell_assets_sha256": "6e14d5114be58a2d0ab78c02b37c822511798010bf1d0577524c1a3d2686bd28",
+      "shell_assets_sha256": "99d3f99812a10d198a369f2da6f10dee391618d2a55c663a2f04f9b9d76285bf",
       "index_html_sha256": "64542c30ce208716145478466a5652abbf74d908c6d6fe87fc874290791837d3",
       "snapshot_sha256": "8b432b8a290fd3235cc9c08fde929dba3c430de012c9879bd6a6e78350ec0653",
       "checks": {
@@ -1374,7 +1374,7 @@
         "local_details_available": false
       },
       "overview": {
-        "generated_at": "2026-12-03T16:04:20Z",
+        "generated_at": "2026-12-03T17:12:56Z",
         "total": {
           "input_tokens": 2945,
           "cache_creation_tokens": 6,

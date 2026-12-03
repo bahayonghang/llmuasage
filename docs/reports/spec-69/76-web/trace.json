@@ -2,7 +2,7 @@
   "as_of": "2026-11-02T06:07:13.000Z",
   "timezone": "America/New_York",
   "sha256": {
-    "exe": "51498f13c7dc94daea4c2b18664ae56f4e24105f275560a47982b1d97139d389",
+    "exe": "b18f35f024ef1e4c8d032acde11f94c71886a9f0e8bf2140028c951328a4f1d0",
     "db": "aa9d7ab95879b7ba4d03d3892513aaa9cd19b95ebd72c47b811c228b626baa6b",
     "views": "3474e33bdd6686b647d910770804e9c078b1eba752a3c6033f94045405af9ebe",
     "sessions": "3dc055ac68e6d60309a260e9167bfc92342b62bb6796b3b1b07e514b09e74113"
@@ -249,12 +249,13 @@
       "empty": "No usage records in this range."
     },
     "calls": {
-      "/api/dashboard": 6,
-      "/api/statistics/distribution": 17,
+      "/api/dashboard": 9,
+      "/api/statistics/distribution": 19,
       "/api/logs": 9,
       "/api/heatmap": 9,
+      "/api/trends_daily": 2,
+      "/api/sessions": 4,
       "/api/statistics/sessions": 2,
-      "/api/sessions": 2,
       "/api/hour_of_week": 2,
       "/api/statistics/recent-sessions": 4
     }
@@ -497,12 +498,13 @@
       "empty": "当前范围没有用量记录。"
     },
     "calls": {
-      "/api/dashboard": 6,
-      "/api/statistics/distribution": 17,
+      "/api/dashboard": 9,
+      "/api/statistics/distribution": 19,
       "/api/logs": 9,
       "/api/heatmap": 9,
+      "/api/trends_daily": 2,
+      "/api/sessions": 4,
       "/api/statistics/sessions": 2,
-      "/api/sessions": 2,
       "/api/hour_of_week": 2,
       "/api/statistics/recent-sessions": 4
     }

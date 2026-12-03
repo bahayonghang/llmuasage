@@ -1,0 +1,141 @@
+{
+  "cli_sha256": "b18f35f024ef1e4c8d032acde11f94c71886a9f0e8bf2140028c951328a4f1d0",
+  "cases": {
+    "offset_membership": {
+      "expected": {
+        "parent": [
+          "offset-inside",
+          "offset-ordinary"
+        ],
+        "child": [
+          "offset-inside"
+        ],
+        "recent_sessions": [
+          "codex:offset-inside",
+          "codex:offset-ordinary"
+        ]
+      },
+      "observed": {
+        "calendar": {
+          "parent": [
+            "offset-inside",
+            "offset-ordinary"
+          ],
+          "child": [
+            "offset-inside"
+          ],
+          "recent_sessions": [
+            "codex:offset-inside",
+            "codex:offset-ordinary"
+          ]
+        },
+        "rolling": {
+          "parent": [
+            "offset-inside",
+            "offset-ordinary"
+          ],
+          "child": [
+            "offset-inside"
+          ],
+          "recent_sessions": [
+            "codex:offset-inside",
+            "codex:offset-ordinary"
+          ]
+        }
+      },
+      "passed": true
+    },
+    "chart_period_order": {
+      "hours_utc": [
+        8,
+        9
+      ],
+      "period_members": [
+        [
+          "order-first"
+        ],
+        [
+          "order-second"
+        ]
+      ],
+      "passed": true
+    },
+    "partial_period_touch": {
+      "edge_version": "158.0.4370.45",
+      "selection": {
+        "timezone": "UTC",
+        "as_of": "2026-11-02T12:00:00.001Z",
+        "window": "day",
+        "range": "rolling24h",
+        "model": "touch"
+      },
+      "active_periods": 3,
+      "final_period": {
+        "label": "2026-11-02T12:00:00+00:00",
+        "unit": "hour",
+        "start_at": "2026-11-02T12:00:00Z",
+        "end_at": "2026-11-02T12:00:00.001Z",
+        "since": "2026-11-02",
+        "until": "2026-11-02",
+        "input_tokens": 1,
+        "output_tokens": 0,
+        "total_tokens": 1,
+        "event_count": 1,
+        "priced_records": 0,
+        "cost_usd": null
+      },
+      "parent_keys": [
+        "touch-last",
+        "touch-middle",
+        "touch-start"
+      ],
+      "measurements": {
+        "width": 175.453125,
+        "height": 44,
+        "document": 390,
+        "viewport": 390,
+        "target_name": "2026-11-02 12:00 +00:00 · Tokens 1 · touch 1",
+        "largest_internal_width": 360
+      },
+      "width_bound_px": 2590,
+      "tab_from_preceding_period": true,
+      "keyboard_drill_query": {
+        "window": [
+          "day"
+        ],
+        "as_of": [
+          "2026-11-02T12:00:00.001Z"
+        ],
+        "range": [
+          "rolling24h"
+        ],
+        "model": [
+          "touch"
+        ],
+        "timezone": [
+          "UTC"
+        ],
+        "since": [
+          "2026-11-02"
+        ],
+        "until": [
+          "2026-11-02"
+        ],
+        "start_at": [
+          "2026-11-02T12:00:00Z"
+        ],
+        "end_at": [
+          "2026-11-02T12:00:00.001Z"
+        ],
+        "page_size": [
+          "20"
+        ]
+      },
+      "keyboard_drill_keys": [
+        "touch-last"
+      ],
+      "passed": true
+    }
+  },
+  "passed": true
+}

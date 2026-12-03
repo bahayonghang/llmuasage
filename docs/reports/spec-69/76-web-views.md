@@ -1,6 +1,6 @@
 # 真实 Edge 下的图表、会话与返回
 
-Edge 158.0.4370.45 上，宽屏和窄屏都能从本地总览按模型进入准确的记录，从最近活动第二页进入排行外会话，再回到原图柱或原行。候选为 `a3604ba508194e9ce9489aea6777b54ec767ff49`。两种视口使用同一份迁移后的 v25 合成库。每张图为真实页面的完整视口，以无损 WebP 保存。[二进制、数据库和独立期望值的 SHA-256 及逐项断言](76-web/trace.json)
+Edge 158.0.4370.45 上，宽屏和窄屏都能从本地总览按模型进入准确的记录，从最近活动第二页进入排行外会话，再回到原图柱或原行。候选为 `8f520723e108e2c9373fc8f75bba697a0b0d573e`。两种视口使用同一份迁移后的 v25 合成库。每张图为真实页面的完整视口，以无损 WebP 保存。[二进制、数据库和独立期望值的 SHA-256 及逐项断言](76-web/trace.json)
 
 | 实屏状态 | 1440 × 900，英文浅色 | 390 × 844，中文深色 |
 | --- | --- | --- |
@@ -86,3 +86,5 @@ node $scan desktop/src src/web/assets/base.css @shared --scope app --design DESI
 node $scan @shared --scope component --design DESIGN.md --json
 node $scan @components @shared --scope component --design DESIGN.md --json
 ```
+
+在最终版本的两个视口重跑点击与返回，表内读数、像素对比度及主读数在首屏的位置与表中一致。390px 的排行和指标按钮可点击高度均达到 44px。连续窗口的末桶只有 1 毫秒时，以可聚焦的时段列表保留精确区间。[极短时段实测](narrow-offset-touch.md) · [历史及临时下钻导出](76-web-review.md)

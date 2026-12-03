@@ -1,6 +1,6 @@
 # 公开看板、HTML 快照与 Web CSV
 
-2026-12-03，Edge 158.0.4370.45 实测通过全部 9 个离线入口、2 次快照重试、4 个公开深链接和 3 次候选 CSV 下载。旧版为 `2e96ac2a6b06`，最终 Web 候选为 `a3604ba50819`，其 CLI SHA-256 为 `51498f13c7dc94daea4c2b18664ae56f4e24105f275560a47982b1d97139d389`。轨迹还记录旧 CLI、数据库及各快照的 SHA-256。[机器读数](76-compatibility.json)
+2026-12-03，Edge 158.0.4370.45 实测通过全部 9 个离线入口、2 次快照重试、4 个公开深链接和 3 次候选 CSV 下载。旧版为 `2e96ac2a6b06`，最终 Web 候选为 `8f520723e108`，其 CLI SHA-256 为 `b18f35f024ef1e4c8d032acde11f94c71886a9f0e8bf2140028c951328a4f1d0`。轨迹还记录旧 CLI、数据库及各快照的 SHA-256。[机器读数](76-compatibility.json)
 
 ## 离线与只读分享
 
@@ -50,7 +50,7 @@
 Windows、Edge、Python 3.11+ 及 Python Playwright。两个 CLI 均为各自提交的 locked debug 构建。下例在本报告目录执行，`$old` 和 `$candidate` 指向可执行文件。用 `$v24`、`$v25` 指向同一组合成事件的两个 SQLite 备份，`$expected` 指向生成器配套的 `expected.json`，`$oldSite` 指向保存的完整旧 CLI 导出目录。
 
 ```powershell
-python 76-compatibility.py --old-cli $old --cli $candidate --revision a3604ba508194e9ce9489aea6777b54ec767ff49 --old-fixture $v24 --fixture $v25 --expected $expected --old-site $oldSite --out ./compat-repeat.json
+python 76-compatibility.py --old-cli $old --cli $candidate --revision 8f520723e108e2c9373fc8f75bba697a0b0d573e --old-fixture $v24 --fixture $v25 --expected $expected --old-site $oldSite --out ./compat-repeat.json
 ```
 
 脚本复用基线收据的隔离环境和金样校验。它从两个 CLI 各导出一个新包，用旧 CLI 产物验证存档旧包的 HTML 和全部资源字节，随后在临时目录组装候选壳配旧 JSON。如果没有历史导出，省略 `--old-site` 可以重建旧壳和旧 JSON。快照含生成时间等运行元数据，新导出的 JSON 整文件哈希可能变化。重跑对齐持久化行、静态资源和可见数据。加上 `--previous-cli $previous` 可复现返修前候选的公开加载提示。程序只向新的输出文件写入收据。[基线收据](baseline-receipt/README.md)
