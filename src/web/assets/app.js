@@ -427,6 +427,9 @@ function renderCurrentLoadState(state) {
 }
 
 async function loadInteractiveCore(state, generation, controller, options = {}) {
+  if (document.body.dataset.mode === 'live' && (state.page === 'sessions' || state.page === 'records')) {
+    return {};
+  }
   let timedOut = false;
   const cancelDeadline = armDashboardCoreDeadline({
     setTimer: (callback, delay) => window.setTimeout(callback, delay),
@@ -936,9 +939,10 @@ function setupNavigation(state) {
     const id = window.location.hash.slice(1);
     return document.getElementById(id)?.closest('[data-page]')?.dataset.page || pageForAnchor(id);
   };
-  showPage(state, readPage());
+  const publicShell = document.body.dataset.mode === 'public';
+  showPage(state, publicShell ? 'overview' : readPage(), publicShell);
   window.addEventListener('hashchange', () => {
-    const publicMode = state.rawData?.access?.mode === 'public_read_only';
+    const publicMode = publicShell || state.rawData?.access?.mode === 'public_read_only';
     const next = publicMode ? 'overview' : readPage();
     const previous = state.page;
     const changedFilters = state.mode === 'live' && buildFilterQuery(state) !== buildFilterQuery({
@@ -1814,13 +1818,21 @@ function setupExport(state) {
   button.addEventListener('click', async () => {
     if (exportStatus(state)) return;
     const generation = state.reloadGeneration;
-    const data = { ...state.rawData };
+    let data = { ...state.rawData };
     state.exporting = true;
     state.exportError = false;
     updateExportButton(state);
     try {
       if (state.mode === 'live' && data.access?.mode !== 'public_read_only') {
-        const loaders = loadDashboardSecondarySections(state, { signal: state.rangeReloadController.signal });
+        const signal = state.rangeReloadController.signal;
+        if (!data.overview) {
+          const core = await state.enqueueSecondary(() => loadDashboardInteractiveSnapshot(state, {
+            scope: 'usage', signal, legacyFallback: false,
+          }));
+          if (generation !== state.reloadGeneration) return;
+          data = mergeCoreSnapshot(data, core);
+        }
+        const loaders = loadDashboardSecondarySections(state, { signal });
         const missing = CSV_SECTIONS.filter((key) => !state.loadState.settledSections.includes(key) || isDegradedSectionPayload(data[key]));
         await Promise.all(missing.map(async (key) => { data[key] = await state.enqueueSecondary(loaders[key]); }));
         if (CSV_SECTIONS.some((key) => isDegradedSectionPayload(data[key]))) throw new Error('CSV section unavailable');

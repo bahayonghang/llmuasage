@@ -1,5 +1,5 @@
 {
-  "exe_sha256": "c46065ab2e6ec53d7c51452e6ed60055f35a8fa1f0bda170deb8ae9913596765",
+  "exe_sha256": "2e8b88955caf359528fe876b15bcec36ef53b469dafdb00c2e28661bfb2aa329",
   "fixture": "96 rows, 63 canonical sessions, 3028 Token, #69 boundary fixture",
   "date_zone": "UTC, Oct 31–Nov 3, 2026",
   "edge": "158.0.4370.45",
@@ -302,40 +302,6 @@
   "narrow_direct_session": {
     "requests": [
       {
-        "path": "/api/dashboard",
-        "params": {
-          "window": [
-            "day"
-          ],
-          "source": [
-            "codex"
-          ],
-          "model": [
-            "ties"
-          ],
-          "since": [
-            "2026-10-31"
-          ],
-          "until": [
-            "2026-11-03"
-          ],
-          "project_hash": [
-            "north"
-          ],
-          "host_id": [
-            "local"
-          ],
-          "timezone": [
-            "UTC"
-          ],
-          "scope": [
-            "usage"
-          ]
-        },
-        "method": "GET",
-        "status": 200
-      },
-      {
         "path": "/api/sessions",
         "params": {
           "window": [
@@ -402,17 +368,7 @@
         },
         "method": "GET",
         "status": 200
-      }
-    ],
-    "errors": [],
-    "readings": [],
-    "screen": {
-      "viewport": 390,
-      "document": 390
-    }
-  },
-  "late_record_response": {
-    "requests": [
+      },
       {
         "path": "/api/dashboard",
         "params": {
@@ -447,6 +403,89 @@
         "method": "GET",
         "status": 200
       },
+      {
+        "path": "/api/home_overview",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ],
+          "compact": [
+            "true"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      },
+      {
+        "path": "/api/trends_daily",
+        "params": {
+          "window": [
+            "day"
+          ],
+          "source": [
+            "codex"
+          ],
+          "model": [
+            "ties"
+          ],
+          "since": [
+            "2026-10-31"
+          ],
+          "until": [
+            "2026-11-03"
+          ],
+          "project_hash": [
+            "north"
+          ],
+          "host_id": [
+            "local"
+          ],
+          "timezone": [
+            "UTC"
+          ]
+        },
+        "method": "GET",
+        "status": 200
+      }
+    ],
+    "errors": [],
+    "readings": [],
+    "screen": {
+      "viewport": 390,
+      "document": 390
+    },
+    "direct_paths": [
+      "/api/sessions",
+      "/api/hour_of_week"
+    ],
+    "export": {
+      "filename": "llmusage-analytics-20261203.csv",
+      "bytes": 647
+    }
+  },
+  "late_record_response": {
+    "requests": [
       {
         "path": "/api/logs",
         "params": {

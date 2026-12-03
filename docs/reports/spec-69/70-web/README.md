@@ -18,4 +18,6 @@ python tests/fixtures/spec-69-accounting.py RANGE/llmusage.db NEW_DIRECTORY
 | 公开深链接 | 在 `--public` 打开含无匹配项目及 `#logs` 的 URL。实际显示全库 3,028 Token，私有导航不可见，请求限于公开汇总接口。 |
 | 旧静态数据 | 用基准版 CLI 生成的真实 `snapshot.json` 配候选静态资源，停掉 API 后在普通文件服务器上打开 `#logs`、`#top-sessions`。保留已捕获排行，两次打开均无 API 调用。旧版原始整包另行实测为 3,028 Token、42 次静态请求。 |
 
-候选 CLI 的 SHA-256 为 `c46065ab2e6ec53d7c51452e6ed60055f35a8fa1f0bda170deb8ae9913596765`。请求参数、结果、筛选及页面错误见 [HTTP 轨迹](http-navigation.json)。[1440px 总览](overview.png) · [390px 会话](narrow-session.png)
+复验时令总览接口返回 HTTP 503，从窄屏旧地址仍可打开会话排行。首次加载只调用会话排行和时段分布各一次。解除拦截后，从当前会话页点击导出，实际下载的 CSV 为 647 字节，包含筛选后的 2,860 Token、项目、模型、来源与会话。
+
+候选 CLI 的 SHA-256 为 `2e8b88955caf359528fe876b15bcec36ef53b469dafdb00c2e28661bfb2aa329`。请求参数、结果、筛选及页面错误见 [HTTP 轨迹](http-navigation.json)。[1440px 总览](overview.png) · [390px 会话](narrow-session.png)

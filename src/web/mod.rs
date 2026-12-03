@@ -512,9 +512,9 @@ pub(crate) async fn bind_server(
     );
 }
 
-fn browser_shell_router() -> Router<WebState> {
+fn browser_shell_router(index: axum::routing::MethodRouter<WebState>) -> Router<WebState> {
     Router::new()
-        .route("/", get(index_live))
+        .route("/", index)
         .route("/assets/{*path}", get(asset_file))
         .layer(middleware::from_fn(browser_isolation_headers))
 }
@@ -531,13 +531,13 @@ async fn browser_isolation_headers(request: Request, next: Next) -> Response {
 }
 
 fn public_router() -> Router<WebState> {
-    browser_shell_router()
+    browser_shell_router(get(index_public))
         .route("/api/dashboard", get(api_public_dashboard))
         .route("/api/health", get(api_public_health))
 }
 
 fn loopback_router() -> Router<WebState> {
-    browser_shell_router()
+    browser_shell_router(get(index_live))
         .route("/api/dashboard", get(api_dashboard))
         .route("/api/overview", get(api_overview))
         .route("/api/trends", get(api_trends))
@@ -582,6 +582,11 @@ async fn index_live() -> Html<&'static str> {
     // 根页面只依赖编译期版本号与 registry，进程内内容固定，生成一次后复用。
     static INDEX_HTML: OnceLock<String> = OnceLock::new();
     Html(INDEX_HTML.get_or_init(live_index_html))
+}
+
+async fn index_public() -> Html<&'static str> {
+    static INDEX_HTML: OnceLock<String> = OnceLock::new();
+    Html(INDEX_HTML.get_or_init(shell::public_index_html))
 }
 
 async fn asset_file(Path(path): Path<String>, headers: HeaderMap) -> Response {
@@ -2680,6 +2685,9 @@ mod tests {
                 "GET {path} must be absent from the public router, got {status}"
             );
         }
+        let (status, html) = route_text(addr, "GET", "/").await?;
+        assert_eq!(status, StatusCode::OK);
+        assert!(html.contains(r#"<body data-mode="public""#));
         let (status, _body) = route_text(addr, "GET", "/api/home_overview?compact=true").await?;
         assert_eq!(status, StatusCode::NOT_FOUND);
 
@@ -2807,6 +2815,9 @@ mod tests {
         )
         .await?;
         let addr = server.addr();
+        let (status, html) = route_text(addr, "GET", "/").await?;
+        assert_eq!(status, StatusCode::OK);
+        assert!(html.contains(r#"<body data-mode="live""#));
 
         for path in [
             "/api/logs",

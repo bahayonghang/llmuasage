@@ -13,6 +13,10 @@ pub fn live_index_html() -> String {
     html_shell("live")
 }
 
+pub(super) fn public_index_html() -> String {
+    html_shell("public")
+}
+
 pub fn snapshot_index_html() -> String {
     html_shell("snapshot")
 }
