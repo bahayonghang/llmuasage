@@ -172,3 +172,34 @@ fn logs_reject_cursor_with_empty_event_key() -> Result<()> {
     assert!(error.to_string().contains("invalid logs cursor"), "{error}");
     Ok(())
 }
+
+#[test]
+fn historical_timestamp_spellings_page_by_instant_then_event_key() -> Result<()> {
+    let (_temp, store) = fixture()?;
+    store.open_connection()?.execute_batch(
+        "UPDATE usage_event SET event_at = CASE event_key
+            WHEN 'event-a' THEN '2026-11-01T05:00:00.000000001Z'
+            WHEN 'event-b' THEN '2026-11-01T05:00:00Z'
+            ELSE '2026-11-01T05:00:00+00:00' END;",
+    )?;
+    let dashboard = Dashboard::open(&store)?;
+    let mut query = LogsQuery {
+        page_size: 2,
+        ..Default::default()
+    };
+    let first = dashboard.logs(&query)?;
+    assert_eq!(
+        first
+            .records
+            .iter()
+            .map(|row| row.event_key.as_str())
+            .collect::<Vec<_>>(),
+        ["event-a", "event-c"]
+    );
+    query.cursor = first.next_cursor;
+    let last = dashboard.logs(&query)?;
+    assert_eq!(last.records.len(), 1);
+    assert_eq!(last.records[0].event_key, "event-b");
+    assert!(last.next_cursor.is_none());
+    Ok(())
+}
