@@ -114,3 +114,48 @@ fn both_occurrences_of_the_fall_back_hour_have_distinct_utc_bounds() -> Result<(
     assert_eq!(periods[1]["unit"], "hour");
     Ok(())
 }
+
+#[test]
+fn certified_native_reasoning_is_known_even_without_visible_output() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+    store.bootstrap()?;
+    store.open_connection()?.execute_batch("
+      INSERT OR REPLACE INTO meta(key,value) VALUES ('token_accounting_version.antigravity','3'),('token_accounting_version.remote.antigravity','2');
+      INSERT INTO usage_event(event_key,host_id,source,model,event_at,hour_start,source_path_hash,
+        input_tokens,cache_read_tokens,cache_creation_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at)
+      VALUES ('native','local','antigravity','a','2026-01-01T00:00:00Z','','snapshot',0,0,0,0,30,30,''),
+             ('hook','local','antigravity','b','2026-01-01T00:00:00Z','',NULL,0,0,0,10,10,10,''),
+             ('legacy','remote','antigravity','c','2026-01-01T00:00:00Z','','old',0,0,0,5,5,5,'');")?;
+    let summary = Dashboard::open(&store)?.statistics_summary(&QueryFilter::default())?;
+    assert_eq!(summary.unclassified_tokens, 0);
+    assert_eq!(summary.excess_tokens, 0);
+    assert_eq!(
+        serde_json::to_value(summary)?["separate_reasoning_tokens"],
+        30
+    );
+    Ok(())
+}
+
+#[test]
+fn empty_dates_keep_the_latest_event_for_the_same_model() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+    store.bootstrap()?;
+    store.open_connection()?.execute_batch("
+        INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,
+            cache_read_tokens,cache_creation_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at)
+        VALUES ('a','codex','A','2026-01-01T02:30:00Z','',0,0,0,0,0,0,''),
+               ('b','codex','B','2026-02-01T02:30:00Z','',0,0,0,0,0,0,'');")?;
+    let summary = Dashboard::open(&store)?.statistics_summary(&QueryFilter {
+        model: Some("A".into()),
+        since: Some("2026-04-01".parse()?),
+        ..Default::default()
+    })?;
+    assert_eq!(summary.event_count, 0);
+    assert_eq!(
+        serde_json::to_value(summary)?["latest_matching_event_at"],
+        "2026-01-01T02:30:00Z"
+    );
+    Ok(())
+}

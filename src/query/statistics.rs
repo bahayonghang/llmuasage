@@ -14,15 +14,23 @@ pub struct StatisticsSummary {
     pub cache_creation_tokens: i64,
     pub output_tokens: i64,
     pub reasoning_output_tokens: i64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub separate_reasoning_tokens: i64,
     pub unclassified_tokens: i64,
     pub excess_tokens: i64,
     pub event_count: i64,
     pub session_count: i64,
     pub active_days: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latest_matching_event_at: Option<String>,
     pub priced_records: i64,
     pub source_reported_records: i64,
     pub cost_usd: Option<f64>,
     pub cache_read_share: Option<f64>,
+}
+
+fn is_zero(value: &i64) -> bool {
+    *value == 0
 }
 
 impl Dashboard {
@@ -32,42 +40,76 @@ impl Dashboard {
         let scope = window.event_filter(None);
         let day = window.local_date_expr("event_at");
         let identity = session_identity_sql("");
-        let gap = "total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens";
-        let sql = format!("SELECT
+        let gap = "total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning";
+        // Certified Antigravity native snapshots store visible output and reasoning separately.
+        // Hook and legacy events can include the same reasoning in their output.
+        let sql = format!("WITH scoped AS (
+            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0
+                AND source IN ('antigravity','antigravity_ide','antigravity_app')
+                AND NULLIF(source_path_hash,'') IS NOT NULL
+                AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'
+                    || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source
+                    AND value='3')
+                THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning
+            FROM usage_event {})
+            SELECT
             COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),
             COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),
             COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),
             COALESCE(SUM(MAX({gap},0)),0), COALESCE(SUM(MAX(-({gap}),0)),0),
             COUNT(*), COUNT(DISTINCT {identity}), COUNT(DISTINCT {day}),
             COUNT(*) FILTER (WHERE {PRICED}), COUNT(*) FILTER (WHERE pricing_status='source_reported'),
-            SUM(cost_with_cache_usd) FILTER (WHERE {PRICED})
-            FROM usage_event {}", scope.where_sql());
-        Ok(self
-            .conn
-            .query_row(&sql, params_from_iter(scope.params().iter()), |row| {
-                let input_tokens: i64 = row.get(1)?;
-                let cache_read_tokens: i64 = row.get(2)?;
-                let cache_creation_tokens: i64 = row.get(3)?;
-                let inputs = input_tokens + cache_read_tokens + cache_creation_tokens;
-                Ok(StatisticsSummary {
-                    total_tokens: row.get(0)?,
-                    input_tokens,
-                    cache_read_tokens,
-                    cache_creation_tokens,
-                    output_tokens: row.get(4)?,
-                    reasoning_output_tokens: row.get(5)?,
-                    unclassified_tokens: row.get(6)?,
-                    excess_tokens: row.get(7)?,
-                    event_count: row.get(8)?,
-                    session_count: row.get(9)?,
-                    active_days: row.get(10)?,
-                    priced_records: row.get(11)?,
-                    source_reported_records: row.get(12)?,
-                    cost_usd: row.get(13)?,
-                    cache_read_share: (inputs > 0)
-                        .then(|| cache_read_tokens as f64 / inputs as f64),
-                })
-            })?)
+            SUM(cost_with_cache_usd) FILTER (WHERE {PRICED}), COALESCE(SUM(separate_reasoning),0)
+            FROM scoped", scope.where_sql());
+        let mut summary =
+            self.conn
+                .query_row(&sql, params_from_iter(scope.params().iter()), |row| {
+                    let input_tokens: i64 = row.get(1)?;
+                    let cache_read_tokens: i64 = row.get(2)?;
+                    let cache_creation_tokens: i64 = row.get(3)?;
+                    let inputs = input_tokens + cache_read_tokens + cache_creation_tokens;
+                    Ok(StatisticsSummary {
+                        total_tokens: row.get(0)?,
+                        input_tokens,
+                        cache_read_tokens,
+                        cache_creation_tokens,
+                        output_tokens: row.get(4)?,
+                        reasoning_output_tokens: row.get(5)?,
+                        separate_reasoning_tokens: row.get(14)?,
+                        unclassified_tokens: row.get(6)?,
+                        excess_tokens: row.get(7)?,
+                        event_count: row.get(8)?,
+                        session_count: row.get(9)?,
+                        active_days: row.get(10)?,
+                        latest_matching_event_at: None,
+                        priced_records: row.get(11)?,
+                        source_reported_records: row.get(12)?,
+                        cost_usd: row.get(13)?,
+                        cache_read_share: (inputs > 0)
+                            .then(|| cache_read_tokens as f64 / inputs as f64),
+                    })
+                })?;
+        if summary.event_count == 0
+            && (filter.since.is_some()
+                || filter.until.is_some()
+                || self.window.rolling_bounds().is_some())
+        {
+            let all_dates = QueryFilter {
+                since: None,
+                until: None,
+                ..filter.clone()
+            };
+            let history = all_dates.event_filter(None);
+            summary.latest_matching_event_at = self.conn.query_row(
+                &format!(
+                    "SELECT MAX(event_at) FROM usage_event {}",
+                    history.where_sql()
+                ),
+                params_from_iter(history.params().iter()),
+                |row| row.get(0),
+            )?;
+        }
+        Ok(summary)
     }
 }
 
