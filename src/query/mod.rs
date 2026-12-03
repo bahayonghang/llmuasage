@@ -30,7 +30,8 @@ pub use explorer::{
     ExplorerQuery, ExplorerRow, ExplorerSeriesPoint, ExplorerSupport, ExplorerTokenType,
     ExplorerTotals,
 };
-pub use filter::{QueryFilter, ReportTimezone};
+use filter::WindowFilter;
+pub use filter::{QueryFilter, ReportTimezone, StatisticsWindow};
 pub use heatmap::HeatmapPoint;
 pub use home_overview::{
     HomeOverviewBootstrap, HomeOverviewPayload, HomeOverviewPlatformStats, HomeOverviewSeriesItem,
@@ -91,6 +92,7 @@ pub(crate) use diagnostics::{
 pub struct Dashboard {
     pub(super) store: Store,
     pub(super) conn: Connection,
+    window: StatisticsWindow,
 }
 
 impl Dashboard {
@@ -101,6 +103,7 @@ impl Dashboard {
         Ok(Self {
             store: store.clone(),
             conn,
+            window: StatisticsWindow::default(),
         })
     }
 
@@ -118,7 +121,14 @@ impl Dashboard {
         Ok(Self {
             store: store.clone(),
             conn,
+            window: StatisticsWindow::default(),
         })
+    }
+
+    /// Binds the request clock and optional rolling interval to this read connection.
+    pub fn with_statistics_window(mut self, window: StatisticsWindow) -> Self {
+        self.window = window;
+        self
     }
 
     pub(crate) fn connection(&self) -> &Connection {

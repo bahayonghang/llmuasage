@@ -1,4 +1,4 @@
-import { formatIsoDate, normalizeIsoDateValue, parseIsoDate, utcCalendarDate } from './data/format.js';
+import { formatDateTime, formatIsoDate, normalizeIsoDateValue, parseIsoDate, utcCalendarDate } from './data/format.js';
 import { UI_COPY, getLocale, getShellCopy, onLocaleChange, setLocale } from './copy.js';
 import {
   buildContext,
@@ -58,10 +58,10 @@ window.__LLMUSAGE_BOOTSTRAP__?.claim?.();
 const logger = window.console;
 const DEFAULT_TREND_WINDOW = 'day';
 const VALID_TREND_WINDOWS = new Set(['day', 'week', 'month', 'all']);
-const DEFAULT_RANGE_PRESET = '1d';
+const DEFAULT_RANGE_PRESET = 'today';
 const CUSTOM_RANGE_PRESET = 'custom';
-const VALID_RANGE_PRESETS = new Set(['1d', '7d', '30d', 'all', CUSTOM_RANGE_PRESET]);
-const RANGE_TO_TREND_WINDOW = Object.freeze({ '1d': 'day', '7d': 'week', '30d': 'month', all: 'all' });
+const VALID_RANGE_PRESETS = new Set(['today', 'rolling24h', '1d', '7d', '30d', 'all', CUSTOM_RANGE_PRESET]);
+const RANGE_TO_TREND_WINDOW = Object.freeze({ today: 'day', rolling24h: 'day', '1d': 'day', '7d': 'week', '30d': 'month', all: 'all' });
 const TREND_WINDOW_TO_RANGE = Object.freeze({ day: '1d', week: '7d', month: '30d', all: 'all' });
 const AUTO_REFRESH_STORAGE_KEY = 'llmusage:autoRefreshMs';
 const VALID_AUTO_REFRESH_MS = new Set([0, 30000, 60000]);
@@ -105,7 +105,8 @@ async function main() {
   const state = {
     mode: document.body?.dataset?.mode === 'snapshot' ? 'snapshot' : 'live',
     trendWindow: initialTrendWindowFromUrl(),
-    rangePreset: initialRangePresetFromUrl(),
+    rangePreset: document.body?.dataset?.mode === 'snapshot' ? 'all' : initialRangePresetFromUrl(),
+    asOf: new URLSearchParams(window.location.search).get('as_of') || new Date().toISOString(),
     filters: readFiltersFromUrl(),
     explorer: document.body?.dataset?.mode === 'snapshot' ? { ...DEFAULT_EXPLORER } : initialExplorerStateFromUrl(),
     autoRefreshMs: readAutoRefreshPreference(),
@@ -132,6 +133,10 @@ async function main() {
   syncFilterControls(state);
   setupNavigation(state);
   setupFilterControls(state);
+  if (state.mode === 'live') document.getElementById('refresh-window')?.addEventListener('click', () => {
+    state.asOf = new Date().toISOString();
+    void reloadDashboard(state, { invalidate: true }).catch((error) => renderBootstrapError(error, state));
+  });
   setupExplorerControls(state);
   setupPanelToggles(state);
   setupExport(state);
@@ -343,6 +348,7 @@ function secondaryPanelOptions(rawData, section) {
   const extra = { refreshing: Boolean(rawData?._meta?.secondary_refreshing) };
   if (HOME_PANELS[section]) {
     extra.range = state?.rangePreset;
+    extra.asOf = state?.asOf;
     extra.since = state?.filters?.since;
     extra.until = state?.filters?.until;
     extra.timezone = state?.filters?.timezone;
@@ -678,8 +684,14 @@ function readFiltersFromUrl() {
   return filters;
 }
 
+function customTrendWindow(filters) {
+  const days = (Date.parse(filters.until) - Date.parse(filters.since)) / 86400000 + 1;
+  return days <= 2 ? 'day' : days <= 62 ? 'week' : 'all';
+}
+
 function initialTrendWindowFromUrl() {
   const params = new URLSearchParams(window.location.search || '');
+  if (params.has('since') || params.has('until')) return customTrendWindow(Object.fromEntries(params));
   const requestedWindow = params.get('window');
   if (VALID_TREND_WINDOWS.has(requestedWindow)) {
     return requestedWindow;
@@ -689,16 +701,13 @@ function initialTrendWindowFromUrl() {
 
 function initialRangePresetFromUrl() {
   const params = new URLSearchParams(window.location.search || '');
+  const requested = params.get('range') || params.get('window');
   if (params.get('since') || params.get('until')) {
-    return CUSTOM_RANGE_PRESET;
+    return requested === 'rolling24h' ? requested : CUSTOM_RANGE_PRESET;
   }
-
-  const requestedRange = params.get('range');
-  if (VALID_RANGE_PRESETS.has(requestedRange) && requestedRange !== CUSTOM_RANGE_PRESET) {
-    return requestedRange;
-  }
-
-  return TREND_WINDOW_TO_RANGE[params.get('window')] || DEFAULT_RANGE_PRESET;
+  if (requested === 'day' || requested === '24h') return '1d';
+  if (VALID_RANGE_PRESETS.has(requested)) return requested;
+  return TREND_WINDOW_TO_RANGE[requested] || DEFAULT_RANGE_PRESET;
 }
 
 function initialExplorerStateFromUrl() {
@@ -1033,7 +1042,7 @@ function syncFilterControls(state, context = null) {
   }
 
   document
-    .querySelectorAll('#filter-rail [data-filter], #filter-rail [data-range-preset], #filters-apply, #filters-reset')
+    .querySelectorAll('#filter-rail [data-filter], #filter-rail [data-range-preset], #filters-apply, #filters-reset, #refresh-window')
     .forEach((el) => {
       el.disabled = snapshotMode;
       if (snapshotMode) {
@@ -1079,7 +1088,8 @@ function normalizeRangePreset(value) {
 function syncRangePresetControls(state) {
   const activePreset = normalizeRangePreset(state?.rangePreset);
   document.querySelectorAll('[data-range-preset]').forEach((button) => {
-    const active = activePreset !== CUSTOM_RANGE_PRESET && button.dataset.rangePreset === activePreset;
+    const active = button.dataset.rangePreset === activePreset;
+    if (button.dataset.rangePreset === '1d') button.hidden = !active;
     button.classList.toggle('active', active);
     const pressed = String(active);
     if (button.getAttribute('aria-pressed') !== pressed) {
@@ -1328,7 +1338,19 @@ function setupRangePresetControls(state) {
     const button = event.target.closest('[data-range-preset]');
     if (!button || button.disabled) return;
     const preset = button.dataset.rangePreset;
-    if (!VALID_RANGE_PRESETS.has(preset) || preset === CUSTOM_RANGE_PRESET) return;
+    if (!VALID_RANGE_PRESETS.has(preset)) return;
+    if (preset === CUSTOM_RANGE_PRESET) {
+      const resolved = state.rawData?.resolved_range || {};
+      const day = formatDateTime(state.asOf, state.filters?.timezone).slice(0, 10);
+      state.filters = { ...state.filters, since: resolved.since || day, until: resolved.until || day };
+      state.rangePreset = CUSTOM_RANGE_PRESET;
+      state.heatmapDrill = null;
+      state.trendWindow = customTrendWindow(state.filters);
+      syncFilterControls(state);
+      document.getElementById('filter-since')?.focus();
+      await reloadDashboard(state, { invalidate: true }).catch((error) => renderBootstrapError(error, state));
+      return;
+    }
 
     try {
       const previousFilters = { ...(state.filters || {}) };
@@ -1337,6 +1359,8 @@ function setupRangePresetControls(state) {
       delete filters.until;
       state.filters = filters;
       state.rangePreset = preset;
+      state.asOf = new Date().toISOString();
+      state.heatmapDrill = null;
       state.trendWindow = RANGE_TO_TREND_WINDOW[preset] || state.trendWindow;
       syncFilterControls(state);
       closeDatePicker();
@@ -1506,8 +1530,10 @@ function setupFilterControls(state) {
   apply?.addEventListener('click', async () => {
     try {
       state.filters = currentFilterInputs(state);
+      state.heatmapDrill = null;
       if (state.filters.since || state.filters.until) {
         state.rangePreset = CUSTOM_RANGE_PRESET;
+        state.trendWindow = customTrendWindow(state.filters);
       } else if (state.rangePreset === CUSTOM_RANGE_PRESET) {
         state.rangePreset = DEFAULT_RANGE_PRESET;
         state.trendWindow = DEFAULT_TREND_WINDOW;
@@ -1524,6 +1550,8 @@ function setupFilterControls(state) {
   reset?.addEventListener('click', async () => {
     try {
       state.filters = {};
+      state.asOf = new Date().toISOString();
+      state.heatmapDrill = null;
       state.rangePreset = DEFAULT_RANGE_PRESET;
       state.trendWindow = DEFAULT_TREND_WINDOW;
       syncFilterControls(state);
@@ -1753,14 +1781,16 @@ function setupTrendSegments(state) {
     }
 
     const nextWindow = e.target.dataset.window || DEFAULT_TREND_WINDOW;
-    if (nextWindow === state.trendWindow) {
+    if (nextWindow === state.trendWindow && (nextWindow !== 'day' || state.rangePreset === 'rolling24h')) {
       return;
     }
 
     try {
       const previousFilters = { ...(state.filters || {}) };
       state.trendWindow = nextWindow;
-      state.rangePreset = TREND_WINDOW_TO_RANGE[nextWindow] || DEFAULT_RANGE_PRESET;
+      state.rangePreset = state.mode === 'snapshot' ? 'all' : nextWindow === 'day' ? 'rolling24h' : TREND_WINDOW_TO_RANGE[nextWindow] || DEFAULT_RANGE_PRESET;
+      state.asOf = new Date().toISOString();
+      state.heatmapDrill = null;
       state.filters = currentFilterInputs(state);
       delete state.filters.since;
       delete state.filters.until;

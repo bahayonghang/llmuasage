@@ -432,6 +432,7 @@ fn activity_serialization_is_identical_before_and_after_v19_index() -> Result<()
     )?;
     let dashboard = Dashboard {
         store: fixture.store().clone(),
+        window: Default::default(),
         conn,
     };
 

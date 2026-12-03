@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn context_pressure_event_filter(filter: &QueryFilter) -> filter::SqlFilter {
+pub(super) fn context_pressure_event_filter(filter: &WindowFilter) -> filter::SqlFilter {
     let mut event_filter = filter.event_filter(None);
     if filter.source.is_none() && (filter.since.is_some() || filter.until.is_some()) {
         let sources = registered_source_descriptors();
@@ -122,7 +122,7 @@ pub struct CostLine {
 impl Dashboard {
     /// Loads total token usage grouped by normalized model.
     pub fn model_breakdown(&self, filter: &QueryFilter) -> Result<Vec<ModelBreakdown>> {
-        let sql_filter = filter.bucket_filter(None);
+        let sql_filter = self.window.bind(filter).bucket_filter(None);
         let sql = format!(
             r#"
             SELECT
@@ -193,7 +193,7 @@ impl Dashboard {
     /// context window (from the static catalog). Groups whose model window is
     /// unknown are excluded from the ratios and reported as `unpriced_events`.
     pub fn context_pressure(&self, filter: &QueryFilter) -> Result<ContextPressurePayload> {
-        let event_filter = context_pressure_event_filter(filter);
+        let event_filter = context_pressure_event_filter(&self.window.bind(filter));
         let sql = format!(
             r#"
             SELECT
@@ -281,12 +281,16 @@ impl Dashboard {
 
     /// Global history includes remote imports and events with zero tokens.
     pub(crate) fn source_last_events(&self) -> Result<HashMap<String, Option<String>>> {
-        last_event_at_by_group(&self.conn, &QueryFilter::default(), "source")
+        last_event_at_by_group(
+            &self.conn,
+            &StatisticsWindow::default().bind(&QueryFilter::default()),
+            "source",
+        )
     }
 
     /// Loads total token usage grouped by source plus each source's freshest event time.
     pub fn source_breakdown(&self, filter: &QueryFilter) -> Result<Vec<SourceBreakdown>> {
-        let bucket_filter = filter.bucket_filter(None);
+        let bucket_filter = self.window.bind(filter).bucket_filter(None);
         let sql = format!(
             r#"
             SELECT
@@ -313,7 +317,8 @@ impl Dashboard {
         let mut sources = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         drop(stmt);
 
-        let last_event_at = last_event_at_by_group(&self.conn, filter, "source")?;
+        let last_event_at =
+            last_event_at_by_group(&self.conn, &self.window.bind(filter), "source")?;
         for source in &mut sources {
             source.last_event_at = last_event_at.get(&source.source).cloned().flatten();
         }
@@ -323,7 +328,7 @@ impl Dashboard {
 
     /// Loads total token usage grouped by host plus each host's freshest event time.
     pub fn host_breakdown(&self, filter: &QueryFilter) -> Result<Vec<HostBreakdown>> {
-        let bucket_filter = filter.bucket_filter(Some("b"));
+        let bucket_filter = self.window.bind(filter).bucket_filter(Some("b"));
         let sql = format!(
             r#"
             SELECT
@@ -353,7 +358,8 @@ impl Dashboard {
         let mut hosts = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         drop(stmt);
 
-        let last_event_at = last_event_at_by_group(&self.conn, filter, "host_id")?;
+        let last_event_at =
+            last_event_at_by_group(&self.conn, &self.window.bind(filter), "host_id")?;
         for host in &mut hosts {
             host.last_event_at = last_event_at.get(&host.host_id).cloned().flatten();
         }
@@ -363,7 +369,7 @@ impl Dashboard {
 
     /// Loads ranked project totals derived from aggregated buckets.
     pub fn project_breakdown(&self, filter: &QueryFilter) -> Result<Vec<ProjectBreakdown>> {
-        let mut sql_filter = filter.bucket_filter(None);
+        let mut sql_filter = self.window.bind(filter).bucket_filter(None);
         sql_filter.push_raw("project_hash <> ''");
         let sql = format!(
             r#"
@@ -406,7 +412,7 @@ impl Dashboard {
 
     /// Loads estimated cost totals for each `(source, model)` pair.
     pub fn cost_breakdown(&self, filter: &QueryFilter) -> Result<Vec<CostLine>> {
-        let sql_filter = filter.bucket_filter(None);
+        let sql_filter = self.window.bind(filter).bucket_filter(None);
         let sql = format!(
             r#"
             SELECT
@@ -453,7 +459,7 @@ impl Dashboard {
 
 fn last_event_at_by_group(
     conn: &Connection,
-    filter: &QueryFilter,
+    filter: &WindowFilter,
     group_column: &str,
 ) -> Result<HashMap<String, Option<String>>> {
     let event_filter = filter.event_filter(None);

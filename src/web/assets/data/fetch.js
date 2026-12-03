@@ -118,7 +118,10 @@ export function buildFilterQuery(state, options = {}) {
   if (includeWindow && state?.trendWindow) {
     params.set('window', state.trendWindow);
   }
-  if (!filter.since && !filter.until && state?.rangePreset && state.rangePreset !== 'custom') {
+  if (state?.asOf) params.set('as_of', state.asOf);
+  if (state?.heatmapDrill?.rangePreset && state.heatmapDrill.rangePreset !== 'custom') {
+    params.set('range', state.heatmapDrill.rangePreset);
+  } else if (state?.rangePreset === 'rolling24h' || !filter.since && !filter.until && state?.rangePreset && state.rangePreset !== 'custom') {
     params.set('range', state.rangePreset);
   }
   for (const key of ['source', 'model', 'since', 'until', 'project_hash', 'host', 'host_id', 'timezone']) {
@@ -334,7 +337,7 @@ function heatmapDays(state) {
       return Math.min(366, Math.floor((end - start) / 86400000) + 1);
     }
   }
-  return { '1d': 1, '7d': 7, '30d': 30, all: 366 }[state?.rangePreset] || 366;
+  return { today: 1, rolling24h: 3, '1d': 2, '7d': 7, '30d': 30, all: 366 }[state?.rangePreset] || 366;
 }
 
 export async function fetchHeatmap(state, options = {}) {

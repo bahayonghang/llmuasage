@@ -99,10 +99,15 @@ export function applyHeatmapDateClick(
   drill: HeatmapDrill,
   date: string,
 ): { filter: FilterState; drill: HeatmapDrill } {
+  const original = drill.previous ?? current;
+  if ((original.since && date < original.since) || (original.until && date > original.until)) {
+    return { filter: current, drill };
+  }
   if (drill.date === date) {
     return {
       filter: {
         ...current,
+        parentRange: drill.previous?.parentRange,
         range: drill.previous?.range ?? "all",
         window: drill.previous?.window ?? "all",
         since: drill.previous?.since,
@@ -115,11 +120,12 @@ export function applyHeatmapDateClick(
     filter: {
       ...current,
       range: "custom",
+      parentRange: current.parentRange ?? current.range,
       since: date,
       until: date,
       window: current.window || "day",
     },
-    drill: { date, previous: { ...current } },
+    drill: { date, previous: drill.previous ?? { ...current } },
   };
 }
 

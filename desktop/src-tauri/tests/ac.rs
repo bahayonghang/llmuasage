@@ -73,6 +73,86 @@ async fn wait_inflight_zero(state: &llmusage_desktop_lib::AppState) {
     }
 }
 
+#[tokio::test]
+async fn ipc_rolling_window_and_calendar_drill_keep_the_spring_forward_events() -> anyhow::Result<()>
+{
+    let fixture = Fixture::new()?;
+    for (key, at, tokens) in [
+        ("early", "2026-03-07T07:17:22Z", 1),
+        ("start", "2026-03-07T07:17:23Z", 2),
+        ("before-jump", "2026-03-08T06:59:59Z", 4),
+        ("after-jump", "2026-03-08T07:00:01Z", 8),
+        ("end", "2026-03-08T07:17:23Z", 16),
+    ] {
+        fixture.seed_event(llmusage::SeedEvent {
+            event_key: key,
+            event_at: at,
+            total_tokens: tokens,
+            input_tokens: tokens,
+            ..Default::default()
+        })?;
+    }
+    suppress_startup_repair(fixture.store())?;
+    let state = startup(AppContext::with_cli_home(Some(
+        fixture.paths().root_dir.clone(),
+    ))?)
+    .await?;
+    let filter = FilterDto {
+        range: Some("rolling24h".into()),
+        as_of: Some("2026-03-08T07:17:23Z".into()),
+        timezone: Some("America/New_York".into()),
+        ..Default::default()
+    };
+    let page = llmusage_desktop_lib::commands::query::dashboard_interactive(
+        &state,
+        InteractiveRequest {
+            filter: filter.clone(),
+            request_id: 701,
+            window: "day".into(),
+        },
+    )
+    .await?;
+    assert_eq!(page.overview.total.total_tokens, 14);
+    assert_eq!(
+        page.trends
+            .iter()
+            .map(|r| (r.label.as_str(), r.total_tokens))
+            .collect::<Vec<_>>(),
+        [
+            ("2026-03-07T02:00:00-05:00", 2),
+            ("2026-03-08T01:00:00-05:00", 4),
+            ("2026-03-08T03:00:00-04:00", 8)
+        ]
+    );
+    let logs = llmusage_desktop_lib::commands::query::logs(
+        &state,
+        llmusage_desktop_lib::LogsDto {
+            filter: FilterDto {
+                since: Some("2026-03-08".into()),
+                until: Some("2026-03-08".into()),
+                ..filter
+            },
+            request_id: 702,
+            page_size: 20,
+            cursor: None,
+            include_total: Some(true),
+            include_raw_json: None,
+            session: None,
+            event_key: None,
+        },
+    )
+    .await?;
+    assert_eq!(logs.total, Some(2));
+    assert_eq!(
+        logs.records
+            .iter()
+            .map(|row| row.event_key.as_str())
+            .collect::<Vec<_>>(),
+        ["after-jump", "before-jump"]
+    );
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ac1_empty_temp_root_startup_and_independent_crate() -> anyhow::Result<()> {
     let temp = tempfile::TempDir::new()?;

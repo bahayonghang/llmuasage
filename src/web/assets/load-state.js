@@ -4,7 +4,7 @@ export const SECONDARY_SECTIONS = Object.freeze([
 ]);
 
 export function isSingleDayRange(state) {
-  return state?.rangePreset === '1d' || Boolean(state?.filters?.since && state.filters.since === state.filters.until);
+  return ['today', '1d'].includes(state?.rangePreset) || Boolean(state?.filters?.since && state.filters.since === state.filters.until);
 }
 
 const PAGE_SECTIONS = {

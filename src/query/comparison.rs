@@ -2,7 +2,7 @@ use super::*;
 
 fn compare_model_candidates(
     conn: &Connection,
-    filter: &QueryFilter,
+    filter: &WindowFilter,
 ) -> Result<Vec<CompareModelCandidate>> {
     let bucket_filter = filter.bucket_filter(Some("b"));
     let sql = format!(
@@ -324,7 +324,7 @@ pub struct ModelComparePayload {
 impl Dashboard {
     /// Loads model candidates for behavior comparison.
     pub fn compare_models(&self, filter: &QueryFilter) -> Result<Vec<CompareModelCandidate>> {
-        compare_model_candidates(&self.conn, filter)
+        compare_model_candidates(&self.conn, &self.window.bind(filter))
     }
 
     /// Loads a model-pair comparison. When either model is omitted, the top two
@@ -545,7 +545,7 @@ impl Dashboard {
         let mut pair_filter = filter.clone();
         pair_filter.model = None;
 
-        let mut bucket_filter = pair_filter.bucket_filter(Some("b"));
+        let mut bucket_filter = self.window.bind(&pair_filter).bucket_filter(Some("b"));
         bucket_filter.push_raw("b.model IN (?, ?)");
         bucket_filter.push_value(rusqlite::types::Value::Text(model_a.to_string()));
         bucket_filter.push_value(rusqlite::types::Value::Text(model_b.to_string()));
@@ -587,7 +587,7 @@ impl Dashboard {
             buckets.insert(model, stats);
         }
 
-        let mut turn_filter = pair_filter.turn_filter(Some("t"));
+        let mut turn_filter = self.window.bind(&pair_filter).turn_filter(Some("t"));
         turn_filter.push_raw("t.primary_model IN (?, ?)");
         turn_filter.push_value(rusqlite::types::Value::Text(model_a.to_string()));
         turn_filter.push_value(rusqlite::types::Value::Text(model_b.to_string()));
@@ -628,7 +628,7 @@ impl Dashboard {
             turns.insert(model, stats);
         }
 
-        let mut tool_filter = pair_filter.tool_filter(Some("tc"));
+        let mut tool_filter = self.window.bind(&pair_filter).tool_filter(Some("tc"));
         tool_filter.push_raw("tc.model IN (?, ?)");
         tool_filter.push_value(rusqlite::types::Value::Text(model_a.to_string()));
         tool_filter.push_value(rusqlite::types::Value::Text(model_b.to_string()));
@@ -662,7 +662,7 @@ impl Dashboard {
         let mut model_filter = filter.clone();
         model_filter.model = Some(model.to_string());
 
-        let bucket_filter = model_filter.bucket_filter(Some("b"));
+        let bucket_filter = self.window.bind(&model_filter).bucket_filter(Some("b"));
         let token_sql = format!(
             r#"
             SELECT
@@ -703,7 +703,7 @@ impl Dashboard {
             return Ok(None);
         }
 
-        let turn_filter = model_filter.turn_filter(Some("t"));
+        let turn_filter = self.window.bind(&model_filter).turn_filter(Some("t"));
         let turn_sql = format!(
             r#"
             SELECT
@@ -740,7 +740,7 @@ impl Dashboard {
             },
         )?;
 
-        let tool_filter = model_filter.tool_filter(Some("tc"));
+        let tool_filter = self.window.bind(&model_filter).tool_filter(Some("tc"));
         let tool_calls = scalar_i64(
             &self.conn,
             &format!(
@@ -779,7 +779,7 @@ impl Dashboard {
     ) -> Result<Vec<CategoryCompareRow>> {
         let mut pair_filter = filter.clone();
         pair_filter.model = None;
-        let mut turn_filter = pair_filter.turn_filter(Some("t"));
+        let mut turn_filter = self.window.bind(&pair_filter).turn_filter(Some("t"));
         turn_filter.push_raw("t.primary_model IN (?, ?)");
         turn_filter.push_value(rusqlite::types::Value::Text(model_a.to_string()));
         turn_filter.push_value(rusqlite::types::Value::Text(model_b.to_string()));
@@ -844,7 +844,7 @@ impl Dashboard {
         for (index, model) in [model_a, model_b].into_iter().enumerate() {
             let mut model_filter = filter.clone();
             model_filter.model = Some(model.to_string());
-            let turn_filter = model_filter.turn_filter(Some("t"));
+            let turn_filter = self.window.bind(&model_filter).turn_filter(Some("t"));
             let sql = format!(
                 r#"
                 SELECT

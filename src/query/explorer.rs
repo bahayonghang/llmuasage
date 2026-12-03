@@ -263,7 +263,11 @@ struct GroupSpec {
 }
 
 pub(super) fn load(dashboard: &Dashboard, query: &ExplorerQuery) -> Result<ExplorerPayload> {
-    let query = sanitize_query(query);
+    let sanitized = sanitize_query(query);
+    let query = WindowExplorerQuery {
+        filter: dashboard.window.bind(&sanitized.filter),
+        query: &sanitized,
+    };
     if let Some(reason) = unsupported_reason(&query) {
         return Ok(empty_payload(
             &query,
@@ -331,6 +335,18 @@ pub(super) fn load(dashboard: &Dashboard, query: &ExplorerQuery) -> Result<Explo
     })
 }
 
+struct WindowExplorerQuery<'a> {
+    query: &'a ExplorerQuery,
+    filter: super::WindowFilter<'a>,
+}
+
+impl std::ops::Deref for WindowExplorerQuery<'_> {
+    type Target = ExplorerQuery;
+    fn deref(&self) -> &Self::Target {
+        self.query
+    }
+}
+
 fn sanitize_query(query: &ExplorerQuery) -> ExplorerQuery {
     let mut cloned = query.clone();
     cloned.limit = cloned.limit.clamp(1, MAX_LIMIT);
@@ -383,7 +399,7 @@ fn bucket_compatible(query: &ExplorerQuery) -> bool {
 
 fn capability_scope(
     conn: &Connection,
-    query: &ExplorerQuery,
+    query: &WindowExplorerQuery,
     strategy: ExplorerStrategy,
 ) -> Result<CapabilityScope> {
     match strategy {
@@ -438,7 +454,7 @@ fn capability_scope(
     }
 }
 
-fn filtered_bucket_count(conn: &Connection, query: &ExplorerQuery) -> Result<i64> {
+fn filtered_bucket_count(conn: &Connection, query: &WindowExplorerQuery) -> Result<i64> {
     let filter = query.filter.bucket_filter(Some("b"));
     let sql = format!(
         "SELECT COALESCE(SUM(b.event_count), 0) FROM {bucket_rows} b{}",
@@ -454,7 +470,7 @@ fn filtered_bucket_count(conn: &Connection, query: &ExplorerQuery) -> Result<i64
 
 fn behavior_scope(
     conn: &Connection,
-    query: &ExplorerQuery,
+    query: &WindowExplorerQuery,
     strategy: ExplorerStrategy,
     capability_table: &str,
     scope_label: &str,
@@ -520,7 +536,7 @@ fn behavior_scope(
     })
 }
 
-fn filtered_event_count(conn: &Connection, query: &ExplorerQuery) -> Result<i64> {
+fn filtered_event_count(conn: &Connection, query: &WindowExplorerQuery) -> Result<i64> {
     let mut filter = query.filter.event_filter(Some("e"));
     apply_session_filter(&mut filter, Some("e"), query.filters.session_id.as_deref());
     let sql = format!("SELECT COUNT(*) FROM usage_event e{}", filter.where_sql());
@@ -531,7 +547,7 @@ fn filtered_event_count(conn: &Connection, query: &ExplorerQuery) -> Result<i64>
     )
 }
 
-fn filtered_event_sources(conn: &Connection, query: &ExplorerQuery) -> Result<Vec<String>> {
+fn filtered_event_sources(conn: &Connection, query: &WindowExplorerQuery) -> Result<Vec<String>> {
     let mut filter = query.filter.event_filter(Some("e"));
     apply_session_filter(&mut filter, Some("e"), query.filters.session_id.as_deref());
     let sql = format!(
@@ -555,7 +571,7 @@ fn capability_sources(conn: &Connection, table: &str) -> Result<BTreeSet<String>
 
 fn load_event_rows(
     conn: &Connection,
-    query: &ExplorerQuery,
+    query: &WindowExplorerQuery,
     top_n: usize,
 ) -> Result<(Vec<GroupValue>, f64)> {
     if query.group_by == ExplorerDimension::TokenType {
@@ -591,7 +607,7 @@ fn load_event_rows(
 
 fn load_bucket_rows(
     conn: &Connection,
-    query: &ExplorerQuery,
+    query: &WindowExplorerQuery,
     top_n: usize,
 ) -> Result<(Vec<GroupValue>, f64)> {
     let spec = bucket_group_spec(query.group_by);
@@ -620,7 +636,7 @@ fn load_bucket_rows(
     Ok((rows, grand_total))
 }
 
-fn load_bucket_series(conn: &Connection, query: &ExplorerQuery) -> Result<Vec<SeriesValue>> {
+fn load_bucket_series(conn: &Connection, query: &WindowExplorerQuery) -> Result<Vec<SeriesValue>> {
     let spec = bucket_group_spec(query.group_by);
     let bucket = bucket_expr(query.granularity, "b.hour_start", &query.filter);
     let filter = query.filter.bucket_filter(Some("b"));
@@ -647,7 +663,7 @@ fn load_bucket_series(conn: &Connection, query: &ExplorerQuery) -> Result<Vec<Se
     query_series_values(conn, &sql, &filter)
 }
 
-fn load_event_series(conn: &Connection, query: &ExplorerQuery) -> Result<Vec<SeriesValue>> {
+fn load_event_series(conn: &Connection, query: &WindowExplorerQuery) -> Result<Vec<SeriesValue>> {
     if query.group_by == ExplorerDimension::TokenType {
         return load_event_token_type_series(conn, query);
     }
@@ -679,7 +695,7 @@ fn load_event_series(conn: &Connection, query: &ExplorerQuery) -> Result<Vec<Ser
 
 fn load_turn_rows(
     conn: &Connection,
-    query: &ExplorerQuery,
+    query: &WindowExplorerQuery,
     scope: &CapabilityScope,
     top_n: usize,
 ) -> Result<(Vec<GroupValue>, f64)> {
@@ -713,7 +729,7 @@ fn load_turn_rows(
 
 fn load_turn_series(
     conn: &Connection,
-    query: &ExplorerQuery,
+    query: &WindowExplorerQuery,
     scope: &CapabilityScope,
 ) -> Result<Vec<SeriesValue>> {
     let spec = turn_group_spec(query.group_by);
@@ -746,7 +762,7 @@ fn load_turn_series(
 
 fn load_attribution_rows(
     conn: &Connection,
-    query: &ExplorerQuery,
+    query: &WindowExplorerQuery,
     scope: &CapabilityScope,
     top_n: usize,
 ) -> Result<(Vec<GroupValue>, f64)> {
@@ -788,7 +804,7 @@ fn load_attribution_rows(
 
 fn load_attribution_series(
     conn: &Connection,
-    query: &ExplorerQuery,
+    query: &WindowExplorerQuery,
     scope: &CapabilityScope,
 ) -> Result<Vec<SeriesValue>> {
     if query.group_by == ExplorerDimension::TokenType {
@@ -821,7 +837,10 @@ fn load_attribution_series(
     query_series_values_with_params(conn, &base_sql, params)
 }
 
-fn load_event_token_type_rows(conn: &Connection, query: &ExplorerQuery) -> Result<Vec<GroupValue>> {
+fn load_event_token_type_rows(
+    conn: &Connection,
+    query: &WindowExplorerQuery,
+) -> Result<Vec<GroupValue>> {
     let mut filter = query.filter.event_filter(Some("e"));
     apply_session_filter(&mut filter, Some("e"), query.filters.session_id.as_deref());
     let sql = token_type_union_sql(
@@ -861,7 +880,7 @@ fn load_event_token_type_rows(conn: &Connection, query: &ExplorerQuery) -> Resul
 
 fn load_event_token_type_series(
     conn: &Connection,
-    query: &ExplorerQuery,
+    query: &WindowExplorerQuery,
 ) -> Result<Vec<SeriesValue>> {
     let mut filter = query.filter.event_filter(Some("e"));
     apply_session_filter(&mut filter, Some("e"), query.filters.session_id.as_deref());
@@ -903,7 +922,7 @@ fn load_event_token_type_series(
 
 fn load_attribution_token_type_rows(
     conn: &Connection,
-    query: &ExplorerQuery,
+    query: &WindowExplorerQuery,
     scope: &CapabilityScope,
 ) -> Result<Vec<GroupValue>> {
     let (sql, params) = attribution_outer_sql(
@@ -939,7 +958,7 @@ fn load_attribution_token_type_rows(
 
 fn load_attribution_token_type_series(
     conn: &Connection,
-    query: &ExplorerQuery,
+    query: &WindowExplorerQuery,
     scope: &CapabilityScope,
 ) -> Result<Vec<SeriesValue>> {
     let bucket = bucket_expr(query.granularity, "a.occurred_at", &query.filter);
@@ -975,7 +994,7 @@ fn load_attribution_token_type_series(
 }
 
 fn attribution_outer_sql(
-    query: &ExplorerQuery,
+    query: &WindowExplorerQuery,
     scope: &CapabilityScope,
     outer_select: &str,
 ) -> Result<(String, Vec<Value>)> {
@@ -1126,7 +1145,7 @@ fn attribution_outer_sql(
     Ok((sql, params))
 }
 
-fn attribution_extra_filter(query: &ExplorerQuery) -> SqlFilter {
+fn attribution_extra_filter(query: &WindowExplorerQuery) -> SqlFilter {
     let mut filter = SqlFilter::default();
     if let Some(tool_name) = query
         .filters
@@ -1762,6 +1781,10 @@ mod tests {
                 };
 
                 assert_eq!(choose_strategy(&query), ExplorerStrategy::Bucket);
+                let query = super::WindowExplorerQuery {
+                    query: &query,
+                    filter: dashboard.window.bind(&query.filter),
+                };
                 let (bucket_rows, _) = load_bucket_rows(&dashboard.conn, &query, query.limit)?;
                 let (event_rows, _) = load_event_rows(&dashboard.conn, &query, query.limit)?;
                 assert_eq!(bucket_rows.len(), event_rows.len());
@@ -2168,6 +2191,10 @@ mod tests {
                 strategy: "attribution".to_string(),
             },
             allowed_sources: None,
+        };
+        let query = super::WindowExplorerQuery {
+            query: &query,
+            filter: crate::query::StatisticsWindow::default().bind(&query.filter),
         };
         let (sql, params) =
             attribution_outer_sql(&query, &scope, "SELECT a.tool_name FROM attributed_rows a")?;

@@ -13,7 +13,7 @@ export function logsTextContent(value) {
   return { text, title: text };
 }
 export function isLogsRowActivationKey(key) { return key === 'Enter' || key === ' ' || key === 'Spacebar'; }
-function signature(state) { return JSON.stringify({ filters: state?.filters || {}, range: state?.rangePreset, window: state?.trendWindow, session: view.session }); }
+function signature(state) { return JSON.stringify({ filters: state?.filters || {}, range: state?.rangePreset, asOf: state?.asOf, window: state?.trendWindow, session: view.session }); }
 function clippedCell(className, content) {
   const title = content.title ? ` title="${escapeHtml(content.title)}"` : '';
   return `<td class="${className}"><span class="logs-cell-clip"${title}>${escapeHtml(content.text)}</span></td>`;

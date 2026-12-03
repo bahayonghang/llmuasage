@@ -74,7 +74,7 @@ import type {
 } from "./types";
 
 const DEFAULT_FILTER: FilterState = { range: "all", window: "all" };
-const RANGES: RangePreset[] = ["1d", "7d", "30d", "all", "custom"];
+const RANGES: RangePreset[] = ["today", "rolling24h", "7d", "30d", "all", "custom"];
 
 function loadingSection<T>(): SecondarySectionState<T> {
   return { status: "loading", payload: null };
@@ -379,6 +379,8 @@ export function Shell() {
     snapshot?.sync_command_center?.safety.worker_lock_holder;
 
   const rangeLabel: Record<RangePreset, string> = {
+    today: copy.rangeToday,
+    rolling24h: copy.rangeRolling,
     "1d": copy.range1d,
     "7d": copy.range7d,
     "30d": copy.range30d,
@@ -570,7 +572,7 @@ export function Shell() {
             {page !== "quota" && (
               <button type="button" className="btn" data-testid="refresh-stats" disabled={!prefsReady}
                 onClick={() => void controllerRef.current.loadDashboardProgressive(filter)}>
-                {copy.refresh}
+                {copy.refreshRange}
               </button>
             )}
             <div className="seg" role="group" aria-label={copy.autoRefresh} data-testid="auto-refresh">
@@ -629,7 +631,7 @@ export function Shell() {
           <div className="filter-group">
             <span id="range-label">{copy.range}</span>
             <div className="range-presets" role="group" aria-labelledby="range-label">
-              {RANGES.map((range) => (
+              {(filter.range === "1d" ? ["1d" as const, ...RANGES] : RANGES).map((range) => (
                 <button
                   key={range}
                   type="button"
@@ -705,7 +707,7 @@ export function Shell() {
                   reason={readSection<DailyTrendPoint[]>(secondary, "trends_daily").error}
                   copy={copy}
                 />
-                <TrendsPanel trends={snapshot.trends} copy={copy} />
+                <TrendsPanel trends={snapshot.trends} copy={copy} timezone={snapshot.appliedFilter.timezone} />
                 <ModelsPanel models={snapshot.models} copy={copy} />
                 <SourcesPanel sources={snapshot.sources} copy={copy} />
                 <HostsPanel

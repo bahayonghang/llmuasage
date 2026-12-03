@@ -139,7 +139,7 @@ impl SqliteFloatSum {
 
 pub(crate) fn load(dashboard: &Dashboard, query: &TopSessionsQuery) -> Result<Vec<TopSessionRow>> {
     let limit = normalize_limit(query.limit);
-    let (sql, filter) = grouped_sql(query);
+    let (sql, filter) = grouped_sql(query, dashboard.window);
     let mut params = filter.params().to_vec();
     if query.sort != TopSessionsSort::Duration {
         params.push(Value::Integer(i64::from(limit)));
@@ -188,10 +188,16 @@ pub(crate) fn load(dashboard: &Dashboard, query: &TopSessionsQuery) -> Result<Ve
     Ok(rows)
 }
 
-fn grouped_sql(query: &TopSessionsQuery) -> (String, super::filter::SqlFilter) {
+fn grouped_sql(
+    query: &TopSessionsQuery,
+    window: super::StatisticsWindow,
+) -> (String, super::filter::SqlFilter) {
     let identity = session_identity_sql("e");
-    let filter = query.filter.event_filter(Some("e"));
-    let from = if query.filter.since.is_none() && query.filter.until.is_none() {
+    let filter = window.bind(&query.filter).event_filter(Some("e"));
+    let from = if window.rolling_bounds().is_none()
+        && query.filter.since.is_none()
+        && query.filter.until.is_none()
+    {
         format!("usage_event AS e INDEXED BY {TOP_SESSIONS_COVER_INDEX}")
     } else {
         TOP_SESSIONS_UNHINTED_FROM.to_string()
@@ -242,7 +248,7 @@ fn load_session_times(
         return Ok(HashMap::new());
     }
     let identity = session_identity_sql("e");
-    let mut sql_filter = filter.event_filter(Some("e"));
+    let mut sql_filter = dashboard.window.bind(filter).event_filter(Some("e"));
     if let Some(session_ids) = session_ids {
         let placeholders = std::iter::repeat_n("?", session_ids.len())
             .collect::<Vec<_>>()
@@ -270,7 +276,7 @@ fn load_session_times(
 
 #[cfg(test)]
 fn projection_sql(query: &TopSessionsQuery) -> (String, super::filter::SqlFilter) {
-    grouped_sql(query)
+    grouped_sql(query, Default::default())
 }
 
 #[cfg(test)]

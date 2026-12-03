@@ -57,7 +57,163 @@ impl Default for QueryFilter {
     }
 }
 
+/// A fixed clock for one statistics page, shared by all of its reads.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StatisticsWindow {
+    as_of: Option<DateTime<Utc>>,
+    rolling: bool,
+}
+
+impl StatisticsWindow {
+    /// Accepts the page's wire representation. A rolling window requires a fixed cutoff.
+    pub fn parse(range: Option<&str>, as_of: Option<&str>) -> Result<Self, &'static str> {
+        let rolling = range == Some("rolling24h");
+        let as_of = as_of
+            .map(|value| {
+                DateTime::parse_from_rfc3339(value)
+                    .map(|time| time.with_timezone(&Utc))
+                    .map_err(|_| "as_of must be RFC 3339")
+            })
+            .transpose()?;
+        if rolling && as_of.is_none() {
+            return Err("rolling24h requires as_of");
+        }
+        if let Some(t) = as_of
+            && t.checked_sub_signed(chrono::Duration::days(1)).is_none()
+        {
+            return Err("as_of is outside the supported range");
+        }
+        Ok(Self { as_of, rolling })
+    }
+
+    pub(crate) fn rolling_at(as_of: DateTime<Utc>) -> Self {
+        Self {
+            as_of: Some(as_of),
+            rolling: true,
+        }
+    }
+
+    /// Returns the fixed clock, or None for an existing date-only caller.
+    pub fn as_of(self) -> Option<DateTime<Utc>> {
+        self.as_of
+    }
+
+    /// Inclusive start and exclusive end of a continuous 24-hour selection.
+    pub fn rolling_bounds(self) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+        self.as_of
+            .filter(|_| self.rolling)
+            .map(|end| (end - chrono::Duration::days(1), end))
+    }
+
+    pub(crate) fn bind(self, filter: &QueryFilter) -> WindowFilter<'_> {
+        WindowFilter {
+            filter,
+            window: self,
+        }
+    }
+}
+
+pub(crate) struct WindowFilter<'a> {
+    filter: &'a QueryFilter,
+    window: StatisticsWindow,
+}
+
+impl std::ops::Deref for WindowFilter<'_> {
+    type Target = QueryFilter;
+    fn deref(&self) -> &Self::Target {
+        self.filter
+    }
+}
+
+impl WindowFilter<'_> {
+    pub(crate) fn bucket_filter(&self, alias: Option<&str>) -> SqlFilter {
+        self.with_bounds(self.filter.bucket_filter(alias), alias, "hour_start", true)
+    }
+
+    pub(crate) fn event_filter(&self, alias: Option<&str>) -> SqlFilter {
+        self.with_bounds(self.filter.event_filter(alias), alias, "event_at", false)
+    }
+
+    pub(crate) fn turn_filter(&self, alias: Option<&str>) -> SqlFilter {
+        self.with_bounds(self.filter.turn_filter(alias), alias, "started_at", false)
+    }
+
+    pub(crate) fn tool_filter(&self, alias: Option<&str>) -> SqlFilter {
+        self.with_bounds(self.filter.tool_filter(alias), alias, "occurred_at", false)
+    }
+
+    fn with_bounds(
+        &self,
+        mut sql: SqlFilter,
+        alias: Option<&str>,
+        name: &str,
+        buckets: bool,
+    ) -> SqlFilter {
+        if let Some((start, end)) = self.window.rolling_bounds() {
+            // Event rows preserve both partial half-hour buckets. Indexed whole-second
+            // bounds cover all historical UTC spellings, including fractional seconds.
+            sql.exact_bucket_events |= buckets;
+            let time = column(alias, name);
+            sql.push(
+                format!("{time} >= ?"),
+                start.format("%Y-%m-%dT%H:%M:%S").to_string(),
+            );
+            let ceil_end = if end.timestamp_subsec_nanos() == 0 {
+                end
+            } else {
+                end + chrono::Duration::seconds(1)
+            };
+            sql.push(
+                format!("{time} < ?"),
+                ceil_end.format("%Y-%m-%dT%H:%M:%S").to_string(),
+            );
+            if start.timestamp_subsec_nanos() != 0 {
+                let nanos = i64::from(start.timestamp_subsec_nanos());
+                let after_start = (start + chrono::Duration::seconds(1))
+                    .format("%Y-%m-%dT%H:%M:%S")
+                    .to_string();
+                sql.push(
+                    format!("({time} >= ? OR llmusage_fraction_ns({time}) >= ?)"),
+                    after_start,
+                );
+                sql.push_value(Value::Integer(nanos));
+                sql.push(
+                    format!("({time} < ? OR llmusage_fraction_ns({time}) < ?)"),
+                    end.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                );
+                sql.push_value(Value::Integer(nanos));
+            }
+        }
+        sql
+    }
+}
+
 impl QueryFilter {
+    /// Resolves a dashboard preset using the supplied clock and report timezone.
+    /// Existing explicit dates win for legacy callers. A page drill intersects them.
+    pub fn apply_statistics_range(&mut self, range: &str, now: DateTime<Utc>, intersect: bool) {
+        if !intersect && (self.since.is_some() || self.until.is_some()) {
+            return;
+        }
+        let today = self.timezone.date_at(now);
+        let (since, until) = match range {
+            "rolling24h" => (
+                Some(self.timezone.date_at(now - chrono::Duration::days(1))),
+                self.timezone
+                    .date_at(now - chrono::Duration::nanoseconds(1)),
+            ),
+            "today" => (Some(today), today),
+            "day" | "24h" | "1d" => (today.pred_opt(), today),
+            "week" | "7d" => (today.checked_sub_days(chrono::Days::new(6)), today),
+            "month" | "30d" => (today.checked_sub_days(chrono::Days::new(29)), today),
+            _ => return,
+        };
+        if let Some(start) = since {
+            self.since = Some(self.since.map_or(start, |d| d.max(start)));
+        }
+        self.until = Some(self.until.map_or(until, |d| d.min(until)));
+    }
+
     pub(crate) fn bucket_filter(&self, alias: Option<&str>) -> SqlFilter {
         let mut filter = self.sql_filter(alias, "hour_start");
         // A 30-minute UTC bucket can straddle local midnight (e.g. Kathmandu).

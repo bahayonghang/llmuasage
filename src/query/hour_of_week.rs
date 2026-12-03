@@ -19,7 +19,7 @@ pub struct HourOfWeekCell {
 }
 
 pub(crate) fn load(dashboard: &Dashboard, filter: &QueryFilter) -> Result<Vec<HourOfWeekCell>> {
-    let sql_filter = filter.bucket_filter(Some("b"));
+    let sql_filter = dashboard.window.bind(filter).bucket_filter(Some("b"));
     let sql = format!(
         r#"
         SELECT b.hour_start, COALESCE(SUM(b.total_tokens), 0), COALESCE(SUM(b.event_count), 0)

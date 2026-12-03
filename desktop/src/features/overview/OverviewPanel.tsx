@@ -19,7 +19,7 @@ export function OverviewPanel({
   summaryReason,
 }: {
   overview: OverviewPayload;
-  period: Pick<FilterDto, "since" | "until" | "source" | "model">;
+  period: FilterDto;
   copy: Copy;
   summaryStatus?: SecondarySectionStatus;
   summary?: HomeOverviewSummary | null;
@@ -27,7 +27,13 @@ export function OverviewPanel({
 }) {
   const { since, until } = period;
   let periodLabel = copy.rangeAll;
-  if (since && until) periodLabel = since === until ? since : [since, until].join(" – ");
+  if (period.range === "rolling24h" && period.as_of) {
+    const end = new Date(period.as_of);
+    const start = new Date(end.valueOf() - 86400000);
+    const format = new Intl.DateTimeFormat(undefined, { timeZone: period.timezone || undefined, dateStyle: "short", timeStyle: "medium" });
+    periodLabel = [copy.rangeRolling, format.formatRange(start, end)].join(" · ");
+    if (since && since === until) periodLabel += " · " + since;
+  } else if (since && until) periodLabel = since === until ? since : [since, until].join(" – ");
   else if (since) periodLabel = copy.since + " " + since;
   else if (until) periodLabel = copy.until + " " + until;
   return (
@@ -37,7 +43,7 @@ export function OverviewPanel({
           <h1 className="hero-title">
             {copy.heroTitle}
           </h1>
-          <p className="muted applied-scope">{[periodLabel, period.source || copy.allSources, period.model].filter(Boolean).join(" · ")}</p>
+          <p className="muted applied-scope">{[periodLabel, period.timezone, period.source || copy.allSources, period.model].filter(Boolean).join(" · ")}</p>
           <div className="kpi-grid">
             <div className="kpi">
               <div className="kpi-label">{copy.kpiTotal}</div>

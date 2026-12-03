@@ -27,7 +27,35 @@ pub(crate) fn register_functions(conn: &Connection) -> Result<()> {
     register_one(conn, FN_LOCAL_DATE, format_local_date)?;
     register_one(conn, FN_LOCAL_MONTH, format_local_month)?;
     register_one(conn, FN_LOCAL_WEEK, format_local_week)?;
-    register_hour(conn)?;
+    // UTC rows can encode the same instant with Z, +00:00 and different
+    // decimal precisions. SQLite's built-in fractional date functions round
+    // to milliseconds, so parse digits on the two boundary seconds only.
+    conn.create_scalar_function(
+        "llmusage_fraction_ns",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            let text = ctx.get::<String>(0)?;
+            let digits = text
+                .as_bytes()
+                .get(19..)
+                .and_then(|s| s.strip_prefix(b"."))
+                .unwrap_or_default();
+            let mut nanos = 0;
+            let mut place = 100_000_000;
+            for digit in digits
+                .iter()
+                .take(9)
+                .take_while(|digit| digit.is_ascii_digit())
+            {
+                nanos += i64::from(*digit - b'0') * place;
+                place /= 10;
+            }
+            Ok(nanos)
+        },
+    )?;
+    register_hour(conn, FN_LOCAL_HOUR, false)?;
+    register_hour(conn, "llmusage_hour_with_offset", true)?;
     Ok(())
 }
 
@@ -100,9 +128,9 @@ where
     Ok(())
 }
 
-fn register_hour(conn: &Connection) -> Result<()> {
+fn register_hour(conn: &Connection, name: &str, include_offset: bool) -> Result<()> {
     conn.create_scalar_function(
-        FN_LOCAL_HOUR,
+        name,
         2,
         FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
         move |ctx| {
@@ -119,9 +147,12 @@ fn register_hour(conn: &Connection) -> Result<()> {
             let Some(instant) = parse_stored_timestamp(text) else {
                 return Ok(None);
             };
-            Ok(Some(format_local_hour(
-                instant.with_timezone(tz.as_ref()).naive_local(),
-            )))
+            let local = instant.with_timezone(tz.as_ref());
+            Ok(Some(if include_offset {
+                local.format("%Y-%m-%dT%H:00:00%:z").to_string()
+            } else {
+                format_local_hour(local.naive_local())
+            }))
         },
     )?;
     Ok(())

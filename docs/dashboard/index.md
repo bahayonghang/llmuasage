@@ -91,6 +91,10 @@ Dashboard filters map to the shared `QueryFilter` used by the Rust query layer.
 | `window` | Quick window such as day/week/month/all |
 | `timezone` | `UTC`, `local`, an IANA name, or a fixed offset such as `+08:00`; `local` resolves the system IANA timezone and applies historical DST rules, with the current fixed local offset as a fallback if resolution fails |
 
+**Today**, **7 days** and **30 days** use the report timezone and include today. **Custom** includes both dates. **Last 24 hours** uses a fixed UTC cutoff and includes events from exactly 24 hours earlier up to (excluding) that cutoff. Switching pages, paging records, selecting a calendar day or automatic updates reuse the cutoff. Choose **Refresh** to advance it. Old `day`, `1d` and `24h` links and saved `1d` desktop preferences cover yesterday and today.
+
+Live statistics requests carry `as_of` in RFC 3339 format. Use `range=rolling24h` with that cutoff for a continuous window. Hourly buckets carry their UTC offset, so the two occurrences of an hour at the end of daylight saving time remain distinct. The 7- and 30-day presets group by local day. Long ranges use months, years or groups of years to keep the series within 120 periods. Offline exports show the periods captured at export.
+
 The overview shows the period and source for its Token count, plus the model when one is selected. A range preset takes effect immediately. For custom dates, enter the dates directly or focus a date field and press Enter or Down Arrow. Move between days with the arrow keys, select with Enter, or close with Escape. Focus returns to the date field. Choose **Apply filters** to update the results. **Reset** restores the default range and clears the other filters. Automatic refresh uses the applied filters and preserves any edits in progress.
 
 The URL preserves applied filters so a refreshed page or shared local URL keeps the same view. In the Windows desktop app, select **Custom** and edit the two date fields directly. Each edit updates the query. The app restores the range, source and refresh interval on restart.
@@ -116,15 +120,14 @@ usage, estimated cost, active days, and cache-read share. The highlighted Token
 usage card also names the top source. Daily activity switches between token usage
 and request intensity, supports keyboard focus and tooltips, and
 clicks a date to drill the global filter into that day; clicking it again
-restores the previous range. The last-1-day preset hides this calendar so Weekly
-activity uses the full row. Ranges of about a month or less render a labeled
+restores the previous range. Today and the legacy two-day preset hide this calendar. Ranges of about a month or less render a labeled
 day strip. The all-time range keeps the week-column calendar and stretches it
 to the panel width.
 
 Token usage mix treats persisted `total_tokens` as the authoritative total. It
 separates input, cache read, cache creation, and output tokens, then shows any
 remaining total as **Other / unclassified** instead of folding it into output.
-The 1-day or same-day range aggregates the returned local-day rows into one
+The legacy two-day or same-day range aggregates the returned local-day rows into one
 composition strip with exact values and percentages. Longer ranges show the
 same five channels as daily stacked bars, with daily totals and estimated cost
 available to keyboard and pointer users. An impossible row whose known channels

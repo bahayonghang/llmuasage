@@ -110,7 +110,11 @@ impl Dashboard {
     /// Shared-event cost is split across sibling tool calls, and cost-bearing
     /// turns without any tool calls are surfaced as a `(non-tool)` bucket.
     pub fn tool_breakdown(&self, filter: &QueryFilter) -> Result<ToolsPayload> {
-        let support = behavior_support(&self.conn, "usage_event", filter.event_filter(None))?;
+        let support = behavior_support(
+            &self.conn,
+            "usage_event",
+            self.window.bind(filter).event_filter(None),
+        )?;
         if !support.supported {
             return Ok(ToolsPayload {
                 support,
@@ -146,8 +150,8 @@ impl Dashboard {
     }
 
     fn tool_attribution_rows_sql(&self, filter: &QueryFilter) -> Result<Vec<AttributedToolRow>> {
-        let event_filter = filter.event_filter(Some("e"));
-        let tool_filter = filter.tool_filter(Some("tc"));
+        let event_filter = self.window.bind(filter).event_filter(Some("e"));
+        let tool_filter = self.window.bind(filter).tool_filter(Some("tc"));
         // A filtered tool can belong to an event outside the event filter. Include
         // both sets of parents, using rowids so bounded queries only visit their
         // candidate events. With no filters the event table already is that set.
@@ -235,7 +239,7 @@ impl Dashboard {
         &self,
         filter: &QueryFilter,
     ) -> Result<Vec<AttributedToolRow>> {
-        let tool_filter = filter.tool_filter(Some("tc"));
+        let tool_filter = self.window.bind(filter).tool_filter(Some("tc"));
         let sql = format!(
             r#"
             SELECT
@@ -273,7 +277,7 @@ impl Dashboard {
             tool_facts.push(fact);
         }
 
-        let event_filter = filter.event_filter(Some("e"));
+        let event_filter = self.window.bind(filter).event_filter(Some("e"));
         let has_event_filter = !event_filter.where_sql().is_empty();
         let event_sql = format!(
             r#"

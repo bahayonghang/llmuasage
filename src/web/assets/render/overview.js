@@ -33,6 +33,13 @@ function rangeDescription(raw, state) {
   const range = raw.resolved_range || state.filters || {};
   const since = normalizeIsoDateValue(range.since);
   const until = normalizeIsoDateValue(range.until);
+  if (range.rolling || (state.rangePreset === 'rolling24h' && state.asOf)) {
+    const end = range.rolling?.[1] || state.asOf;
+    const start = range.rolling?.[0] || new Date(Date.parse(end) - 86400000).toISOString();
+    const zone = state.filters?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const label = [formatDateTime(start, zone), formatDateTime(end, zone)].join(' – ');
+    return [getShellCopy('shell.filters.range.rolling24h'), label, zone, since === until ? since : ''].filter(Boolean).join(' · ');
+  }
   if (since && until) return since === until ? since : `${since} – ${until}`;
   if (since) return `${UI_COPY.hero.from} ${since}`;
   if (until) return `${UI_COPY.hero.through} ${until}`;
@@ -41,6 +48,7 @@ function rangeDescription(raw, state) {
   // falls back to the request's range or trend window.
   const preset = state.rangePreset === 'custom' ? state.trendWindow : state.rangePreset;
   switch (preset) {
+    case 'today': return getShellCopy('shell.filters.range.today');
     case '1d': case 'day': return UI_COPY.hero.yesterdayToday;
     case '7d': case 'week': return getShellCopy('shell.filters.range.7d');
     case '30d': case 'month': return getShellCopy('shell.filters.range.30d');

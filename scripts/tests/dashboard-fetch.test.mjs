@@ -57,6 +57,29 @@ test('live dashboard request lifecycle', async (t) => {
       globalThis.Intl = originalIntl;
     }
   });
+  await t.test('summary, pages and calendar drill share the rolling cutoff and independent cache keys', async () => {
+    dashboardFetch.clearLiveRequestCache();
+    const paths = [];
+    globalThis.fetch = async (path) => {
+      paths.push(new URL(path, window.location.origin));
+      return response({});
+    };
+    const state = { mode: 'live', rangePreset: 'rolling24h', trendWindow: 'day',
+      asOf: '2026-11-02T05:17:23.125Z', filters: { timezone: 'America/New_York', source: 'codex' } };
+    await dashboardFetch.loadDashboardInteractiveSnapshot(state);
+    await dashboardFetch.fetchLogs(state, { cursor: 'next' });
+    await dashboardFetch.fetchLogs({ ...state, rangePreset: 'custom', heatmapDrill: { rangePreset: 'rolling24h' },
+      filters: { ...state.filters, since: '2026-11-01', until: '2026-11-01' } });
+    await dashboardFetch.loadDashboardInteractiveSnapshot({ ...state, rangePreset: 'today' });
+    await dashboardFetch.loadDashboardInteractiveSnapshot({ ...state, asOf: '2026-11-02T05:17:24.125Z' });
+    assert.equal(paths.length, 5);
+    assert.deepEqual(paths.slice(0, 3).map(url => url.searchParams.get('range')), Array(3).fill('rolling24h'));
+    for (const url of paths.slice(0, 4)) assert.equal(url.searchParams.get('as_of'), state.asOf);
+    assert.equal(paths[2].searchParams.get('since'), '2026-11-01');
+    assert.equal(paths[3].searchParams.get('range'), 'today');
+    assert.equal(paths[4].searchParams.get('as_of'), '2026-11-02T05:17:24.125Z');
+  });
+
   await t.test('interactive bootstrap failure does not fan out to legacy endpoints', async () => {
     dashboardFetch.clearLiveRequestCache();
     const paths = [];

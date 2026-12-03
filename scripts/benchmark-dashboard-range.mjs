@@ -5,15 +5,16 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-const RANGE_WINDOWS = { '1d': 'day', '7d': 'week', '30d': 'month', all: 'all' };
+const RANGE_WINDOWS = { today: 'day', rolling24h: 'day', '1d': 'day', '7d': 'week', '30d': 'month', all: 'all' };
 
 function parseArgs(argv) {
-  const options = { url: 'http://127.0.0.1:37422', iterations: 5, output: null, chrome: null };
+  const options = { url: 'http://127.0.0.1:37422', iterations: 5, output: null, chrome: null, asOf: null };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--url') options.url = argv[++index];
     else if (arg === '--iterations') options.iterations = Number(argv[++index]);
     else if (arg === '--output') options.output = argv[++index];
+    else if (arg === '--as-of') options.asOf = new Date(argv[++index]).toISOString();
     else if (arg === '--chrome') options.chrome = argv[++index];
     else if (arg === '--help' || arg === '-h') options.help = true;
     else throw new Error(`Unknown argument: ${arg}`);
@@ -29,6 +30,7 @@ function usage() {
     'Usage: node scripts/benchmark-dashboard-range.mjs [options]',
     '',
     '  --url <url>            Running llmusage dashboard URL',
+    '  --as-of <RFC3339>      Freeze the report clock for HTTP and browser samples',
     '  --iterations <count>   HTTP samples per range after one warm-up (default: 5)',
     '  --output <path>        Optional JSON result path',
     '  --chrome <path>        Chrome/Edge executable override',
@@ -52,9 +54,11 @@ function summarize(samples) {
   };
 }
 
-async function requestSample(baseUrl, range) {
+async function requestSample(baseUrl, range, asOf) {
   const url = new URL('/api/dashboard', baseUrl);
   url.searchParams.set('scope', 'interactive');
+  url.searchParams.set('as_of', asOf);
+  url.searchParams.set('timezone', 'UTC');
   url.searchParams.set('range', range);
   url.searchParams.set('window', RANGE_WINDOWS[range]);
   url.searchParams.set('benchmark', `${Date.now()}-${Math.random()}`);
@@ -70,13 +74,13 @@ async function requestSample(baseUrl, range) {
   };
 }
 
-async function benchmarkHttp(baseUrl, iterations) {
+async function benchmarkHttp(baseUrl, iterations, asOf) {
   const results = {};
   for (const range of Object.keys(RANGE_WINDOWS)) {
-    await requestSample(baseUrl, range);
+    await requestSample(baseUrl, range, asOf);
     const samples = [];
     for (let index = 0; index < iterations; index += 1) {
-      samples.push(await requestSample(baseUrl, range));
+      samples.push(await requestSample(baseUrl, range, asOf));
     }
     results[range] = summarize(samples);
   }
@@ -194,7 +198,7 @@ async function pageTarget(browserWebSocketUrl) {
 function browserClickBenchmarkExpression() {
   return `
     (async () => {
-      const presets = ['7d', '30d', 'all', '1d'];
+      const presets = ['7d', '30d', 'all', 'today', 'rolling24h'];
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const waitFor = async (read, timeoutMs, label) => {
         const started = performance.now();
@@ -219,7 +223,7 @@ function browserClickBenchmarkExpression() {
       }
 
       await waitFor(
-        () => document.querySelector('[data-range-preset="1d"]') && !document.querySelector('.stale-refresh-notice'),
+        () => document.querySelector('[data-range-preset="today"]') && !document.querySelector('.stale-refresh-notice'),
         20000,
         'initial dashboard render',
       );
@@ -282,7 +286,7 @@ function browserClickBenchmarkExpression() {
 function rapidBrowserBenchmarkExpression() {
   return `
     (async () => {
-      const presets = ['1d', '7d', '30d', 'all'];
+      const presets = ['rolling24h', 'today', '7d', '30d', 'all'];
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const waitFor = async (read, timeoutMs, label) => {
         const started = performance.now();
@@ -294,7 +298,7 @@ function rapidBrowserBenchmarkExpression() {
         throw new Error('Timed out waiting for ' + label);
       };
       await waitFor(
-        () => document.querySelector('[data-range-preset="1d"]') && !document.querySelector('.stale-refresh-notice'),
+        () => document.querySelector('[data-range-preset="today"]') && !document.querySelector('.stale-refresh-notice'),
         20000,
         'initial dashboard render',
       );
@@ -341,7 +345,7 @@ function rapidBrowserBenchmarkExpression() {
   `;
 }
 
-async function benchmarkBrowser(baseUrl, chromeOverride) {
+async function benchmarkBrowser(baseUrl, chromeOverride, asOf) {
   const chromePath = findChrome(chromeOverride);
   const browser = await launchBrowser(chromePath);
   let client = null;
@@ -353,6 +357,13 @@ async function benchmarkBrowser(baseUrl, chromeOverride) {
       client.send('Runtime.enable'),
       client.send('Network.enable'),
     ]);
+    await client.send('Emulation.setTimezoneOverride', { timezoneId: 'UTC' });
+    await client.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    if (asOf) {
+      // Keep elapsed timers and the ten-second request-cache clock running.
+      await client.send('Page.addScriptToEvaluateOnNewDocument', { source:
+        `globalThis.Date = class extends Date { constructor(...args) { super(...(args.length ? args : [${JSON.stringify(asOf)}])); } };` });
+    }
     const loaded = client.once('Page.loadEventFired');
     await client.send('Page.navigate', { url: baseUrl });
     await loaded;
@@ -403,8 +414,9 @@ const result = {
   generated_at: new Date().toISOString(),
   url: options.url,
   budgets: { click_feedback_p95_ms: 100, interactive_api_p95_ms: 400, interactive_bytes: 128 * 1024 },
-  http: await benchmarkHttp(options.url, options.iterations),
-  browser: await benchmarkBrowser(options.url, options.chrome),
+  as_of: options.asOf,
+  http: await benchmarkHttp(options.url, options.iterations, options.asOf || new Date().toISOString()),
+  browser: await benchmarkBrowser(options.url, options.chrome, options.asOf),
 };
 
 const json = `${JSON.stringify(result, null, 2)}\n`;

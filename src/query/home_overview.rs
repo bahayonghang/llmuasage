@@ -108,7 +108,7 @@ pub(super) fn load_compact(
     dashboard: &Dashboard,
     filter: &QueryFilter,
 ) -> Result<HomeOverviewSnapshot> {
-    let aggregates = load_home_aggregates(&dashboard.conn, filter, false)?;
+    let aggregates = load_home_aggregates(&dashboard.conn, &dashboard.window.bind(filter), false)?;
     Ok(HomeOverviewSnapshot {
         summary: aggregates.summary,
         by_platform: aggregates.by_platform,
@@ -137,7 +137,11 @@ pub(super) fn load_profile_read_only(
     let store = Store::new(&paths)?;
     let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     crate::store::sqlite_functions::register_functions(&conn)?;
-    let dashboard = Dashboard { store, conn };
+    let dashboard = Dashboard {
+        store,
+        conn,
+        window: Default::default(),
+    };
     load_profile(&dashboard, filter)
 }
 
@@ -150,7 +154,7 @@ fn load_inner(
     let generated_at = now_utc();
 
     let event_read_started = timing.as_ref().map(|_| Instant::now());
-    let aggregates = load_home_aggregates(&dashboard.conn, filter, true)?;
+    let aggregates = load_home_aggregates(&dashboard.conn, &dashboard.window.bind(filter), true)?;
     let event_read_elapsed = event_read_started.map(|started| started.elapsed());
     if let (Some(elapsed), Some(timing)) = (event_read_elapsed, timing.as_mut()) {
         timing.event_read = elapsed;
@@ -190,7 +194,8 @@ fn load_inner(
 
     #[cfg(test)]
     if let Some(timing) = timing.as_mut() {
-        timing.plans = collect_query_plan_evidence(&dashboard.conn, filter)?;
+        timing.plans =
+            collect_query_plan_evidence(&dashboard.conn, &dashboard.window.bind(filter))?;
         timing.total = total_started.expect("profile timing start").elapsed();
     }
 
@@ -215,7 +220,7 @@ struct HomeAggregates {
 
 fn load_home_aggregates(
     conn: &Connection,
-    filter: &QueryFilter,
+    filter: &super::WindowFilter,
     include_series: bool,
 ) -> Result<HomeAggregates> {
     let sql_filter = filter.event_filter(None);
@@ -371,7 +376,7 @@ fn load_home_series(
 #[cfg(test)]
 fn collect_query_plan_evidence(
     conn: &Connection,
-    filter: &QueryFilter,
+    filter: &super::WindowFilter,
 ) -> Result<BTreeMap<String, QueryPlanEvidence>> {
     let sql_filter = filter.event_filter(None);
     let local_date = filter.local_date_expr("event_at");

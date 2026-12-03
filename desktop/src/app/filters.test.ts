@@ -9,6 +9,18 @@ function state(range: FilterState["range"], extra: Partial<FilterState> = {}): F
 }
 
 describe("rangeToFilterDto", () => {
+  it("keeps a rolling cutoff across midnight and resolves today in the report timezone", () => {
+    const asOf = "2026-11-01T06:17:23.123Z";
+    const clock = new Date("2026-11-02T00:05:00Z");
+    const basis = { timezone: "America/New_York", asOf };
+    expect(rangeToFilterDto(state("rolling24h", basis), clock)).toMatchObject({
+      range: "rolling24h", as_of: asOf, timezone: basis.timezone,
+    });
+    expect(rangeToFilterDto(state("today", basis), clock)).toMatchObject({
+      since: "2026-11-01", until: "2026-11-01", timezone: basis.timezone,
+    });
+  });
+
   it("maps 1d to yesterday..today in local calendar", () => {
     const dto = rangeToFilterDto(state("1d"), NOW);
     expect(dto.since).toBe("2026-09-03");
