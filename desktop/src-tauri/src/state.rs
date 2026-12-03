@@ -1,7 +1,7 @@
 use std::{
     path::PathBuf,
     sync::{
-        Arc, Mutex, RwLock,
+        Arc, RwLock,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -82,7 +82,7 @@ pub struct AppState {
     pub jobs: JobRegistry,
     pub supervisor: Arc<DesktopQuerySupervisor>,
     pub diagnostics_cache: Arc<DiagnosticsCache>,
-    statistics_observer: Arc<Mutex<Option<StatisticsObserver>>>,
+    statistics_observer: Arc<llmusage::store::UsageRevisionObserver>,
     pub query_semaphore: Arc<Semaphore>,
 }
 
@@ -121,45 +121,9 @@ pub async fn startup(app: AppContext) -> Result<AppState, DesktopError> {
     })
 }
 
-struct StatisticsObserver {
-    file: u64,
-    database: String,
-    connection: rusqlite::Connection,
-}
-
 impl AppState {
-    pub(crate) fn statistics_revision(&self) -> anyhow::Result<String> {
-        use rusqlite::{Connection, OpenFlags};
-        // Fresh identity detects a restored/replaced database. Keep the data_version observer
-        // on its original read-only connection, without an active transaction or a reader lock.
-        let file = llmusage::util::file_identity(&self.paths.db_path)?;
-        let current =
-            Connection::open_with_flags(&self.paths.db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        let (database, revision): (String, i64) = current.query_row(
-            "SELECT database_id, revision FROM usage_revision WHERE id=1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        let mut guard = self
-            .statistics_observer
-            .lock()
-            .map_err(|_| anyhow::anyhow!("statistics observer unavailable"))?;
-        if guard
-            .as_ref()
-            .is_none_or(|old| old.database != database || old.file != file)
-        {
-            *guard = Some(StatisticsObserver {
-                file,
-                database: database.clone(),
-                connection: current,
-            });
-        }
-        let version: i64 = guard
-            .as_ref()
-            .expect("observer installed")
-            .connection
-            .query_row("PRAGMA data_version", [], |row| row.get(0))?;
-        Ok(format!("{database}:{revision}:{file}:{version}"))
+    pub(crate) fn statistics_revision(&self) -> llmusage::error::Result<String> {
+        self.statistics_observer.observe(&self.store)
     }
 
     pub async fn load_diagnostics_cached(&self) -> Result<DiagnosticsPayload, DesktopError> {

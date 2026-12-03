@@ -36,8 +36,11 @@ mod source_file;
 pub(crate) mod sqlite_functions;
 mod sync_status;
 mod sync_writer;
+mod usage_revision;
 #[cfg(test)]
 pub(crate) use sync_writer::profiling as writer_test_support;
+pub use usage_revision::UsageRevisionObserver;
+pub(crate) use usage_revision::read_usage_revision;
 
 pub use cursor::CursorStore;
 pub use host::{Host, HostStore, LOCAL_HOST_ID};

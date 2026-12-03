@@ -102,11 +102,7 @@ impl Dashboard {
             "{:?}|{:?}",
             filter.timezone, selection
         )));
-        let (database, revision): (String, i64) = self.conn.query_row(
-            "SELECT database_id, revision FROM usage_revision WHERE id=1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
+        let (database, revision) = crate::store::read_usage_revision(&self.conn)?;
         if let Some(cursor) = provided {
             if cursor.scope != scope || cursor.database != database || cursor.revision != revision {
                 return Err(LlmusageError::StaleSessionCursor);
