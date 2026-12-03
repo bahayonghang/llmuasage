@@ -1,0 +1,231 @@
+{
+  "mode": "native",
+  "window": [
+    {
+      "hwnd": 23465152,
+      "title": "llmusage",
+      "client_px": [
+        1600,
+        1000
+      ],
+      "dpi": 120
+    },
+    {
+      "hwnd": 2425036,
+      "title": "com.bahayonghang.llmusage-siw",
+      "client_px": [
+        0,
+        0
+      ],
+      "dpi": 120
+    },
+    {
+      "hwnd": 7932062,
+      "title": "",
+      "client_px": [
+        0,
+        0
+      ],
+      "dpi": 120
+    }
+  ],
+  "interaction": {
+    "startup": [
+      "runtime_info",
+      "load_prefs",
+      "save_prefs",
+      "statistics_summary",
+      "runtime_info",
+      "runtime_info",
+      "statistics_distribution"
+    ],
+    "calls": [
+      "runtime_info",
+      "load_prefs",
+      "save_prefs",
+      "statistics_summary",
+      "runtime_info",
+      "runtime_info",
+      "statistics_distribution",
+      "cancel_queries",
+      "runtime_info",
+      "session_analysis",
+      "top_sessions",
+      "hour_of_week",
+      "source_options",
+      "top_sessions",
+      "top_sessions",
+      "save_prefs",
+      "cancel_queries",
+      "runtime_info",
+      "statistics_distribution",
+      "logs",
+      "runtime_info",
+      "heatmap",
+      "source_options",
+      "cancel_queries",
+      "runtime_info",
+      "session_analysis",
+      "top_sessions",
+      "hour_of_week",
+      "source_options"
+    ],
+    "kpis": [
+      "63",
+      "3,028",
+      "$0.375",
+      "42"
+    ],
+    "wide_positions": [
+      [
+        297,
+        591,
+        446
+      ],
+      [
+        770,
+        591,
+        446
+      ]
+    ],
+    "narrow_positions": null,
+    "drilled_keys": [
+      "codex:cross:3",
+      "codex:cross:2",
+      "codex:cross:1",
+      "codex:cross:0"
+    ],
+    "focus_after_return": "codex:cross",
+    "sort_after_return": "duration"
+  },
+  "oracle": {
+    "all": {
+      "event_count": 96,
+      "session_count": 63,
+      "total_tokens": 3028,
+      "cache_read_tokens": 42,
+      "priced_records": 3,
+      "cost_usd": 0.375,
+      "daily_counts": [
+        1,
+        63,
+        2
+      ],
+      "members_checked": 96
+    },
+    "codex": {
+      "event_count": 91,
+      "session_count": 59,
+      "total_tokens": 3016,
+      "cache_read_tokens": 40,
+      "priced_records": 1,
+      "cost_usd": 0.125,
+      "daily_counts": [
+        1,
+        59,
+        2
+      ],
+      "members_checked": 91
+    },
+    "unpriced": {
+      "event_count": 79,
+      "session_count": 55,
+      "total_tokens": 2860,
+      "cache_read_tokens": 0,
+      "priced_records": 0,
+      "cost_usd": null,
+      "daily_counts": [
+        55
+      ],
+      "members_checked": 79
+    },
+    "priced_zero": {
+      "event_count": 1,
+      "session_count": 1,
+      "total_tokens": 0,
+      "cache_read_tokens": 0,
+      "priced_records": 1,
+      "cost_usd": 0,
+      "daily_counts": [
+        1
+      ],
+      "members_checked": 1
+    },
+    "reported": {
+      "event_count": 1,
+      "session_count": 1,
+      "total_tokens": 9,
+      "cache_read_tokens": 2,
+      "priced_records": 1,
+      "cost_usd": 0.25,
+      "daily_counts": [
+        1
+      ],
+      "members_checked": 1
+    },
+    "empty": {
+      "event_count": 0,
+      "session_count": 0,
+      "total_tokens": 0,
+      "cache_read_tokens": 0,
+      "priced_records": 0,
+      "cost_usd": null,
+      "daily_counts": [],
+      "members_checked": 0
+    },
+    "rolling": {
+      "event_count": 91,
+      "session_count": 63,
+      "total_tokens": 2887,
+      "cache_read_tokens": 2,
+      "priced_records": 2,
+      "cost_usd": 0.25,
+      "daily_counts": [
+        63,
+        2
+      ],
+      "members_checked": 91
+    },
+    "fall_day": {
+      "event_count": 92,
+      "session_count": 63,
+      "total_tokens": 3014,
+      "cache_read_tokens": 42,
+      "priced_records": 3,
+      "cost_usd": 0.375,
+      "daily_counts": [
+        63
+      ],
+      "members_checked": 92
+    },
+    "codex_130": {
+      "event_count": 1,
+      "session_count": 1,
+      "total_tokens": 130,
+      "cache_read_tokens": 40,
+      "priced_records": 1,
+      "cost_usd": 0.125,
+      "daily_counts": [
+        1
+      ],
+      "members_checked": 1
+    }
+  },
+  "filtered_return": {
+    "record_keys": [
+      "codex:second-hour",
+      "codex:exact"
+    ],
+    "applied": "2026-11-01 – 2026-11-01 · codex · gpt-5 · local · north · America/New_York",
+    "sort": "cost",
+    "focus": "codex:shared"
+  },
+  "csv": {
+    "baseline_bytes": 955,
+    "legacy_cost_three_pages": {
+      "overview": "739e975bd8e92b71095d825332ddd3edf9b3ab9c6fa3af41893b4bc7f65d44c4",
+      "records": "739e975bd8e92b71095d825332ddd3edf9b3ab9c6fa3af41893b4bc7f65d44c4",
+      "sessions": "739e975bd8e92b71095d825332ddd3edf9b3ab9c6fa3af41893b4bc7f65d44c4"
+    }
+  }
+}

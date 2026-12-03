@@ -1,0 +1,174 @@
+{
+  "mode": "web",
+  "window": null,
+  "interaction": {
+    "startup": [
+      "api/dashboard",
+      "api/statistics/distribution"
+    ],
+    "calls": [
+      "api/dashboard",
+      "api/statistics/distribution",
+      "api/statistics/sessions",
+      "api/sessions",
+      "api/hour_of_week",
+      "api/sessions",
+      "api/sessions",
+      "api/logs",
+      "api/statistics/distribution",
+      "api/heatmap",
+      "api/sessions"
+    ],
+    "kpis": [
+      "63",
+      "3,028",
+      "$0.375",
+      "42"
+    ],
+    "wide_positions": [
+      [
+        309,
+        830,
+        521
+      ],
+      [
+        858,
+        830,
+        521
+      ]
+    ],
+    "narrow_positions": [
+      [
+        39,
+        1291,
+        312
+      ],
+      [
+        39,
+        1432,
+        312
+      ]
+    ],
+    "drilled_keys": [
+      "codex:cross:3",
+      "codex:cross:2",
+      "codex:cross:1",
+      "codex:cross:0"
+    ],
+    "focus_after_return": "codex:cross",
+    "sort_after_return": "duration"
+  },
+  "oracle": {
+    "all": {
+      "event_count": 96,
+      "session_count": 63,
+      "total_tokens": 3028,
+      "cache_read_tokens": 42,
+      "priced_records": 3,
+      "cost_usd": 0.375,
+      "daily_counts": [
+        1,
+        63,
+        2
+      ],
+      "members_checked": 96
+    },
+    "codex": {
+      "event_count": 91,
+      "session_count": 59,
+      "total_tokens": 3016,
+      "cache_read_tokens": 40,
+      "priced_records": 1,
+      "cost_usd": 0.125,
+      "daily_counts": [
+        1,
+        59,
+        2
+      ],
+      "members_checked": 91
+    },
+    "unpriced": {
+      "event_count": 79,
+      "session_count": 55,
+      "total_tokens": 2860,
+      "cache_read_tokens": 0,
+      "priced_records": 0,
+      "cost_usd": null,
+      "daily_counts": [
+        55
+      ],
+      "members_checked": 79
+    },
+    "priced_zero": {
+      "event_count": 1,
+      "session_count": 1,
+      "total_tokens": 0,
+      "cache_read_tokens": 0,
+      "priced_records": 1,
+      "cost_usd": 0.0,
+      "daily_counts": [
+        1
+      ],
+      "members_checked": 1
+    },
+    "reported": {
+      "event_count": 1,
+      "session_count": 1,
+      "total_tokens": 9,
+      "cache_read_tokens": 2,
+      "priced_records": 1,
+      "cost_usd": 0.25,
+      "daily_counts": [
+        1
+      ],
+      "members_checked": 1
+    },
+    "empty": {
+      "event_count": 0,
+      "session_count": 0,
+      "total_tokens": 0,
+      "cache_read_tokens": 0,
+      "priced_records": 0,
+      "cost_usd": null,
+      "daily_counts": [],
+      "members_checked": 0
+    },
+    "rolling": {
+      "event_count": 91,
+      "session_count": 63,
+      "total_tokens": 2887,
+      "cache_read_tokens": 2,
+      "priced_records": 2,
+      "cost_usd": 0.25,
+      "daily_counts": [
+        63,
+        2
+      ],
+      "members_checked": 91
+    },
+    "fall_day": {
+      "event_count": 92,
+      "session_count": 63,
+      "total_tokens": 3014,
+      "cache_read_tokens": 42,
+      "priced_records": 3,
+      "cost_usd": 0.375,
+      "daily_counts": [
+        63
+      ],
+      "members_checked": 92
+    },
+    "codex_130": {
+      "event_count": 1,
+      "session_count": 1,
+      "total_tokens": 130,
+      "cache_read_tokens": 40,
+      "priced_records": 1,
+      "cost_usd": 0.125,
+      "daily_counts": [
+        1
+      ],
+      "members_checked": 1
+    }
+  }
+}

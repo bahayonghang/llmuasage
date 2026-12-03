@@ -134,7 +134,7 @@ The browser dashboard includes behavior panels and a local usage-analysis workbe
 ## Desktop app
 
 The Windows desktop app reads the same local usage database as the CLI.
-The local Web and Windows dashboards open Overview. Usage records and Sessions keep the applied filters. Opening the separate Windows **Quota** page starts its cache and provider lookup.
+The local Web and Windows dashboards open Overview. Usage records and Sessions keep the applied filters. Sessions compares daily activity, projects and models. Choose a ranked session to inspect its records and return to the same row. Opening the separate Windows **Quota** page starts its cache and provider lookup.
 
 In **Quota**, each provider lists the remaining allowance and reset time for each window. Reset times with a known offset are shown in UTC. Email addresses start hidden. The app reuses a fresh quota cache, and **Refresh** queries providers using the available local credentials.
 

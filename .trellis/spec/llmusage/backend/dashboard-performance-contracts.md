@@ -73,8 +73,7 @@ TimeWindow::query_filter(&QueryFilter)
   stable filters still match.
 - Local statistics load the usage projection and sections belonging to the
   active page. Local Overview loads its event-level statistics summary, then at most 120 time buckets and the Top 5 sources and models plus their remainders. The local clients use the canonical session key and sum unclassified and excess Token counts independently per event. Certified v3 native Antigravity reasoning is a separate known component. Other reasoning remains diagnostic. On an empty time selection the summary may include the latest event matching the non-date filters. Source evidence and diagnostics belong to runtime status.
-  Records loads logs and the applicable calendar. Sessions loads its ranking
-  and weekly activity. Behavior, Explorer and runtime status have their own
+  Records loads logs and the applicable calendar. Sessions loads its range summary, up to 120 recent active reporting dates, project/model distributions (Top 10, remainder and unknown), Top Sessions and weekly activity. Whole-range and daily distinct counts use the report session identity independently. Behavior, Explorer and runtime status have their own
   destinations. Old fragments resolve to the page containing their panel.
 - Background sections, local retries, and interactive session sorting share
   two request slots. A superseded generation aborts its queued and active
@@ -88,8 +87,8 @@ TimeWindow::query_filter(&QueryFilter)
   or degraded section settles once and updates its own panel. A retry of a
   failed section does not increment the total. Public mode has zero private
   requests and completes after its aggregate core arrives.
-- Explicit CSV export reuses the current filter's canonical statistics summary, daily trends and
-  ranking if ready, requesting missing sections through the bounded loader.
+- Explicit CSV export reuses the current filter's canonical statistics summary and daily
+  trends if ready, requesting missing sections through the bounded loader. CSV explicitly requests the original ranking projection. Modern on-screen ranking requests priced-record coverage and excludes amounts lacking a pricing basis.
   Public CSV uses the public aggregates. Static export uses snapshot fields.
 - Live response caching keeps normalized request keys for 10 seconds, is
   capped at 32 entries, and aborts in-flight requests during invalidation.
@@ -734,7 +733,8 @@ IANA name -> ReportTimezone::Iana -> ResolvedZone::Iana -> per-instant offset
 ### 2. Signatures
 
 ```text
-GET /api/sessions?sort=<tokens|duration|cost>&limit=<1..50>&<QueryFilter>
+GET /api/statistics/sessions?<QueryFilter>
+GET /api/sessions?sort=<tokens|duration|cost>&limit=<1..50>&include_pricing=<bool>&<QueryFilter>
 GET /api/hour_of_week?<QueryFilter>
 GET /api/logs?session=<id|canonical id|label>&event_key=<exact key>
 Dashboard::top_sessions(&TopSessionsQuery) -> Vec<TopSessionRow>
@@ -780,8 +780,7 @@ Dashboard::hour_of_week(&QueryFilter) -> HourOfWeekPayload
   reset clears loading state before the replacement request starts.
 - `/api/sessions` exposes the complete semaphore-plus-query pipeline as the
   standard `Server-Timing: sessions-query;dur=<milliseconds>` response header.
-  The JSON payload remains unchanged, including on a section-local degraded
-  result.
+  The default JSON shape remains compatible. Modern clients opt into priced-record coverage. The on-screen ranking, summaries and exact record filters use Unicode-trimmed report identities. CSV and the v24 expression index keep their original projection.
 - CSV export uses the six visible summary metrics, localized labels, UTF-8 BOM,
   and prefixes cells matching `^[=+\\-@\\t\\r\\n]` with a single quote before
   standard CSV quoting.

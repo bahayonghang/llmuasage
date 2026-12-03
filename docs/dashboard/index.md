@@ -71,7 +71,7 @@ Use the three links under **Statistics** with the keyboard or pointer. The appli
 
 - **Overview** opens with the filtered Token total and composition, priced USD, records, canonical sessions and active days. The trend and source/model rankings follow.
 - **Usage records** shows the selected Token total, event count and known USD cost. Compare time buckets by model or source, then select a bucket, ranked name or active calendar date to inspect its events.
-- **Sessions** shows the session ranking and weekly activity. Select a session to open its records.
+- **Sessions** shows distinct sessions, Token usage, priced USD and cache reads. Compare daily activity, projects and models or select a ranked session to inspect its records.
 
 Behavior analysis, Usage analysis and runtime status have separate links. Open runtime status to inspect sync, diagnostics and the full model, source, host, project and cost breakdowns. CSV export remains in the toolbar. In Windows, opening **Quota** starts the cache and provider lookup. Browsing or refreshing statistics reads the local usage database.
 
@@ -127,13 +127,11 @@ On **Usage records**, choose Tokens, Records or Estimated cost. The chart splits
 
 Records load in groups of 20. Web appends the next page and Windows shows it in place. Historical pages retain their cursor across automatic refreshes. Expand one row to inspect its Token channels, pricing and retained local JSON. A missing archive is identified beside the event.
 
-Weekly activity groups 30-minute buckets into a `7 x 24` grid in the report timezone. When no timezone is selected, the live dashboard uses the browser’s IANA timezone. An exported HTML report keeps the hours grouped in the exporter’s local timezone. The Sessions page pairs weekly activity with the ranking on a wide screen and stacks them on smaller screens. Session consumption ranking uses horizontal
-bars and supports server-side token usage, active-duration, and estimated-cost
-ordering. Rows are labeled with project, registered agent name, and the first/
-last event time in the current filter range; technical session identifiers are
-kept out of visible and accessible labels. Selecting a row still opens Event Logs
-with its exact canonical session filter. Expanding an event fetches its retained
-raw JSON on demand. Event Logs are available in the live local dashboard, which loads up to 20 events at a time. Choose **Load more** to append the next page. The Windows app also loads up to 20 events per page and replaces the current rows when you advance.
+On **Sessions**, the summary covers the entire applied range. Daily activity shows up to the most recent 120 active dates in the report timezone. Choose tokens, records or distinct sessions and focus a day for its exact value. A cross-midnight session counts on each active day and once across the full range. Project and model distributions show the ten largest named groups by tokens, the remaining named groups combined, and a separate unknown group for unattributed records.
+
+The server ranks the top ten sessions by tokens, estimated cost or active minutes. Active minutes add the positive whole-minute gaps of up to 30 minutes between adjacent events in the selection. A single-event session has zero active minutes. An unpriced session displays a dash. For partial pricing the amount includes priced records and shows their share of the session’s records. Select a row to see its exact member records under the same filters. **Back to session ranking** restores the selection, ordering and keyboard focus.
+
+Weekly activity counts tokens and records in a 7 × 24 grid. Each 30-minute bucket is assigned to its local weekday and hour in the report timezone. An offline export retains its own time grouping and saved ranking. Detailed session analysis and record drill-down are available in the local clients.
 
 ### Rankings
 
