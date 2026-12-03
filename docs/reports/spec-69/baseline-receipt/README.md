@@ -61,7 +61,7 @@ python drivers/measure.py native --tag repeat
 python drivers/native_utc_cold.py --tag repeat-utc
 ```
 
-`raw/web-rounds.json` 按轮次合并当时的五个 JSON。其余三条轨迹分别对应各采集目录的 `result.json`。从 `actions[].before/after` 的请求索引取片段并累加 `bytes` 即得每次导航工作量；按点击时刻至下次点击分组，即得每次范围输入的 IPC 列表。就绪和反馈从对应 DOM 标记时间减触发时间得到。完整算法可审阅 [verify.py](verify.py)。
+`raw/web-rounds.json` 按轮次合并当时的五个 JSON。其余三条轨迹分别对应各采集目录的 `result.json`。从 `actions[].before/after` 的请求索引取片段并累加 `bytes` 即得每次导航工作量；按点击时刻至下次点击分组，即得每次范围输入的 IPC 列表。就绪和反馈从对应 DOM 标记时间减触发时间得到。完整算法可审阅 `verify.py`。
 
 ## 96 条事件的兼容性对照
 
