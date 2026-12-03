@@ -5,5 +5,5 @@ export interface SessionAnalysis { summary: StatisticsSummary; days: Day[]; proj
 export function renderSessionAnalysis(root: HTMLElement, options: {
   data?: SessionAnalysis | null; status: string; locale: string; timezone?: string; scope?: string; onRetry: () => void;
 }): void;
-export function sessionCost(row: { priced_records?: number; cost_usd: number | null }): string;
+export function sessionCost(row: { priced_records?: number; cost_usd: number | null; event_count?: number }): string;
 export function readableSessionLabel(row: {session_id: string; session_label?: string | null}): string;

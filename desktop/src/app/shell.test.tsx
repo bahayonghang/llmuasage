@@ -247,7 +247,7 @@ describe("Shell", () => {
     expect(commands()).toHaveLength(2);
   });
 
-  it("exports the active Sessions filter with one pending ranking and matching breakdowns", async () => {
+  it("exports the active Sessions filter using the historical cost projection and matching breakdowns", async () => {
     const user = userEvent.setup();
     const rank = deferred<unknown>();
     installInvoke(emptyInteractiveSnapshot({ projects: [projectRow("selected", "Selected project")] }),
@@ -260,7 +260,9 @@ describe("Shell", () => {
     await user.click(screen.getByTestId("export-csv"));
     await act(async () => rank.resolve(defaultSecondaryPayload("top_sessions")));
     await waitFor(() => expect(writeTextFile).toHaveBeenCalledWith("selected.csv", expect.stringContaining("Selected project")));
-    expect(invokeMock.mock.calls.filter(([name]) => name === "top_sessions")).toHaveLength(2);
+    const rankingCalls = invokeMock.mock.calls.filter(([name]) => name === "top_sessions");
+    expect(rankingCalls.filter(call => (call[1] as {request:{include_pricing:boolean}}).request.include_pricing)).toHaveLength(2);
+    expect(rankingCalls.filter(call => !(call[1] as {request:{include_pricing:boolean}}).request.include_pricing)).toHaveLength(1);
     const core = (lastCall("dashboard_usage")?.[1] as { request: { filter: { since: string } } }).request;
     expect(core.filter.since).toEqual(expect.any(String));
     for (const cmd of ["statistics_summary", "trends_daily", "top_sessions"]) {

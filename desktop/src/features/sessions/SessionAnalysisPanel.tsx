@@ -9,7 +9,9 @@ export function SessionAnalysisPanel({result, filter, locale, copy, onRetry}: {
   const root = useRef<HTMLDivElement>(null);
   const retry = useRef(onRetry);
   retry.current = onRetry;
-  const scope = [filter.range === "rolling24h" ? copy.rangeRolling : "", [filter.since,filter.until].filter(Boolean).join(" – ") || copy.rangeAll,
+  const dates = [filter.since,filter.until].filter(Boolean).join(" – ");
+  const period = filter.range === "rolling24h" ? copy.rangeRolling : dates || copy.rangeAll;
+  const scope = [period, filter.range === "rolling24h" ? dates : "",
     filter.source,filter.model,filter.host_id,filter.project_hash].filter(Boolean).join(" · ");
   useLayoutEffect(() => {
     if (root.current) renderSessionAnalysis(root.current, {data: result.payload, status: result.status === "degraded" ? "error" : result.status,

@@ -1340,6 +1340,7 @@ test('the session ranking distinguishes unpriced sessions from measured zero and
   const row = {source:'codex',session_id:'codex:abc',session_label:'Sprint notes',project_label:'North',cost_usd:0,priced_records:0};
   assert.notEqual(topSessions.formatSessionMetric(row, 'cost'), '$0.00');
   assert.equal(topSessions.formatSessionMetric({...row,priced_records:1}, 'cost'), '$0.00');
+  assert.equal(topSessions.formatSessionMetric({...row,cost_usd:1,priced_records:1,event_count:100}, 'cost'), '$1.00 (1/100)');
   const label = topSessions.sessionPresentation(row);
   assert.match(label.title + label.subtitle, /Sprint notes/);
   assert.match(label.title + label.subtitle, /North/);

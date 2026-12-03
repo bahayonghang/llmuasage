@@ -161,14 +161,15 @@ export function renderTopSessions(context, state = {}) {
     || !state.loadState?.settledSections.includes('top_sessions'));
   const globalRefreshing = support?.level === 'loading' || (state.loadState ? pendingSection : Boolean(state.secondaryRefreshing));
   const busy = globalRefreshing || Boolean(state.topSessionsLoading);
-  const controls = ['tokens', 'duration', 'cost']
+  const snapshot = state.mode === 'snapshot';
+  const controls = (snapshot ? [] : ['tokens', 'duration', 'cost'])
     .map((key) => {
       const pending = Boolean(state.topSessionsLoading) && sort === key;
       const disabled = globalRefreshing || pending;
       return `<button type="button" data-session-sort="${key}" class="${sort === key ? 'active' : ''}" aria-pressed="${sort === key}" aria-disabled="${disabled}"${disabled ? ' disabled' : ''}>${escapeHtml(copy.sort[key])}</button>`;
     })
     .join('');
-  const head = `<div class="ready-widget-head"><div><h3>${escapeHtml(copy.title)}</h3><p>${escapeHtml(copy.sub)}</p></div><div class="seg top-session-sort" role="group" aria-label="${escapeHtml(copy.sortAria)}" aria-busy="${busy}">${controls}</div></div>`;
+  const head = `<div class="ready-widget-head"><div><h3>${escapeHtml(copy.title)}</h3><p>${escapeHtml(snapshot ? copy.snapshotNote : copy.sub)}</p></div><div class="seg top-session-sort" role="group" aria-label="${escapeHtml(copy.sortAria)}" aria-busy="${busy}">${controls}</div></div>`;
   const status = state.topSessionsLoading
     ? replaceFields(copy.sortLoading, { metric: copy.sort[sort] })
     : state.topSessionsError;
@@ -189,7 +190,9 @@ export function renderTopSessions(context, state = {}) {
     const rowMarkup = preparedRows.map((item, index) => {
       const percentage = (item.ratio * 100).toFixed(3);
       const fillClass = item.ratio > 0 ? 'top-session-fill has-value' : 'top-session-fill';
-      return `<button class="top-session-row" type="button" data-session-id="${escapeHtml(item.row.session_id || '')}" aria-label="${escapeHtml(item.accessibleName)}"><span class="top-session-rank" aria-hidden="true">${index + 1}</span><span class="top-session-context"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.subtitle)}</small></span><span class="top-session-track" aria-hidden="true"><span class="${fillClass}" style="width:${percentage}%"></span></span><span class="top-session-value">${escapeHtml(item.formattedValue)}</span></button>`;
+      const tag = snapshot ? 'div' : 'button';
+      const action = snapshot ? '' : ` type="button" data-session-id="${escapeHtml(item.row.session_id || '')}" aria-label="${escapeHtml(item.accessibleName)}"`;
+      return `<${tag} class="top-session-row"${action}><span class="top-session-rank" aria-hidden="true">${index + 1}</span><span class="top-session-context"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.subtitle)}</small></span><span class="top-session-track" aria-hidden="true"><span class="${fillClass}" style="width:${percentage}%"></span></span><span class="top-session-value">${escapeHtml(item.formattedValue)}</span></${tag}>`;
     }).join('');
     root.innerHTML = `${head}${statusMarkup}<div class="top-session-list" aria-busy="${busy}">${rowMarkup}</div>`;
   }

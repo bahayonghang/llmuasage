@@ -204,17 +204,17 @@ export function Shell() {
 
   const [queue] = useState(createSectionQueue);
 
-  function requestSection(section: SecondarySection, generation: number, filter: FilterDto) {
+  function requestSection(section: SecondarySection, generation: number, filter: FilterDto, forCsv = false) {
     const explorer = explorerQueryRef.current;
     const sort = sessionsSortRef.current;
     const loaders = createSecondaryLoaders({
-      filter: section === "heatmap" && logsSession ? { ...filter, canonical_session: logsSession } : filter, explorer, sessionsSort: sort, onRequestId: trackRequestId,
+      filter: section === "heatmap" && logsSession ? { ...filter, canonical_session: logsSession } : filter, explorer, sessionsSort: sort, includePricing: !forCsv, onRequestId: trackRequestId,
       isCurrent: () => isCurrentGeneration(generation) &&
         (section !== "top_sessions" || sort === sessionsSortRef.current) &&
         (section !== "explorer" || explorer === explorerQueryRef.current),
     });
     const variant = section === "explorer" ? JSON.stringify(explorer) : section === "top_sessions" ? sort : "";
-    return queue(`${generation}:${section}:${variant}`, loaders[section]);
+    return queue(`${generation}:${section}:${variant}${section === "top_sessions" && forCsv ? ":csv" : ""}`, loaders[section]);
   }
 
   async function loadSection(section: SecondarySection, generation: number, filter: FilterDto) {
@@ -521,8 +521,8 @@ export function Shell() {
       const exportSummary = summary?.generation === generation ? summary.value
         : requestSection("statistics_summary",generation,appliedFilter) as Promise<StatisticsSummary>;
       const missingSections = required.map(async (key) => {
-        if (parts[key]?.status !== "ready") {
-          const payload = await requestSection(key, generation, appliedFilter);
+        if (key === "top_sessions" || parts[key]?.status !== "ready") {
+          const payload = await requestSection(key, generation, appliedFilter, true);
           parts[key] = { status: "ready", payload };
         }
       });

@@ -378,7 +378,7 @@ export async function fetchTopSessions(state, options = {}) {
   const params = new URLSearchParams(buildFilterQuery(state).slice(1));
   params.set('sort', options.sort || state.topSessionsSort || 'tokens');
   params.set('limit', '10');
-  if (state.page === 'sessions') params.set('include_pricing', 'true');
+  if (options.includePricing ?? (state.page === 'sessions')) params.set('include_pricing', 'true');
   return loadLiveJson(`/api/sessions?${params}`, options);
 }
 

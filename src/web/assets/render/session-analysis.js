@@ -23,7 +23,8 @@ const text = {
 const amounts = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD', maximumFractionDigits:8});
 export function sessionCost(row) {
   if (row.priced_records === 0 || (row.priced_records == null && !row.cost_usd)) return '—';
-  return amounts.format(row.cost_usd);
+  const amount = amounts.format(row.cost_usd);
+  return row.priced_records > 0 && row.priced_records < row.event_count ? `${amount} (${row.priced_records}/${row.event_count})` : amount;
 }
 
 export function readableSessionLabel(row) {
@@ -53,7 +54,7 @@ export function renderSessionAnalysis(root, {data, status, locale, timezone, sco
   }
 
   const s = data.summary;
-  const measures = [['sessions',s.session_count], ['tokens',s.total_tokens], ['cost',sessionCost(s)], ['read',s.cache_read_tokens]];
+  const measures = [['sessions',s.session_count], ['tokens',s.total_tokens], ['cost',s.priced_records ? amounts.format(s.cost_usd) : '—'], ['read',s.cache_read_tokens]];
   const headline = `<dl class="record-subtotals">${measures.map(([key,val]) => `<div data-session-kpi="${key}"><dt>${w[key]}</dt><dd>${key === 'cost' ? val : formatNumber(val)}</dd></div>`).join('')}</dl>`;
   const coverage = `${s.priced_records} / ${s.event_count} ${w.coverage} · ${s.source_reported_records} ${w.reported} · ${s.priced_records - s.source_reported_records} ${w.catalog}`;
   const meta = `<p class="record-coverage">${escapeHtml([scope, timezone].filter(Boolean).join(' · '))}</p>`;

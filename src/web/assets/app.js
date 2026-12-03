@@ -341,7 +341,7 @@ function renderSessions(raw, state) {
   const status = state.mode === 'snapshot' ? 'snapshot' : data?.support?.level === 'degraded' ? 'error' : data?.summary ? 'ready' : 'loading';
   renderSessionAnalysis(root, { data, status, locale: getLocale(), timezone: state.filters?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
     scope: [rangeDescription(raw, state), state.filters?.source, state.filters?.model, state.filters?.host_id, state.filters?.project_hash].filter(Boolean).join(' · '),
-    onRetry: state.reloadRecords });
+    onRetry: () => void retryHomePanel(state, 'session_analysis') });
 }
 
 function renderDashboard(rawData) {
@@ -2066,9 +2066,11 @@ function setupExport(state) {
           if (generation !== state.reloadGeneration) return;
           data = mergeCoreSnapshot(data, core);
         }
-        const loaders = loadDashboardSecondarySections(state, { signal });
+        const loaders = loadDashboardSecondarySections(state, { signal, includePricing: false });
         data.home_overview = {summary: csvSummary(stats)};
-        const missing = CSV_SECTIONS.filter((key) => !state.loadState.settledSections.includes(key) || isDegradedSectionPayload(data[key]));
+        // CSV retains its historical cost projection, including legacy amounts without a pricing status.
+        const missing = CSV_SECTIONS.filter((key) => (key === 'top_sessions' && state.page === 'sessions')
+          || !state.loadState.settledSections.includes(key) || isDegradedSectionPayload(data[key]));
         await Promise.all(missing.map(async (key) => { data[key] = await state.enqueueSecondary(loaders[key]); }));
         if (CSV_SECTIONS.some((key) => isDegradedSectionPayload(data[key]))) throw new Error('CSV section unavailable');
       }

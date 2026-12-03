@@ -172,6 +172,7 @@ export type SecondaryLoaderDeps = {
   filter: FilterDto;
   explorer: ExplorerQueryState;
   sessionsSort: string;
+  includePricing?: boolean;
   invokeCommand?: typeof invokeCommand;
   allocateRequestId?: typeof allocateRequestId;
   onRequestId?: (id: number) => void;
@@ -230,7 +231,7 @@ export function createSecondaryLoaders(
           request_id: requestId,
           filter: deps.filter,
           sort: deps.sessionsSort,
-          include_pricing: true,
+          include_pricing: deps.includePricing,
           limit: 10,
         },
       });
