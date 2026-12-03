@@ -33,12 +33,10 @@ function formatted(value, metric, words) {
   return metric === 'cost' ? usd.format(value) : number.format(value);
 }
 
-function periodText(p, timezone, locale) {
-  if (p.unit === 'hour') {
-    const date = new Intl.DateTimeFormat(locale, { timeZone: timezone === 'local' ? undefined : timezone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'shortOffset' });
-    return date.format(new Date(p.start_at));
-  }
-  return p.since === p.until ? p.since : p.since + ' – ' + p.until;
+export function recordPeriodLabel(period) {
+  // The query has already resolved local time, including fixed offsets and both DST hours.
+  if (period.unit === 'hour') return period.label.replace('T', ' ').replace(/:00(?=[+-])/, ' ');
+  return period.label || (period.since === period.until ? period.since : period.since + ' – ' + period.until);
 }
 
 function choices(name, values, selected, words) {
@@ -58,11 +56,12 @@ export function renderRecordChart(root, options) {
   const undo = trail.length ? `<div class="record-drill"><strong>${labels}</strong> <button type="button" class="btn" data-undo="">${words.restore}</button></div>` : '';
   const controls = choices('metric', ['tokens','records','cost'], metric, words) + choices('split', ['model','source'], split, words);
   let body = '';
+  let subtotal = '';
   const rows = data?.periods || [];
   const ranks = (split === 'model' ? data?.models : data?.sources) || [];
   const key = columns[metric];
   const name = row => row.name ?? words.other;
-  const periods = rows.map(p => periodText(p, options.timezone, locale));
+  const periods = rows.map(recordPeriodLabel);
   const series = data?.series || [];
   if (status === 'snapshot' || status === 'loading' || status === 'error' || !rows.length) {
     const message = {snapshot: words.snapshot, loading: words.loading, error}[status] || words.empty;
@@ -72,24 +71,28 @@ export function renderRecordChart(root, options) {
     const priced = sum('priced_records');
     const stats = [['tokens', sum('total_tokens')], ['records', sum('event_count')], ['cost', priced ? sum('cost_usd') : null]];
     const max = Math.max(1e-15, ...rows.map(row => row[key] || 0));
+    const start = Date.parse(rows[0].start_at);
+    const span = Date.parse(rows.at(-1).end_at) - start;
     const bars = rows.map((row, index) => {
+      const position = span > 0 ? (Date.parse(row.start_at) - start) / span : index / rows.length;
+      const width = span > 0 ? (Date.parse(row.end_at) - Date.parse(row.start_at)) / span : 1 / rows.length;
       const parts = series.filter(point => point.period === index);
       const amount = formatted(row[key], metric, words);
       const description = [periods[index], words[metric] + ' ' + amount, ...parts.map(point => name(ranks[point.rank]) + ' ' + formatted(point[key], metric, words))].join(' · ');
       const segments = parts.map(point => `<i class="record-s${point.rank}" style="flex-grow:${Math.max(0,point[key] || 0)}"></i>`).join('');
-      return `<button type="button" class="record-bar" data-period="${index}" aria-label="${escapeHtml(description)}" title="${escapeHtml(description)}"><span style="height:${Math.max(1,100*(row[key] || 0)/max)}%">${segments}</span></button>`;
+      return `<button type="button" class="record-bar" style="left:${100*position}%;width:${100*width}%" data-period="${index}" aria-label="${escapeHtml(description)}" title="${escapeHtml(description)}"><span style="height:${Math.max(1,100*(row[key] || 0)/max)}%">${segments}</span></button>`;
     }).join('');
     const ranking = ranks.map((row,index) => {
       const label = `<i class="record-key record-s${index}"></i><span>${escapeHtml(name(row))}</span><b>${formatted(row[key], metric, words)}</b>`;
       return `<li>${row.name == null ? `<div>${label}</div>` : `<button type="button" data-rank="${index}">${label}</button>`}</li>`;
     }).join('');
-    body = `<dl class="record-subtotals" aria-label="${words.scope}">${stats.map(([field,value]) => `<div><dt>${words[field]}</dt><dd>${formatted(value,field,words)}</dd></div>`).join('')}</dl>
-      <p class="record-coverage">${priced} / ${sum('event_count')} ${words.priced} · USD · ${escapeHtml(options.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone)}</p>
-      <div class="record-compare"><section><h3>${words.trend} · ${words[metric]}</h3>
+    subtotal = `<dl class="record-subtotals" aria-label="${words.scope}">${stats.map(([field,value]) => `<div><dt>${words[field]}</dt><dd>${formatted(value,field,words)}</dd></div>`).join('')}</dl>
+      <p class="record-coverage">${priced} / ${sum('event_count')} ${words.priced} · USD · ${escapeHtml(options.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone)}</p>`;
+    body = `<div class="record-compare"><section><h3>${words.trend} · ${words[metric]}</h3>
       <div class="record-plot" role="group" aria-label="${words.trend}">${bars}</div><div class="record-axis"><span>${escapeHtml(periods[0])}</span><span>${escapeHtml(periods.at(-1))}</span></div>
       <p class="record-readout" aria-live="polite"></p></section><section><h3>${words[split]} · ${words.ranking}</h3><ul class="record-ranks">${ranking}</ul></section></div>`;
   }
-  root.innerHTML = `<div class="record-controls">${controls}</div>${undo}${body}`;
+  root.innerHTML = `${undo}${subtotal}<div class="record-controls">${controls}</div>${body}`;
   root.querySelectorAll('[data-metric], [data-split]').forEach(el => el.onclick = () => {
     const name = el.dataset.metric ? 'metric' : 'split';
     if (el.dataset[name] !== options[name]) onChange(name, el.dataset[name]);

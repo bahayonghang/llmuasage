@@ -432,6 +432,12 @@ export function Shell() {
     await loadSection("top_sessions", currentLoad.generation, currentLoad.filter);
   }
 
+  function changeSelection(update: (base: FilterState) => FilterState) {
+    const base = recordTrail[0]?.previous ?? filter;
+    setRecordTrail([]);
+    setFilter(update(base));
+  }
+
   function applyRecordDrill(drill: RecordDrill) {
     if (JSON.stringify(recordTrail.at(-1)?.filter) === JSON.stringify(drill.filter)) return;
     const next = applyRecordDrills(filter, [drill]);
@@ -639,7 +645,7 @@ export function Shell() {
               id="source-filter"
               value={filter.source ?? ""}
               onChange={(event) =>
-                setFilter((current) => ({
+                changeSelection((current) => ({
                   ...current,
                   source: event.target.value || undefined,
                 }))
@@ -664,8 +670,7 @@ export function Shell() {
                   aria-pressed={filter.range === range}
                   data-testid={`range-${range}`}
                   onClick={() => {
-                    setRecordTrail([]);
-                    setFilter((current) => applyRange(current, range));
+                    changeSelection((current) => applyRange(current, range));
                   }}
                 >
                   {rangeLabel[range]}
@@ -682,7 +687,7 @@ export function Shell() {
                   value={filter.since ?? ""}
                   placeholder="YYYY-MM-DD"
                   onChange={(event) =>
-                    setFilter((current) => ({ ...current, since: event.target.value }))
+                    changeSelection((current) => ({ ...current, range: "custom", parentRange: undefined, since: event.target.value }))
                   }
                 />
               </div>
@@ -693,7 +698,7 @@ export function Shell() {
                   value={filter.until ?? ""}
                   placeholder="YYYY-MM-DD"
                   onChange={(event) =>
-                    setFilter((current) => ({ ...current, until: event.target.value }))
+                    changeSelection((current) => ({ ...current, range: "custom", parentRange: undefined, until: event.target.value }))
                   }
                 />
               </div>

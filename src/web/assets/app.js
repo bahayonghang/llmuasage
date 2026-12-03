@@ -585,7 +585,7 @@ async function loadDashboardProgressive(state, options = {}) {
     }
     if (state.page === 'records' && !options.silent) {
       state.rawData.record_distribution = null;
-      resetLogsViewer(state);
+      if (!options.preserveRecordPage) resetLogsViewer(state);
     }
     for (const section of SECONDARY_SECTIONS) {
       // Once the new core is visible, its overview must not show old range totals.
@@ -1493,13 +1493,14 @@ async function reloadDashboardFastRange(state, options = {}) {
   return loadDashboardProgressive(state, {
     retainPrevious: Boolean(state.rawData),
     silent: Boolean(options.silent),
+    preserveRecordPage: Boolean(options.preserveRecordPage),
   });
 }
 
 // 自动刷新 / sync 完成后的重载统一走 interactive 路径（fast-range 流程）。
 // interactive 契约接受 since/until；自定义日期筛选无需回退 full scope。
 async function reloadDashboardAfterDataChange(state, options = {}) {
-  return reloadDashboardFastRange(state, options);
+  return reloadDashboardFastRange(state, { ...options, preserveRecordPage: true });
 }
 
 async function refreshDashboardInPlace(state) {

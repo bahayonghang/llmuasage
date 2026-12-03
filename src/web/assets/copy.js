@@ -90,7 +90,7 @@ const UI_COPY_ZH = Object.freeze({
       loading: '正在加载汇总数据…',
     }),
     heatmap: Object.freeze({
-      title: '每日活跃度', sub: '按本地日期汇总当前筛选范围内的用量。', tokens: 'Token 用量', events: '请求数',
+      title: '每日活跃度', sub: '按本地日期汇总当前筛选范围内的用量。', tokens: 'Token 用量', events: '记录数',
       less: '少', more: '多', empty: '当前筛选范围暂无每日用量。', loading: '正在加载每日活跃度…',
       recentYear: '全部范围仅展示最近一年', eventCount: '条记录', tokenCount: 'Token',
       metricAria: '每日活跃度指标', weekdays: Object.freeze(['', '周一', '', '周三', '', '周五', '']),
@@ -392,7 +392,7 @@ const UI_COPY_EN = Object.freeze({
       loading: 'Loading summary data…',
     }),
     heatmap: Object.freeze({
-      title: 'Daily activity', sub: 'Usage grouped by local calendar date for the current filter range.', tokens: 'Token usage', events: 'Requests',
+      title: 'Daily activity', sub: 'Usage grouped by local calendar date for the current filter range.', tokens: 'Token usage', events: 'Records',
       less: 'Less', more: 'More', empty: 'No daily usage in this filter range.', loading: 'Loading daily activity…',
       recentYear: 'All-time range shows only the most recent year', eventCount: 'records', tokenCount: 'tokens',
       metricAria: 'Daily activity metric', weekdays: Object.freeze(['', 'Mon', '', 'Wed', '', 'Fri', '']),

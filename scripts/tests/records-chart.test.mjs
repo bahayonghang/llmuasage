@@ -10,3 +10,10 @@ test('successive drill choices intersect the original dimensions and retain the 
   });
   assert.deepEqual(applyRecordDrills(base, []), base);
 });
+
+test('fixed-offset and repeated-hour labels use the offset from the reported bucket', async () => {
+  const {recordPeriodLabel} = await import('../../src/web/assets/render/records.js');
+  for (const offset of ['+05:45','-04:00','-05:00','+00:00']) {
+    assert.equal(recordPeriodLabel({unit:'hour',label:'2026-11-01T01:00:00' + offset}), '2026-11-01 01:00 ' + offset);
+  }
+});
