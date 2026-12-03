@@ -211,8 +211,8 @@ test('duplicate reload reuses the active promise without aborting its controller
 test('requested destination and calendar visibility determine the exact live plan', () => {
   const multi = { rangePreset: 'all' };
   assert.deepEqual(secondaryPlan(multi), ['statistics_distribution']);
-  assert.deepEqual(secondaryPlan(multi, '#sessions'), ['session_analysis', 'top_sessions', 'hour_of_week']);
-  assert.deepEqual(secondaryPlan(multi, '#top-sessions'), ['top_sessions', 'session_analysis', 'hour_of_week']);
+  assert.deepEqual(secondaryPlan(multi, '#sessions'), ['session_analysis', 'top_sessions', 'hour_of_week', 'recent_sessions']);
+  assert.deepEqual(secondaryPlan(multi, '#top-sessions'), ['top_sessions', 'session_analysis', 'hour_of_week', 'recent_sessions']);
   assert.deepEqual(secondaryPlan(multi, '#logs'), ['logs', 'record_distribution', 'heatmap']);
   assert.deepEqual(secondaryPlan({ rangePreset: '1d' }, '#records'), ['record_distribution','logs','heatmap']);
   assert.deepEqual(secondaryPlan(multi, '#status'), []);

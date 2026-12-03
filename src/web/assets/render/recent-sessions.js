@@ -25,6 +25,8 @@ export class RecentSessions {
 
   reset(key) {
     this.key = key;
+    this.pending = null;
+    this.focusControl = null;
     this.pages = [null];
     this.index = 0;
     this.rows = [];
@@ -39,11 +41,13 @@ export class RecentSessions {
     this.read = read;
     this.paint = paint;
     if (this.status === 'stale') { this.paint(); return; }
-    return this.load(this.index, this.index === 0 ? null : this.pages[this.index]);
+    if (this.pending) return this.load(...this.pending);
+    return this.load(this.index, this.pages[this.index]);
   }
 
   async load(index, cursor, moveFocus = false) {
     const version = ++this.version;
+    this.pending = [index, cursor, moveFocus];
     this.status = 'loading';
     this.paint();
     try {
@@ -62,7 +66,19 @@ export class RecentSessions {
       this.retry = () => this.load(index, cursor, moveFocus);
       if (moveFocus || this.focus) this.focus = 'status';
     }
+    this.pending = null;
     this.paint();
+  }
+
+  position() {
+    return { pages: [...this.pages], index: this.index };
+  }
+
+  restore(key, position, id) {
+    this.reset(key);
+    this.pages = position.pages;
+    this.index = position.index;
+    this.focus = id;
   }
 }
 
@@ -73,7 +89,11 @@ export function renderRecentSessions(root, list, { locale, timezone, snapshot, o
     root.innerHTML = headline + '<p>' + w.local + '</p>';
     return;
   }
-  const activeId = root.ownerDocument.activeElement?.dataset.recentId;
+  const active = root.ownerDocument.activeElement;
+  if (root.contains(active)) {
+    list.focusControl = ['prev', 'next', 'retry'].find(name => active.hasAttribute('data-recent-' + name));
+  }
+  const activeId = active?.dataset.recentId;
   if (activeId && !list.focus) list.focus = activeId;
   const status = list.status;
   if (status === 'error' || status === 'stale') {
@@ -81,7 +101,7 @@ export function renderRecentSessions(root, list, { locale, timezone, snapshot, o
       '</p><button class="btn" type="button" data-recent-retry>' + (status === 'stale' ? w.reload : w.retry) + '</button>';
     const retry = root.querySelector('[data-recent-retry]');
     retry.onclick = status === 'stale' ? () => list.load(0, null, true) : list.retry;
-    if (list.focus === 'status') { retry.focus(); list.focus = null; }
+    if (list.focus || list.focusControl) { retry.focus(); list.focus = null; list.focusControl = null; }
     return;
   }
   if (!list.rows.length) {
@@ -107,6 +127,13 @@ export function renderRecentSessions(root, list, { locale, timezone, snapshot, o
   root.querySelector('[data-recent-next]').onclick = () => list.load(list.index + 1, list.next, true);
   root.querySelectorAll('[data-recent-id]').forEach((button,i) => {
     button.onclick = () => onOpen(list.rows[i].session_id, labels[i]);
-    if (!disabled && list.focus === list.rows[i].session_id) { button.focus(); list.focus = null; }
+    if (!disabled && list.focus === list.rows[i].session_id) {
+      button.focus(); list.focus = null; list.focusControl = null;
+    }
   });
+  if (!disabled && list.focusControl) {
+    const control = root.querySelector('[data-recent-' + list.focusControl + ']:not(:disabled)');
+    control?.focus();
+    list.focusControl = null;
+  }
 }

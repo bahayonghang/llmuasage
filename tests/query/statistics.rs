@@ -282,3 +282,43 @@ fn session_analysis_counts_each_day_and_the_entire_scope_independently() -> Resu
     }
     Ok(())
 }
+
+#[test]
+fn recent_sessions_bounds_pages_and_applies_the_exact_record_scope() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+    store.bootstrap()?;
+    let writer = store.open_connection()?;
+    writer.execute_batch("WITH RECURSIVE ids(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM ids WHERE n<104)
+        INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,cache_creation_tokens,
+            cache_read_tokens,output_tokens,reasoning_output_tokens,total_tokens,session_id,created_at,pricing_status,cost_with_cache_usd)
+        SELECT printf('e%03d',n),'codex','A','2026-11-01T12:00:00Z','',0,0,0,0,0,n,printf('s%03d',n),'',
+            CASE WHEN n=101 THEN 'static' ELSE 'unpriced' END,1.25 FROM ids")?;
+    let dashboard = Dashboard::open(&store)?;
+    let filter = QueryFilter::default();
+    let all = llmusage::query::RecordScope::default();
+    let first = dashboard.recent_sessions(&filter, &all, 9999, None)?;
+    assert_eq!(first.rows.len(), 100);
+    let last = dashboard.recent_sessions(&filter, &all, 9999, first.next_cursor.as_deref())?;
+    assert_eq!(last.rows.len(), 5);
+    assert!(last.next_cursor.is_none());
+    assert_eq!(last.rows[1].session_id, "codex:s101");
+    assert_eq!(
+        (last.rows[1].priced_records, last.rows[1].cost_usd),
+        (1, 1.25)
+    );
+    assert_eq!(
+        (last.rows[0].priced_records, last.rows[0].cost_usd),
+        (0, 0.0)
+    );
+    let exact = llmusage::query::RecordScope::parse(None, None, Some("codex:s101")).unwrap();
+    let one = dashboard.recent_sessions(&filter, &exact, 20, None)?;
+    assert_eq!(one.rows.len(), 1);
+    assert_eq!(one.rows[0].total_tokens, 101);
+    writer.execute("DELETE FROM usage_event WHERE event_key='e000'", [])?;
+    assert!(matches!(
+        dashboard.recent_sessions(&filter, &all, 100, first.first_cursor.as_deref()),
+        Err(llmusage::LlmusageError::StaleSessionCursor)
+    ));
+    Ok(())
+}

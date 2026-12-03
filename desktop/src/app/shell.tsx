@@ -17,7 +17,7 @@ import { ProjectsPanel } from "../features/projects/ProjectsPanel";
 import { QuotaPage } from "../features/quota/QuotaPage";
 import { SessionAnalysisPanel } from "../features/sessions/SessionAnalysisPanel";
 import { RecentSessionsPanel } from "../features/sessions/RecentSessionsPanel";
-import { RecentSessions } from "../../../src/web/assets/render/recent-sessions.js";
+import { RecentSessions, type RecentPage } from "../../../src/web/assets/render/recent-sessions.js";
 import { readableSessionLabel, type SessionAnalysis } from "../../../src/web/assets/render/session-analysis.js";
 import { TopSessionsPanel } from "../features/sessions/TopSessionsPanel";
 import { SourcesPanel } from "../features/sources/SourcesPanel";
@@ -119,6 +119,7 @@ export function Shell() {
   pageRef.current = page;
   const [logsSession, setLogsSession] = useState("");
   const [recentSessions] = useState(() => new RecentSessions());
+  const [recentPaint, setRecentPaint] = useState({generation:0, revision:0});
   const rankOrigin = useRef<{ id: string; label: string; state: FilterState; recent?: boolean } | null>(null);
   const focusRank = useRef("");
   useEffect(() => {
@@ -208,16 +209,17 @@ export function Shell() {
 
   const [queue] = useState(createSectionQueue);
 
-  function requestSection(section: SecondarySection, generation: number, filter: FilterDto, forCsv = false) {
+  function requestSection(section: SecondarySection, generation: number, filter: FilterDto, forCsv = false, recentCursor?: string | null) {
     const explorer = explorerQueryRef.current;
     const sort = sessionsSortRef.current;
     const loaders = createSecondaryLoaders({
+      recentCursor,
       filter: section === "heatmap" && logsSession ? { ...filter, canonical_session: logsSession } : filter, explorer, sessionsSort: sort, includePricing: !forCsv, onRequestId: trackRequestId,
       isCurrent: () => isCurrentGeneration(generation) &&
         (section !== "top_sessions" || sort === sessionsSortRef.current) &&
         (section !== "explorer" || explorer === explorerQueryRef.current),
     });
-    const variant = section === "explorer" ? JSON.stringify(explorer) : section === "top_sessions" ? sort : "";
+    const variant = section === "explorer" ? JSON.stringify(explorer) : section === "top_sessions" ? sort : recentCursor ?? "";
     return queue(`${generation}:${section}:${variant}${section === "top_sessions" && forCsv ? ":csv" : ""}`, loaders[section]);
   }
 
@@ -227,6 +229,12 @@ export function Shell() {
     const current = () => isCurrentGeneration(generation) &&
       (section !== "top_sessions" || sort === sessionsSortRef.current) &&
       (section !== "explorer" || explorer === explorerQueryRef.current);
+    if (section === "recent_sessions") {
+      await recentSessions.activate(JSON.stringify(filter),
+        cursor => requestSection(section,generation,filter,false,cursor) as Promise<RecentPage>,
+        () => { if (current()) setRecentPaint(last => ({generation, revision:last.revision + 1})); });
+      return;
+    }
     try {
       const payload = await requestSection(section, generation, filter);
       if (!current()) return;
@@ -258,6 +266,7 @@ export function Shell() {
         return null;
       },
       onStart: (generation, state, filter) => {
+        recentSessions.version++;
         const scope = { generation, state, filter, page: pageRef.current };
         scopeRef.current = scope;
         setActiveLoad(scope);
@@ -656,7 +665,7 @@ export function Shell() {
           <div className="topbar-actions">
             {page !== "quota" && (
               <button type="button" className="btn" data-testid="refresh-stats" disabled={!prefsReady}
-                onClick={() => setFilter((current) => ({ ...current, asOf: new Date().toISOString() }))}>
+                onClick={() => changeSelection(current => ({ ...current, asOf: new Date().toISOString() }))}>
                 {copy.refreshRange}
               </button>
             )}
@@ -836,8 +845,8 @@ export function Shell() {
                     copy={copy}
                   />
                 </div>
-                {currentLoad && <RecentSessionsPanel list={recentSessions} filter={currentLoad.filter} generation={currentLoad.generation}
-                  schedule={queue} locale={locale} onOpen={(id,label,applied) => openSession(id,label,applied,true)} />}
+                {currentLoad && <RecentSessionsPanel list={recentSessions} revision={recentPaint.generation === currentLoad.generation ? recentPaint.revision : 0} filter={currentLoad.filter}
+                  locale={locale} onOpen={(id,label) => openSession(id,label,currentLoad.filter,true)} />}
               </div>
             )}
             {page === "behavior" && (

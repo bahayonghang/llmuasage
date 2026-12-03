@@ -172,7 +172,18 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
         store.bootstrap()?;
-        let dashboard = Dashboard::open(&store)?;
+        let conn = if let Some(path) = std::env::var_os("LLMUSAGE_RECENT_PLAN_FIXTURE") {
+            let conn = rusqlite::Connection::open_with_flags(
+                path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )?;
+            crate::store::sqlite_functions::register_functions(&conn)?;
+            conn
+        } else {
+            store.open_connection()?
+        };
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM usage_event", [], |r| r.get(0))?;
+        println!("plan fixture events={count}");
         let selection = QueryFilter::default().event_filter(Some("e"));
         for (boundary, mut params) in [
             ("", vec![]),
@@ -188,8 +199,7 @@ mod tests {
             let sql = recent_sql(&selection, boundary);
             assert!(sql.ends_with("LIMIT ?"));
             params.push(Value::Integer(21));
-            let plan =
-                super::super::explain_query_plan(&dashboard.conn, &sql, params_from_iter(params))?;
+            let plan = super::super::explain_query_plan(&conn, &sql, params_from_iter(params))?;
             println!("{}", plan.join(" | "));
             assert!(plan.iter().any(|line| line.contains("sessions")));
         }

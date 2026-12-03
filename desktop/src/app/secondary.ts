@@ -22,6 +22,7 @@ export const SECONDARY_SECTIONS = Object.freeze([
   "statistics_distribution",
   "statistics_summary",
   "session_analysis",
+  "recent_sessions",
 ] as const);
 
 export type SecondarySection = (typeof SECONDARY_SECTIONS)[number];
@@ -29,7 +30,7 @@ export type SecondarySection = (typeof SECONDARY_SECTIONS)[number];
 export const PAGE_SECTIONS = {
   overview: ["statistics_distribution"],
   records: ["heatmap", "source_options"],
-  sessions: ["session_analysis", "top_sessions", "hour_of_week", "source_options"],
+  sessions: ["session_analysis", "top_sessions", "hour_of_week", "source_options", "recent_sessions"],
   behavior: ["activity", "tools", "optimize", "compare", "source_options"],
   explorer: ["explorer", "source_options"],
   status: [],
@@ -173,6 +174,7 @@ export type SecondaryLoaderDeps = {
   explorer: ExplorerQueryState;
   sessionsSort: string;
   includePricing?: boolean;
+  recentCursor?: string | null;
   invokeCommand?: typeof invokeCommand;
   allocateRequestId?: typeof allocateRequestId;
   onRequestId?: (id: number) => void;
@@ -238,6 +240,11 @@ export function createSecondaryLoaders(
     },
     hour_of_week: secondaryRequest("hour_of_week"),
     session_analysis: secondaryRequest("session_analysis"),
+    recent_sessions: async () => {
+      const requestId = begin();
+      if (requestId === null) return;
+      return invoke("recent_sessions", {request:{request_id:requestId,filter:deps.filter,page_size:20,cursor:deps.recentCursor ?? null}});
+    },
     statistics_summary: secondaryRequest("statistics_summary"),
     statistics_distribution: secondaryRequest("statistics_distribution"),
     source_options: secondaryRequest("source_options"),

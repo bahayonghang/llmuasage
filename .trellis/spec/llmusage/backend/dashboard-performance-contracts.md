@@ -75,6 +75,12 @@ TimeWindow::query_filter(&QueryFilter)
   active page. Local Overview loads its event-level statistics summary, then at most 120 time buckets and the Top 5 sources and models plus their remainders. The local clients use the canonical session key and sum unclassified and excess Token counts independently per event. Certified v3 native Antigravity reasoning is a separate known component. Other reasoning remains diagnostic. On an empty time selection the summary may include the latest event matching the non-date filters. Source evidence and diagnostics belong to runtime status.
   Records loads logs and the applicable calendar. Sessions loads its range summary, up to 120 recent active reporting dates, project/model distributions (Top 10, remainder and unknown), Top Sessions and weekly activity. Whole-range and daily distinct counts use the report session identity independently. Behavior, Explorer and runtime status have their own
   destinations. Old fragments resolve to the page containing their panel.
+- Recent activity has its own local HTTP/IPC cursor, with a default of 20 sessions
+  and a server maximum of 100 per page. Order by the last scoped event instant
+  descending, then the report session identity ascending. The read transaction
+  binds its boundary to the effective filters and the persistent usage-event revision.
+  An automatic refresh revalidates the displayed or pending page. An expired
+  boundary offers a fresh first page. This directory is live-only.
 - Background sections, local retries, and interactive session sorting share
   two request slots. A superseded generation aborts its queued and active
   work. Late replies cannot overwrite current data or a newer manual sort.

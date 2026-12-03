@@ -714,7 +714,6 @@ async function loadDashboardProgressive(state, options = {}) {
     if (!options.silent) renderCurrentLoadState(state);
     updateSyncButton(state);
 
-    if (state.page === 'sessions') void refreshRecentSessions(state, controller);
     void settleSecondarySections(state, generation, controller, { silent: Boolean(options.silent) });
     return state.rawData;
   } catch (error) {
@@ -740,6 +739,10 @@ async function loadDashboardProgressive(state, options = {}) {
 async function settleSecondarySections(state, generation, controller, options = {}) {
   const available = loadDashboardSecondarySections(state, { signal: controller.signal });
   available.logs = () => loadInitialLogs(state);
+  available.recent_sessions = async () => {
+    await refreshRecentSessions(state, controller);
+    if (['error','stale'].includes(state.recentSessions.status)) throw new Error(state.recentSessions.status);
+  };
   const loaders = Object.fromEntries(state.loadState.plannedSections.map((key) => [key, available[key]]));
   const recordVersion = state.recordVersion || 0;
   const explorerVersion = state.explorerVersion || 0;
@@ -760,7 +763,7 @@ async function settleSecondarySections(state, generation, controller, options = 
     if (HOME_PANELS[section]) renderOverviewNotice(state.rawData, state);
     if (!options.silent) renderCurrentLoadState(state);
     updateExportButton(state);
-  }, state.enqueueSecondary);
+  }, load => load === available.recent_sessions ? load() : state.enqueueSecondary(load));
   if (generation !== state.reloadGeneration || controller.signal.aborted) return;
   state.secondaryRefreshing = false;
   state.rawData = {
@@ -1168,10 +1171,7 @@ export function setupNavigation(state, reload = loadDashboardProgressive) {
       if (origin && new URL(origin.url).search === window.location.search) {
         if (origin.kind === 'recent') {
           const list = state.recentSessions ??= new RecentSessions();
-          list.reset(buildFilterQuery(state, {includeWindow:false}));
-          list.pages = origin.pages;
-          list.index = origin.index;
-          list.focus = origin.id;
+          list.restore(buildFilterQuery(state, {includeWindow:false}), origin, origin.id);
         } else state.pendingRankFocus = origin.id;
         state.topSessionsSort = origin.sort;
       }
@@ -1195,7 +1195,7 @@ export function setupNavigation(state, reload = loadDashboardProgressive) {
   state.openRankedSession = (id, label, kind = 'rank') => {
     if (state.mode !== 'live') return;
     const origin = { id, label, kind, url: window.location.href, sort: state.topSessionsSort || 'tokens',
-      ...(kind === 'recent' ? {pages:[...state.recentSessions.pages],index:state.recentSessions.index} : {}) };
+      ...(kind === 'recent' ? state.recentSessions.position() : {}) };
     state.lastSessionOrigin = origin;
     window.history.replaceState({ ...window.history.state, rankOrigin: origin }, '');
     window.history.pushState({ rankedSession: origin }, '', '#logs');
