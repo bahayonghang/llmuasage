@@ -78,18 +78,13 @@ export function renderOverviewNotice(raw, state) {
     const rows = Array.isArray(payload) ? payload : payload?.rows || [];
     return section === 'top_sessions' ? rows.length > 0 : rows.some((row) => row.event_count > 0 || row.total_tokens > 0);
   });
-  const hidden = {};
   for (const [section, id] of Object.entries(HOME_PANELS)) {
     const el = document.getElementById(id);
     const level = raw?.[section]?.support?.level;
-    hidden[section] = publicView || (section === 'heatmap' && singleDay && !(state.heatmapDrill && state.heatmapDrill.date === state.filters?.since)) || (empty &&
+    if (!el) continue;
+    el.hidden = publicView || (section === 'heatmap' && singleDay && !(state.heatmapDrill && state.heatmapDrill.date === state.filters?.since)) || (empty &&
       (snapshot || settled.has(section)) && level !== 'loading' && level !== 'degraded');
-    if (el) el.hidden = hidden[section];
   }
-  const heatmaps = document.querySelector('.analytics-heatmaps');
-  if (heatmaps) heatmaps.hidden = hidden.heatmap && hidden.hour_of_week;
-  const grid = document.querySelector('.ready-widgets-grid');
-  if (grid) grid.hidden = hidden.heatmap && hidden.hour_of_week && hidden.top_sessions && hidden.trends_daily;
   const center = document.getElementById('sync-command-center');
   if (center) center.hidden = coreReady && (publicView || (snapshot && !raw?.sync_command_center?.last_run));
   const show = coreReady && (empty || publicView);

@@ -3490,7 +3490,7 @@ mod tests {
             .body;
         assert!(app_js.contains("renderDashboardLoadInstrument, renderSyncCommandCenter"));
         assert!(app_js.contains("from './render/sync-command-center.js';"));
-        assert!(app_js.contains("renderSyncCommandCenter(context, dashboardState)"));
+        assert!(app_js.contains("renderSyncCommandCenter(context, state)"));
         assert!(app_js.contains("refreshSyncCommandCenter(state)"));
 
         let renderer = asset_manifest()
@@ -3905,7 +3905,7 @@ mod tests {
             .body;
         assert!(app_js.contains("renderHero(context, state)"));
         assert!(app_js.contains("renderTrends(context, timeZone)"));
-        assert!(app_js.contains("setupNavigation()"));
+        assert!(app_js.contains("setupNavigation(state)"));
     }
 
     #[test]
@@ -4024,27 +4024,34 @@ mod tests {
         assert!(layout_css.contains("grid-template-columns: minmax(0, 1fr) minmax(280px, 360px)"));
         assert!(!layout_css.contains("grid-template-columns: minmax(0, 640px) 360px"));
 
-        // Alone between wide widgets, top-sessions must span full grid width.
-        assert!(html.contains("class=\"panel ready-widget-panel wide\" id=\"top-sessions\""));
+        // Session ranking and weekly activity share a grid. The day calendar
+        // belongs to Records, so navigating never reveals a second page's chart.
+        let sessions = html
+            .split_once("id=\"sessions\" class=\"block\"")
+            .and_then(|(_, rest)| rest.split_once("</section>"))
+            .expect("sessions section")
+            .0;
+        assert!(sessions.contains("id=\"top-sessions\""));
+        assert!(sessions.contains("id=\"hour-of-week\""));
+        assert!(!sessions.contains("id=\"calendar-heatmap\""));
+        let records = html
+            .split_once("id=\"records\" class=\"block\"")
+            .and_then(|(_, rest)| rest.split_once("</section>"))
+            .expect("records section")
+            .0;
+        assert!(records.contains("id=\"calendar-heatmap\""));
 
         // Sync and usage timestamps share a compact label/value column layout.
         assert!(components_css.contains(".status-times > div"));
         assert_eq!(hero_js.matches("<div><dt>").count(), 2);
 
-        // The paired heatmaps use the available width on large screens and
-        // return to a vertical flow before either chart becomes unreadable.
-        assert!(html.contains("panel ready-widget-panel wide analytics-heatmaps"));
-        assert!(
-            components_css.contains("grid-template-columns: minmax(0, 1fr) 1px minmax(489px, 1fr)")
-        );
-        assert!(components_css.contains("@media (max-width: 1399px)"));
+        // Each plot keeps its local scrolling width on narrow screens.
         assert!(charts_css.contains(".hour-week-svg"));
         assert!(charts_css.contains("min-width: 489px"));
         assert!(charts_css.contains("width: 100%"));
         assert!(charts_css.contains(".calendar-heatmap-svg.is-long-range"));
         assert!(charts_css.contains("min-width: 640px"));
         assert!(charts_css.contains(".heatmap-day-strip"));
-        assert!(components_css.contains(":has(#calendar-heatmap[hidden])"));
         assert!(calendar_js.contains("weekCount >= 40 ? ' is-long-range' : ''"));
         assert!(calendar_js.contains("STRIP_MAX_DAYS"));
         assert!(calendar_js.contains("isSingleDayRange"));
@@ -4113,7 +4120,12 @@ mod tests {
         assert!(app_js.contains("setupPanelToggles(state)"));
         assert!(app_js.contains("state.expanded[panel] = !state.expanded[panel]"));
         assert!(app_js.contains("syncPanelToggleControls(context, dashboardState)"));
-        assert!(app_js.contains("document.getElementById('projects')?.scrollIntoView"));
+        assert!(live_index_html().contains("id=\"projects\""));
+        assert!(app_js.contains("window.addEventListener('hashchange'"));
+        assert!(
+            app_js
+                .contains("document.getElementById(window.location.hash.slice(1))?.scrollIntoView")
+        );
         assert!(!app_js.contains(&["projects", "-anchor"].concat()));
     }
 
@@ -4450,7 +4462,7 @@ mod tests {
             .next()
             .expect("main load marker");
         for marker in [
-            "setupNavigation()",
+            "setupNavigation(state)",
             "setupFilterControls(state)",
             "setupExplorerControls(state)",
             "setupPanelToggles(state)",

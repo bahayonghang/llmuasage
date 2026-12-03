@@ -2729,45 +2729,6 @@ svg.i {
   }
 }
 
-.analytics-heatmaps {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 1px minmax(489px, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.analytics-heatmaps:has(#calendar-heatmap[hidden]) {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.analytics-heatmaps:has(#calendar-heatmap[hidden]) > .analytics-divider {
-  display: none;
-}
-
-.analytics-heatmaps > * {
-  min-width: 0;
-}
-
-.analytics-divider {
-  width: 1px;
-  height: auto;
-  margin: 0;
-  align-self: stretch;
-  background: var(--line);
-}
-
-@media (max-width: 1399px) {
-  .analytics-heatmaps {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-
-  .analytics-divider {
-    width: auto;
-    height: 1px;
-    margin: 14px 0;
-  }
-}
 .timezone-note { margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 500; }
 .top-session-status { margin-top: 8px; color: var(--muted); font-size: 12px; }
 .top-session-status:empty { display: none; }
