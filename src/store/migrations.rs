@@ -113,7 +113,26 @@ pub const MIGRATIONS: &[(u32, &str, MigrationFn)] = &[
         "optimize_top_sessions_identity_order",
         m_024_optimize_top_sessions_identity_order,
     ),
+    (25, "version_usage_events", m_025_version_usage_events),
 ];
+
+// A persistent revision follows committed event mutations across processes and read connections.
+// The nonce distinguishes newly initialized databases with the same sequence number.
+fn m_025_version_usage_events(tx: &Transaction<'_>) -> Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE usage_revision (
+        id INTEGER PRIMARY KEY CHECK(id = 1), database_id TEXT NOT NULL, revision INTEGER NOT NULL
+    );
+    INSERT INTO usage_revision VALUES (1, hex(randomblob(16)), 0);",
+    )?;
+    for operation in ["INSERT", "UPDATE", "DELETE"] {
+        tx.execute_batch(&format!(
+            "CREATE TRIGGER usage_revision_{operation} AFTER {operation} ON usage_event
+            BEGIN UPDATE usage_revision SET revision = revision + 1 WHERE id = 1; END;"
+        ))?;
+    }
+    Ok(())
+}
 
 /// Returns the newest schema version known to this binary.
 pub fn latest_schema_version() -> u32 {
@@ -2484,7 +2503,7 @@ mod tests {
     fn migration_v24_fresh_bootstrap_has_exact_top_sessions_index() -> anyhow::Result<()> {
         let mut fresh = Connection::open_in_memory()?;
         run_migrations_for_test(&mut fresh, MIGRATIONS)?;
-        assert_eq!(read_schema_version(&fresh)?, 24);
+        assert_eq!(read_schema_version(&fresh)?, latest_schema_version());
         assert_top_sessions_cover_index(&fresh)?;
         Ok(())
     }

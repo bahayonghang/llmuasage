@@ -27,6 +27,14 @@ pub async fn dashboard_usage(
 }
 
 #[tauri::command]
+pub async fn recent_sessions(
+    state: State<'_, AppState>,
+    request: crate::dto::RecentSessionsDto,
+) -> Result<llmusage::query::RecentSessionPage, DesktopError> {
+    query::recent_sessions(&state, request).await
+}
+
+#[tauri::command]
 pub async fn session_analysis(
     state: State<'_, AppState>,
     request: SecondaryRequest,

@@ -39,6 +39,14 @@ pub struct SecondaryRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecentSessionsDto {
+    pub request_id: u64,
+    pub filter: FilterDto,
+    pub page_size: Option<u32>,
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatisticsDistributionDto {
     pub split: Option<llmusage::query::StatisticsSplit>,
     pub request_id: u64,

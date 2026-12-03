@@ -44,6 +44,7 @@ pub fn run() {
             commands::runtime_info,
             commands::dashboard_usage,
             commands::statistics_summary,
+            commands::recent_sessions,
             commands::session_analysis,
             commands::statistics_distribution,
             commands::source_options,

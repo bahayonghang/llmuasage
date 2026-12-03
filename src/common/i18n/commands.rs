@@ -577,6 +577,9 @@ impl DomainDiagnostic {
     pub(crate) fn from_error(error: &crate::LlmusageError) -> Self {
         use crate::LlmusageError::*;
         match error {
+            InvalidSessionCursor | StaleSessionCursor => Self::Config {
+                detail: error.to_string(),
+            },
             NotInitialized => Self::NotInitialized,
             Io(error) => Self::Io {
                 detail: error.to_string(),

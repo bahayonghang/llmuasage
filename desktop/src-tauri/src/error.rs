@@ -75,6 +75,12 @@ pub fn map_llmusage_error(error: LlmusageError) -> DesktopError {
 
 pub fn map_llmusage_error_ref(error: &LlmusageError) -> DesktopError {
     match error {
+        LlmusageError::InvalidSessionCursor => {
+            DesktopError::new("invalid_cursor", error.to_string(), None)
+        }
+        LlmusageError::StaleSessionCursor => {
+            DesktopError::new("stale_cursor", error.to_string(), None)
+        }
         LlmusageError::NotInitialized => {
             DesktopError::new("not_initialized", error.to_string(), None)
         }

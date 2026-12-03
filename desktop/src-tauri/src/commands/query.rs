@@ -37,6 +37,29 @@ pub async fn dashboard_usage(
     .await
 }
 
+pub async fn recent_sessions(
+    state: &AppState,
+    request: crate::dto::RecentSessionsDto,
+) -> Result<llmusage::query::RecentSessionPage, DesktopError> {
+    let filter = crate::dto::convert_filter(&request.filter)?;
+    let scope = request.filter.record_scope()?;
+    run_window_query(
+        state,
+        request.request_id,
+        request.filter.statistics_window()?,
+        SECONDARY_TIMEOUT,
+        move |dashboard| {
+            dashboard.recent_sessions(
+                &filter,
+                &scope,
+                request.page_size.unwrap_or_default(),
+                request.cursor.as_deref(),
+            )
+        },
+    )
+    .await
+}
+
 pub async fn session_analysis(
     state: &AppState,
     request: SecondaryRequest,

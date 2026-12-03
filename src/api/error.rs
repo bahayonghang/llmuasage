@@ -15,6 +15,12 @@ pub enum LlmusageError {
     /// SQLite returned an error while opening, migrating, or querying the store.
     #[error("db: {0}")]
     Db(#[from] rusqlite::Error),
+    /// The session page cursor is malformed.
+    #[error("invalid recent sessions cursor")]
+    InvalidSessionCursor,
+    /// Usage data or the effective selection changed between session pages.
+    #[error("the session directory changed; reload from the first page")]
+    StaleSessionCursor,
     /// The runtime store has not been initialized yet.
     #[error("not initialized — run `llmusage init`")]
     NotInitialized,

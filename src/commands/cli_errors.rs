@@ -326,6 +326,12 @@ fn error_cause(cause: &(dyn std::error::Error + 'static), language: Language) ->
 fn domain_error(error: &LlmusageError, language: Language) -> String {
     use LlmusageError::*;
     match error {
+        InvalidSessionCursor => language
+            .select("Invalid session cursor", "会话分页游标无效")
+            .into(),
+        StaleSessionCursor => language
+            .select("Reload the session directory", "请重新加载会话列表")
+            .into(),
         NotInitialized => language
             .select(
                 "Not initialized; run `llmusage init`",

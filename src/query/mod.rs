@@ -53,6 +53,8 @@ mod diagnostics;
 mod optimize;
 pub(crate) use optimize::{OptimizeEvidence, OptimizePresentation};
 mod overview;
+mod recent_sessions;
+pub use recent_sessions::{RecentSession, RecentSessionPage};
 mod session_analysis;
 pub use session_analysis::{SessionAnalysis, SessionDay, SessionGroup};
 mod snapshot;

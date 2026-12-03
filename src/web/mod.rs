@@ -82,6 +82,7 @@ const PUBLIC_READ_ROUTE_INVENTORY: &[&str] =
     &["/", "/assets/{*path}", "/api/dashboard", "/api/health"];
 #[cfg(test)]
 const LOOPBACK_ONLY_READ_ROUTE_INVENTORY: &[&str] = &[
+    "/api/statistics/recent-sessions",
     "/api/statistics/sessions",
     "/api/statistics/distribution",
     "/api/overview",
@@ -549,6 +550,7 @@ fn loopback_router() -> Router<WebState> {
             "/api/statistics/distribution",
             get(api_statistics_distribution),
         )
+        .route("/api/statistics/recent-sessions", get(api_recent_sessions))
         .route("/api/statistics/sessions", get(api_session_analysis))
         .route("/api/overview", get(api_overview))
         .route("/api/trends", get(api_trends))
@@ -897,6 +899,40 @@ async fn api_dashboard(StatisticsRequest { state, params }: StatisticsRequest) -
         load_dashboard_snapshot_resilient(state, filter, scope, window),
     )
     .await
+}
+
+async fn api_recent_sessions(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
+    let Ok(size) = params
+        .get("page_size")
+        .map(|s| s.parse::<u32>())
+        .transpose()
+    else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":{"code":"invalid_query","detail":"invalid page size"}})),
+        )
+            .into_response();
+    };
+    let filter = dashboard_filter_from_params(&params);
+    let scope = state.record_scope.clone();
+    let cursor = params.get("cursor").cloned();
+    let result = load_via_dashboard(state, "recent-sessions", move |dashboard| {
+        dashboard.recent_sessions(&filter, &scope, size.unwrap_or_default(), cursor.as_deref())
+    })
+    .await;
+    match result {
+        Err(crate::LlmusageError::InvalidSessionCursor) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":{"code":"invalid_cursor"}})),
+        )
+            .into_response(),
+        Err(crate::LlmusageError::StaleSessionCursor) => (
+            StatusCode::CONFLICT,
+            Json(json!({"error":{"code":"stale_cursor"}})),
+        )
+            .into_response(),
+        result => api_json("/api/statistics/recent-sessions", result),
+    }
 }
 
 async fn api_session_analysis(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
@@ -2464,6 +2500,50 @@ mod tests {
         let store = Store::new(&paths)?;
         store.bootstrap()?;
         Ok((temp, store))
+    }
+
+    #[tokio::test]
+    async fn recent_sessions_http_rejects_stale_and_foreign_cursors() -> anyhow::Result<()> {
+        let (_temp, store) = make_store()?;
+        let writer = store.open_connection()?;
+        writer.execute_batch("INSERT INTO usage_event(event_key,source,model,event_at,hour_start,
+            input_tokens,cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,
+            total_tokens,session_id,created_at) VALUES
+            ('b','codex','A','2026-10-01T00:00:00Z','',0,0,0,0,0,1,'b',''),
+            ('a','codex','A','2026-10-01T00:00:00+00:00','',0,0,0,0,0,1,'a',''),
+            ('c','codex','A','2026-10-01T00:00:00.000000001Z','',0,0,0,0,0,1,'c','');")?;
+        let server = bind_server(
+            store,
+            Some(0),
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            WriteExposure::LocalOnly,
+        )
+        .await?;
+        let path = "/api/statistics/recent-sessions?page_size=1&model=A";
+        let (status, raw) = route_text(server.addr(), "GET", path).await?;
+        assert_eq!(status, StatusCode::OK);
+        let page: serde_json::Value = serde_json::from_str(&raw)?;
+        assert_eq!(page["rows"][0]["session_id"], "codex:c");
+        let cursor = page["next_cursor"]
+            .as_str()
+            .context("missing next cursor")?;
+        let next = format!("{path}&cursor={cursor}");
+        let (_, page) = route_json(server.addr(), "GET", &next, None).await?;
+        assert_eq!(page["rows"][0]["session_id"], "codex:a");
+        let (status, _) =
+            route_text(server.addr(), "GET", &next.replace("model=A", "model=B")).await?;
+        assert_eq!(status, StatusCode::CONFLICT);
+        writer.execute(
+            "UPDATE usage_event SET session_label='Renamed' WHERE event_key='b'",
+            [],
+        )?;
+        let (status, payload) = route_json(server.addr(), "GET", &next, None).await?;
+        assert_eq!(
+            (status, payload["error"]["code"].as_str()),
+            (StatusCode::CONFLICT, Some("stale_cursor"))
+        );
+        server.shutdown().await?;
+        Ok(())
     }
 
     #[tokio::test]
