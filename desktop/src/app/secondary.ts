@@ -19,12 +19,13 @@ export const SECONDARY_SECTIONS = Object.freeze([
   "top_sessions",
   "hour_of_week",
   "source_options",
+  "statistics_distribution",
 ] as const);
 
 export type SecondarySection = (typeof SECONDARY_SECTIONS)[number];
 
 export const PAGE_SECTIONS = {
-  overview: ["home_overview", "trends_daily"],
+  overview: ["statistics_distribution"],
   records: ["heatmap", "source_options"],
   sessions: ["top_sessions", "hour_of_week", "source_options"],
   behavior: ["activity", "tools", "optimize", "compare", "source_options"],
@@ -40,7 +41,7 @@ export function pageForAnchor(anchor: string): DashboardPage {
   if (["logs", "heatmap", "calendar-heatmap"].includes(anchor)) return "records";
   if (["top-sessions", "hour-of-week"].includes(anchor)) return "sessions";
   if (anchor.startsWith("explorer-")) return "explorer";
-  if (["sync-center", "sync-command-center"].includes(anchor)) return "status";
+  if (["sync-center", "sync-command-center", "trends", "models", "sources", "hosts", "projects", "costs"].includes(anchor)) return "status";
   return "overview";
 }
 
@@ -232,6 +233,7 @@ export function createSecondaryLoaders(
       });
     },
     hour_of_week: secondaryRequest("hour_of_week"),
+    statistics_distribution: secondaryRequest("statistics_distribution"),
     source_options: secondaryRequest("source_options"),
   };
 }

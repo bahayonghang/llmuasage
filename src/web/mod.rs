@@ -3646,6 +3646,8 @@ mod tests {
         assert_eq!(
             paths,
             vec![
+                "statistics.css",
+                "render/statistics.js",
                 "base.css",
                 "layout.css",
                 "components.css",

@@ -21,7 +21,14 @@ import type { InteractiveSnapshot, RuntimeInfoDto } from "./types";
 
 const invokeMock = vi.mocked(invoke);
 
+const statisticsSummary = {
+  total_tokens:12, input_tokens:8, output_tokens:4, reasoning_output_tokens:0, cache_creation_tokens:0, cache_read_tokens:0,
+  cache_read_share:0, unclassified_tokens:0, excess_tokens:0, priced_records:1, source_reported_records:0,
+  cost_usd:0, event_count:1, session_count:1, active_days:1,
+};
+const distribution = {periods:[],models:[],sources:[]};
 const SECONDARY_COMMANDS = new Set([
+  "statistics_distribution",
   "activity",
   "tools",
   "optimize",
@@ -44,6 +51,8 @@ function installInvoke(
     if (ops !== undefined) {
       return ops;
     }
+    if (command === "statistics_summary") return statisticsSummary;
+    if (command === "statistics_distribution") return secondary.statistics_distribution ?? distribution;
     if (command === "source_options") return snapshot.sources.map(row => row.source);
     if (command === "runtime_info") {
       return info;
@@ -88,7 +97,7 @@ function deferred<T>() {
 }
 
 function interactiveCalls() {
-  return invokeMock.mock.calls.filter((call) => ["dashboard_usage", "dashboard_interactive"].includes(call[0]));
+  return invokeMock.mock.calls.filter((call) => ["statistics_summary", "dashboard_usage", "dashboard_interactive"].includes(call[0]));
 }
 
 function lastCall(command: string) {
@@ -220,7 +229,7 @@ describe("Shell", () => {
     render(<Shell />);
     await screen.findByTestId("hero");
     await user.click(screen.getByTestId("export-csv"));
-    const commands = () => invokeMock.mock.calls.map(([name]) => name).filter(name => SECONDARY_COMMANDS.has(name));
+    const commands = () => invokeMock.mock.calls.map(([name]) => name).filter(name => SECONDARY_COMMANDS.has(name) && name !== "statistics_distribution");
     expect(commands()).toEqual(["home_overview_compact", "trends_daily"]);
     await act(async () => daily.resolve([{ date: "2026-11-25", total_tokens: 931 }]));
     expect(commands()).toEqual(["home_overview_compact", "trends_daily", "top_sessions"]);
@@ -274,7 +283,7 @@ describe("Shell", () => {
     const week = deferred<InteractiveSnapshot>();
     const month = deferred<InteractiveSnapshot>();
     invokeMock.mockImplementation(async (command, args) => {
-      if (command === "dashboard_usage") {
+      if (command === "statistics_summary") {
         const window = (args as { request: { window: string } }).request.window;
         if (window === "week") return week.promise;
         if (window === "month") return month.promise;
@@ -302,7 +311,7 @@ describe("Shell", () => {
     installInvoke();
     render(<Shell />);
     await screen.findByTestId("hero");
-    await waitFor(() => expect(lastCall("home_overview_compact")).toBeDefined());
+    await waitFor(() => expect(lastCall("statistics_distribution")).toBeDefined());
     for (const command of ["logs", "top_sessions", "fetch_quota", "activity", "explorer"]) {
       expect(lastCall(command), command).toBeUndefined();
     }
@@ -366,6 +375,7 @@ describe("Shell", () => {
 
   it("hides hosts when length is 0 or 1 and shows sources; shows hosts at length 2", async () => {
     const user = userEvent.setup();
+    window.history.replaceState(null, "", "#status");
     const snapshot = emptyInteractiveSnapshot({ hosts: [] });
     installInvoke(snapshot);
     const { unmount } = render(<Shell />);
@@ -395,6 +405,7 @@ describe("Shell", () => {
   });
 
   it("writes project_hash on project click and reloads interactive", async () => {
+    window.history.replaceState(null, "", "#status");
     const user = userEvent.setup();
     installInvoke(
       emptyInteractiveSnapshot({
@@ -412,24 +423,14 @@ describe("Shell", () => {
     });
   });
 
-  it("paints core blocks after interactive success without home_overview in the core request", async () => {
+  it("loads only the summary and bounded distribution on Overview", async () => {
     installInvoke();
     render(<Shell />);
-    await waitFor(() => expect(screen.getByTestId("core-blocks")).toBeInTheDocument());
-    expect(screen.getByTestId("overview-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("hero")).toBeInTheDocument();
-    expect(screen.getByTestId("trends-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("models-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("sources-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("projects-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("costs-panel")).toBeInTheDocument();
-    expect(screen.queryByTestId("sync-center")).toBeNull();
-    expect(screen.queryByTestId("status-panel")).toBeNull();
-    const interactive = interactiveCalls()[0]?.[1] as { request: Record<string, unknown> };
-    expect(interactive.request).not.toHaveProperty("home_overview_compact");
-    await waitFor(() => expect(invokeMock.mock.calls.map((call) => call[0])).toContain("home_overview_compact"));
-    const names = invokeMock.mock.calls.map((call) => call[0]);
-    expect(names.indexOf("dashboard_usage")).toBeLessThan(names.indexOf("home_overview_compact"));
+    await screen.findByTestId("summary-cards");
+    await waitFor(() => expect(lastCall("statistics_distribution")).toBeDefined());
+    for (const command of ["home_overview_compact","dashboard_usage","trends_daily","logs","top_sessions","fetch_quota"]) {
+      expect(lastCall(command)).toBeUndefined();
+    }
   });
 
   it("places the applied custom dates, Token unit and USD basis beside the overview readings", async () => {
@@ -454,7 +455,7 @@ describe("Shell", () => {
     const installed = invokeMock.getMockImplementation()!;
     let failNext = false;
     invokeMock.mockImplementation(async (command, args, options) => {
-      if ((command === "dashboard_usage" || command === "dashboard_interactive") && failNext) {
+      if (command === "statistics_summary" && failNext) {
         failNext = false;
         throw new Error("Fixture unavailable");
       }
@@ -672,6 +673,8 @@ describe("Shell", () => {
       if (command === "runtime_info") {
         return runtimeInfo();
       }
+      if (command === "statistics_summary") return statisticsSummary;
+      if (command === "statistics_distribution") return distribution;
       if (command === "dashboard_usage" || command === "dashboard_interactive") {
         return emptyInteractiveSnapshot();
       }
@@ -695,67 +698,21 @@ describe("Shell", () => {
     expect(screen.getByTestId("sync-button")).toBeDisabled();
   });
 
-  it("invokes home_overview only after the core snapshot exists", async () => {
-    const core = deferred<InteractiveSnapshot>();
-    invokeMock.mockImplementation(async (command: string, args?: unknown) => {
-      const ops = handleDesktopOpsCommand(command, args);
-      if (ops !== undefined) {
-        return ops;
-      }
-      if (command === "runtime_info") {
-        return runtimeInfo();
-      }
-      if (command === "dashboard_usage" || command === "dashboard_interactive") {
-        return core.promise;
-      }
-      if (command === "cancel_queries") {
-        return null;
-      }
-      if (SECONDARY_COMMANDS.has(command)) {
-        return defaultSecondaryPayload(command === "home_overview_compact" ? "home_overview" : command);
-      }
-      throw new Error(`unexpected command ${command}`);
-    });
+  it("renders the summary while the distribution is pending and retries a failed distribution", async () => {
+    const delayed = deferred<unknown>();
+    installInvoke(undefined,undefined,{statistics_distribution:delayed.promise});
+    const original = invokeMock.getMockImplementation()!;
+    let retried = false;
+    invokeMock.mockImplementation((command,args) => command === "statistics_distribution" && retried
+      ? Promise.resolve(distribution) : original(command,args));
     render(<Shell />);
-    await waitFor(() => expect(interactiveCalls()).toHaveLength(1));
-    expect(invokeMock.mock.calls.map((call) => call[0])).not.toContain("home_overview_compact");
-    expect(screen.queryByTestId("core-blocks")).not.toBeInTheDocument();
-    core.resolve(emptyInteractiveSnapshot());
-    await waitFor(() => expect(screen.getByTestId("summary-cards")).toBeInTheDocument());
-    expect(screen.getByTestId("overview-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("hero")).toBeInTheDocument();
-    expect(invokeMock.mock.calls.map((call) => call[0])).toContain("home_overview_compact");
-  });
-
-  it("degrades six cards on home_overview failure and keeps overview and hero", async () => {
-    invokeMock.mockImplementation(async (command: string, args?: unknown) => {
-      const ops = handleDesktopOpsCommand(command, args);
-      if (ops !== undefined) {
-        return ops;
-      }
-      if (command === "runtime_info") {
-        return runtimeInfo();
-      }
-      if (command === "dashboard_usage" || command === "dashboard_interactive") {
-        return emptyInteractiveSnapshot();
-      }
-      if (command === "cancel_queries") {
-        return null;
-      }
-      if (command === "home_overview_compact") {
-        throw { code: "timeout", message: "timed out" };
-      }
-      if (SECONDARY_COMMANDS.has(command)) {
-        return defaultSecondaryPayload(command === "home_overview_compact" ? "home_overview" : command);
-      }
-      throw new Error(`unexpected command ${command}`);
-    });
-    render(<Shell />);
-    await waitFor(() => expect(screen.getByTestId("summary-cards")).toHaveAttribute("data-state", "degraded"));
-    expect(screen.getByTestId("overview-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("hero")).toBeInTheDocument();
-    expect(screen.getByTestId("summary-card-sessions")).toHaveTextContent("—");
-    expect(screen.getByTestId("trends-daily-panel")).toBeInTheDocument();
+    expect(await screen.findByTestId("hero")).toHaveTextContent(/12\s*Token/);
+    await act(async () => delayed.reject(new Error("temporarily unavailable")));
+    const retry = await screen.findByRole("button",{name:"重试"});
+    retried = true;
+    await userEvent.click(retry);
+    await screen.findByText("当前范围没有用量记录。");
+    expect(lastCall("dashboard_usage")).toBeUndefined();
   });
 
   it("keeps other secondary sections when one section fails", async () => {
@@ -767,6 +724,8 @@ describe("Shell", () => {
       if (command === "runtime_info") {
         return runtimeInfo();
       }
+      if (command === "statistics_summary") return statisticsSummary;
+      if (command === "statistics_distribution") return distribution;
       if (command === "dashboard_usage" || command === "dashboard_interactive") {
         return emptyInteractiveSnapshot();
       }
@@ -796,7 +755,7 @@ describe("Shell", () => {
       const secondary = invokeMock.mock.calls.filter((call) =>
         SECONDARY_COMMANDS.has(String(call[0])),
       );
-      expect(new Set(secondary.map((call) => call[0]))).toEqual(new Set(["home_overview_compact", "trends_daily"]));
+      expect(new Set(secondary.map((call) => call[0]))).toEqual(new Set(["statistics_distribution"]));
     });
     const secondaryIds = invokeMock.mock.calls
       .filter((call) => SECONDARY_COMMANDS.has(String(call[0])))
@@ -918,6 +877,8 @@ describe("Shell", () => {
       if (command === "runtime_info") {
         return runtimeInfo();
       }
+      if (command === "statistics_summary") return statisticsSummary;
+      if (command === "statistics_distribution") return distribution;
       if (command === "dashboard_usage" || command === "dashboard_interactive") {
         return emptyInteractiveSnapshot();
       }
@@ -1000,6 +961,8 @@ describe("Shell", () => {
       if (command === "runtime_info") {
         return runtimeInfo();
       }
+      if (command === "statistics_summary") return statisticsSummary;
+      if (command === "statistics_distribution") return distribution;
       if (command === "dashboard_usage" || command === "dashboard_interactive") {
         return emptyInteractiveSnapshot();
       }
@@ -1035,6 +998,8 @@ describe("Shell", () => {
       if (command === "runtime_info") {
         return runtimeInfo();
       }
+      if (command === "statistics_summary") return statisticsSummary;
+      if (command === "statistics_distribution") return distribution;
       if (command === "dashboard_usage" || command === "dashboard_interactive") {
         return emptyInteractiveSnapshot();
       }

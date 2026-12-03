@@ -239,6 +239,7 @@ export async function loadDashboardSnapshot(state, options = {}) {
     return { overview, trends, models, sources, hosts: [], projects, costs, activity, tools, optimize, explorer, compare, health, diagnostics, sync_command_center: null };
   }
   return {
+    statistics: snapshot?.statistics,
     source_summary: snapshot?.source_summary,
     resolved_range: snapshot?.resolved_range,
     access: snapshot?.access,
@@ -390,6 +391,7 @@ export function loadDashboardSecondarySections(state, options = {}) {
     optimize: () => loadOptionalSection(state, 'optimize', '/api/optimize', emptyOptimize, options),
     explorer: () => loadOptionalExplorer(state, options),
     compare: () => loadOptionalSection(state, 'compare', '/api/compare', emptyCompare, options),
+    statistics_distribution: () => loadSection(state, 'statistics_distribution', '/api/statistics/distribution', options),
     source_summary: () => loadLiveJson('/api/source-summary', options),
     home_overview: () => fetchHomeOverview(state, options),
     heatmap: () => fetchHeatmap(state, options),

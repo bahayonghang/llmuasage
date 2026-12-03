@@ -1,5 +1,6 @@
 import { allocateRequestId, invokeCommand } from "../runtime/invoke";
 import { rangeToFilterDto, windowFromState } from "./filters";
+import type { StatisticsSummary } from "../../../src/web/assets/render/statistics.js";
 import type { FilterDto, FilterState, UsageSnapshot } from "./types";
 
 export const CORE_SLOW_MS = 2000;
@@ -9,13 +10,14 @@ export type LoadControllerDeps = {
   invokeCommand?: typeof invokeCommand;
   allocateRequestId?: typeof allocateRequestId;
   now?: () => Date;
-  coreCommand?: () => "dashboard_usage" | "dashboard_interactive" | null;
+  coreCommand?: () => "statistics_summary" | "dashboard_usage" | "dashboard_interactive" | null;
   onSectionsOnly?: (generation: number, filter: FilterDto) => void;
   slowMs?: number;
   failMs?: number;
   onStart?: (generation: number, state: FilterState, filter: FilterDto) => void;
   onSlow?: (generation: number) => void;
   onFail?: (generation: number, error: unknown) => void;
+  onSummary?: (generation: number, summary: StatisticsSummary, filter: FilterDto) => void;
   onSnapshot?: (generation: number, snapshot: UsageSnapshot, filter: FilterDto) => void;
 };
 
@@ -73,7 +75,7 @@ export function createLoadController(deps: LoadControllerDeps = {}): LoadControl
         }, slowMs);
 
         const snapshot = await Promise.race([
-          invoke<UsageSnapshot>(command, {
+          invoke<UsageSnapshot | StatisticsSummary>(command, {
             request: { request_id: requestId, filter, window },
           }),
           new Promise<never>((_, reject) => {
@@ -89,6 +91,10 @@ export function createLoadController(deps: LoadControllerDeps = {}): LoadControl
           return null;
         }
         clearTimers();
+        if ("session_count" in snapshot) {
+          deps.onSummary?.(generation, snapshot, filter);
+          return null;
+        }
         deps.onSnapshot?.(generation, snapshot, filter);
         return snapshot;
       } catch (error) {

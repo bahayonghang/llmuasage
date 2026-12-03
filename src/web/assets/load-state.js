@@ -8,7 +8,7 @@ export function isSingleDayRange(state) {
 }
 
 const PAGE_SECTIONS = {
-  overview: ['home_overview', 'trends_daily', 'source_summary'],
+  overview: ['statistics_distribution'],
   records: ['logs', 'heatmap'],
   sessions: ['top_sessions', 'hour_of_week'],
   behavior: ['activity', 'tools', 'optimize', 'compare'],
@@ -28,7 +28,8 @@ export function pageForAnchor(target = '') {
 }
 
 export function secondaryPlan(state, target = '') {
-  const sections = PAGE_SECTIONS[state.page || pageForAnchor(target)];
+  const page = state.page || pageForAnchor(target);
+  const sections = page === 'overview' && state.mode === 'snapshot' ? ['home_overview','trends_daily'] : PAGE_SECTIONS[page];
   const id = target.replace(/^#/, '').replaceAll('-', '_').replace('calendar_heatmap', 'heatmap');
   const first = sections.find((key) => id === key || id.startsWith(key + '_'));
   const ordered = first ? [first, ...sections.filter((key) => key !== first)] : sections;

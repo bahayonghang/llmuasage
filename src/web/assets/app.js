@@ -26,6 +26,8 @@ import {
   runLoadersWithConcurrency,
 } from './load-state.js';
 import { renderHero } from './render/hero.js';
+import { clearMarkup, distributionMarkup, periodReadout, summaryMarkup } from './render/statistics.js';
+import { rangeDescription } from './render/overview.js';
 import { renderDashboardLoadInstrument, renderSyncCommandCenter } from './render/sync-command-center.js';
 import { renderTrends } from './render/trends.js';
 import { renderModels } from './render/models.js';
@@ -131,6 +133,7 @@ async function main() {
   setRuntimeState(state);
   setRenderer(renderDashboard);
   syncFilterControls(state);
+  setupLocalStatistics(state);
   setupNavigation(state);
   setupFilterControls(state);
   setupExplorerControls(state);
@@ -227,6 +230,8 @@ function sameStableFilters(left, right) {
 function mergeCoreSnapshot(previous, core, options = {}) {
   return {
     ...(previous || {}),
+    statistics: core?.statistics,
+    statistics_distribution: null,
     source_summary: core?.source_summary,
     resolved_range: core?.resolved_range,
     access: core?.access,
@@ -291,12 +296,15 @@ function renderPrimaryDashboard(rawData) {
   const expanded = dashboardState?.expanded || {};
   syncFilterControls(dashboardState, context);
   const page = dashboardState?.page;
+  if (page === 'overview' && rawData.statistics) {
+    renderLocalStatistics(rawData, dashboardState);
+    return;
+  }
   if (page === 'status') {
     refreshSyncCommandCenter(dashboardState);
     renderPanel('insights', panelFingerprint('insights', rawData, { locale }), () => renderInsights(context));
-    return;
   }
-  if (page && page !== 'overview') return;
+  if (page && page !== 'overview' && page !== 'status') return;
 
   renderDashboardHero(rawData, context, dashboardState);
   renderActiveJobDiagnostic(dashboardState);
@@ -320,6 +328,59 @@ function renderPrimaryDashboard(rawData) {
     () => renderCosts(context, dashboardState),
   );
   syncPanelToggleControls(context, dashboardState);
+}
+
+
+function updateMarkup(id, markup) {
+  const el = document.getElementById(id);
+  if (el && el.dataset.markup !== markup) {
+    el.innerHTML = markup;
+    el.dataset.markup = markup;
+  }
+}
+
+function renderLocalStatistics(raw, state) {
+  const locale = getLocale();
+  const filters = state.filters || {};
+  const scope = document.getElementById('statistics-scope');
+  if (scope) scope.textContent = [rangeDescription(raw,state), filters.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+    filters.source || getShellCopy('shell.filters.allSources'), filters.model, filters.host_id || filters.host, filters.project_hash].filter(Boolean).join(' · ');
+  updateMarkup('statistics-clear', clearMarkup(filters,locale));
+  updateMarkup('statistics-summary', summaryMarkup(raw.statistics,locale));
+  const dist = raw.statistics_distribution;
+  updateMarkup('statistics-distribution', distributionMarkup(dist,dist?.support?.level || (dist ? 'ready' : 'loading'),locale,filters));
+}
+
+function setupLocalStatistics(state) {
+  if (document.body.dataset.mode !== 'live') return;
+  const section = document.getElementById('statistics-overview');
+  if (!section) return;
+  document.getElementById('legacy-overview').hidden = true;
+  document.getElementById('overview-total').id = 'legacy-overview-total';
+  section.hidden = false;
+  for (const id of ['trends','models','cost']) document.getElementById(id).dataset.page = 'status';
+  section.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.hasAttribute('data-stat-retry')) {
+      button.disabled = true;
+      void retryHomePanel(state,'statistics_distribution');
+      return;
+    }
+    const key = button.dataset.statFilter;
+    if (key !== 'model' && key !== 'source') return;
+    state.filters = { ...state.filters, [key]: state.filters?.[key] === button.dataset.value ? '' : button.dataset.value };
+    syncFilterControls(state);
+    void reloadDashboardFastRange(state).catch(error => logger.warn('Statistics filter failed',error));
+  });
+  section.addEventListener('input', event => {
+    const slider = event.target;
+    if (!slider.matches('[data-stat-period]')) return;
+    const bucket = state.rawData?.statistics_distribution?.periods?.[Number(slider.value)];
+    if (!bucket) return;
+    slider.setAttribute('aria-valuetext', bucket.label);
+    section.querySelector('[data-stat-readout]').textContent = periodReadout(bucket,getLocale());
+  });
 }
 
 function renderDashboardHero(rawData, context, state) {
@@ -450,7 +511,7 @@ async function loadInteractiveCore(state, generation, controller, options = {}) 
   try {
     return await loadDashboardInteractiveSnapshot(state, {
       signal: controller.signal,
-      scope: state.page === 'status' ? 'interactive' : 'usage',
+      scope: state.page === 'overview' ? 'statistics' : state.page === 'status' ? 'interactive' : 'usage',
       legacyFallback: false,
     });
   } catch (error) {
@@ -610,6 +671,10 @@ function renderExplorerPanel(rawData) {
 
 // secondary 到达回调：按 section 路由，只更新自己的 section。
 function renderSecondarySection(section, rawData) {
+  if (section === 'statistics_distribution') {
+    if (rawData.statistics) renderLocalStatistics(rawData, dashboardState);
+    return;
+  }
   if (section === 'source_summary') {
     if (!Array.isArray(rawData.source_summary)) rawData.source_summary = undefined;
     renderDashboardHero(rawData, buildContext(rawData), dashboardState);

@@ -17,7 +17,7 @@ import { TopSessionsPanel } from "../features/sessions/TopSessionsPanel";
 import { SourcesPanel } from "../features/sources/SourcesPanel";
 import { deriveRuntimeStatus, StatusPanel } from "../features/status/StatusPanel";
 import { SyncAction, SyncCenter } from "../features/sync/SyncCenter";
-import { TrendsDailyPanel } from "../features/trends/TrendsDailyPanel";
+import type { StatisticsSummary, StatisticsDistribution } from "../../../src/web/assets/render/statistics.js";
 import { TrendsPanel } from "../features/trends/TrendsPanel";
 import {
   allocateRequestId,
@@ -138,6 +138,7 @@ export function Shell() {
     generation: number; state: FilterState; filter: FilterDto; page: DashboardPage;
   } | null>(null);
   const [snapshot, setSnapshot] = useState<(UsageSnapshot & { generation: number; appliedFilter: FilterDto; page: DashboardPage }) | null>(null);
+  const [summary, setSummary] = useState<{ generation: number; filter: FilterDto; value: StatisticsSummary } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [sourceChoices, setSourceChoices] = useState<string[]>([]);
   const [sectionLoad, setSectionLoad] = useState<{ generation: number; filter: FilterDto } | null>(null);
@@ -210,7 +211,13 @@ export function Shell() {
       const payload = await requestSection(section, generation, filter);
       if (!current()) return;
       if (section === "source_options") setSourceChoices(payload as string[]);
-      else applySection(section, payload, null);
+      else {
+        if (section === "statistics_distribution") {
+          const rows = (payload as StatisticsDistribution).sources;
+          setSourceChoices(current => Array.from(new Set([...current,...rows.flatMap(row => row.name ? [row.name] : [])])));
+        }
+        applySection(section, payload, null);
+      }
     } catch (error) {
       if (current()) applySection(section, null, error);
     }
@@ -226,7 +233,7 @@ export function Shell() {
   const controllerRef = useRef(
     createLoadController({
       coreCommand: () => {
-        if (pageRef.current === "overview") return "dashboard_usage";
+        if (pageRef.current === "overview") return "statistics_summary";
         if (pageRef.current === "status") return "dashboard_interactive";
         return null;
       },
@@ -246,6 +253,14 @@ export function Shell() {
         setCommandError(parsed);
         setLoadError(parsed.message);
         setSlow(false);
+      },
+      onSummary: (generation, value, filter) => {
+        if (!isCurrentGeneration(generation)) return;
+        setSummary({ generation, value, filter });
+        setSlow(false);
+        setLoadError(null);
+        setSecondary({});
+        setSectionLoad({ generation, filter });
       },
       onSnapshot: (generation, next, appliedFilter) => {
         if (!isCurrentGeneration(generation)) return;
@@ -440,7 +455,7 @@ export function Shell() {
   const currentLoad = activeLoad?.page === page && activeLoad.state === filter ? activeLoad : null;
   const needsCore = page === "overview" || page === "status";
   const canExport = currentLoad !== null && !loadError &&
-    (!needsCore || snapshot?.generation === currentLoad.generation);
+    (!needsCore || (page === "overview" ? summary : snapshot)?.generation === currentLoad.generation);
 
   async function handleExportCsv(): Promise<void> {
     if (!canExport || !currentLoad || currentLoad.generation !== controllerRef.current.generation || exporting) return;
@@ -481,7 +496,7 @@ export function Shell() {
     }
   }
 
-  const renderedPage = needsCore ? snapshot?.page : activeLoad?.page;
+  const renderedPage = page === "overview" && summary ? page : needsCore ? snapshot?.page : activeLoad?.page;
   useEffect(() => {
     if (!anchor || renderedPage !== page) return;
     document.getElementById(anchor)?.scrollIntoView?.({ block: "start" });
@@ -612,6 +627,7 @@ export function Shell() {
             <label htmlFor="source-filter">{copy.source}</label>
             <select
               id="source-filter"
+              onFocus={() => { if (page === "overview" && currentLoad) void loadSection("source_options",currentLoad.generation,currentLoad.filter); }}
               value={filter.source ?? ""}
               onChange={(event) =>
                 setFilter((current) => ({
@@ -689,41 +705,17 @@ export function Shell() {
           </div>
         ) : null}
         {page === "quota" && <QuotaPage copy={copy} />}
-        {page !== "quota" && (needsCore ? snapshot?.page === page : activeLoad?.page === page) ? (
+        {page !== "quota" && renderedPage === page ? (
           <div data-testid="core-blocks">
-            {page === "overview" && snapshot && (
-              <>
-                <OverviewPanel
-                  overview={snapshot.overview}
-                  period={snapshot.appliedFilter}
-                  copy={copy}
-                  summaryStatus={readSection<HomeOverviewPayload>(secondary, "home_overview").status}
-                  summary={readSection<HomeOverviewPayload>(secondary, "home_overview").payload?.summary ?? null}
-                  summaryReason={readSection<HomeOverviewPayload>(secondary, "home_overview").error}
-                />
-                <TrendsDailyPanel
-                  status={readSection<DailyTrendPoint[]>(secondary, "trends_daily").status}
-                  rows={readSection<DailyTrendPoint[]>(secondary, "trends_daily").payload}
-                  reason={readSection<DailyTrendPoint[]>(secondary, "trends_daily").error}
-                  copy={copy}
-                />
-                <TrendsPanel trends={snapshot.trends} copy={copy} timezone={snapshot.appliedFilter.timezone} />
-                <ModelsPanel models={snapshot.models} copy={copy} />
-                <SourcesPanel sources={snapshot.sources} copy={copy} />
-                <HostsPanel
-                  hosts={snapshot.hosts}
-                  copy={copy}
-                  onHostClick={(hostId) => setFilter((current) => ({ ...current, host_id: hostId }))}
-                />
-                <ProjectsPanel
-                  projects={snapshot.projects}
-                  copy={copy}
-                  onProjectClick={(projectHash) =>
-                    setFilter((current) => ({ ...current, project_hash: projectHash }))
-                  }
-                />
-                <CostsPanel costs={snapshot.costs} copy={copy} />
-              </>
+            {page === "overview" && summary && (
+              <OverviewPanel
+                summary={summary.value} period={summary.filter} locale={locale} copy={copy}
+                distribution={readSection<StatisticsDistribution>(secondary, "statistics_distribution")}
+                onFilter={(key,value) => setFilter(current => ({...current,[key]: value && current[key] !== value ? value : undefined}))}
+                onRetry={() => {
+                  if (currentLoad) void loadSection("statistics_distribution", currentLoad.generation, currentLoad.filter);
+                }}
+              />
             )}
             {page === "records" && activeLoad && (
               <div id="records">
@@ -793,6 +785,22 @@ export function Shell() {
                   action={<SyncAction {...syncActionProps} testId="sync-center-action" />}
                   holder={statusHolder}
                 />
+                <TrendsPanel trends={snapshot.trends} copy={copy} timezone={snapshot.appliedFilter.timezone} />
+                <ModelsPanel models={snapshot.models} copy={copy} />
+                <SourcesPanel sources={snapshot.sources} copy={copy} />
+                <HostsPanel
+                  hosts={snapshot.hosts}
+                  copy={copy}
+                  onHostClick={(hostId) => setFilter((current) => ({ ...current, host_id: hostId }))}
+                />
+                <ProjectsPanel
+                  projects={snapshot.projects}
+                  copy={copy}
+                  onProjectClick={(projectHash) =>
+                    setFilter((current) => ({ ...current, project_hash: projectHash }))
+                  }
+                />
+                <CostsPanel costs={snapshot.costs} copy={copy} />
                 <StatusPanel
                   status={status}
                   holder={statusHolder}

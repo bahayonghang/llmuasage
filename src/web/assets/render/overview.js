@@ -28,7 +28,7 @@ export function renderPanelFailure(section, state, support) {
     ${state?.mode === 'live' ? `<button type="button" class="btn" data-retry-section="${section}">${escapeHtml(copy.retry)}</button>` : ''}</div>`;
 }
 
-function rangeDescription(raw, state) {
+export function rangeDescription(raw, state) {
   if (state.mode === 'snapshot' && !raw.resolved_range) return UI_COPY.hero.snapshotRange;
   const range = raw.resolved_range || state.filters || {};
   const since = normalizeIsoDateValue(range.since);
@@ -58,7 +58,7 @@ function rangeDescription(raw, state) {
 
 export function renderOverviewNotice(raw, state) {
   const notice = document.getElementById('overview-notice');
-  if (!notice || !state) return;
+  if (!notice || !state || raw?.statistics) return;
   const copy = UI_COPY.hero;
   const publicView = raw?.access?.mode === 'public_read_only';
   const snapshot = state.mode === 'snapshot';

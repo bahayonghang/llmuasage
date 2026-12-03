@@ -123,6 +123,7 @@ fn html_shell(mode: &str) -> String {
 <link rel="stylesheet" href="assets/layout.css" />
 <link rel="stylesheet" href="assets/components.css" />
 <link rel="stylesheet" href="assets/charts.css" />
+<link rel="stylesheet" href="assets/statistics.css" />
 </head>
 <body data-mode="{mode}" data-app-version="{app_version}" data-supported-sources="{supported_sources}">
 <script type="application/json" id="source-badge-catalog">{source_badge_catalog}</script>
@@ -283,6 +284,14 @@ fn html_shell(mode: &str) -> String {
     <div id="dashboard-load" aria-live="polite"></div>
     <!-- Hero + Status -->
     <section id="overview" class="block" data-page="overview">
+      <div class="local-statistics" id="statistics-overview" hidden>
+        <h1 data-i18n="shell.nav.item.usage">总览</h1>
+        <p class="applied-scope" id="statistics-scope"></p>
+        <div id="statistics-clear"></div>
+        <div id="statistics-summary" aria-live="polite"></div>
+        <div id="statistics-distribution" aria-live="polite"></div>
+      </div>
+      <div id="legacy-overview">
       <div class="hero">
         <div>
           <h1 class="hero-title" data-i18n-html="shell.hero.title.html">本地用量<span class="accent">概览</span></h1>
@@ -306,6 +315,7 @@ fn html_shell(mode: &str) -> String {
       <div class="summary-cards" id="summary-cards" aria-live="polite"></div>
 
       <div class="panel ready-widget-panel" id="trends-daily" aria-live="polite"></div>
+      </div>
     </section>
 
     <!-- Trends -->
