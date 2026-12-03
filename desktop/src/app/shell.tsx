@@ -32,7 +32,7 @@ import {
   type DesktopCommandError,
 } from "../runtime/invoke";
 import { COPY, NAV_ITEMS, type Copy } from "./i18n";
-import { applyRange, windowFromState, syncOptionsFromState } from "./filters";
+import { applyRange, rangeToFilterDto, windowFromState, syncOptionsFromState } from "./filters";
 import { createLoadController } from "./load-state";
 import { StatisticsReads } from "./statistics-reads";
 import {
@@ -588,23 +588,27 @@ export function Shell() {
 
   async function handleExportCsv(): Promise<void> {
     if (!canExport || !currentLoad || currentLoad.generation !== controllerRef.current.generation || exporting) return;
-    const { generation, filter: appliedFilter } = currentLoad;
+    const { generation } = currentLoad;
+    const globalSelection = recordTrail[0]?.previous;
+    const appliedFilter = globalSelection
+      ? rangeToFilterDto({ ...globalSelection, asOf: currentLoad.filter.as_of ?? globalSelection.asOf })
+      : currentLoad.filter;
     const isCurrent = () => isCurrentGeneration(generation) && sessionsSort === sessionsSortRef.current;
-    const parts = { ...secondary };
+    const parts = globalSelection ? {} : { ...secondary };
     const required = ["trends_daily", "top_sessions"] as const;
     setExporting(true);
     try {
-      const breakdowns = snapshot?.generation === generation ? snapshot : queue(
+      const breakdowns = !globalSelection && snapshot?.generation === generation ? snapshot : queue(
         `${generation}:dashboard_usage`, async () => {
           if (!isCurrent()) return null;
           const requestId = allocateRequestId();
           trackRequestId(requestId);
           return invokeCommand<UsageSnapshot>("dashboard_usage", {
-            request: { request_id: requestId, filter: appliedFilter, window: windowFromState(currentLoad.state) },
+            request: { request_id: requestId, filter: appliedFilter, window: windowFromState(globalSelection ?? currentLoad.state) },
           });
         },
       );
-      const exportSummary = summary?.generation === generation ? summary.value
+      const exportSummary = !globalSelection && summary?.generation === generation ? summary.value
         : requestSection("statistics_summary",generation,appliedFilter,true) as Promise<StatisticsSummary>;
       const missingSections = required.map(async (key) => {
         if (key === "top_sessions" || parts[key]?.status !== "ready") {

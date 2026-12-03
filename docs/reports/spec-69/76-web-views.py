@@ -196,6 +196,14 @@ def touch_targets(page, selectors):
         assert bounds and all(min(size) >= 44 for size in bounds), (selector, bounds)
 
 
+def check_export_scope(page, lang, facts):
+    with page.expect_download() as download:
+        page.locator("#btn-export").press("Enter")
+    summary = download.value.path().read_text(encoding="utf-8-sig").split("\n\n", 1)[0].splitlines()
+    requests, tokens = ("请求数", "Token 用量") if lang == "zh" else ("Requests", "Token usage")
+    assert f"{requests},{facts['events']}" in summary and f"{tokens},{facts['tokens']}" in summary
+
+
 def overflow(page, selector):
     report = page.locator(selector).evaluate("""el => {
       const previous=el.scrollLeft;
@@ -332,6 +340,7 @@ def experiment(browser, origin, width, lang, theme, out, view, sessions, db):
     assert keys(page, "data-log-key") == expected
     expect(page.locator("#logs")).to_be_focused()
     expect(page.locator("#logs-viewer .record-drill")).to_contain_text(day)
+    check_export_scope(page, lang, model_facts)
     frame(page.locator("#logs-viewer"), "center")
     snap("chart-record")
     results["record_table"] = overflow(page, ".logs-table-wrap")
@@ -474,6 +483,7 @@ def experiment(browser, origin, width, lang, theme, out, view, sessions, db):
     parent.press("Enter")
     expect(records).to_have_count(len(full))
     saved_trail = page.evaluate("history.state.recordTrail")
+    check_export_scope(page, lang, summary)
     navigate(page, "overview")
     page.locator('[data-stat-filter=model][data-value="ties"]').press("Enter")
     page.wait_for_url("**model=ties**")

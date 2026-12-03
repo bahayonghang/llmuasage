@@ -184,7 +184,7 @@ Core `/api/dashboard` data should remain responsive even when Activity categorie
 
 ## CSV export and static export
 
-Choose **Export CSV** from Overview, Usage records or Sessions. Each exports the same report for the applied filters, regardless of the currently displayed page of records or sessions. The browser downloads the file. Windows opens **Save As** for the destination you choose. Export reads any missing sections on demand, including the CSV session ranking. A failed export can be retried.
+Choose **Export CSV** from Overview, Usage records or Sessions. The report uses the applied toolbar and Overview filters and their cutoff time. Opening a chart period, ranking entry, calendar date or session in Records keeps that report scope. For example, an Overview model filter carries into the CSV, and a subsequent calendar drill keeps the model's full selected range. The browser downloads the file. Windows opens **Save As** for the destination you choose. Export reads any missing sections on demand, including the CSV session ranking. A failed export can be retried.
 
 The live dashboard exports the currently loaded summary, daily trends, projects,
 models, sources, and sessions as a UTF-8 BOM CSV. The visual removal of technical

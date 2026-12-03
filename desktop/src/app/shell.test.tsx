@@ -316,6 +316,26 @@ describe("Shell", () => {
     expect(screen.getByTestId("export-csv")).toBeEnabled();
   });
 
+  it("exports the applied source and cutoff while viewing a temporary calendar drill", async () => {
+    const user = userEvent.setup();
+    installInvoke();
+    vi.mocked(save).mockResolvedValue("calendar.csv");
+    window.history.replaceState(null, "", "#records");
+    render(<Shell />);
+    await user.click(await screen.findByTestId("range-all"));
+    await user.selectOptions(document.querySelector("#source-filter")!, "codex");
+    await screen.findByTestId("heatmap-date-2026-09-01");
+    const global = (lastCall("heatmap")![1] as {request: {filter: Record<string, string>}}).request.filter;
+    expect(global).toMatchObject({ source: "codex", as_of: expect.any(String) });
+    await user.click(screen.getByTestId("heatmap-date-2026-09-01"));
+    await waitFor(() => expect(lastCall("logs")?.[1]).toMatchObject({request: {filter: {since: "2026-09-01"}}}));
+    await user.click(screen.getByTestId("export-csv"));
+    await waitFor(() => expect(writeTextFile).toHaveBeenCalled());
+    for (const command of ["dashboard_usage", "trends_daily", "top_sessions", "statistics_summary"]) {
+      expect((lastCall(command)![1] as { request: { filter: unknown } }).request.filter).toEqual(global);
+    }
+  });
+
   it("enables CSV only for the current successful filter generation", async () => {
     const user = userEvent.setup();
     installInvoke();
@@ -905,7 +925,7 @@ describe("Shell", () => {
     render(<Shell />);
     await user.click(await screen.findByRole("button", { name: /gpt-5/ }));
     await user.click(screen.getByRole("button", { name: "记录数" }));
-    await user.click(screen.getByRole("button", { name: "来源", exact: true }));
+    await user.click(screen.getByRole("button", { name: "来源" }));
     await screen.findByRole("button", { name: /codex/ });
     await user.click(screen.getAllByRole("button", { name: "撤销下钻" })[0]);
     await waitFor(() => expect(screen.getByRole("button", { name: /gpt-5/ })).toHaveFocus());
