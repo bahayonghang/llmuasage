@@ -11,60 +11,104 @@
       },
       "keyboard-records": {
         "cancel_queries": 1,
-        "dashboard_usage": 1,
-        "heatmap": 1,
         "logs": 1,
-        "runtime_info": 1
+        "runtime_info": 1,
+        "heatmap": 1,
+        "source_options": 1
+      },
+      "records-first-page-refresh": {
+        "cancel_queries": 1,
+        "logs": 1,
+        "runtime_info": 1,
+        "heatmap": 1,
+        "source_options": 1
+      },
+      "records-next-page": {
+        "logs": 1
+      },
+      "records-history-refresh": {
+        "cancel_queries": 1,
+        "runtime_info": 1,
+        "heatmap": 1,
+        "source_options": 1
       },
       "sessions": {
-        "cancel_queries": 2,
-        "dashboard_usage": 1,
+        "cancel_queries": 1,
+        "runtime_info": 1,
         "top_sessions": 1,
         "hour_of_week": 1,
-        "runtime_info": 1
+        "source_options": 1
+      },
+      "sessions-cost-sort": {
+        "top_sessions": 1
+      },
+      "session-records": {
+        "cancel_queries": 1,
+        "logs": 1,
+        "runtime_info": 1,
+        "heatmap": 1,
+        "source_options": 1
+      },
+      "clear-session": {
+        "logs": 1
+      },
+      "return-cleared-logs": {
+        "cancel_queries": 2,
+        "runtime_info": 2,
+        "dashboard_usage": 1,
+        "logs": 1,
+        "heatmap": 1,
+        "source_options": 1
+      },
+      "return-sessions": {
+        "cancel_queries": 1,
+        "runtime_info": 1,
+        "top_sessions": 2,
+        "hour_of_week": 1,
+        "source_options": 1
       },
       "return-overview": {
         "save_prefs": 2,
         "cancel_queries": 1,
+        "runtime_info": 1,
         "dashboard_usage": 1,
         "home_overview_compact": 1,
-        "trends_daily": 1,
-        "runtime_info": 1
+        "trends_daily": 1
       },
       "filter": {
         "save_prefs": 1,
         "cancel_queries": 1,
+        "runtime_info": 1,
         "dashboard_usage": 1,
         "home_overview_compact": 1,
-        "trends_daily": 1,
-        "runtime_info": 1
+        "trends_daily": 1
       },
       "manual-refresh": {
         "cancel_queries": 1,
+        "runtime_info": 1,
         "dashboard_usage": 1,
         "home_overview_compact": 1,
-        "trends_daily": 1,
-        "runtime_info": 1
+        "trends_daily": 1
       },
       "auto-refresh": {
         "save_prefs": 1,
         "cancel_queries": 1,
+        "runtime_info": 1,
         "dashboard_usage": 1,
         "home_overview_compact": 1,
-        "trends_daily": 1,
-        "runtime_info": 1
+        "trends_daily": 1
       },
       "sync-scope": {
         "save_prefs": 3,
         "cancel_queries": 2,
+        "runtime_info": 2,
         "dashboard_usage": 2,
         "home_overview_compact": 2,
-        "trends_daily": 2,
-        "runtime_info": 2
+        "trends_daily": 2
       },
       "sync-completed": {
         "start_sync": 1,
-        "runtime_info": 3,
+        "runtime_info": 2,
         "job_snapshot": 7,
         "cancel_queries": 1,
         "dashboard_usage": 1,
@@ -78,7 +122,7 @@
     },
     "window": [
       {
-        "hwnd": 8262772,
+        "hwnd": 9048852,
         "title": "llmusage",
         "client_px": [
           1600,
@@ -87,7 +131,7 @@
         "dpi": 120
       },
       {
-        "hwnd": 22482438,
+        "hwnd": 25430792,
         "title": "com.bahayonghang.llmusage-siw",
         "client_px": [
           0,
@@ -96,7 +140,7 @@
         "dpi": 120
       },
       {
-        "hwnd": 8914966,
+        "hwnd": 26413796,
         "title": "",
         "client_px": [
           0,
@@ -135,23 +179,8 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 4823
-      },
-      {
-        "name": "home_overview_compact",
-        "filter": {
-          "timezone": "America/New_York"
-        },
-        "status": "ok",
-        "bytes": 837
-      },
-      {
-        "name": "trends_daily",
-        "filter": {
-          "timezone": "America/New_York"
-        },
-        "status": "ok",
-        "bytes": 506
+        "bytes": 4823,
+        "request_id": 1
       },
       {
         "name": "runtime_info",
@@ -160,26 +189,33 @@
         "bytes": 235
       },
       {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 837,
+        "request_id": 2
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 506,
+        "request_id": 3
+      },
+      {
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
-      },
-      {
-        "name": "dashboard_usage",
-        "filter": {
-          "timezone": "America/New_York"
-        },
-        "status": "ok",
-        "bytes": 4823
-      },
-      {
-        "name": "heatmap",
-        "filter": {
-          "timezone": "America/New_York"
-        },
-        "status": "ok",
-        "bytes": 20081
+        "bytes": 4,
+        "cancel_ids": [
+          1,
+          2,
+          3
+        ]
       },
       {
         "name": "logs",
@@ -187,7 +223,12 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 16465
+        "bytes": 16465,
+        "request_id": 4,
+        "page_size": 20,
+        "uses_cursor": false,
+        "include_raw_json": false,
+        "session": null
       },
       {
         "name": "runtime_info",
@@ -196,24 +237,132 @@
         "bytes": 235
       },
       {
-        "name": "cancel_queries",
-        "filter": null,
-        "status": "ok",
-        "bytes": 4
-      },
-      {
-        "name": "cancel_queries",
-        "filter": null,
-        "status": "ok",
-        "bytes": 4
-      },
-      {
-        "name": "dashboard_usage",
+        "name": "heatmap",
         "filter": {
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 4823
+        "bytes": 20081,
+        "request_id": 5
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 6
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4,
+        "cancel_ids": [
+          5,
+          6
+        ]
+      },
+      {
+        "name": "logs",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 16465,
+        "request_id": 7,
+        "page_size": 20,
+        "uses_cursor": false,
+        "include_raw_json": false,
+        "session": null
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "heatmap",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 20081,
+        "request_id": 8
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 9
+      },
+      {
+        "name": "logs",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 16531,
+        "request_id": 10,
+        "page_size": 20,
+        "uses_cursor": true,
+        "include_raw_json": false,
+        "session": null
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4,
+        "cancel_ids": [
+          8,
+          9
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "heatmap",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 20081,
+        "request_id": 11
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 12
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4,
+        "cancel_ids": [
+          11,
+          12
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "top_sessions",
@@ -221,7 +370,9 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 2762
+        "bytes": 2762,
+        "request_id": 13,
+        "sort": "tokens"
       },
       {
         "name": "hour_of_week",
@@ -229,13 +380,214 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 8842
+        "bytes": 8842,
+        "request_id": 14
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 15
+      },
+      {
+        "name": "top_sessions",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 2776,
+        "request_id": 16,
+        "sort": "cost"
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4,
+        "cancel_ids": [
+          13,
+          14,
+          15,
+          16
+        ]
+      },
+      {
+        "name": "logs",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 873,
+        "request_id": 17,
+        "page_size": 20,
+        "uses_cursor": false,
+        "include_raw_json": false,
+        "session": "omp:stable-path"
       },
       {
         "name": "runtime_info",
         "filter": null,
         "status": "ok",
         "bytes": 235
+      },
+      {
+        "name": "heatmap",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 20081,
+        "request_id": 18
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 19
+      },
+      {
+        "name": "logs",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 16465,
+        "request_id": 20,
+        "page_size": 20,
+        "uses_cursor": false,
+        "include_raw_json": false,
+        "session": null
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4,
+        "cancel_ids": [
+          18,
+          19
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "dashboard_usage",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 4823,
+        "request_id": 21
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4,
+        "cancel_ids": [
+          21
+        ]
+      },
+      {
+        "name": "logs",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 16465,
+        "request_id": 22,
+        "page_size": 20,
+        "uses_cursor": false,
+        "include_raw_json": false,
+        "session": null
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "heatmap",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 20081,
+        "request_id": 23
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 24
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4,
+        "cancel_ids": [
+          23,
+          24
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "top_sessions",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 2776,
+        "request_id": 25,
+        "sort": "cost"
+      },
+      {
+        "name": "hour_of_week",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 8842,
+        "request_id": 26
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 27
+      },
+      {
+        "name": "top_sessions",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 2762,
+        "request_id": 28,
+        "sort": "tokens"
       },
       {
         "name": "save_prefs",
@@ -253,7 +605,19 @@
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          25,
+          26,
+          27,
+          28
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "dashboard_usage",
@@ -261,7 +625,8 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 4823
+        "bytes": 4823,
+        "request_id": 29
       },
       {
         "name": "home_overview_compact",
@@ -269,7 +634,8 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 837
+        "bytes": 837,
+        "request_id": 30
       },
       {
         "name": "trends_daily",
@@ -277,13 +643,8 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 506
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "bytes": 506,
+        "request_id": 31
       },
       {
         "name": "save_prefs",
@@ -295,7 +656,18 @@
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          29,
+          30,
+          31
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "dashboard_usage",
@@ -305,7 +677,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 561
+        "bytes": 561,
+        "request_id": 32
       },
       {
         "name": "home_overview_compact",
@@ -315,7 +688,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 808
+        "bytes": 808,
+        "request_id": 33
       },
       {
         "name": "trends_daily",
@@ -325,19 +699,25 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 2
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "bytes": 2,
+        "request_id": 34
       },
       {
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          32,
+          33,
+          34
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "dashboard_usage",
@@ -347,7 +727,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 561
+        "bytes": 561,
+        "request_id": 35
       },
       {
         "name": "home_overview_compact",
@@ -357,7 +738,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 808
+        "bytes": 808,
+        "request_id": 36
       },
       {
         "name": "trends_daily",
@@ -367,13 +749,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 2
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "bytes": 2,
+        "request_id": 37
       },
       {
         "name": "save_prefs",
@@ -385,7 +762,18 @@
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          35,
+          36,
+          37
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "dashboard_usage",
@@ -395,7 +783,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 561
+        "bytes": 561,
+        "request_id": 38
       },
       {
         "name": "home_overview_compact",
@@ -405,7 +794,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 808
+        "bytes": 808,
+        "request_id": 39
       },
       {
         "name": "trends_daily",
@@ -415,13 +805,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 2
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "bytes": 2,
+        "request_id": 40
       },
       {
         "name": "save_prefs",
@@ -439,7 +824,18 @@
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          38,
+          39,
+          40
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "dashboard_usage",
@@ -447,7 +843,8 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 4823
+        "bytes": 4823,
+        "request_id": 41
       },
       {
         "name": "home_overview_compact",
@@ -455,7 +852,8 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 837
+        "bytes": 837,
+        "request_id": 42
       },
       {
         "name": "trends_daily",
@@ -463,13 +861,8 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 506
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "bytes": 506,
+        "request_id": 43
       },
       {
         "name": "save_prefs",
@@ -481,7 +874,18 @@
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          41,
+          42,
+          43
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "dashboard_usage",
@@ -490,7 +894,8 @@
           "source": "codex"
         },
         "status": "ok",
-        "bytes": 2669
+        "bytes": 2669,
+        "request_id": 44
       },
       {
         "name": "home_overview_compact",
@@ -499,7 +904,8 @@
           "source": "codex"
         },
         "status": "ok",
-        "bytes": 837
+        "bytes": 837,
+        "request_id": 45
       },
       {
         "name": "trends_daily",
@@ -508,13 +914,8 @@
           "source": "codex"
         },
         "status": "ok",
-        "bytes": 506
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "bytes": 506,
+        "request_id": 46
       },
       {
         "name": "start_sync",
@@ -526,7 +927,7 @@
         "name": "runtime_info",
         "filter": null,
         "status": "ok",
-        "bytes": 235
+        "bytes": 435
       },
       {
         "name": "job_snapshot",
@@ -574,7 +975,12 @@
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          44,
+          45,
+          46
+        ]
       },
       {
         "name": "runtime_info",
@@ -589,7 +995,8 @@
           "source": "codex"
         },
         "status": "ok",
-        "bytes": 2687
+        "bytes": 2687,
+        "request_id": 47
       },
       {
         "name": "home_overview_compact",
@@ -598,7 +1005,8 @@
           "source": "codex"
         },
         "status": "ok",
-        "bytes": 837
+        "bytes": 837,
+        "request_id": 48
       },
       {
         "name": "trends_daily",
@@ -607,25 +1015,63 @@
           "source": "codex"
         },
         "status": "ok",
-        "bytes": 506
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "bytes": 506,
+        "request_id": 49
       },
       {
         "name": "fetch_quota",
         "filter": null,
         "status": "ok",
-        "bytes": 59
+        "bytes": 59,
+        "bypass_cache": false
       },
       {
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          47,
+          48,
+          49
+        ]
+      }
+    ],
+    "direct_sessions": [
+      {
+        "name": "runtime_info",
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "load_prefs",
+        "status": "ok",
+        "bytes": 205
+      },
+      {
+        "name": "save_prefs",
+        "status": "ok",
+        "bytes": 205
+      },
+      {
+        "name": "top_sessions",
+        "status": "ok",
+        "bytes": 2762
+      },
+      {
+        "name": "hour_of_week",
+        "status": "ok",
+        "bytes": 8842
+      },
+      {
+        "name": "runtime_info",
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "source_options",
+        "status": "ok",
+        "bytes": 9
       }
     ]
   },
@@ -641,60 +1087,103 @@
       },
       "keyboard-records": {
         "cancel_queries": 1,
-        "dashboard_usage": 1,
-        "heatmap": 1,
         "logs": 1,
-        "runtime_info": 1
+        "runtime_info": 1,
+        "heatmap": 1,
+        "source_options": 1
+      },
+      "records-first-page-refresh": {
+        "cancel_queries": 1,
+        "logs": 1,
+        "runtime_info": 1,
+        "heatmap": 1,
+        "source_options": 1
+      },
+      "records-next-page": {
+        "logs": 1
+      },
+      "records-history-refresh": {
+        "cancel_queries": 1,
+        "runtime_info": 1,
+        "heatmap": 1,
+        "source_options": 1
       },
       "sessions": {
-        "cancel_queries": 2,
-        "dashboard_usage": 1,
+        "cancel_queries": 1,
+        "runtime_info": 1,
         "top_sessions": 1,
         "hour_of_week": 1,
-        "runtime_info": 1
+        "source_options": 1
+      },
+      "sessions-cost-sort": {
+        "top_sessions": 1
+      },
+      "session-records": {
+        "cancel_queries": 1,
+        "logs": 1,
+        "runtime_info": 1,
+        "heatmap": 1,
+        "source_options": 1
+      },
+      "clear-session": {
+        "logs": 1
+      },
+      "return-cleared-logs": {
+        "cancel_queries": 1,
+        "runtime_info": 2,
+        "logs": 1,
+        "heatmap": 1,
+        "source_options": 1
+      },
+      "return-sessions": {
+        "cancel_queries": 1,
+        "runtime_info": 1,
+        "top_sessions": 2,
+        "hour_of_week": 1,
+        "source_options": 1
       },
       "return-overview": {
         "save_prefs": 2,
         "cancel_queries": 1,
+        "runtime_info": 1,
         "dashboard_usage": 1,
         "home_overview_compact": 1,
-        "trends_daily": 1,
-        "runtime_info": 1
+        "trends_daily": 1
       },
       "filter": {
         "save_prefs": 1,
         "cancel_queries": 1,
+        "runtime_info": 1,
         "dashboard_usage": 1,
         "home_overview_compact": 1,
-        "trends_daily": 1,
-        "runtime_info": 1
+        "trends_daily": 1
       },
       "manual-refresh": {
         "cancel_queries": 1,
+        "runtime_info": 1,
         "dashboard_usage": 1,
         "home_overview_compact": 1,
-        "trends_daily": 1,
-        "runtime_info": 1
+        "trends_daily": 1
       },
       "auto-refresh": {
         "save_prefs": 1,
         "cancel_queries": 1,
+        "runtime_info": 1,
         "dashboard_usage": 1,
         "home_overview_compact": 1,
-        "trends_daily": 1,
-        "runtime_info": 1
+        "trends_daily": 1
       },
       "sync-scope": {
         "save_prefs": 3,
         "cancel_queries": 2,
+        "runtime_info": 2,
         "dashboard_usage": 2,
         "home_overview_compact": 2,
-        "trends_daily": 2,
-        "runtime_info": 2
+        "trends_daily": 2
       },
       "sync-completed": {
         "start_sync": 1,
-        "runtime_info": 3,
+        "runtime_info": 2,
         "job_snapshot": 7,
         "cancel_queries": 1,
         "dashboard_usage": 1,
@@ -708,7 +1197,7 @@
     },
     "window": [
       {
-        "hwnd": 24054500,
+        "hwnd": 6231276,
         "title": "llmusage",
         "client_px": [
           1600,
@@ -717,7 +1206,7 @@
         "dpi": 120
       },
       {
-        "hwnd": 13243316,
+        "hwnd": 27656462,
         "title": "com.bahayonghang.llmusage-siw",
         "client_px": [
           0,
@@ -726,7 +1215,7 @@
         "dpi": 120
       },
       {
-        "hwnd": 7476224,
+        "hwnd": 11605170,
         "title": "",
         "client_px": [
           0,
@@ -765,23 +1254,8 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 4841
-      },
-      {
-        "name": "home_overview_compact",
-        "filter": {
-          "timezone": "America/New_York"
-        },
-        "status": "ok",
-        "bytes": 837
-      },
-      {
-        "name": "trends_daily",
-        "filter": {
-          "timezone": "America/New_York"
-        },
-        "status": "ok",
-        "bytes": 506
+        "bytes": 4841,
+        "request_id": 1
       },
       {
         "name": "runtime_info",
@@ -790,26 +1264,33 @@
         "bytes": 235
       },
       {
+        "name": "home_overview_compact",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 837,
+        "request_id": 2
+      },
+      {
+        "name": "trends_daily",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 506,
+        "request_id": 3
+      },
+      {
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
-      },
-      {
-        "name": "dashboard_usage",
-        "filter": {
-          "timezone": "America/New_York"
-        },
-        "status": "ok",
-        "bytes": 4841
-      },
-      {
-        "name": "heatmap",
-        "filter": {
-          "timezone": "America/New_York"
-        },
-        "status": "ok",
-        "bytes": 20081
+        "bytes": 4,
+        "cancel_ids": [
+          1,
+          2,
+          3
+        ]
       },
       {
         "name": "logs",
@@ -817,7 +1298,12 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 16465
+        "bytes": 16465,
+        "request_id": 4,
+        "page_size": 20,
+        "uses_cursor": false,
+        "include_raw_json": false,
+        "session": null
       },
       {
         "name": "runtime_info",
@@ -826,24 +1312,132 @@
         "bytes": 235
       },
       {
-        "name": "cancel_queries",
-        "filter": null,
-        "status": "ok",
-        "bytes": 4
-      },
-      {
-        "name": "cancel_queries",
-        "filter": null,
-        "status": "ok",
-        "bytes": 4
-      },
-      {
-        "name": "dashboard_usage",
+        "name": "heatmap",
         "filter": {
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 4841
+        "bytes": 20081,
+        "request_id": 5
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 6
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4,
+        "cancel_ids": [
+          5,
+          6
+        ]
+      },
+      {
+        "name": "logs",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 16465,
+        "request_id": 7,
+        "page_size": 20,
+        "uses_cursor": false,
+        "include_raw_json": false,
+        "session": null
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "heatmap",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 20081,
+        "request_id": 8
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 9
+      },
+      {
+        "name": "logs",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 16531,
+        "request_id": 10,
+        "page_size": 20,
+        "uses_cursor": true,
+        "include_raw_json": false,
+        "session": null
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4,
+        "cancel_ids": [
+          8,
+          9
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "heatmap",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 20081,
+        "request_id": 11
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 12
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4,
+        "cancel_ids": [
+          11,
+          12
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "top_sessions",
@@ -851,7 +1445,9 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 2762
+        "bytes": 2762,
+        "request_id": 13,
+        "sort": "tokens"
       },
       {
         "name": "hour_of_week",
@@ -859,13 +1455,196 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 8842
+        "bytes": 8842,
+        "request_id": 14
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 15
+      },
+      {
+        "name": "top_sessions",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 2776,
+        "request_id": 16,
+        "sort": "cost"
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4,
+        "cancel_ids": [
+          13,
+          14,
+          15,
+          16
+        ]
+      },
+      {
+        "name": "logs",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 873,
+        "request_id": 17,
+        "page_size": 20,
+        "uses_cursor": false,
+        "include_raw_json": false,
+        "session": "omp:stable-path"
       },
       {
         "name": "runtime_info",
         "filter": null,
         "status": "ok",
         "bytes": 235
+      },
+      {
+        "name": "heatmap",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 20081,
+        "request_id": 18
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 19
+      },
+      {
+        "name": "logs",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 16465,
+        "request_id": 20,
+        "page_size": 20,
+        "uses_cursor": false,
+        "include_raw_json": false,
+        "session": null
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4,
+        "cancel_ids": [
+          18,
+          19
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "logs",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 16465,
+        "request_id": 21,
+        "page_size": 20,
+        "uses_cursor": false,
+        "include_raw_json": false,
+        "session": null
+      },
+      {
+        "name": "heatmap",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 20081,
+        "request_id": 22
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 23
+      },
+      {
+        "name": "cancel_queries",
+        "filter": null,
+        "status": "ok",
+        "bytes": 4,
+        "cancel_ids": [
+          22,
+          23
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "top_sessions",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 2776,
+        "request_id": 24,
+        "sort": "cost"
+      },
+      {
+        "name": "hour_of_week",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 8842,
+        "request_id": 25
+      },
+      {
+        "name": "source_options",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 35,
+        "request_id": 26
+      },
+      {
+        "name": "top_sessions",
+        "filter": {
+          "timezone": "America/New_York"
+        },
+        "status": "ok",
+        "bytes": 2762,
+        "request_id": 27,
+        "sort": "tokens"
       },
       {
         "name": "save_prefs",
@@ -883,7 +1662,19 @@
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          24,
+          25,
+          26,
+          27
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "dashboard_usage",
@@ -891,7 +1682,8 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 4841
+        "bytes": 4841,
+        "request_id": 28
       },
       {
         "name": "home_overview_compact",
@@ -899,7 +1691,8 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 837
+        "bytes": 837,
+        "request_id": 29
       },
       {
         "name": "trends_daily",
@@ -907,13 +1700,8 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 506
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "bytes": 506,
+        "request_id": 30
       },
       {
         "name": "save_prefs",
@@ -925,7 +1713,18 @@
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          28,
+          29,
+          30
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "dashboard_usage",
@@ -935,7 +1734,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 579
+        "bytes": 579,
+        "request_id": 31
       },
       {
         "name": "home_overview_compact",
@@ -945,7 +1745,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 808
+        "bytes": 808,
+        "request_id": 32
       },
       {
         "name": "trends_daily",
@@ -955,19 +1756,25 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 2
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "bytes": 2,
+        "request_id": 33
       },
       {
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          31,
+          32,
+          33
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "dashboard_usage",
@@ -977,7 +1784,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 579
+        "bytes": 579,
+        "request_id": 34
       },
       {
         "name": "home_overview_compact",
@@ -987,7 +1795,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 808
+        "bytes": 808,
+        "request_id": 35
       },
       {
         "name": "trends_daily",
@@ -997,13 +1806,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 2
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "bytes": 2,
+        "request_id": 36
       },
       {
         "name": "save_prefs",
@@ -1015,7 +1819,18 @@
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          34,
+          35,
+          36
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "dashboard_usage",
@@ -1025,7 +1840,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 579
+        "bytes": 579,
+        "request_id": 37
       },
       {
         "name": "home_overview_compact",
@@ -1035,7 +1851,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 808
+        "bytes": 808,
+        "request_id": 38
       },
       {
         "name": "trends_daily",
@@ -1045,13 +1862,8 @@
           "until": "2026-12-03"
         },
         "status": "ok",
-        "bytes": 2
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "bytes": 2,
+        "request_id": 39
       },
       {
         "name": "save_prefs",
@@ -1069,7 +1881,18 @@
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          37,
+          38,
+          39
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "dashboard_usage",
@@ -1077,29 +1900,26 @@
           "timezone": "America/New_York"
         },
         "status": "ok",
-        "bytes": 4841
+        "bytes": 4841,
+        "request_id": 40
       },
       {
         "name": "home_overview_compact",
         "filter": {
           "timezone": "America/New_York"
         },
-        "status": "ok",
-        "bytes": 837
+        "status": "error",
+        "bytes": 59,
+        "request_id": 41
       },
       {
         "name": "trends_daily",
         "filter": {
           "timezone": "America/New_York"
         },
-        "status": "ok",
-        "bytes": 506
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "status": "error",
+        "bytes": 59,
+        "request_id": 42
       },
       {
         "name": "save_prefs",
@@ -1111,7 +1931,18 @@
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          40,
+          41,
+          42
+        ]
+      },
+      {
+        "name": "runtime_info",
+        "filter": null,
+        "status": "ok",
+        "bytes": 235
       },
       {
         "name": "dashboard_usage",
@@ -1120,7 +1951,8 @@
           "source": "codex"
         },
         "status": "ok",
-        "bytes": 2687
+        "bytes": 2687,
+        "request_id": 43
       },
       {
         "name": "home_overview_compact",
@@ -1129,7 +1961,8 @@
           "source": "codex"
         },
         "status": "ok",
-        "bytes": 837
+        "bytes": 837,
+        "request_id": 44
       },
       {
         "name": "trends_daily",
@@ -1138,13 +1971,8 @@
           "source": "codex"
         },
         "status": "ok",
-        "bytes": 506
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "bytes": 506,
+        "request_id": 45
       },
       {
         "name": "start_sync",
@@ -1204,7 +2032,12 @@
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          43,
+          44,
+          45
+        ]
       },
       {
         "name": "runtime_info",
@@ -1219,7 +2052,8 @@
           "source": "codex"
         },
         "status": "ok",
-        "bytes": 2687
+        "bytes": 2687,
+        "request_id": 46
       },
       {
         "name": "home_overview_compact",
@@ -1228,7 +2062,8 @@
           "source": "codex"
         },
         "status": "ok",
-        "bytes": 837
+        "bytes": 837,
+        "request_id": 47
       },
       {
         "name": "trends_daily",
@@ -1237,25 +2072,63 @@
           "source": "codex"
         },
         "status": "ok",
-        "bytes": 506
-      },
-      {
-        "name": "runtime_info",
-        "filter": null,
-        "status": "ok",
-        "bytes": 235
+        "bytes": 506,
+        "request_id": 48
       },
       {
         "name": "fetch_quota",
         "filter": null,
         "status": "ok",
-        "bytes": 59
+        "bytes": 59,
+        "bypass_cache": false
       },
       {
         "name": "cancel_queries",
         "filter": null,
         "status": "ok",
-        "bytes": 4
+        "bytes": 4,
+        "cancel_ids": [
+          46,
+          47,
+          48
+        ]
+      }
+    ],
+    "direct_sessions": [
+      {
+        "name": "runtime_info",
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "load_prefs",
+        "status": "ok",
+        "bytes": 205
+      },
+      {
+        "name": "save_prefs",
+        "status": "ok",
+        "bytes": 205
+      },
+      {
+        "name": "top_sessions",
+        "status": "ok",
+        "bytes": 2762
+      },
+      {
+        "name": "hour_of_week",
+        "status": "ok",
+        "bytes": 8842
+      },
+      {
+        "name": "runtime_info",
+        "status": "ok",
+        "bytes": 235
+      },
+      {
+        "name": "source_options",
+        "status": "ok",
+        "bytes": 9
       }
     ]
   }
