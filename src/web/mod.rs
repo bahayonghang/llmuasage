@@ -3356,11 +3356,22 @@ mod tests {
             let status = html
                 .find("<section id=\"status\" class=\"block\"")
                 .expect("independent status section");
-            let logs = html
-                .find("<section id=\"logs\" class=\"block\"")
-                .expect("logs section");
+            let records = html
+                .find("<section id=\"records\"")
+                .expect("records section");
+            let logs = html.find("<section id=\"logs\"").expect("logs section");
+            let (logs_tag, logs_body) = html[logs..].split_once('>').expect("logs opening tag");
             assert!(cost < status, "cost section must precede status");
-            assert!(status < logs, "status section must precede logs");
+            assert!(
+                status < records && records < logs,
+                "status, records chart, logs"
+            );
+            assert!(logs_tag.contains("class=\"block\""));
+            assert!(logs_tag.contains("data-page=\"records\""));
+            assert!(
+                logs_tag.contains("tabindex=\"-1\""),
+                "focusable drill destination"
+            );
             assert!(
                 html[cost..status].contains("</section>"),
                 "status must not be nested inside the cost section"
@@ -3375,14 +3386,21 @@ mod tests {
                 "status anchor must be unique"
             );
 
-            let status_block = &html[status..logs];
+            let status_block = &html[status..records];
             assert!(status_block.contains("data-i18n=\"shell.status.title\""));
             assert!(status_block.contains("data-i18n=\"shell.status.sub\""));
             assert!(status_block.contains("status-diagnostics-stack"));
             assert!(status_block.contains("id=\"insights-card\""));
             assert!(status_block.contains("id=\"failures-card\""));
             assert!(!html[cost..status].contains("id=\"insights-card\""));
-            assert!(html[logs..].contains("id=\"logs-viewer\""));
+            assert!(html[records..logs].contains("id=\"record-chart\""));
+            assert!(
+                logs_body
+                    .split_once("</section>")
+                    .expect("logs section end")
+                    .0
+                    .contains("id=\"logs-viewer\"")
+            );
 
             for page in [
                 "overview", "records", "sessions", "explorer", "behavior", "status",
@@ -4463,7 +4481,9 @@ mod tests {
             .nth(1)
             .and_then(|tail| tail.split("async function refreshDashboardInPlace").next())
             .expect("reloadDashboardAfterDataChange function body");
-        assert!(data_change_reload.contains("return reloadDashboardFastRange(state, options)"));
+        assert!(data_change_reload.contains("return reloadDashboardFastRange(state,"));
+        assert!(data_change_reload.contains("...options"));
+        assert!(data_change_reload.contains("preserveRecordPage: true"));
         assert!(
             !data_change_reload.contains("return reloadDashboard(state)"),
             "live auto-refresh and sync completion must not fall back to full scope"
