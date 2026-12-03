@@ -1,0 +1,24 @@
+{
+  "window": null,
+  "first_two_pages": [
+    {
+      "rows": 20,
+      "bytes": 4901,
+      "ms": 87.8
+    },
+    {
+      "rows": 20,
+      "bytes": 4714,
+      "ms": 82.7
+    }
+  ],
+  "first_page_calls": [
+    "api/statistics/sessions",
+    "api/sessions",
+    "api/hour_of_week",
+    "api/statistics/recent-sessions"
+  ],
+  "next_page_calls": [
+    "api/statistics/recent-sessions"
+  ]
+}

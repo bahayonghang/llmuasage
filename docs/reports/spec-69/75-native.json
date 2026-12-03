@@ -1,0 +1,130 @@
+{
+  "window": [
+    {
+      "hwnd": 3473612,
+      "title": "llmusage",
+      "client_px": [
+        1600,
+        1000
+      ],
+      "dpi": 120
+    },
+    {
+      "hwnd": 20517840,
+      "title": "com.bahayonghang.llmusage-siw",
+      "client_px": [
+        0,
+        0
+      ],
+      "dpi": 120
+    },
+    {
+      "hwnd": 43780156,
+      "title": "",
+      "client_px": [
+        0,
+        0
+      ],
+      "dpi": 120
+    }
+  ],
+  "first_two_pages": [
+    {
+      "rows": 20,
+      "bytes": 4647,
+      "ms": 9.0
+    },
+    {
+      "rows": 20,
+      "bytes": 4458,
+      "ms": 11.9
+    }
+  ],
+  "first_page_calls": [
+    "cancel_queries",
+    "runtime_info",
+    "session_analysis",
+    "top_sessions",
+    "hour_of_week",
+    "source_options",
+    "recent_sessions"
+  ],
+  "next_page_calls": [
+    "recent_sessions"
+  ],
+  "returns": {
+    "key": "codex:tied-18",
+    "records": [
+      "codex:tied:18:00"
+    ],
+    "page": 2,
+    "methods": [
+      "button",
+      "history",
+      "navigation"
+    ]
+  },
+  "auto_refresh": {
+    "unchanged_page": 2,
+    "change": "same-count event label update",
+    "reloaded_page": 1
+  },
+  "enumerated": {
+    "all": [
+      13,
+      13,
+      13,
+      13,
+      11
+    ],
+    "codex": [
+      13,
+      13,
+      13,
+      13,
+      7
+    ],
+    "unpriced": [
+      13,
+      13,
+      13,
+      13,
+      3
+    ],
+    "priced_zero": [
+      1
+    ],
+    "reported": [
+      1
+    ],
+    "empty": [
+      0
+    ],
+    "rolling": [
+      13,
+      13,
+      13,
+      13,
+      11
+    ],
+    "fall_day": [
+      13,
+      13,
+      13,
+      13,
+      11
+    ],
+    "codex_130": [
+      1
+    ]
+  },
+  "changed_filter_return": {
+    "source": "codex",
+    "page": 1
+  },
+  "rolling_refresh_return": {
+    "from": "08:00Z",
+    "current": "09:00Z",
+    "page": 1
+  }
+}

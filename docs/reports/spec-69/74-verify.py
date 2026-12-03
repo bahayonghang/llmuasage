@@ -203,12 +203,23 @@ def native_exports(page, env, proc):
     assert len(set(hashes.values()))==1,hashes
     return {"baseline_bytes":len(expected),"legacy_cost_three_pages":hashes}
 
-def run():
+def run(visit=None, source=None):
     env = isolate("native-" + args.mode)
     paths = Path(env["LLMUSAGE_HOME"])
     known = subprocess.check_output([sys.executable,str(drivers/"knownfolders.py"),"--child"],env=env,text=True)
     assert all(str(Path(env[key])) in known for key in ("USERPROFILE","APPDATA","LOCALAPPDATA")),known
-    backup(fixture/"edge/llmusage.db", paths/"llmusage.db")
+    database = paths/"llmusage.db"
+    backup(source or fixture/"edge/llmusage.db", database)
+    def fingerprint():
+        with closing(sqlite3.connect(database)) as conn:
+            rows = conn.execute("SELECT * FROM usage_event ORDER BY event_key")
+            digest = hashlib.sha256()
+            for row in rows:
+                digest.update(json.dumps(row, ensure_ascii=False).encode("utf8"))
+            return digest.digest()
+    before = fingerprint()
+    subprocess.run([args.bin.resolve()/"llmusage.exe","init"], env=env, cwd=paths, creationflags=FLAGS, capture_output=True, check=True)
+    assert before == fingerprint(), "migration changed the synthetic usage facts"
     save(paths/"desktop.json", {"theme":"dark","locale":"en","auto_refresh_ms":0,
          "filter":{"timezone":"America/New_York"},"window":"all","range_preset":"all"})
     with socket.socket() as sock:
@@ -266,12 +277,15 @@ def run():
             if native:
                 seq+=1
                 return page.evaluate("([cmd,request])=>window.__TAURI_INTERNALS__.invoke(cmd,{request})",[cmd,{"request_id":seq,"filter":selection,**options}])
-            endpoint={"session_analysis":"statistics/sessions","top_sessions":"sessions","hour_of_week":"hour_of_week","logs":"logs"}[cmd]
+            endpoint={"session_analysis":"statistics/sessions","top_sessions":"sessions","hour_of_week":"hour_of_week",
+                      "recent_sessions":"statistics/recent-sessions","logs":"logs"}[cmd]
             params={**selection,**options}
             if "include_pricing" in params: params["include_pricing"]="true"
             with closing(urlopen(url+"/api/"+endpoint+"?"+urlencode(params),timeout=15)) as response:
                 return json.load(response)
         page.set_default_timeout(8000)
+        if visit:
+            return visit(page,url,call,database,window_info(proc.pid) if native else None)
         try:
             ui=exercise(page,url)
         except Exception:

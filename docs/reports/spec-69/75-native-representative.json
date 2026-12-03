@@ -1,0 +1,55 @@
+{
+  "window": [
+    {
+      "hwnd": 24054600,
+      "title": "llmusage",
+      "client_px": [
+        1600,
+        1000
+      ],
+      "dpi": 120
+    },
+    {
+      "hwnd": 5308438,
+      "title": "com.bahayonghang.llmusage-siw",
+      "client_px": [
+        0,
+        0
+      ],
+      "dpi": 120
+    },
+    {
+      "hwnd": 33491166,
+      "title": "",
+      "client_px": [
+        0,
+        0
+      ],
+      "dpi": 120
+    }
+  ],
+  "first_two_pages": [
+    {
+      "rows": 20,
+      "bytes": 4901,
+      "ms": 84.1
+    },
+    {
+      "rows": 20,
+      "bytes": 4714,
+      "ms": 82.4
+    }
+  ],
+  "first_page_calls": [
+    "cancel_queries",
+    "runtime_info",
+    "session_analysis",
+    "top_sessions",
+    "hour_of_week",
+    "source_options",
+    "recent_sessions"
+  ],
+  "next_page_calls": [
+    "recent_sessions"
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "window": null,
+  "first_two_pages": [
+    {
+      "rows": 20,
+      "bytes": 4647,
+      "ms": 18.4
+    },
+    {
+      "rows": 20,
+      "bytes": 4458,
+      "ms": 56.1
+    }
+  ],
+  "first_page_calls": [
+    "api/statistics/sessions",
+    "api/sessions",
+    "api/hour_of_week",
+    "api/statistics/recent-sessions"
+  ],
+  "next_page_calls": [
+    "api/statistics/recent-sessions"
+  ],
+  "returns": {
+    "key": "codex:tied-18",
+    "records": [
+      "codex:tied:18:00"
+    ],
+    "page": 2,
+    "methods": [
+      "button",
+      "history",
+      "navigation"
+    ]
+  },
+  "auto_refresh": {
+    "unchanged_page": 2,
+    "change": "same-count event label update",
+    "reloaded_page": 1
+  },
+  "enumerated": {
+    "all": [
+      13,
+      13,
+      13,
+      13,
+      11
+    ],
+    "codex": [
+      13,
+      13,
+      13,
+      13,
+      7
+    ],
+    "unpriced": [
+      13,
+      13,
+      13,
+      13,
+      3
+    ],
+    "priced_zero": [
+      1
+    ],
+    "reported": [
+      1
+    ],
+    "empty": [
+      0
+    ],
+    "rolling": [
+      13,
+      13,
+      13,
+      13,
+      11
+    ],
+    "fall_day": [
+      13,
+      13,
+      13,
+      13,
+      11
+    ],
+    "codex_130": [
+      1
+    ]
+  },
+  "changed_filter_return": {
+    "source": "codex",
+    "page": 1
+  }
+}
