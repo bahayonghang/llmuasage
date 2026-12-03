@@ -26,7 +26,7 @@ import {
   runLoadersWithConcurrency,
 } from './load-state.js';
 import { renderHero } from './render/hero.js';
-import { clearMarkup, distributionMarkup, periodReadout, summaryMarkup } from './render/statistics.js';
+import { csvSummary, clearMarkup, distributionMarkup, periodReadout, summaryMarkup } from './render/statistics.js';
 import { rangeDescription } from './render/overview.js';
 import { renderDashboardLoadInstrument, renderSyncCommandCenter } from './render/sync-command-center.js';
 import { renderTrends } from './render/trends.js';
@@ -133,6 +133,8 @@ async function main() {
   setRuntimeState(state);
   setRenderer(renderDashboard);
   syncFilterControls(state);
+  const endpoint = document.getElementById('endpoint-host');
+  if (endpoint) endpoint.textContent = window.location.host || getShellCopy('shell.endpoint.localFile');
   setupLocalStatistics(state);
   setupNavigation(state);
   setupFilterControls(state);
@@ -358,6 +360,10 @@ function setupLocalStatistics(state) {
   document.getElementById('legacy-overview').hidden = true;
   document.getElementById('overview-total').id = 'legacy-overview-total';
   section.hidden = false;
+  const status = document.getElementById('status');
+  const sourceDetails = document.getElementById('hero-meta');
+  const syncDetails = document.getElementById('status-panel');
+  status.querySelector('.section-head').after(sourceDetails, syncDetails);
   for (const id of ['trends','models','cost']) document.getElementById(id).dataset.page = 'status';
   section.addEventListener('click', event => {
     const button = event.target.closest('button');
@@ -1888,7 +1894,7 @@ function setupTrendSegments(state) {
  * 3) 通过 Blob + 临时 anchor 触发下载，文件名带日期
  * 4) 按钮短暂置为「已导出」，给用户一个完成反馈
  */
-const CSV_SECTIONS = ['home_overview', 'trends_daily', 'top_sessions'];
+const CSV_SECTIONS = ['trends_daily', 'top_sessions'];
 
 function exportStatus(state) {
   if (state?.loadState?.phase === 'error') return 'exportLoadFailed';
@@ -1924,6 +1930,10 @@ function setupExport(state) {
     try {
       if (state.mode === 'live' && data.access?.mode !== 'public_read_only') {
         const signal = state.rangeReloadController.signal;
+        const stats = data.statistics || (await state.enqueueSecondary(() => loadDashboardInteractiveSnapshot(state, {
+          scope: 'statistics', signal, legacyFallback: false,
+        }))).statistics;
+        if (generation !== state.reloadGeneration) return;
         if (!data.overview) {
           const core = await state.enqueueSecondary(() => loadDashboardInteractiveSnapshot(state, {
             scope: 'usage', signal, legacyFallback: false,
@@ -1932,6 +1942,7 @@ function setupExport(state) {
           data = mergeCoreSnapshot(data, core);
         }
         const loaders = loadDashboardSecondarySections(state, { signal });
+        data.home_overview = {summary: csvSummary(stats)};
         const missing = CSV_SECTIONS.filter((key) => !state.loadState.settledSections.includes(key) || isDegradedSectionPayload(data[key]));
         await Promise.all(missing.map(async (key) => { data[key] = await state.enqueueSecondary(loaders[key]); }));
         if (CSV_SECTIONS.some((key) => isDegradedSectionPayload(data[key]))) throw new Error('CSV section unavailable');

@@ -220,22 +220,30 @@ describe("Shell", () => {
     expect(screen.getByTestId("session-row-sess-1")).toBeVisible();
   });
 
+  it("exports the canonical session count already visible on Overview", async () => {
+    installInvoke(undefined,undefined,{ home_overview_compact:{summary:{total_sessions:66}} });
+    vi.mocked(save).mockResolvedValue("overview.csv");
+    render(<Shell />);
+    await screen.findByTestId("hero");
+    await userEvent.click(screen.getByTestId("export-csv"));
+    await waitFor(() => expect(writeTextFile).toHaveBeenCalledWith("overview.csv",expect.stringContaining("会话数,1\r\n")));
+    expect(invokeMock.mock.calls.filter(([name]) => name === "statistics_summary")).toHaveLength(1);
+  });
+
   it("shares the two section slots and pending results with CSV export", async () => {
     const user = userEvent.setup();
-    const home = deferred<unknown>();
     const daily = deferred<unknown>();
-    installInvoke(undefined, undefined, { home_overview_compact: home.promise, trends_daily: daily.promise });
+    installInvoke(undefined, undefined, { trends_daily: daily.promise });
     vi.mocked(save).mockResolvedValue("fixture.csv");
     render(<Shell />);
     await screen.findByTestId("hero");
     await user.click(screen.getByTestId("export-csv"));
     const commands = () => invokeMock.mock.calls.map(([name]) => name).filter(name => SECONDARY_COMMANDS.has(name) && name !== "statistics_distribution");
-    expect(commands()).toEqual(["home_overview_compact", "trends_daily"]);
+    expect(commands()).toEqual(["trends_daily", "top_sessions"]);
     await act(async () => daily.resolve([{ date: "2026-11-25", total_tokens: 931 }]));
-    expect(commands()).toEqual(["home_overview_compact", "trends_daily", "top_sessions"]);
-    await act(async () => home.resolve(defaultSecondaryPayload("home_overview")));
+    expect(commands()).toEqual(["trends_daily", "top_sessions"]);
     await waitFor(() => expect(writeTextFile).toHaveBeenCalledWith("fixture.csv", expect.stringContaining("2026-11-25,931,")));
-    expect(commands()).toHaveLength(3);
+    expect(commands()).toHaveLength(2);
   });
 
   it("exports the active Sessions filter with one pending ranking and matching breakdowns", async () => {
@@ -254,7 +262,7 @@ describe("Shell", () => {
     expect(invokeMock.mock.calls.filter(([name]) => name === "top_sessions")).toHaveLength(2);
     const core = (lastCall("dashboard_usage")?.[1] as { request: { filter: { since: string } } }).request;
     expect(core.filter.since).toEqual(expect.any(String));
-    for (const cmd of ["home_overview_compact", "trends_daily", "top_sessions"]) {
+    for (const cmd of ["statistics_summary", "trends_daily", "top_sessions"]) {
       expect(lastCall(cmd)?.[1]).toMatchObject({ request: { filter: core.filter } });
     }
   });

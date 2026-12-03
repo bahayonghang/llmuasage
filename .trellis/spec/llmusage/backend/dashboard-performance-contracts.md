@@ -72,14 +72,14 @@ TimeWindow::query_filter(&QueryFilter)
   the previous generation, and accepts results only when both generation and
   stable filters still match.
 - Local statistics load the usage projection and sections belonging to the
-  active page. Overview loads compact summary, daily trends and source evidence.
+  active page. Local Overview loads its event-level statistics summary, then at most 120 time buckets and the Top 5 sources and models plus their remainders. The local clients use the canonical session key and sum unclassified and excess Token counts independently per event. Source evidence and diagnostics belong to runtime status.
   Records loads logs and the applicable calendar. Sessions loads its ranking
   and weekly activity. Behavior, Explorer and runtime status have their own
   destinations. Old fragments resolve to the page containing their panel.
 - Background sections, local retries, and interactive session sorting share
   two request slots. A superseded generation aborts its queued and active
   work. Late replies cannot overwrite current data or a newer manual sort.
-- Live statistics bootstrap requests `scope=usage`; runtime status uses `scope=interactive`. Both disable legacy fan-out. A failed core request
+- Local Overview bootstrap requests `scope=statistics` followed by `/api/statistics/distribution`. Native uses `statistics_summary` followed by `statistics_distribution`. Runtime status uses `scope=interactive`. Both disable legacy fan-out. A failed core request
   issues no overview/trends/models endpoint fallback; full and legacy APIs remain available to
   explicit compatibility callers, and static snapshots still load their complete payload.
 - Core loading renders before its first await, becomes slow after 2 seconds, and aborts at 6
@@ -88,7 +88,7 @@ TimeWindow::query_filter(&QueryFilter)
   or degraded section settles once and updates its own panel. A retry of a
   failed section does not increment the total. Public mode has zero private
   requests and completes after its aggregate core arrives.
-- Explicit CSV export reuses the current filter's summary, daily trends and
+- Explicit CSV export reuses the current filter's canonical statistics summary, daily trends and
   ranking if ready, requesting missing sections through the bounded loader.
   Public CSV uses the public aggregates. Static export uses snapshot fields.
 - Live response caching keeps normalized request keys for 10 seconds, is

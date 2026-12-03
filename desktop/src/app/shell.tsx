@@ -17,7 +17,7 @@ import { TopSessionsPanel } from "../features/sessions/TopSessionsPanel";
 import { SourcesPanel } from "../features/sources/SourcesPanel";
 import { deriveRuntimeStatus, StatusPanel } from "../features/status/StatusPanel";
 import { SyncAction, SyncCenter } from "../features/sync/SyncCenter";
-import type { StatisticsSummary, StatisticsDistribution } from "../../../src/web/assets/render/statistics.js";
+import { csvSummary, type StatisticsSummary, type StatisticsDistribution } from "../../../src/web/assets/render/statistics.js";
 import { TrendsPanel } from "../features/trends/TrendsPanel";
 import {
   allocateRequestId,
@@ -57,7 +57,6 @@ import type {
   FilterDto,
   FilterState,
   HeatmapPoint,
-  HomeOverviewPayload,
   HourOfWeekCell,
   UsageSnapshot,
   JobSnapshot,
@@ -462,7 +461,7 @@ export function Shell() {
     const { generation, filter: appliedFilter } = currentLoad;
     const isCurrent = () => isCurrentGeneration(generation) && sessionsSort === sessionsSortRef.current;
     const parts = { ...secondary };
-    const required = ["home_overview", "trends_daily", "top_sessions"] as const;
+    const required = ["trends_daily", "top_sessions"] as const;
     setExporting(true);
     try {
       const breakdowns = snapshot?.generation === generation ? snapshot : queue(
@@ -475,16 +474,18 @@ export function Shell() {
           });
         },
       );
+      const exportSummary = summary?.generation === generation ? summary.value
+        : requestSection("statistics_summary",generation,appliedFilter) as Promise<StatisticsSummary>;
       const missingSections = required.map(async (key) => {
         if (parts[key]?.status !== "ready") {
           const payload = await requestSection(key, generation, appliedFilter);
           parts[key] = { status: "ready", payload };
         }
       });
-      const [exportSnapshot] = await Promise.all([breakdowns, ...missingSections]);
+      const [exportSnapshot, totals] = await Promise.all([breakdowns, exportSummary, ...missingSections]);
       if (!exportSnapshot || !isCurrent()) return;
       await saveAnalyticsCsv(buildAnalyticsCsv({
-        home_overview: readSection<HomeOverviewPayload>(parts, "home_overview").payload ?? undefined,
+        home_overview: { summary: csvSummary(totals) },
         trends_daily: readSection<DailyTrendPoint[]>(parts, "trends_daily").payload ?? [],
         projects: exportSnapshot.projects, models: exportSnapshot.models, sources: exportSnapshot.sources,
         top_sessions: readSection<TopSessionRow[]>(parts, "top_sessions").payload ?? [],

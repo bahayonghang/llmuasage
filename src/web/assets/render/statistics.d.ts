@@ -39,3 +39,4 @@ export function summaryMarkup(summary: StatisticsSummary, locale: string): strin
 export function distributionMarkup(data: StatisticsDistribution | null, status: string, locale: string, filters?: RankFilters, index?: number): string;
 export function clearMarkup(filters: RankFilters, locale: string): string;
 export function periodReadout(period: StatisticsPeriod, locale: string): string;
+export function csvSummary(s: StatisticsSummary): {total_sessions:number;total_requests:number;total_tokens:number;total_cost_usd:number;active_days:number;cache_efficiency:number};

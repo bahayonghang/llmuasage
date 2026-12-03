@@ -20,6 +20,7 @@ export const SECONDARY_SECTIONS = Object.freeze([
   "hour_of_week",
   "source_options",
   "statistics_distribution",
+  "statistics_summary",
 ] as const);
 
 export type SecondarySection = (typeof SECONDARY_SECTIONS)[number];
@@ -233,6 +234,7 @@ export function createSecondaryLoaders(
       });
     },
     hour_of_week: secondaryRequest("hour_of_week"),
+    statistics_summary: secondaryRequest("statistics_summary"),
     statistics_distribution: secondaryRequest("statistics_distribution"),
     source_options: secondaryRequest("source_options"),
   };

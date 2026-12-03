@@ -69,15 +69,15 @@ SSH sessions automatically skip browser launching.
 
 Use the three links under **Statistics** with the keyboard or pointer. The applied filters follow you across pages. In the browser, Back and Forward restore the destination.
 
-- **Overview** opens first with totals, trends, model and source breakdowns, hosts, projects and costs.
+- **Overview** opens with the filtered Token total and composition, priced USD, records, canonical sessions and active days. The trend and source/model rankings follow.
 - **Usage records** opens the calendar and event log. Expand a row to load retained details.
 - **Sessions** shows the session ranking and weekly activity. Select a session to open its records.
 
-Behavior analysis, Usage analysis and runtime status have separate links. Open runtime status to inspect sync and diagnostics. CSV export remains in the toolbar. In Windows, opening **Quota** starts the cache and provider lookup. Browsing or refreshing statistics reads the local usage database.
+Behavior analysis, Usage analysis and runtime status have separate links. Open runtime status to inspect sync, diagnostics and the full model, source, host, project and cost breakdowns. CSV export remains in the toolbar. In Windows, opening **Quota** starts the cache and provider lookup. Browsing or refreshing statistics reads the local usage database.
 
-**Known sources** highlights agents with events matching the current filters, including events that used zero tokens. On the local dashboard, badges also identify agents with older records, a recognized launcher, or a detected data directory. Imported events contribute to an agent’s history.
+In the browser’s **Status** view, **Known sources** highlights agents with events matching the current filters, including events that used zero tokens. On the local dashboard, badges also identify agents with older records, a recognized launcher, or a detected data directory. Imported events contribute to an agent’s history.
 
-**Sync and usage** shows the last successful import and the latest usage event. On screens up to `720px` wide, expand the disclosure to see both times. An active or failed sync links to its details. When a date range has no events, **View all time** clears the dates and keeps the other filters. An empty local database offers a link to the sync center.
+**Sync and usage** shows the last successful import and the latest usage event. On screens up to `720px` wide, expand the disclosure to see both times. An active or failed sync links to its details. An empty overview shows the applied range and zero records. Change the range in the filter bar or start a local sync in the toolbar.
 
 ## Filters
 
@@ -115,34 +115,13 @@ Usage analysis adds its own query controls on top of the shared filters:
 
 ### Summary, daily activity, and trends
 
-The six summary cards use the current filter to show sessions, requests, token
-usage, estimated cost, active days, and cache-read share. The highlighted Token
-usage card also names the top source. Daily activity switches between token usage
-and request intensity, supports keyboard focus and tooltips, and
-clicks a date to drill the global filter into that day; clicking it again
-restores the previous range. Today and the legacy two-day preset hide this calendar. Ranges of about a month or less render a labeled
-day strip. The all-time range keeps the week-column calendar and stretches it
-to the panel width.
+The local Overview keeps the range and timezone next to the summary. **Records** counts imported usage events, including zero-Token events. **Sessions** uses the same identity as the session ranking, including historical fallback keys. **Estimated cost** sums the cache-aware USD amounts of priced records. The coverage count distinguishes complete, partial and missing pricing. A priced zero appears as 0.00 USD.
 
-Token usage mix treats persisted `total_tokens` as the authoritative total. It
-separates input, cache read, cache creation, and output tokens, then shows any
-remaining total as **Other / unclassified** instead of folding it into output.
-The legacy two-day or same-day range aggregates the returned local-day rows into one
-composition strip with exact values and percentages. Longer ranges show the
-same five channels as daily stacked bars, with daily totals and estimated cost
-available to keyboard and pointer users. An impossible row whose known channels
-exceed its authoritative total is reported as a data-quality problem rather
-than drawn as a negative segment. Live data for these panels is loaded as secondary work through the
-same latest-request-wins lifecycle as Activity categories, Tool usage,
-Optimization hints, Usage analysis, and Model comparison, so stale responses
-cannot overwrite a newer filter.
+The Token trend uses persisted totals. Move the period slider with the pointer or arrow keys to read the exact total, non-cached input and output for a period. Cache reads and writes appear separately in the summary. Cache-read share divides reads by all non-cached input, cache reads and cache writes in the range. Expand **Token details** for reasoning and per-event gaps. A positive gap is unclassified. A negative gap appears as excess components. Reasoning stays a diagnostic.
 
-Static HTML export stores compact summary data, up to 366 heatmap days, and the
-daily series in `snapshot.json`. Older snapshots without these keys load the
-panels as empty states instead of failing. The live dashboard initially loads
-`/api/dashboard`; range changes, automatic refresh, and post-sync refresh use
-`scope=usage` plus the active page’s secondary requests; runtime status uses `scope=interactive`. A slow or degraded
-secondary query does not block the first screen.
+The five largest sources and models appear beside the trend. **Other** combines the remainder. Activate a named row to filter the three pages, then select its clear button to remove that filter. The trend and rankings stack on a narrow screen. The activity calendar lives on **Usage records**.
+
+The local browser reads the summary through `/api/dashboard?scope=statistics`, followed by `/api/statistics/distribution`. The desktop uses `statistics_summary` and `statistics_distribution`. A slow or failed distribution leaves the summary available and can be retried. CSV gathers its full breakdowns when requested. Public views and offline snapshots use the aggregates available in their own data.
 
 Weekly activity groups 30-minute buckets into a `7 x 24` grid in the report timezone. When no timezone is selected, the live dashboard uses the browser’s IANA timezone. An exported HTML report keeps the hours grouped in the exporter’s local timezone. The Sessions page pairs weekly activity with the ranking on a wide screen and stacks them on smaller screens. Session consumption ranking uses horizontal
 bars and supports server-side token usage, active-duration, and estimated-cost

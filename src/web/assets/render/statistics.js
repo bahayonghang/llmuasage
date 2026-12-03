@@ -100,3 +100,9 @@ export function clearMarkup(filters, locale) {
   return ['source','model'].filter(key => filters[key]).map(key =>
     `<button type="button" class="btn stat-clear" data-stat-filter="${key}" data-value="">${c.undo} ${key === 'source' ? c.sources : c.models} · ${esc(filters[key])} ×</button>`).join('');
 }
+
+// The CSV schema predates the statistics views. Its summary retains the original column names.
+export function csvSummary(s) {
+  return {total_sessions:s.session_count,total_requests:s.event_count,total_tokens:s.total_tokens,
+    total_cost_usd:s.cost_usd ?? 0, active_days:s.active_days,cache_efficiency:s.cache_read_share ?? 0};
+}
