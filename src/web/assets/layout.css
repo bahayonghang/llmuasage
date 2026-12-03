@@ -624,7 +624,7 @@ section.block {
     display: none;
   }
 
-  #overview {
+  #overview:not([hidden]) {
     display: flex;
     flex-direction: column;
   }
