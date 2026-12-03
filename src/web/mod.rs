@@ -2533,6 +2533,19 @@ mod tests {
         let (status, _) =
             route_text(server.addr(), "GET", &next.replace("model=A", "model=B")).await?;
         assert_eq!(status, StatusCode::CONFLICT);
+        writer.execute_batch(
+            "BEGIN;
+             UPDATE usage_event SET session_label='Temporary' WHERE event_key='b';
+             ROLLBACK;
+             UPDATE usage_event SET session_label=session_label, total_tokens=total_tokens WHERE event_key='b';",
+        )?;
+        let (status, page) = route_json(server.addr(), "GET", &next, None).await?;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "unchanged event values keep the cursor"
+        );
+        assert_eq!(page["rows"][0]["session_id"], "codex:a");
         writer.execute(
             "UPDATE usage_event SET session_label='Renamed' WHERE event_key='b'",
             [],

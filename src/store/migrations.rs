@@ -119,15 +119,30 @@ pub const MIGRATIONS: &[(u32, &str, MigrationFn)] = &[
 // A persistent revision follows committed event mutations across processes and read connections.
 // The nonce distinguishes newly initialized databases with the same sequence number.
 fn m_025_version_usage_events(tx: &Transaction<'_>) -> Result<()> {
+    if !table_exists(tx, "usage_event")? {
+        return Ok(());
+    }
     tx.execute_batch(
         "CREATE TABLE usage_revision (
         id INTEGER PRIMARY KEY CHECK(id = 1), database_id TEXT NOT NULL, revision INTEGER NOT NULL
     );
     INSERT INTO usage_revision VALUES (1, hex(randomblob(16)), 0);",
     )?;
-    for operation in ["INSERT", "UPDATE", "DELETE"] {
+    // Compare the stored values, including nullable columns, before counting an UPDATE.
+    let changed: String = tx.query_row(
+        r#"SELECT group_concat(printf('OLD."%w" IS NOT NEW."%w"', name, name), ' OR ')
+           FROM pragma_table_info('usage_event')"#,
+        [],
+        |row| row.get(0),
+    )?;
+    let update_condition = format!("WHEN {changed}");
+    for (operation, condition) in [
+        ("INSERT", ""),
+        ("UPDATE", update_condition.as_str()),
+        ("DELETE", ""),
+    ] {
         tx.execute_batch(&format!(
-            "CREATE TRIGGER usage_revision_{operation} AFTER {operation} ON usage_event
+            "CREATE TRIGGER usage_revision_{operation} AFTER {operation} ON usage_event {condition}
             BEGIN UPDATE usage_revision SET revision = revision + 1 WHERE id = 1; END;"
         ))?;
     }

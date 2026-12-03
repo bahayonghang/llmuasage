@@ -400,6 +400,14 @@ fn quote_identifier(value: &str) -> String {
 
 // Compare rows as a stream. Large histories must not become an in-memory oracle.
 pub(crate) fn assert_database_equal(a: &Path, b: &Path) -> Result<serde_json::Value> {
+    assert_database_with_revision_delta(a, b, 0)
+}
+
+fn assert_database_with_revision_delta(
+    a: &Path,
+    b: &Path,
+    revision_delta: i64,
+) -> Result<serde_json::Value> {
     use rusqlite::types::ValueRef;
     let a = Connection::open(a)?;
     let b = Connection::open(b)?;
@@ -464,6 +472,11 @@ pub(crate) fn assert_database_equal(a: &Path, b: &Path) -> Result<serde_json::Va
                     for (index, (column, _)) in columns.iter().enumerate() {
                         let (va, vb) = (left.get_ref(index)?, right.get_ref(index)?);
                         match (va, vb) {
+                            (ValueRef::Integer(x), ValueRef::Integer(y))
+                                if table == "usage_revision" && column == "revision" =>
+                            {
+                                assert_eq!(y - x, revision_delta, "usage event revision delta");
+                            }
                             (ValueRef::Real(x), ValueRef::Real(y))
                                 if column.starts_with("cost_") =>
                             {
@@ -739,7 +752,17 @@ fn assert_idempotent(fixture: &Fixture, sample: &Sample) -> Result<()> {
         manifest: fixture.manifest.clone(),
     };
     let second = measure_variant(&repeated, false, Variant::Candidate)?;
-    assert_database_equal(&sample.db_path, &second.db_path)?;
+    // A committed path reset deletes and reinserts events even when the final facts match.
+    let mut event_mutations = 0usize;
+    for record in &second.records {
+        event_mutations += record.counts.get("events_deleted").unwrap_or(&0);
+        event_mutations += record.counts.get("events_inserted").unwrap_or(&0);
+    }
+    assert_database_with_revision_delta(
+        &sample.db_path,
+        &second.db_path,
+        i64::try_from(event_mutations)?,
+    )?;
     Ok(())
 }
 

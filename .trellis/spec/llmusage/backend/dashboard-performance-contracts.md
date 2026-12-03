@@ -79,6 +79,8 @@ TimeWindow::query_filter(&QueryFilter)
   and a server maximum of 100 per page. Order by the last scoped event instant
   descending, then the report session identity ascending. The read transaction
   binds its boundary to the effective filters and the persistent usage-event revision.
+  Committed inserts, deletes and changes to stored event values advance this revision.
+  Rolled-back writes and updates that preserve every stored value keep the cursor valid.
   An automatic refresh revalidates the displayed or pending page. An expired
   boundary offers a fresh first page. This directory is live-only.
 - Background sections, local retries, and interactive session sorting share
