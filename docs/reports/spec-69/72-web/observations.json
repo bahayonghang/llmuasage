@@ -1,6 +1,6 @@
 {
   "browser": "Edge 158.0.4370.45 (Windows 11)",
-  "executable_sha256": "37851284deb8e36ec754743fea82ed32ebd7714eac0323bbf54257dd3173228f",
+  "executable_sha256": "9917134eae50ad8b6bd9635d2159064c558879926777e70760ba50a7fabe6842",
   "fixture_sha256": "8a3760d8ac60b521f3428b27fac74b880977f53c88ff25bf82561d5e7416307f",
   "private_cold_overview": [
     {
@@ -746,6 +746,15 @@
     "summary_while_pending": 3028,
     "summary_after_503": 3028,
     "retry_restored_trend": true
+  },
+  "core_failure": {
+    "previous_total": 3028,
+    "stale_total_or_rank_visible": false,
+    "retried_codex": 3016
+  },
+  "empty_dated": {
+    "latest_label": "Latest matching record · 2026-11-02 06:07:13",
+    "all_time_codex": 3016
   },
   "layout": {
     "desktop_width": 1440,
