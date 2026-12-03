@@ -319,7 +319,7 @@ def experiment(browser, origin, width, lang, theme, out, view, sessions, db):
     records = page.locator("[data-log-key]")
     expect(records).to_have_count(model_facts["events"])
     if width == 390:
-        touch_targets(page, [".record-choices button", ".record-ranks button", ".record-bar"])
+        touch_targets(page, [".record-choices button", ".record-ranks button", "#record-chart button[data-period]"])
     full = keys(page, "data-log-key")
     with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
         rows = conn.execute("SELECT event_key, event_at FROM usage_event WHERE model=?", (model,)).fetchall()

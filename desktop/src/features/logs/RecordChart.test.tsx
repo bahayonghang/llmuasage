@@ -26,3 +26,23 @@ it("changes dimension while a returned model series has more members than the so
   await screen.findByRole("heading", {name:"Source · ranking"});
   expect(screen.getByRole("button", {name:/^Codex/})).toBeVisible();
 });
+
+it.each(["2026-11-02T12:00:00.001Z", "2026-11-02T12:00:00.000000001Z"])(
+  "keeps a clipped final time bucket keyboard accessible through its exact endpoint %s", async end => {
+    const metrics = { total_tokens: 8, event_count: 1, priced_records: 0, cost_usd: null };
+    const first = { ...metrics, unit: "hour", label: "2026-11-01T12:00:00+00:00", since: "2026-11-01", until: "2026-11-01",
+      start_at: "2026-11-01T12:00:00.001Z", end_at: "2026-11-01T13:00:00Z" };
+    const last = { ...first, label: "2026-11-02T12:00:00+00:00", since: "2026-11-02", until: "2026-11-02",
+      start_at: "2026-11-02T12:00:00Z", end_at: end };
+    vi.mocked(invoke).mockResolvedValue({ periods: [first, last], models: [], sources: [] });
+    const drill = vi.fn();
+    render(<RecordChart filter={{}} schedule={createSectionQueue()} locale="en" trail={[]} view={{metric:"tokens",split:"model"}}
+      onViewChange={() => {}} onDrill={drill} onUndo={() => {}} />);
+    const earlier = await screen.findByRole("button", {name: /2026-11-01 12:00/});
+    earlier.focus();
+    await userEvent.tab();
+    expect(screen.getByRole("button", {name: /2026-11-02 12:00/})).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(drill).toHaveBeenCalledWith(expect.objectContaining({filter:{since:last.since,until:last.until,start_at:last.start_at,end_at:end}}));
+  }
+);

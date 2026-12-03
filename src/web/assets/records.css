@@ -18,6 +18,10 @@
 .record-bar { position: absolute; top: 0; bottom: 0; display: flex; align-items: end; justify-content: center; flex: 1; min-width: 0; border: none; padding: 0 1px; }
 .record-bar span { display: flex; flex-direction: column-reverse; width: 100%; max-width: 3rem; background: var(--input); }
 .record-bar i { display: block; width: 100%; }
+.record-plot:has([aria-hidden]) { overflow: hidden; }
+.record-bar[aria-hidden] { cursor: default; min-width: 1px; padding: 0; }
+.record-periods { max-height: 10rem; overflow: auto; margin-block: .5rem; }
+.record-periods button { min-width: 44px; min-height: 44px; }
 .record-bar:is(:hover,:focus-visible) { outline: 2px solid var(--input); outline-offset: 1px; }
 .record-axis { display: flex; justify-content: space-between; gap: .4rem; }
 .record-readout { margin: .2rem 0; min-height: 1.3em; overflow-wrap: anywhere; }

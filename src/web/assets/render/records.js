@@ -74,7 +74,11 @@ export function renderRecordChart(root, options) {
     const start = Date.parse(rows[0].start_at);
     const span = Date.parse(rows.at(-1).end_at) - start;
     const shortest = Math.min(...rows.map(row => Date.parse(row.end_at) - Date.parse(row.start_at)));
-    const slots = shortest > 0 ? Math.ceil(span / shortest) : rows.length;
+    const slots = span > 0 ? Math.ceil(span / shortest) : rows.length;
+    // A clipped period can be shorter than one millisecond. Keep the time axis
+    // proportional and provide independent touch controls when spacing would dominate it.
+    const separateTargets = slots > Math.min(120, Math.max(24, 2 * rows.length));
+    const targets = [];
     const bars = rows.map((row, index) => {
       const position = span > 0 ? (Date.parse(row.start_at) - start) / span : index / rows.length;
       const width = span > 0 ? (Date.parse(row.end_at) - Date.parse(row.start_at)) / span : 1 / rows.length;
@@ -82,7 +86,14 @@ export function renderRecordChart(root, options) {
       const amount = formatted(row[key], metric, words);
       const description = [periods[index], words[metric] + ' ' + amount, ...parts.map(point => name(ranks[point.rank]) + ' ' + formatted(point[key], metric, words))].join(' · ');
       const segments = parts.map(point => `<i class="record-s${point.rank}" style="flex-grow:${Math.max(0,point[key] || 0)}"></i>`).join('');
-      return `<button type="button" class="record-bar" style="left:${100*position}%;width:${100*width}%" data-period="${index}" aria-label="${escapeHtml(description)}" title="${escapeHtml(description)}"><span style="height:${Math.max(1,100*(row[key] || 0)/max)}%">${segments}</span></button>`;
+      const placement = `class="record-bar" style="left:min(${100*position}%, calc(100% - 1px));width:${100*width}%"`;
+      const action = `type="button" data-period="${index}" aria-label="${escapeHtml(description)}" title="${escapeHtml(description)}"`;
+      const column = `<span style="height:${Math.max(1,100*(row[key] || 0)/max)}%">${segments}</span>`;
+      if (separateTargets) {
+        targets.push(`<button ${action}>${escapeHtml(periods[index])}</button>`);
+        return `<div ${placement} aria-hidden="true">${column}</div>`;
+      }
+      return `<button ${placement} ${action}>${column}</button>`;
     }).join('');
     const ranking = ranks.map((row,index) => {
       const label = `<i class="record-key record-s${index}"></i><span>${escapeHtml(name(row))}</span><b>${formatted(row[key], metric, words)}</b>`;
@@ -91,8 +102,9 @@ export function renderRecordChart(root, options) {
     subtotal = `<dl class="record-subtotals" aria-label="${words.scope}">${stats.map(([field,value]) => `<div><dt>${words[field]}</dt><dd>${formatted(value,field,words)}</dd></div>`).join('')}</dl>
       <p class="record-coverage">${priced} / ${sum('event_count')} ${words.priced} · USD · ${escapeHtml(options.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone)}</p>`;
     body = `<div class="record-compare"><section><h3>${words.trend} · ${words[metric]}</h3>
-      <div class="record-timeline"><div class="record-timeline-inner" style="--record-slots:${slots}">
+      <div class="record-timeline"><div class="record-timeline-inner" style="--record-slots:${separateTargets ? 1 : slots}">
       <div class="record-plot" role="group" aria-label="${words.trend}">${bars}</div><div class="record-axis"><span>${escapeHtml(periods[0])}</span><span>${escapeHtml(periods.at(-1))}</span></div></div></div>
+      ${separateTargets ? `<div class="record-periods record-choices" role="group" aria-label="${words.trend}">${targets.join('')}</div>` : ''}
       <p class="record-readout" aria-live="polite"></p></section><section><h3>${words[split]} · ${words.ranking}</h3><ul class="record-ranks">${ranking}</ul></section></div>`;
   }
   root.innerHTML = `${undo}${subtotal}<div class="record-controls">${controls}</div>${body}`;
