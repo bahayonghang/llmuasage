@@ -661,10 +661,10 @@ buildFilterQuery(state, options) -> query string
 - IANA date bounds, labels, heatmaps, and daily groupings use the historical
   offset for each instant, including daylight-saving transitions.
 - Resolve presets from today's date in the requested timezone. The existing
-  `1d` spans yesterday through today. Compare the indexed UTC time column
-  against a whole-second prefix with inclusive start and exclusive next-day
-  start. For example, `2026-11-12T05:00:00` admits both the exact second
-  and its fractional values with the supported UTC suffixes.
+  `1d` spans yesterday through today. Compare inclusive start and exclusive
+  end as UTC instants. Bound the stored timestamp with an indexed wall-time
+  range and normalize records near either edge, including nonzero offsets
+  and fractional seconds. The same boundaries apply to period drills.
 - If local midnight falls inside a UTC half-hour bucket, use the indexed
   event timestamps for selection and local grouping. Preserve bucket identity
   where the public result counts buckets.
@@ -713,7 +713,7 @@ buildFilterQuery(state, options) -> query string
 - Local-zone tests follow the actual system IANA resolution or the documented
   fixed-offset fallback. Do not change the process timezone during tests.
 - Node request tests prove automatic IANA propagation and explicit override.
-- Compare seconds, fractional seconds, `Z` and `+00:00` against raw UTC
+- Compare seconds, fractional seconds, `Z`, `+00:00` and nonzero offsets against UTC
   instants at both bounds. Exercise open bounds, browser/host dates on
   different days, and the New York DST transitions. Check SQLite range
   index selection for both half-hour buckets and Kathmandu event reads.
