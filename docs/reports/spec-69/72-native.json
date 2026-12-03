@@ -1,0 +1,250 @@
+{
+  "host_sha256": "28e88466fb3c453888e731bbd23bb9715d811c82f4907a202869251123483bf5",
+  "fixture_sha256": "8a3760d8ac60b521f3428b27fac74b880977f53c88ff25bf82561d5e7416307f",
+  "window": [
+    {
+      "hwnd": 10881980,
+      "title": "llmusage",
+      "client_px": [
+        1600,
+        1000
+      ],
+      "dpi": 120
+    },
+    {
+      "hwnd": 9112960,
+      "title": "com.bahayonghang.llmusage-siw",
+      "client_px": [
+        0,
+        0
+      ],
+      "dpi": 120
+    },
+    {
+      "hwnd": 13306500,
+      "title": "",
+      "client_px": [
+        0,
+        0
+      ],
+      "dpi": 120
+    }
+  ],
+  "startup": [
+    {
+      "name": "runtime_info",
+      "bytes": 245
+    },
+    {
+      "name": "load_prefs",
+      "bytes": 241
+    },
+    {
+      "name": "save_prefs",
+      "bytes": 241
+    },
+    {
+      "name": "statistics_summary",
+      "bytes": 336
+    },
+    {
+      "name": "runtime_info",
+      "bytes": 245
+    },
+    {
+      "name": "statistics_distribution",
+      "bytes": 1414
+    },
+    {
+      "name": "runtime_info",
+      "bytes": 245
+    }
+  ],
+  "viewport": {
+    "width": 1280,
+    "height": 800,
+    "dpr": 1.25,
+    "scroll": 1265
+  },
+  "keyboard_bucket": "2026-11 · Total 3,027 · Non-cached input 2,944 · Output 34 Token",
+  "visible_summary": "Total usage\n3,028 Token\nRecords\n96\nSessions\n63\nActive days\n3\nEstimated cost\n0.375 USD\nPartially priced · 3 / 96 priced\nNon-cached input\n2,945 Token\nOutput\n34 Token\nCache read\n42 Token\nCache write\n6 Token\nCache read share\n1.4%\nToken details · Data anomaly · excess components 1 Token",
+  "cases": {
+    "all": {
+      "summary": {
+        "total_tokens": 3028,
+        "input_tokens": 2945,
+        "cache_read_tokens": 42,
+        "cache_creation_tokens": 6,
+        "output_tokens": 34,
+        "reasoning_output_tokens": 10,
+        "unclassified_tokens": 2,
+        "excess_tokens": 1,
+        "event_count": 96,
+        "session_count": 63,
+        "active_days": 3,
+        "priced_records": 3,
+        "source_reported_records": 1,
+        "cost_usd": 0.375,
+        "cache_read_share": 0.014032743067156699
+      },
+      "periods": 2,
+      "sources": 4,
+      "models": 6
+    },
+    "codex": {
+      "summary": {
+        "total_tokens": 3016,
+        "input_tokens": 2941,
+        "cache_read_tokens": 40,
+        "cache_creation_tokens": 3,
+        "output_tokens": 30,
+        "reasoning_output_tokens": 10,
+        "unclassified_tokens": 2,
+        "excess_tokens": 0,
+        "event_count": 91,
+        "session_count": 59,
+        "active_days": 3,
+        "priced_records": 1,
+        "source_reported_records": 0,
+        "cost_usd": 0.125,
+        "cache_read_share": 0.013404825737265416
+      },
+      "periods": 2,
+      "sources": 1,
+      "models": 4
+    },
+    "unpriced": {
+      "summary": {
+        "total_tokens": 2860,
+        "input_tokens": 2860,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0,
+        "unclassified_tokens": 0,
+        "excess_tokens": 0,
+        "event_count": 79,
+        "session_count": 55,
+        "active_days": 1,
+        "priced_records": 0,
+        "source_reported_records": 0,
+        "cost_usd": null,
+        "cache_read_share": 0
+      },
+      "periods": 1,
+      "sources": 1,
+      "models": 1
+    },
+    "priced_zero": {
+      "summary": {
+        "total_tokens": 0,
+        "input_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0,
+        "unclassified_tokens": 0,
+        "excess_tokens": 0,
+        "event_count": 1,
+        "session_count": 1,
+        "active_days": 1,
+        "priced_records": 1,
+        "source_reported_records": 0,
+        "cost_usd": 0,
+        "cache_read_share": null
+      },
+      "periods": 1,
+      "sources": 1,
+      "models": 1
+    },
+    "reported": {
+      "summary": {
+        "total_tokens": 9,
+        "input_tokens": 1,
+        "cache_read_tokens": 2,
+        "cache_creation_tokens": 3,
+        "output_tokens": 4,
+        "reasoning_output_tokens": 0,
+        "unclassified_tokens": 0,
+        "excess_tokens": 1,
+        "event_count": 1,
+        "session_count": 1,
+        "active_days": 1,
+        "priced_records": 1,
+        "source_reported_records": 1,
+        "cost_usd": 0.25,
+        "cache_read_share": 0.3333333333333333
+      },
+      "periods": 1,
+      "sources": 1,
+      "models": 1
+    },
+    "empty": {
+      "summary": {
+        "total_tokens": 0,
+        "input_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0,
+        "unclassified_tokens": 0,
+        "excess_tokens": 0,
+        "event_count": 0,
+        "session_count": 0,
+        "active_days": 0,
+        "priced_records": 0,
+        "source_reported_records": 0,
+        "cost_usd": null,
+        "cache_read_share": null
+      },
+      "periods": 0,
+      "sources": 0,
+      "models": 0
+    },
+    "rolling": {
+      "summary": {
+        "total_tokens": 2887,
+        "input_tokens": 2874,
+        "cache_read_tokens": 2,
+        "cache_creation_tokens": 6,
+        "output_tokens": 4,
+        "reasoning_output_tokens": 0,
+        "unclassified_tokens": 2,
+        "excess_tokens": 1,
+        "event_count": 91,
+        "session_count": 63,
+        "active_days": 2,
+        "priced_records": 2,
+        "source_reported_records": 1,
+        "cost_usd": 0.25,
+        "cache_read_share": 0.0006939625260235947
+      },
+      "periods": 7,
+      "sources": 4,
+      "models": 6
+    },
+    "fall_day": {
+      "summary": {
+        "total_tokens": 3014,
+        "input_tokens": 2931,
+        "cache_read_tokens": 42,
+        "cache_creation_tokens": 6,
+        "output_tokens": 34,
+        "reasoning_output_tokens": 10,
+        "unclassified_tokens": 2,
+        "excess_tokens": 1,
+        "event_count": 92,
+        "session_count": 63,
+        "active_days": 1,
+        "priced_records": 3,
+        "source_reported_records": 1,
+        "cost_usd": 0.375,
+        "cache_read_share": 0.014098690835850957
+      },
+      "periods": 7,
+      "sources": 4,
+      "models": 6
+    }
+  },
+  "pass": true
+}
