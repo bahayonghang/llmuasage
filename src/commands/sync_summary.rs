@@ -1117,6 +1117,29 @@ pub(crate) fn sample_basenames(
                     map.insert(crate::util::hash_string(&path), name.to_owned());
                 }
             }
+            if host == crate::store::LOCAL_HOST_ID {
+                // Unresolved native DBs stay untracked so they never become missing-file
+                // blockers, yet local diagnostics should still show their safe basename.
+                let listing = match source {
+                    SourceKind::Antigravity => {
+                        crate::parsers::source_files::list_antigravity_conversation_files()
+                    }
+                    SourceKind::AntigravityIde => {
+                        crate::parsers::source_files::list_antigravity_ide_conversation_files()
+                    }
+                    SourceKind::AntigravityApp => {
+                        crate::parsers::source_files::list_antigravity_app_conversation_files()
+                    }
+                    _ => continue,
+                };
+                for path in listing.paths {
+                    let raw = path.to_string_lossy();
+                    if let Some(name) = path_basename(&raw) {
+                        map.entry(crate::util::hash_string(&raw))
+                            .or_insert_with(|| name.to_owned());
+                    }
+                }
+            }
             continue;
         }
         let Ok(cursors) = store.cursors().load_file_cursors(source, host) else {

@@ -321,10 +321,10 @@ fn antigravity_family_replays_only_the_verified_app_prefix_and_new_cli_call() ->
 
     for args in [&["sync"][..], &["sync"][..], &["sync", "--rebuild"][..]] {
         let output = run(&fixture, args)?;
-        assert!(output.contains("unresolved_product_metadata"), "{output}");
+        assert!(!output.contains("unresolved_product_metadata"), "{output}");
         assert_eq!(
             totals(&fixture, Some("antigravity_app"))?["totalTokens"],
-            57_166
+            75_068
         );
         assert_eq!(
             totals(&fixture, Some("antigravity"))?["totalTokens"],
@@ -334,8 +334,81 @@ fn antigravity_family_replays_only_the_verified_app_prefix_and_new_cli_call() ->
             totals(&fixture, Some("antigravity_ide"))?["totalTokens"],
             21_126
         );
-        assert_eq!(totals(&fixture, None)?["totalTokens"], 111_113);
+        assert_eq!(totals(&fixture, None)?["totalTokens"], 129_015);
     }
+    // With enum 22 attributed and cursor-tracked, a follow-up sync skips unchanged files.
+    let second = run(&fixture, &["sync", "--json-events"])?;
+    for source in ["antigravity_app", "antigravity", "antigravity_ide"] {
+        let finished: serde_json::Value = second
+            .lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .find(|event: &serde_json::Value| {
+                event["event"] == "source_finished" && event["source"] == source
+            })
+            .expect("source_finished");
+        assert_eq!(
+            finished["stats"]["changed_files"], 0,
+            "{source}: {finished}"
+        );
+        assert_eq!(
+            finished["stats"]["bytes_scanned"], 0,
+            "{source}: {finished}"
+        );
+    }
+    Ok(())
+}
+#[test]
+fn antigravity_unresolved_metadata_keeps_boundary_and_prints_safe_basename() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let app_unspecified = native_db(
+        &fixture,
+        "antigravity",
+        "unspecified.db",
+        0,
+        &["app_root_vscode"],
+    )?;
+    native_db(
+        &fixture,
+        "antigravity-ide",
+        "foreign_vscode.db",
+        22,
+        &["app_root_vscode"],
+    )?;
+
+    let sync_out = run(&fixture, &["sync"])?;
+    assert!(
+        sync_out.contains("unresolved_product_metadata"),
+        "{sync_out}"
+    );
+    assert!(sync_out.contains("unspecified.db"), "{sync_out}");
+    assert!(sync_out.contains("foreign_vscode.db"), "{sync_out}");
+    assert!(
+        !sync_out.contains("[location unavailable]"),
+        "expected resolved basenames, got:\n{sync_out}"
+    );
+    assert_eq!(totals(&fixture, None)?["totalTokens"], 0);
+
+    let status_out = run(&fixture, &["source-status"])?;
+    assert!(
+        status_out.contains("unresolved_product_metadata"),
+        "{status_out}"
+    );
+    assert!(status_out.contains("unspecified.db"), "{status_out}");
+    assert!(status_out.contains("foreign_vscode.db"), "{status_out}");
+    assert!(
+        !status_out.contains("[location unavailable]"),
+        "expected resolved basenames in source-status, got:\n{status_out}"
+    );
+
+    // Unresolved DBs stay untracked, so removing one never blocks a valid App DB.
+    fs::remove_file(app_unspecified)?;
+    native_db(&fixture, "antigravity", "valid.db", 1, &["app_live"])?;
+    let after = run(&fixture, &["sync", "--source", "antigravity_app"])?;
+    assert!(!after.contains("unresolved_product_metadata"), "{after}");
+    assert_eq!(
+        totals(&fixture, Some("antigravity_app"))?["totalTokens"],
+        57_166
+    );
     Ok(())
 }
 #[test]

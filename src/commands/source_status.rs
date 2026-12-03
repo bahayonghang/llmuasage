@@ -86,8 +86,9 @@ pub async fn run(app: &AppContext) -> Result<()> {
             &store,
             &host.host_id,
             parse_issues
-                .keys()
-                .filter_map(|source| SourceKind::parse_id(source)),
+                .iter()
+                .filter(|(_, issues)| !issues.samples.is_empty())
+                .filter_map(|(source, _)| SourceKind::parse_id(source)),
         );
         print_human_statuses_for_host(
             &store,

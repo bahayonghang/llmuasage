@@ -403,6 +403,9 @@ fn product_source(connection: &Connection, root: SourceKind) -> Result<Product> 
         {
             Ok(Product::Native(root))
         }
+        [22] if root == SourceKind::AntigravityApp => {
+            Ok(Product::Native(SourceKind::AntigravityApp))
+        }
         [1] | [22] => Ok(Product::Unresolved),
         _ => bail!("unsupported or conflicting Antigravity trajectory product metadata"),
     }
