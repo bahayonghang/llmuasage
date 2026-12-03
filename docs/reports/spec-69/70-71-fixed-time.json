@@ -1,0 +1,238 @@
+{
+  "fixture_sha256": "252e764b7d5c84c7ffbdf3aeb9f0611f43b6b9bf7d36902e803dc382eb584215",
+  "fixture_events": 23040,
+  "timezone": "UTC",
+  "web": {
+    "checks": {
+      "HTTP usage and compact today 2026-12-03T12:00:00Z": {
+        "pass": true,
+        "observed": {
+          "core": 8848,
+          "trend": 8848,
+          "home": 8848,
+          "events": 384,
+          "resolved_range": {
+            "as_of": "2026-12-03T12:00:00Z",
+            "rolling": null,
+            "since": "2026-12-03",
+            "until": "2026-12-03"
+          }
+        }
+      },
+      "HTTP usage and compact rolling24h 2026-12-03T12:00:00Z": {
+        "pass": true,
+        "observed": {
+          "core": 8896,
+          "trend": 8896,
+          "home": 8896,
+          "events": 384,
+          "resolved_range": {
+            "as_of": "2026-12-03T12:00:00Z",
+            "rolling": [
+              "2026-12-02T12:00:00Z",
+              "2026-12-03T12:00:00Z"
+            ],
+            "since": "2026-12-02",
+            "until": "2026-12-03"
+          }
+        }
+      },
+      "HTTP usage and compact rolling24h 2026-12-03T13:03:00Z": {
+        "pass": true,
+        "observed": {
+          "core": 8881,
+          "trend": 8881,
+          "home": 8881,
+          "events": 384,
+          "resolved_range": {
+            "as_of": "2026-12-03T13:03:00Z",
+            "rolling": [
+              "2026-12-02T13:03:00Z",
+              "2026-12-03T13:03:00Z"
+            ],
+            "since": "2026-12-02",
+            "until": "2026-12-03"
+          }
+        }
+      },
+      "same-hash and cross-page history": {
+        "pass": true,
+        "observed": [
+          {
+            "selection": "today",
+            "cutoff": "2026-12-03T12:00:00Z",
+            "value": "8,848"
+          },
+          {
+            "selection": "rolling24h",
+            "cutoff": "2026-12-03T12:00:00Z",
+            "value": "8,896"
+          },
+          {
+            "direction": "back",
+            "hash": "#overview",
+            "cutoff": "2026-12-03T12:00:00Z",
+            "value": "8,896"
+          },
+          {
+            "direction": "forward",
+            "hash": "#overview",
+            "cutoff": "2026-12-03T13:03:00Z",
+            "value": "8,881"
+          },
+          {
+            "direction": "back",
+            "hash": "#overview",
+            "cutoff": "2026-12-03T13:03:00Z",
+            "value": "8,881"
+          },
+          {
+            "direction": "forward",
+            "hash": "#records",
+            "cutoff": "2026-12-03T12:00:00Z",
+            "first_event": "opencode:range-fixture:59:11:15"
+          }
+        ]
+      },
+      "records request scope": {
+        "pass": true,
+        "observed": [
+          "api/logs",
+          "api/heatmap"
+        ]
+      },
+      "sessions request scope": {
+        "pass": true,
+        "observed": [
+          "api/sessions",
+          "api/hour_of_week"
+        ]
+      }
+    },
+    "oracle": {
+      "today@2026-12-03T12:00:00Z": {
+        "start": "2026-12-03T00:00:00Z",
+        "end": "2026-12-04T00:00:00Z",
+        "requests": 384,
+        "tokens": 8848
+      },
+      "rolling24h@2026-12-03T12:00:00Z": {
+        "start": "2026-12-02T12:00:00Z",
+        "end": "2026-12-03T12:00:00Z",
+        "requests": 384,
+        "tokens": 8896
+      },
+      "rolling24h@2026-12-03T13:03:00Z": {
+        "start": "2026-12-02T13:03:00Z",
+        "end": "2026-12-03T13:03:00Z",
+        "requests": 384,
+        "tokens": 8881
+      }
+    },
+    "mode": "web",
+    "binary_sha256": "69f1e155377d642a84849cc31a8db742d852f904958190a8d5867edd8044ffa6",
+    "head": "b017051af24772f79b9bc3ebc721f9f89ef214f4"
+  },
+  "native": {
+    "checks": {
+      "rendered IPC selection/refresh": {
+        "pass": true,
+        "observed": [
+          {
+            "selection": "today",
+            "cutoff": "2026-12-03T12:00:00Z",
+            "value": "8,848 Token",
+            "commands": [
+              "dashboard_usage",
+              "home_overview_compact"
+            ]
+          },
+          {
+            "selection": "rolling24h",
+            "cutoff": "2026-12-03T12:00:00Z",
+            "value": "8,896 Token",
+            "commands": [
+              "dashboard_usage",
+              "home_overview_compact"
+            ]
+          },
+          {
+            "selection": "rolling24h",
+            "cutoff": "2026-12-03T13:03:00Z",
+            "value": "8,881 Token",
+            "commands": [
+              "dashboard_usage",
+              "home_overview_compact"
+            ]
+          }
+        ]
+      },
+      "records request scope": {
+        "pass": true,
+        "observed": [
+          "logs",
+          "heatmap",
+          "source_options"
+        ]
+      },
+      "sessions request scope": {
+        "pass": true,
+        "observed": [
+          "top_sessions",
+          "hour_of_week",
+          "source_options"
+        ]
+      },
+      "IPC today 2026-12-03T12:00:00Z": {
+        "pass": true,
+        "observed": {
+          "core": 8848,
+          "trend": 8848,
+          "home": 8848,
+          "events": 384
+        }
+      },
+      "IPC rolling24h 2026-12-03T12:00:00Z": {
+        "pass": true,
+        "observed": {
+          "core": 8896,
+          "trend": 8896,
+          "home": 8896,
+          "events": 384
+        }
+      },
+      "IPC rolling24h 2026-12-03T13:03:00Z": {
+        "pass": true,
+        "observed": {
+          "core": 8881,
+          "trend": 8881,
+          "home": 8881,
+          "events": 384
+        }
+      }
+    },
+    "oracle": {
+      "today@2026-12-03T12:00:00Z": {
+        "start": "2026-12-03T00:00:00Z",
+        "end": "2026-12-04T00:00:00Z",
+        "requests": 384,
+        "tokens": 8848
+      },
+      "rolling24h@2026-12-03T12:00:00Z": {
+        "start": "2026-12-02T12:00:00Z",
+        "end": "2026-12-03T12:00:00Z",
+        "requests": 384,
+        "tokens": 8896
+      },
+      "rolling24h@2026-12-03T13:03:00Z": {
+        "start": "2026-12-02T13:03:00Z",
+        "end": "2026-12-03T13:03:00Z",
+        "requests": 384,
+        "tokens": 8881
+      }
+    },
+    "mode": "native",
+    "binary_sha256": "81d78241251c7db51921ad61738f776835ba966434e0e58068637ab822c73a06",
+    "head": "b017051af24772f79b9bc3ebc721f9f89ef214f4"
+  }
+}
