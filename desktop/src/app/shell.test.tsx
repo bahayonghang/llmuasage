@@ -127,7 +127,7 @@ describe("Shell", () => {
     invokeMock.mockImplementation(async (command, args) => {
       if (command === "job_snapshot") return { job_id: "job-1", status: "completed" };
       if (command !== "fetch_quota") return original(command, args);
-      if (args?.bypassCache || !fetchedAt || Date.now() - fetchedAt > 60_000) {
+      if ((args && "bypassCache" in args && args.bypassCache) || !fetchedAt || Date.now() - fetchedAt > 60_000) {
         fetchedAt = Date.now();
         return provider();
       }
