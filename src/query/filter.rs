@@ -153,38 +153,68 @@ impl WindowFilter<'_> {
             // Event rows preserve both partial half-hour buckets. Indexed whole-second
             // bounds cover all historical UTC spellings, including fractional seconds.
             sql.exact_bucket_events |= buckets;
-            let time = column(alias, name);
-            sql.push(
-                format!("{time} >= ?"),
-                start.format("%Y-%m-%dT%H:%M:%S").to_string(),
-            );
-            let ceil_end = if end.timestamp_subsec_nanos() == 0 {
-                end
-            } else {
-                end + chrono::Duration::seconds(1)
-            };
-            sql.push(
-                format!("{time} < ?"),
-                ceil_end.format("%Y-%m-%dT%H:%M:%S").to_string(),
-            );
-            if start.timestamp_subsec_nanos() != 0 {
-                let nanos = i64::from(start.timestamp_subsec_nanos());
-                let after_start = (start + chrono::Duration::seconds(1))
-                    .format("%Y-%m-%dT%H:%M:%S")
-                    .to_string();
-                sql.push(
-                    format!("({time} >= ? OR llmusage_fraction_ns({time}) >= ?)"),
-                    after_start,
-                );
-                sql.push_value(Value::Integer(nanos));
-                sql.push(
-                    format!("({time} < ? OR llmusage_fraction_ns({time}) < ?)"),
-                    end.format("%Y-%m-%dT%H:%M:%S").to_string(),
-                );
-                sql.push_value(Value::Integer(nanos));
-            }
+            sql.intersect_instants(&column(alias, name), start, end);
         }
         sql
+    }
+}
+
+/// Optional exact event constraints carried by records chart, calendar and page reads.
+#[derive(Clone, Debug, Default)]
+pub struct RecordScope {
+    period: Option<(DateTime<Utc>, DateTime<Utc>)>,
+    session: Option<String>,
+}
+
+impl RecordScope {
+    /// Accepts the original bucket's half-open UTC bounds and exact canonical session identity.
+    pub fn parse(
+        start: Option<&str>,
+        end: Option<&str>,
+        session: Option<&str>,
+    ) -> Result<Self, &'static str> {
+        let period = match (start, end) {
+            (None, None) => None,
+            (Some(start), Some(end)) => {
+                let parse = |value: &str| {
+                    value
+                        .parse::<DateTime<Utc>>()
+                        .map_err(|_| "record period must be RFC 3339")
+                };
+                let (start, end) = (parse(start)?, parse(end)?);
+                if end <= start
+                    || end
+                        .checked_add_signed(chrono::Duration::seconds(1))
+                        .is_none()
+                {
+                    return Err("record period must have an exclusive end after its start");
+                }
+                Some((start, end))
+            }
+            _ => return Err("start_at and end_at must be supplied together"),
+        };
+        Ok(Self {
+            period,
+            session: session.filter(|s| !s.is_empty()).map(str::to_owned),
+        })
+    }
+
+    pub(crate) fn period(&self) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+        self.period
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.period.is_none() && self.session.is_none()
+    }
+
+    pub(crate) fn apply(&self, sql: &mut SqlFilter, alias: Option<&str>) {
+        if let Some((start, end)) = self.period {
+            sql.intersect_instants(&column(alias, "event_at"), start, end);
+        }
+        if let Some(session) = &self.session {
+            let identity = super::top_sessions::session_identity_sql(alias.unwrap_or(""));
+            sql.push(format!("({identity}) = ?"), session.clone());
+        }
     }
 }
 
@@ -373,6 +403,38 @@ pub(crate) struct SqlFilter {
 }
 
 impl SqlFilter {
+    fn intersect_instants(&mut self, time: &str, start: DateTime<Utc>, end: DateTime<Utc>) {
+        self.push(
+            format!("{time} >= ?"),
+            start.format("%Y-%m-%dT%H:%M:%S").to_string(),
+        );
+        let ceil_end = if end.timestamp_subsec_nanos() == 0 {
+            end
+        } else {
+            end + chrono::Duration::seconds(1)
+        };
+        self.push(
+            format!("{time} < ?"),
+            ceil_end.format("%Y-%m-%dT%H:%M:%S").to_string(),
+        );
+        if start.timestamp_subsec_nanos() != 0 {
+            let after_start = (start + chrono::Duration::seconds(1))
+                .format("%Y-%m-%dT%H:%M:%S")
+                .to_string();
+            self.push(
+                format!("({time} >= ? OR llmusage_fraction_ns({time}) >= ?)"),
+                after_start,
+            );
+            self.push_value(Value::Integer(i64::from(start.timestamp_subsec_nanos())));
+        }
+        if end.timestamp_subsec_nanos() != 0 {
+            self.push(
+                format!("({time} < ? OR llmusage_fraction_ns({time}) < ?)"),
+                end.format("%Y-%m-%dT%H:%M:%S").to_string(),
+            );
+            self.push_value(Value::Integer(i64::from(end.timestamp_subsec_nanos())));
+        }
+    }
     pub(crate) fn bucket_rows(&self) -> &'static str {
         if self.exact_bucket_events {
             // SQLite flattens this projection, preserving range scans on event_at.

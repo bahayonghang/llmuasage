@@ -1,3 +1,4 @@
+import { applyRecordDrills } from '../render/records.js';
 const logger = window.console;
 const LIVE_CACHE_TTL_MS = 10000;
 const LIVE_CACHE_MAX_ENTRIES = 32;
@@ -341,12 +342,25 @@ function heatmapDays(state) {
   return { today: 1, rolling24h: 3, '1d': 2, '7d': 7, '30d': 30, all: 366 }[state?.rangePreset] || 366;
 }
 
+function recordParams(state) {
+  const base = Object.fromEntries(new URLSearchParams(buildFilterQuery(state)));
+  if (state.recordSession) base.canonical_session = state.recordSession;
+  return new URLSearchParams(applyRecordDrills(base, state.recordTrail));
+}
+export async function fetchRecordDistribution(state, options = {}) {
+  if (state.mode !== 'live') return null;
+  const params = recordParams(state);
+  params.set('metric', state.recordMetric || 'tokens');
+  params.set('split', state.recordSplit || 'model');
+  return loadLiveJson(`/api/statistics/distribution?${params}`, options);
+}
+
 export async function fetchHeatmap(state, options = {}) {
   if (state.mode === 'snapshot') {
     const snapshot = await ensureSnapshot(state);
     return snapshot?.heatmap ?? [];
   }
-  const params = new URLSearchParams(buildFilterQuery(state).slice(1));
+  const params = recordParams(state);
   params.set('days', String(heatmapDays(state)));
   return loadLiveJson(`/api/heatmap?${params.toString()}`, options);
 }
@@ -376,7 +390,7 @@ export const LOGS_PAGE_SIZE = 20;
 
 export async function fetchLogs(state, options = {}) {
   if (state.mode === 'snapshot') return { records: [], next_cursor: null };
-  const params = new URLSearchParams(buildFilterQuery(state).slice(1));
+  const params = recordParams(state);
   params.set('page_size', String(LOGS_PAGE_SIZE));
   if (options.session) params.set('session', options.session);
   if (options.cursor) params.set('cursor', options.cursor);
@@ -394,6 +408,7 @@ export function loadDashboardSecondarySections(state, options = {}) {
     statistics_distribution: () => loadSection(state, 'statistics_distribution', '/api/statistics/distribution', options),
     source_summary: () => loadLiveJson('/api/source-summary', options),
     home_overview: () => fetchHomeOverview(state, options),
+    record_distribution: () => fetchRecordDistribution(state, options),
     heatmap: () => fetchHeatmap(state, options),
     trends_daily: () => fetchTrendsDaily(state, options),
     top_sessions: () => fetchTopSessions(state, options),

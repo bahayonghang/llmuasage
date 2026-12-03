@@ -10,8 +10,8 @@ it("exposes the date, zero tokens and measured requests when a calendar date rec
   render(<HeatmapPanel status="ready" copy={COPY.en} onDateClick={() => {}}
     rows={[{ date: "2026-04-03", event_count: 24, total_tokens: 0 }]} />);
   await user.tab();
-  expect(screen.getByRole("button", { name: /2026-04-03.*0 tokens.*24 requests/i })).toHaveFocus();
-  expect(screen.getByText(/2026-04-03.*0 tokens.*24 requests/i)).toBeVisible();
+  expect(screen.getByRole("button", { name: /2026-04-03.*0 tokens.*24 records/i })).toHaveFocus();
+  expect(screen.getByText(/2026-04-03.*0 tokens.*24 records/i)).toBeVisible();
 });
 
 it.each([false, true])("restores keyboard focus after a loading cycle unless another control took focus (%s)", async (moveFocus) => {

@@ -23,6 +23,29 @@ function logsRequest(call: unknown[] | undefined) {
 }
 
 describe("LogsPage", () => {
+  it("distinguishes unpriced rows and measured zero, explains retained channels and retries a failed page", async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    invokeMock.mockImplementation(async (command, args) => {
+      if (command === "cancel_queries") return;
+      const { request } = args as { request: { event_key?: string } };
+      if (request.event_key) return { records: [], next_cursor: null };
+      if (++attempts === 1) throw new Error("temporary read error");
+      return { records: [
+        { ...logRecord("missing"), pricing_status: "unpriced", reasoning_output_tokens: 19 },
+        { ...logRecord("known"), pricing_status: "static", cost_usd: 0 },
+      ], next_cursor: null };
+    });
+    render(<LogsPage query={{state: { range: "all" }, filter: {}}} schedule={createSectionQueue()} session="" onClearSession={() => {}} copy={COPY.en} />);
+    await user.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByTestId("logs-row-missing")).toHaveTextContent(/unpriced/i);
+    expect(screen.getByTestId("logs-row-missing")).not.toHaveTextContent("$0");
+    expect(screen.getByTestId("logs-row-known")).toHaveTextContent("$0.00");
+    await user.click(screen.getByTestId("logs-row-missing"));
+    expect(screen.getByTestId("logs-raw-missing")).toHaveTextContent(/reasoning.*19/i);
+    expect(screen.getByText(/end of records/i)).toBeVisible();
+  });
+
   it("sends the session jump payload, page_size 20, cursor paging, and raw only on expand", async () => {
     const user = userEvent.setup();
     const first = pageRecords(1, 20);

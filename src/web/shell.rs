@@ -124,6 +124,7 @@ fn html_shell(mode: &str) -> String {
 <link rel="stylesheet" href="assets/components.css" />
 <link rel="stylesheet" href="assets/charts.css" />
 <link rel="stylesheet" href="assets/statistics.css" />
+<link rel="stylesheet" href="assets/records.css" />
 </head>
 <body data-mode="{mode}" data-app-version="{app_version}" data-supported-sources="{supported_sources}">
 <script type="application/json" id="source-badge-catalog">{source_badge_catalog}</script>
@@ -651,9 +652,10 @@ fn html_shell(mode: &str) -> String {
     </section>
     <section id="records" class="block" data-page="records" hidden>
       <h1 class="section-title" data-i18n="shell.nav.item.records">用量记录</h1>
+      <div class="panel" id="record-chart" tabindex="-1"></div>
       <div class="panel" id="calendar-heatmap" aria-live="polite"></div>
     </section>
-    <section id="logs" class="block" data-page="records" hidden>
+    <section id="logs" tabindex="-1" class="block" data-page="records" hidden>
       <div class="section-head">
         <div>
           <h2 class="section-title" data-i18n="shell.logs.title">事件日志</h2>

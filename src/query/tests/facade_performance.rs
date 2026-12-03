@@ -550,3 +550,37 @@ fn measure_real_copy_diagnostics_and_full_sections() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn record_page_reads_twenty_rows_with_one_statement_without_opening_the_archive() -> Result<()> {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use std::sync::Mutex;
+
+    static SQL: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    fn capture(event: TraceEvent<'_>) {
+        if let TraceEvent::Stmt(_, sql) = event {
+            SQL.lock().unwrap().push(sql.to_owned());
+        }
+    }
+    let fixture = Fixture::new()?;
+    fixture.seed_dashboard(48)?;
+    let dashboard = Dashboard::open(fixture.store())?;
+    dashboard
+        .conn
+        .trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(capture));
+    let mut query = crate::LogsQuery {
+        page_size: 20,
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        SQL.lock().unwrap().clear();
+        let page = dashboard.logs(&query)?;
+        let statements = SQL.lock().unwrap();
+        assert_eq!(page.records.len(), 20);
+        assert!(page.records.iter().all(|r| r.raw_json.is_none()));
+        assert_eq!(statements.len(), 1, "{statements:?}");
+        assert!(!statements[0].contains("usage_event_raw"));
+        query.cursor = page.next_cursor;
+    }
+    Ok(())
+}

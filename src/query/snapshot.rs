@@ -150,7 +150,17 @@ impl Dashboard {
     /// when the filter has no upper bound. Days without activity are
     /// zero-filled; values are clamped to a 1..=366 window.
     pub fn heatmap(&self, filter: &QueryFilter, days: u32) -> Result<Vec<HeatmapPoint>> {
-        heatmap::load(self, filter, days)
+        self.record_heatmap(filter, days, &RecordScope::default())
+    }
+
+    /// Loads the calendar for the same exact session and UTC bounds as its records.
+    pub fn record_heatmap(
+        &self,
+        filter: &QueryFilter,
+        days: u32,
+        scope: &RecordScope,
+    ) -> Result<Vec<HeatmapPoint>> {
+        heatmap::load(self, filter, days, scope)
     }
 
     /// Loads the flexible Usage analysis aggregate for the requested slice.
@@ -160,7 +170,12 @@ impl Dashboard {
 
     /// Loads cursor-paginated usage log rows (F4.3 / D26).
     pub fn logs(&self, query: &LogsQuery) -> Result<LogsPage> {
-        logs::load(self, query)
+        self.record_logs(query, &RecordScope::default())
+    }
+
+    /// Pages or reads detail under an exact, reversible records drill.
+    pub fn record_logs(&self, query: &LogsQuery, scope: &RecordScope) -> Result<LogsPage> {
+        logs::load(self, query, scope)
     }
 
     /// Loads a stable, server-ranked Top Sessions list.

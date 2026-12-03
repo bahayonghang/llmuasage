@@ -44,11 +44,12 @@ export function HeatmapPanel({
   const inspected = points.find((row) => row.date === inspectedDate)
     || points.find((row) => row.date === selectedDate) || points.find((row) => row.event_count > 0);
   const describe = (row: HeatmapPoint) =>
-    `${row.date} · ${row.total_tokens} ${copy.tokenUnit} · ${row.event_count} ${copy.requestUnit}`;
+    `${row.date} · ${row.total_tokens} ${copy.tokenUnit} · ${row.event_count} ${copy.logsRecordUnit}`;
 
   return (
     <section ref={panel} id="heatmap" className="block" data-testid="heatmap-panel" data-state={status}>
       <h2 className="section-title">{copy.heatmapTitle}</h2>
+      {points.length > 0 && <p className="muted">{points[0].date} – {points.at(-1)?.date}</p>}
       {loading ? (
         <p className="muted">{copy.secondaryLoading}</p>
       ) : degraded || (!hasEvents && !selectedDate) ? (
@@ -80,7 +81,7 @@ export function HeatmapPanel({
                 aria-pressed={selectedDate === row.date}
                 onClick={(event) => {
                   keyboardDate.current = event.detail === 0 && document.activeElement === event.currentTarget ? row.date : null;
-                  onDateClick(row.date);
+                  if (row.event_count > 0) onDateClick(row.date);
                 }}
               >{points.length <= 31 ? row.date.slice(5) : null}</button>
             ))}

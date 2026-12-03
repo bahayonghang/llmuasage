@@ -3,6 +3,9 @@ export type ThemeName = "light" | "dark";
 export type Locale = "zh" | "en";
 
 export type FilterDto = {
+  start_at?: string;
+  end_at?: string;
+  canonical_session?: string;
   range?: string | null;
   as_of?: string | null;
   source?: string | null;
@@ -31,6 +34,9 @@ export type SyncStartDto = {
 };
 
 export type FilterState = {
+  start_at?: string;
+  end_at?: string;
+  canonical_session?: string;
   range: RangePreset;
   asOf?: string;
   timezone?: string;
@@ -414,6 +420,14 @@ export type LogRecord = {
   event_at: string;
   total_tokens: number;
   cost_usd: number;
+  pricing_status?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_tokens?: number;
+  cache_creation_tokens?: number;
+  reasoning_output_tokens?: number;
+  pricing_source?: string | null;
+  project_path?: string | null;
   project_label?: string | null;
   session_id?: string | null;
   session_label?: string | null;

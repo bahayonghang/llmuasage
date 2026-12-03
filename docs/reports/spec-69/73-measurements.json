@@ -1,0 +1,460 @@
+{
+  "fixture_sha256": "8a3760d8ac60b521f3428b27fac74b880977f53c88ff25bf82561d5e7416307f",
+  "bulk_fixture_sha256": "252e764b7d5c84c7ffbdf3aeb9f0611f43b6b9bf7d36902e803dc382eb584215",
+  "binaries_sha256": {
+    "web": "bb3c8e011806a15c51abb26ac84f7fe0fbfed65da551057ab8a3544f5ead6dc6",
+    "native": "7f72cc4986edbcc8260b7fabd330284c2f43f15ede3f8674cf824621c83109c0"
+  },
+  "web": {
+    "checks": {
+      "oracle": [
+        {
+          "case": "all",
+          "rows": 96,
+          "paged": [
+            20,
+            20,
+            20,
+            20,
+            16
+          ],
+          "tokens": 3028,
+          "priced": 3,
+          "usd": 0.375,
+          "max_bytes": 16531
+        },
+        {
+          "case": "codex",
+          "rows": 91,
+          "paged": [
+            20,
+            20,
+            20,
+            20,
+            11
+          ],
+          "tokens": 3016,
+          "priced": 1,
+          "usd": 0.125,
+          "max_bytes": 16531
+        },
+        {
+          "case": "unpriced",
+          "rows": 79,
+          "paged": [
+            20,
+            20,
+            20,
+            19
+          ],
+          "tokens": 2860,
+          "priced": 0,
+          "usd": 0,
+          "max_bytes": 16531
+        },
+        {
+          "case": "priced_zero",
+          "rows": 1,
+          "paged": [
+            1
+          ],
+          "tokens": 0,
+          "priced": 1,
+          "usd": 0.0,
+          "max_bytes": 867
+        },
+        {
+          "case": "reported",
+          "rows": 1,
+          "paged": [
+            1
+          ],
+          "tokens": 9,
+          "priced": 1,
+          "usd": 0.25,
+          "max_bytes": 873
+        },
+        {
+          "case": "empty",
+          "rows": 0,
+          "paged": [
+            0
+          ],
+          "tokens": 0,
+          "priced": 0,
+          "usd": 0,
+          "max_bytes": 46
+        },
+        {
+          "case": "rolling",
+          "rows": 91,
+          "paged": [
+            20,
+            20,
+            20,
+            20,
+            11
+          ],
+          "tokens": 2887,
+          "priced": 2,
+          "usd": 0.25,
+          "max_bytes": 16531
+        },
+        {
+          "case": "fall_day",
+          "rows": 92,
+          "paged": [
+            20,
+            20,
+            20,
+            20,
+            12
+          ],
+          "tokens": 3014,
+          "priced": 3,
+          "usd": 0.375,
+          "max_bytes": 16531
+        },
+        {
+          "case": "codex_130",
+          "rows": 1,
+          "paged": [
+            1
+          ],
+          "tokens": 130,
+          "priced": 1,
+          "usd": 0.125,
+          "max_bytes": 873
+        }
+      ],
+      "dst": [
+        {
+          "label": "2026-11-01T01:00:00-04:00",
+          "start": "2026-11-01T05:00:00Z",
+          "end": "2026-11-01T06:00:00Z",
+          "keys": [
+            "codex:exact"
+          ]
+        },
+        {
+          "label": "2026-11-01T01:00:00-05:00",
+          "start": "2026-11-01T06:00:00Z",
+          "end": "2026-11-01T07:00:00Z",
+          "keys": [
+            "omp:with-path",
+            "codex:second-hour",
+            "claude:same-id",
+            "codex:boundary:1",
+            "codex:boundary:0"
+          ]
+        }
+      ],
+      "ui": {
+        "wide_positions": [
+          [
+            309,
+            479,
+            654
+          ],
+          [
+            983,
+            479,
+            396
+          ]
+        ],
+        "rows_after_page": 40,
+        "archive_present": true,
+        "archive_missing": true,
+        "refresh_wait_s": 31
+      }
+    },
+    "calls_by_name": {
+      "api/statistics/distribution": 11,
+      "api/logs": 12,
+      "api/heatmap": 7
+    }
+  },
+  "native": {
+    "checks": {
+      "oracle": [
+        {
+          "case": "all",
+          "rows": 96,
+          "paged": [
+            20,
+            20,
+            20,
+            20,
+            16
+          ],
+          "tokens": 3028,
+          "priced": 3,
+          "usd": 0.375,
+          "max_bytes": 16411
+        },
+        {
+          "case": "codex",
+          "rows": 91,
+          "paged": [
+            20,
+            20,
+            20,
+            20,
+            11
+          ],
+          "tokens": 3016,
+          "priced": 1,
+          "usd": 0.125,
+          "max_bytes": 16411
+        },
+        {
+          "case": "unpriced",
+          "rows": 79,
+          "paged": [
+            20,
+            20,
+            20,
+            19
+          ],
+          "tokens": 2860,
+          "priced": 0,
+          "usd": 0,
+          "max_bytes": 16411
+        },
+        {
+          "case": "priced_zero",
+          "rows": 1,
+          "paged": [
+            1
+          ],
+          "tokens": 0,
+          "priced": 1,
+          "usd": 0.0,
+          "max_bytes": 861
+        },
+        {
+          "case": "reported",
+          "rows": 1,
+          "paged": [
+            1
+          ],
+          "tokens": 9,
+          "priced": 1,
+          "usd": 0.25,
+          "max_bytes": 873
+        },
+        {
+          "case": "empty",
+          "rows": 0,
+          "paged": [
+            0
+          ],
+          "tokens": 0,
+          "priced": 0,
+          "usd": 0,
+          "max_bytes": 46
+        },
+        {
+          "case": "rolling",
+          "rows": 91,
+          "paged": [
+            20,
+            20,
+            20,
+            20,
+            11
+          ],
+          "tokens": 2887,
+          "priced": 2,
+          "usd": 0.25,
+          "max_bytes": 16411
+        },
+        {
+          "case": "fall_day",
+          "rows": 92,
+          "paged": [
+            20,
+            20,
+            20,
+            20,
+            12
+          ],
+          "tokens": 3014,
+          "priced": 3,
+          "usd": 0.375,
+          "max_bytes": 16411
+        },
+        {
+          "case": "codex_130",
+          "rows": 1,
+          "paged": [
+            1
+          ],
+          "tokens": 130,
+          "priced": 1,
+          "usd": 0.125,
+          "max_bytes": 873
+        }
+      ],
+      "dst": [
+        {
+          "label": "2026-11-01T01:00:00-04:00",
+          "start": "2026-11-01T05:00:00Z",
+          "end": "2026-11-01T06:00:00Z",
+          "keys": [
+            "codex:exact"
+          ]
+        },
+        {
+          "label": "2026-11-01T01:00:00-05:00",
+          "start": "2026-11-01T06:00:00Z",
+          "end": "2026-11-01T07:00:00Z",
+          "keys": [
+            "omp:with-path",
+            "codex:second-hour",
+            "claude:same-id",
+            "codex:boundary:1",
+            "codex:boundary:0"
+          ]
+        }
+      ],
+      "ui": {
+        "wide_positions": [
+          [
+            297,
+            392,
+            560
+          ],
+          [
+            877,
+            392,
+            339
+          ]
+        ],
+        "rows_after_page": 20,
+        "archive_present": true,
+        "archive_missing": true,
+        "refresh_wait_s": 31
+      }
+    },
+    "calls_by_name": {
+      "statistics_distribution": 70,
+      "logs": 42,
+      "cancel_queries": 11,
+      "runtime_info": 10,
+      "heatmap": 9,
+      "source_options": 9,
+      "save_prefs": 10
+    }
+  },
+  "web_additional": {
+    "lifecycle": {
+      "first_read_retry": 20,
+      "cancelled_append_then_retry": 40,
+      "history_after_injected_job_completion": 40,
+      "stale_row_visible": false,
+      "restored_head": "codex:boundary:3"
+    },
+    "boundaries": {
+      "public": [
+        "/api/dashboard"
+      ],
+      "exported_snapshot": [],
+      "legacy_snapshot": []
+    },
+    "23040": {
+      "page": {
+        "warm_samples": 10,
+        "p95_ms": 5.37,
+        "bytes": 17691
+      },
+      "distribution": {
+        "warm_samples": 10,
+        "p95_ms": 208.27,
+        "bytes": 2271
+      }
+    }
+  },
+  "independent_http_probe": {
+    "cli_sha256": "94ef2b2a911526e230b8e28c7d7a54a70c3f8f3391a47093b2659fc8dfe31e37",
+    "archive": {
+      "first_page": {
+        "rows": 20,
+        "bytes": 16531,
+        "archive_rows_returned": 0
+      },
+      "retained": {
+        "rows": 1,
+        "bytes": 140929,
+        "archive_rows_returned": 1
+      },
+      "unretained": {
+        "rows": 1,
+        "bytes": 865,
+        "archive_rows_returned": 0
+      }
+    },
+    "ordering": {
+      "pages": [
+        20,
+        5
+      ],
+      "observed": [
+        "codex:tied:00:24",
+        "codex:tied:00:20",
+        "codex:tied:00:16",
+        "codex:tied:00:12",
+        "codex:tied:00:08",
+        "codex:tied:00:04",
+        "codex:tied:00:00",
+        "codex:tied:00:23",
+        "codex:tied:00:22",
+        "codex:tied:00:21",
+        "codex:tied:00:19",
+        "codex:tied:00:18",
+        "codex:tied:00:17",
+        "codex:tied:00:15",
+        "codex:tied:00:14",
+        "codex:tied:00:13",
+        "codex:tied:00:11",
+        "codex:tied:00:10",
+        "codex:tied:00:09",
+        "codex:tied:00:07",
+        "codex:tied:00:06",
+        "codex:tied:00:05",
+        "codex:tied:00:03",
+        "codex:tied:00:02",
+        "codex:tied:00:01"
+      ],
+      "expected": [
+        "codex:tied:00:24",
+        "codex:tied:00:20",
+        "codex:tied:00:16",
+        "codex:tied:00:12",
+        "codex:tied:00:08",
+        "codex:tied:00:04",
+        "codex:tied:00:00",
+        "codex:tied:00:23",
+        "codex:tied:00:22",
+        "codex:tied:00:21",
+        "codex:tied:00:19",
+        "codex:tied:00:18",
+        "codex:tied:00:17",
+        "codex:tied:00:15",
+        "codex:tied:00:14",
+        "codex:tied:00:13",
+        "codex:tied:00:11",
+        "codex:tied:00:10",
+        "codex:tied:00:09",
+        "codex:tied:00:07",
+        "codex:tied:00:06",
+        "codex:tied:00:05",
+        "codex:tied:00:03",
+        "codex:tied:00:02",
+        "codex:tied:00:01"
+      ],
+      "ordered": true,
+      "same_members": true
+    }
+  }
+}

@@ -122,12 +122,14 @@ fn logs_page_size_clamps_and_paginates_with_next_cursor() -> Result<()> {
     let (_temp, store) = fixture()?;
     let dashboard = Dashboard::open(&store)?;
 
+    store.open_connection()?.execute("UPDATE usage_event SET pricing_status='future-provider', cost_with_cache_usd=123 WHERE event_key='event-c'", [])?;
     let default_page = dashboard.logs(&LogsQuery {
         page_size: 0,
         ..Default::default()
     })?;
     assert!(default_page.records.len() <= 50);
     assert_eq!(default_page.records.len(), 3);
+    assert_eq!(default_page.records[0].pricing_status, "unpriced");
 
     let max_page = dashboard.logs(&LogsQuery {
         page_size: 1000,
@@ -170,5 +172,70 @@ fn logs_reject_cursor_with_empty_event_key() -> Result<()> {
         })
         .expect_err("empty cursor fields must fail");
     assert!(error.to_string().contains("invalid logs cursor"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn historical_timestamp_spellings_page_by_instant_then_event_key() -> Result<()> {
+    let (_temp, store) = fixture()?;
+    store.open_connection()?.execute_batch(
+        "UPDATE usage_event SET event_at = CASE event_key
+            WHEN 'event-a' THEN '2026-11-01T05:00:00.000000001Z'
+            WHEN 'event-b' THEN '2026-11-01T05:00:00Z'
+            ELSE '2026-11-01T05:00:00+00:00' END;",
+    )?;
+    let dashboard = Dashboard::open(&store)?;
+    let mut query = LogsQuery {
+        page_size: 2,
+        ..Default::default()
+    };
+    let first = dashboard.logs(&query)?;
+    assert_eq!(
+        first
+            .records
+            .iter()
+            .map(|row| row.event_key.as_str())
+            .collect::<Vec<_>>(),
+        ["event-a", "event-c"]
+    );
+    query.cursor = first.next_cursor;
+    let last = dashboard.logs(&query)?;
+    assert_eq!(last.records.len(), 1);
+    assert_eq!(last.records[0].event_key, "event-b");
+    assert!(last.next_cursor.is_none());
+    Ok(())
+}
+
+#[test]
+fn record_drill_keeps_only_the_exact_session_and_half_open_instants() -> Result<()> {
+    use llmusage::query::{RecordScope, StatisticsMetric, StatisticsSplit};
+    let (_temp, store) = fixture()?;
+    let db = store.open_connection()?;
+    db.execute_batch(
+        "UPDATE usage_event SET event_at = CASE event_key
+        WHEN 'event-a' THEN '2026-11-01T06:20:00.000000001Z'
+        WHEN 'event-b' THEN '2026-11-01T06:20:00.100Z' ELSE '2026-11-01T06:20:00.010Z' END;
+        UPDATE usage_event SET session_id = 'session-a' WHERE event_key='event-b';
+        UPDATE usage_event SET session_label = 'codex:session-a' WHERE event_key='event-c';",
+    )?;
+    let scope = RecordScope::parse(
+        Some("2026-11-01T06:20:00.000000001Z"),
+        Some("2026-11-01T06:20:00.100Z"),
+        Some("codex:session-a"),
+    )
+    .unwrap();
+    let dashboard = Dashboard::open(&store)?;
+    let page = dashboard.record_logs(&Default::default(), &scope)?;
+    assert_eq!(page.records.len(), 1);
+    assert_eq!(page.records[0].event_key, "event-a");
+    let distribution = dashboard.record_distribution(
+        &Default::default(),
+        StatisticsMetric::Records,
+        Some(StatisticsSplit::Model),
+        &scope,
+    )?;
+    assert_eq!(distribution.series.len(), 1);
+    assert_eq!(distribution.series[0].metrics.event_count, 1);
+    assert_eq!(distribution.models[0].metrics.total_tokens, 2);
     Ok(())
 }

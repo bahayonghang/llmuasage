@@ -715,6 +715,7 @@ describe("Shell", () => {
       ? Promise.resolve(distribution) : original(command,args));
     render(<Shell />);
     expect(await screen.findByTestId("hero")).toHaveTextContent(/12\s*Token/);
+    await waitFor(() => expect(lastCall("statistics_distribution")).toBeDefined());
     await act(async () => delayed.reject(new Error("temporarily unavailable")));
     const retry = await screen.findByRole("button",{name:"重试"});
     retried = true;
@@ -856,6 +857,22 @@ describe("Shell", () => {
       expect(last.request.filter.since).toBeUndefined();
       expect(last.request.filter.until).toBeUndefined();
     });
+  });
+
+  it("applies a toolbar edit to the original selection after a calendar drill", async () => {
+    const user = userEvent.setup();
+    installInvoke();
+    window.history.replaceState(null, "", "#records");
+    render(<Shell />);
+    await user.click(await screen.findByTestId("heatmap-date-2026-09-01"));
+    await waitFor(() => expect(screen.getByTestId("range-custom")).toHaveClass("active"));
+    await user.selectOptions(document.querySelector("#source-filter")!, "codex");
+    await waitFor(() => {
+      const { request } = lastCall("heatmap")?.[1] as { request: { filter: { source?: string; since?: string } } };
+      expect(request.filter.source).toBe("codex");
+      expect(request.filter.since).toBeUndefined();
+    });
+    expect(document.querySelector(".record-drill")).toBeNull();
   });
 
   it("emits a logs intent with the session key when a session row is clicked", async () => {

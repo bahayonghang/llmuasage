@@ -90,9 +90,9 @@ const UI_COPY_ZH = Object.freeze({
       loading: '正在加载汇总数据…',
     }),
     heatmap: Object.freeze({
-      title: '每日活跃度', sub: '按本地日期汇总当前筛选范围内的用量。', tokens: 'Token 用量', events: '请求数',
+      title: '每日活跃度', sub: '按本地日期汇总当前筛选范围内的用量。', tokens: 'Token 用量', events: '记录数',
       less: '少', more: '多', empty: '当前筛选范围暂无每日用量。', loading: '正在加载每日活跃度…',
-      recentYear: '全部范围仅展示最近一年', eventCount: '请求', tokenCount: 'Token',
+      recentYear: '全部范围仅展示最近一年', eventCount: '条记录', tokenCount: 'Token',
       metricAria: '每日活跃度指标', weekdays: Object.freeze(['', '周一', '', '周三', '', '周五', '']),
       weekdaysFull: Object.freeze(['周日', '周一', '周二', '周三', '周四', '周五', '周六']),
     }),
@@ -108,7 +108,7 @@ const UI_COPY_ZH = Object.freeze({
   sessionAnalytics: Object.freeze({
     topSessions: Object.freeze({ title: '会话消耗排行', sub: '按当前指标比较会话；选择一项查看事件日志。', loading: '正在加载会话排行…', empty: '当前筛选范围暂无会话。', unknownAgent: '未知 Agent', sessionFallback: '{agent} 会话', snapshotFallback: '{agent} · {events} 个事件 · 活跃 {minutes} 分钟', openLogs: '{label}；{metric}；查看事件日志', sortLoading: '正在按“{metric}”刷新…', sortError: '未能刷新会话排序，已保留上一次结果。', sortAria: '会话排序指标', sort: Object.freeze({ tokens: 'Token 用量', duration: '活跃时长', cost: '估算成本' }) }),
     hourOfWeek: Object.freeze({ title: '每周活跃时段', sub: '按报告时区汇总每周各小时的 Token 用量。', exportZone: '导出端本地时区', exportSub: '按导出时的本地时区汇总每周各小时的 Token 用量。', loading: '正在加载每周活跃时段…', empty: '当前筛选范围暂无分时用量。', tokens: 'Token', events: '请求', weekdays: Object.freeze(['周一','周二','周三','周四','周五','周六','周日']) }),
-    logs: Object.freeze({ liveOnly: '事件日志仅在实时看板中可用。', session: '会话', clear: '清除', time: '时间', source: '来源', model: '模型', tokens: 'Token 用量', cost: '估算成本', project: '项目', loading: '正在加载事件日志…', empty: '当前筛选暂无事件。', more: '加载更多', rawLoading: '正在读取原始记录…', rawUnavailable: '未保留原始记录。' }),
+    logs: Object.freeze({ liveOnly: '事件日志仅在实时看板中可用。', session: '会话', clear: '清除', time: '时间', source: '来源', model: '模型', tokens: 'Token 用量', cost: '估算成本', project: '项目', loading: '正在加载事件日志…', empty: '当前筛选暂无事件。', more: '加载更多', rawLoading: '正在读取原始记录…', rawUnavailable: '未保留原始记录。', end: '已到最后一条记录', cancel: '取消读取', cancelled: '已取消读取', unpriced: '未定价', catalog: '目录估算', reported: '来源报告' }),
   }),
   behavior: Object.freeze({
     support: Object.freeze({ normalized: '数据完整', no_data: '暂无数据', degraded: '部分数据', unsupported: '不支持', low_sample: '样本较少', insufficient_models: '模型不足', missing_model: '模型无数据', refreshing: '刷新中' }),
@@ -392,9 +392,9 @@ const UI_COPY_EN = Object.freeze({
       loading: 'Loading summary data…',
     }),
     heatmap: Object.freeze({
-      title: 'Daily activity', sub: 'Usage grouped by local calendar date for the current filter range.', tokens: 'Token usage', events: 'Requests',
+      title: 'Daily activity', sub: 'Usage grouped by local calendar date for the current filter range.', tokens: 'Token usage', events: 'Records',
       less: 'Less', more: 'More', empty: 'No daily usage in this filter range.', loading: 'Loading daily activity…',
-      recentYear: 'All-time range shows only the most recent year', eventCount: 'requests', tokenCount: 'tokens',
+      recentYear: 'All-time range shows only the most recent year', eventCount: 'records', tokenCount: 'tokens',
       metricAria: 'Daily activity metric', weekdays: Object.freeze(['', 'Mon', '', 'Wed', '', 'Fri', '']),
       weekdaysFull: Object.freeze(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']),
     }),
@@ -410,7 +410,7 @@ const UI_COPY_EN = Object.freeze({
   sessionAnalytics: Object.freeze({
     topSessions: Object.freeze({ title: 'Session consumption ranking', sub: 'Compare sessions by the selected metric; choose one to view its event logs.', loading: 'Loading session ranking…', empty: 'No sessions in this filter range.', unknownAgent: 'Unknown agent', sessionFallback: '{agent} session', snapshotFallback: '{agent} · {events} events · {minutes} active minutes', openLogs: '{label}; {metric}; view event logs', sortLoading: 'Refreshing by {metric}…', sortError: 'Could not refresh the session ranking. The previous result is still shown.', sortAria: 'Session ranking metric', sort: Object.freeze({ tokens: 'Token usage', duration: 'Active duration', cost: 'Estimated cost' }) }),
     hourOfWeek: Object.freeze({ title: 'Weekly activity', sub: 'Token usage by weekday and hour in the report timezone.', exportZone: 'Exporter’s local timezone', exportSub: 'Token usage by weekday and hour in the local timezone at export.', loading: 'Loading weekly activity…', empty: 'No hourly usage in this filter range.', tokens: 'tokens', events: 'requests', weekdays: Object.freeze(['Mon','Tue','Wed','Thu','Fri','Sat','Sun']) }),
-    logs: Object.freeze({ liveOnly: 'Event logs are available only in the live dashboard.', session: 'Session', clear: 'Clear', time: 'Time', source: 'Source', model: 'Model', tokens: 'Token usage', cost: 'Estimated cost', project: 'Project', loading: 'Loading events…', empty: 'No events match these filters.', more: 'Load more', rawLoading: 'Loading raw record…', rawUnavailable: 'Raw record was not retained.' }),
+    logs: Object.freeze({ liveOnly: 'Event logs are available only in the live dashboard.', session: 'Session', clear: 'Clear', time: 'Time', source: 'Source', model: 'Model', tokens: 'Token usage', cost: 'Estimated cost', project: 'Project', loading: 'Loading events…', empty: 'No events match these filters.', more: 'Load more', rawLoading: 'Loading raw record…', rawUnavailable: 'Raw record was not retained.', end: 'End of records', cancel: 'Cancel read', cancelled: 'Read cancelled', unpriced: 'Unpriced', catalog: 'Catalog estimate', reported: 'Source reported' }),
   }),
   behavior: Object.freeze({
     support: Object.freeze({ normalized: 'Complete data', no_data: 'No data', degraded: 'Partial data', unsupported: 'Unsupported', low_sample: 'Small sample', insufficient_models: 'Not enough models', missing_model: 'Model has no data', refreshing: 'Refreshing' }),

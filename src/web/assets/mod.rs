@@ -67,7 +67,7 @@ pub(crate) fn find_asset(path: &str) -> Option<&'static WebAsset> {
     ASSET_MANIFEST.iter().find(|asset| asset.path == path)
 }
 
-static ASSET_MANIFEST: [WebAsset; 52] = [
+static ASSET_MANIFEST: [WebAsset; 54] = [
     WebAsset {
         path: "statistics.css",
         content_type: "text/css; charset=utf-8",
@@ -102,6 +102,12 @@ static ASSET_MANIFEST: [WebAsset; 52] = [
         path: "charts.css",
         content_type: "text/css; charset=utf-8",
         body: include_str!("charts.css"),
+        etag: OnceLock::new(),
+    },
+    WebAsset {
+        path: "records.css",
+        content_type: "text/css; charset=utf-8",
+        body: include_str!("records.css"),
         etag: OnceLock::new(),
     },
     WebAsset {
@@ -216,6 +222,12 @@ static ASSET_MANIFEST: [WebAsset; 52] = [
         path: "render/logs-viewer.js",
         content_type: "application/javascript; charset=utf-8",
         body: include_str!("render/logs-viewer.js"),
+        etag: OnceLock::new(),
+    },
+    WebAsset {
+        path: "render/records.js",
+        content_type: "application/javascript; charset=utf-8",
+        body: include_str!("render/records.js"),
         etag: OnceLock::new(),
     },
     WebAsset {

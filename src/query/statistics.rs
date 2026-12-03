@@ -165,9 +165,27 @@ pub struct StatisticsRank {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct StatisticsDistribution {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub series: Vec<StatisticsSeriesPoint>,
     pub periods: Vec<StatisticsPeriod>,
     pub models: Vec<StatisticsRank>,
     pub sources: Vec<StatisticsRank>,
+}
+
+/// A series uses the same period and Top 5 / Other order as the two visible axes.
+#[derive(Debug, Clone, Serialize)]
+pub struct StatisticsSeriesPoint {
+    pub period: usize,
+    pub rank: u32,
+    #[serde(flatten)]
+    pub metrics: StatisticsMetrics,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StatisticsSplit {
+    Model,
+    Source,
 }
 
 fn calendar_bounds(label: &str) -> Option<(&'static str, chrono::NaiveDate, chrono::NaiveDate)> {
@@ -211,8 +229,20 @@ impl Dashboard {
         filter: &QueryFilter,
         metric: StatisticsMetric,
     ) -> Result<StatisticsDistribution> {
+        self.record_distribution(filter, metric, None, &super::RecordScope::default())
+    }
+
+    /// Shares one transaction and grouping expression across trend, Top 5 and record series.
+    pub fn record_distribution(
+        &self,
+        filter: &QueryFilter,
+        metric: StatisticsMetric,
+        split: Option<StatisticsSplit>,
+        drill: &super::RecordScope,
+    ) -> Result<StatisticsDistribution> {
         let window = self.window.bind(filter);
-        let scope = window.event_filter(None);
+        let mut scope = window.event_filter(None);
+        drill.apply(&mut scope, None);
         let where_sql = scope.where_sql();
         let columns = metric_columns();
         self.with_read_snapshot(|| {
@@ -221,11 +251,12 @@ impl Dashboard {
                 SUM(input_tokens), SUM(output_tokens), {columns}
                 FROM usage_event {where_sql} GROUP BY label ORDER BY MIN(event_at)");
             let zone = filter.timezone.resolved();
-            let periods = self.conn.prepare(&sql)?.query_map(params_from_iter(scope.params().iter()), |row| {
+            let periods: Vec<StatisticsPeriod> = self.conn.prepare(&sql)?.query_map(params_from_iter(scope.params().iter()), |row| {
                 use chrono::{DateTime, Duration};
                 let label: String = row.get(0)?;
                 let (unit, mut start_at, mut end_at) = if let Ok(hour) = DateTime::parse_from_rfc3339(&label) {
-                    ("hour", hour.to_utc(), hour.to_utc() + Duration::hours(1))
+                    let (start, end) = zone.hour_bounds(hour);
+                    ("hour", start, end)
                 } else {
                     let (unit, since, until) = calendar_bounds(&label).ok_or(rusqlite::Error::InvalidQuery)?;
                     let end = until.succ_opt().ok_or(rusqlite::Error::InvalidQuery)?;
@@ -238,6 +269,10 @@ impl Dashboard {
                     end_at = end_at.min(zone.local_date_start_utc(end));
                 }
                 if let Some((start,end)) = self.window.rolling_bounds() {
+                    start_at = start_at.max(start);
+                    end_at = end_at.min(end);
+                }
+                if let Some((start, end)) = drill.period() {
                     start_at = start_at.max(start);
                     end_at = end_at.min(end);
                 }
@@ -259,7 +294,29 @@ impl Dashboard {
                     Ok(StatisticsRank { name: row.get(0)?, metrics: read_metrics(row)? })
                 })?.collect::<rusqlite::Result<_>>()?)
             };
-            Ok(StatisticsDistribution { periods, sources: ranking("source")?, models: ranking("model")? })
+            let models = ranking("model")?;
+            let sources = ranking("source")?;
+            let mut series = Vec::new();
+            if let Some(split) = split && !periods.is_empty() {
+                let (dimension,ranks) = match split { StatisticsSplit::Model => ("model",&models), StatisticsSplit::Source => ("source",&sources) };
+                let mut params = scope.params().to_vec();
+                let mut cases = String::new();
+                for (index,rank) in ranks.iter().enumerate() {
+                    if let Some(name) = &rank.name {
+                        params.push(rusqlite::types::Value::Text(name.clone()));
+                        cases.push_str(&format!(" WHEN ?{} THEN {index}", params.len()));
+                    }
+                }
+                let sql = format!("WITH matching AS NOT MATERIALIZED (SELECT * FROM usage_event {where_sql})
+                    SELECT {key} AS label, CASE {dimension}{cases} ELSE 5 END AS rank, {columns}
+                    FROM matching GROUP BY label, rank ORDER BY label, rank");
+                let indices: std::collections::HashMap<_,_> = periods.iter().enumerate().map(|(i,p)| (p.label.as_str(),i)).collect();
+                series = self.conn.prepare(&sql)?.query_map(params_from_iter(params.iter()), |row| {
+                    let label: String = row.get(0)?;
+                    Ok(StatisticsSeriesPoint { period: indices[label.as_str()], rank: row.get(1)?, metrics: read_metrics(row)? })
+                })?.collect::<rusqlite::Result<_>>()?;
+            }
+            Ok(StatisticsDistribution { periods, sources, models, series })
         })
     }
 }

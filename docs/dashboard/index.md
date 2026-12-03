@@ -70,7 +70,7 @@ SSH sessions automatically skip browser launching.
 Use the three links under **Statistics** with the keyboard or pointer. The applied filters follow you across pages. In the browser, Back and Forward restore the destination.
 
 - **Overview** opens with the filtered Token total and composition, priced USD, records, canonical sessions and active days. The trend and source/model rankings follow.
-- **Usage records** opens the calendar and event log. Expand a row to load retained details.
+- **Usage records** shows the selected Token total, event count and known USD cost. Compare time buckets by model or source, then select a bucket, ranked name or active calendar date to inspect its events.
 - **Sessions** shows the session ranking and weekly activity. Select a session to open its records.
 
 Behavior analysis, Usage analysis and runtime status have separate links. Open runtime status to inspect sync, diagnostics and the full model, source, host, project and cost breakdowns. CSV export remains in the toolbar. In Windows, opening **Quota** starts the cache and provider lookup. Browsing or refreshing statistics reads the local usage database.
@@ -122,6 +122,10 @@ The Token trend uses persisted totals. Move the period slider with the pointer o
 The five largest sources and models appear beside the trend. **Other** combines the remainder. Activate a named row to filter the three pages, then select its clear button to remove that filter. The trend and rankings stack on a narrow screen. The activity calendar lives on **Usage records**.
 
 The local browser reads the summary through `/api/dashboard?scope=statistics`, followed by `/api/statistics/distribution`. The desktop uses `statistics_summary` and `statistics_distribution`. A slow or failed distribution leaves the summary available and can be retried. CSV gathers its full breakdowns when requested. Public views and offline snapshots use the aggregates available in their own data.
+
+On **Usage records**, choose Tokens, Records or Estimated cost. The chart splits each period into the five leading models or sources and an Other group. The priced-record count accompanies known USD, including measured zero. Unpriced records have no displayed dollar amount. Select a named rank, a time bar or a nonempty calendar cell with the pointer or Enter. Each drill intersects the applied filters and the original time window. **Undo drill-down** restores the previous selection. Repeated local hours carry their UTC offset. Short ranges use a calendar strip. Longer ranges show the covered dates above the calendar, up to 366 days on Web and 365 on Windows. The event list continues to cover the full applied range.
+
+Records load in groups of 20. Web appends the next page and Windows shows it in place. Historical pages retain their cursor across automatic refreshes. Expand one row to inspect its Token channels, pricing and retained local JSON. A missing archive is identified beside the event.
 
 Weekly activity groups 30-minute buckets into a `7 x 24` grid in the report timezone. When no timezone is selected, the live dashboard uses the browser’s IANA timezone. An exported HTML report keeps the hours grouped in the exporter’s local timezone. The Sessions page pairs weekly activity with the ranking on a wide screen and stacks them on smaller screens. Session consumption ranking uses horizontal
 bars and supports server-side token usage, active-duration, and estimated-cost

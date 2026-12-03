@@ -11,7 +11,7 @@
 //! plain SQLite time modifier so their generated SQL — and therefore their
 //! behavior — is byte-for-byte unchanged.
 
-use chrono::{DateTime, Duration, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, Duration, FixedOffset, NaiveDate, NaiveDateTime, Offset, TimeZone, Utc};
 use chrono_tz::Tz;
 
 pub(crate) use crate::store::sqlite_functions::{
@@ -50,6 +50,47 @@ impl ResolvedZone {
         match self {
             Self::Fixed(offset) => instant.with_timezone(offset).date_naive(),
             Self::Iana(tz) => instant.with_timezone(tz).date_naive(),
+        }
+    }
+
+    /// The measured part of a wall-clock hour with the label's offset. A partial
+    /// DST transition (e.g. Lord Howe) can split an hour inside these nominal bounds.
+    pub(crate) fn hour_bounds(
+        &self,
+        label: DateTime<FixedOffset>,
+    ) -> (DateTime<Utc>, DateTime<Utc>) {
+        let start = label.to_utc();
+        let end = start + Duration::hours(1);
+        let Self::Iana(zone) = self else {
+            return (start, end);
+        };
+        let matches = |second| {
+            (start + Duration::seconds(second))
+                .with_timezone(zone)
+                .offset()
+                .fix()
+                == *label.offset()
+        };
+        let at_start = matches(0);
+        if at_start && matches(3599) {
+            return (start, end);
+        }
+        // IANA transitions use whole seconds. Find the first second on the other side.
+        let mut low = 0;
+        let mut high = 3600;
+        while low < high {
+            let middle = (low + high) / 2;
+            if matches(middle) == at_start {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        let transition = start + Duration::seconds(low);
+        if at_start {
+            (start, transition)
+        } else {
+            (transition, end)
         }
     }
 

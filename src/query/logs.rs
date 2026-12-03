@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 
-use super::{Dashboard, PRICING_UNPRICED, QueryFilter};
+use super::{Dashboard, PricingStatus, QueryFilter};
 
 const DEFAULT_PAGE_SIZE: u32 = 50;
 const MAX_PAGE_SIZE: u32 = 500;
@@ -132,7 +132,11 @@ struct CursorPayload {
     event_key: String,
 }
 
-pub(crate) fn load(dashboard: &Dashboard, query: &LogsQuery) -> Result<LogsPage> {
+pub(crate) fn load(
+    dashboard: &Dashboard,
+    query: &LogsQuery,
+    scope: &super::RecordScope,
+) -> Result<LogsPage> {
     let event_key = query
         .event_key
         .as_deref()
@@ -152,6 +156,7 @@ pub(crate) fn load(dashboard: &Dashboard, query: &LogsQuery) -> Result<LogsPage>
     };
 
     let mut filter = dashboard.window.bind(&query.filter).event_filter(Some("e"));
+    scope.apply(&mut filter, Some("e"));
     apply_session_filter(dashboard, &mut filter, query.session.as_deref())?;
     let total =
         if query.include_total && !detail_mode {
@@ -169,19 +174,40 @@ pub(crate) fn load(dashboard: &Dashboard, query: &LogsQuery) -> Result<LogsPage>
         filter.push("e.event_key = ?", event_key.to_string());
     }
     if let Some(cursor) = &cursor {
-        filter.push_raw("(e.event_at < ? OR (e.event_at = ? AND e.event_key < ?))");
-        filter.push_value(SqlValue::Text(cursor.event_at.clone()));
+        let second = cursor
+            .event_at
+            .get(..19)
+            .ok_or_else(|| invalid_cursor("invalid event_at"))?;
+        // Keep an indexed upper bound even when the cursor second has multiple UTC spellings.
+        filter.push("e.event_at < ?", format!("{second}~"));
+        filter.push_raw("(substr(e.event_at,1,19), llmusage_fraction_ns(e.event_at), e.event_key) < (?, llmusage_fraction_ns(?), ?)");
+        filter.push_value(SqlValue::Text(second.to_owned()));
         filter.push_value(SqlValue::Text(cursor.event_at.clone()));
         filter.push_value(SqlValue::Text(cursor.event_key.clone()));
     }
 
-    let raw_column = if query.include_raw_json || detail_mode {
-        "r.raw_json"
+    let (raw_column, raw_join) = if query.include_raw_json || detail_mode {
+        (
+            "r.raw_json",
+            "LEFT JOIN usage_event_raw r ON r.event_key = e.event_key",
+        )
     } else {
-        "NULL"
+        ("NULL", "")
+    };
+    let selection = filter.where_sql();
+    let limit = filter.params().len() + 1;
+    // The index supplies a cheap cutoff for the newest page. Include every spelling of
+    // its final UTC second before sorting nanoseconds and stable event keys.
+    let page_rows = if detail_mode {
+        String::new()
+    } else {
+        format!("WHERE e.event_at >= (SELECT substr(MIN(event_at), 1, 19) FROM
+                    (SELECT event_at FROM eligible ORDER BY event_at DESC LIMIT ?{limit}))
+                 ORDER BY substr(e.event_at,1,19) DESC, llmusage_fraction_ns(e.event_at) DESC, e.event_key DESC")
     };
     let sql = format!(
         r#"
+        WITH eligible AS NOT MATERIALIZED (SELECT * FROM usage_event e{selection})
         SELECT
             e.event_key,
             e.source,
@@ -208,13 +234,10 @@ pub(crate) fn load(dashboard: &Dashboard, query: &LogsQuery) -> Result<LogsPage>
             e.session_label,
             e.created_at,
             {raw_column}
-        FROM usage_event e
-        LEFT JOIN usage_event_raw r ON r.event_key = e.event_key
-        {}
-        ORDER BY e.event_at DESC, e.event_key DESC
-        LIMIT ? 
+        FROM eligible e {raw_join}
+        {page_rows}
+        LIMIT ?{limit}
         "#,
-        filter.where_sql()
     );
 
     let mut params = filter.into_params();
@@ -251,9 +274,11 @@ pub(crate) fn load(dashboard: &Dashboard, query: &LogsQuery) -> Result<LogsPage>
             cost_usd: cost_with_cache_usd,
             cost_with_cache_usd,
             cost_without_cache_usd: row.get::<_, Option<f64>>(11)?.unwrap_or_default(),
-            pricing_status: row
-                .get::<_, Option<String>>(12)?
-                .unwrap_or_else(|| PRICING_UNPRICED.to_string()),
+            pricing_status: PricingStatus::from_stored(
+                row.get_ref(12)?.as_str().unwrap_or_default(),
+            )
+            .as_str()
+            .to_owned(),
             pricing_source: row.get(13)?,
             pricing_rate: row.get(14)?,
             project_hash: row.get(15)?,

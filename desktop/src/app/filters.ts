@@ -25,6 +25,8 @@ export function rangeToFilterDto(state: FilterState, now = new Date()): FilterDt
     : state.timezone === "Z" ? "UTC" : state.timezone;
   const instant = state.asOf ? new Date(state.asOf) : now;
   assignIfPresent(dto, "timezone", timezone);
+  assignIfPresent(dto, "start_at", state.start_at);
+  assignIfPresent(dto, "end_at", state.end_at);
   assignIfPresent(dto, "source", state.source);
   assignIfPresent(dto, "model", state.model);
   assignIfPresent(dto, "project_hash", state.project_hash);
@@ -80,11 +82,12 @@ export function syncOptionsFromState(state: FilterState): SyncStartDto {
 }
 
 export function applyRange(state: FilterState, range: RangePreset): FilterState {
+  const selection = { ...state, start_at: undefined, end_at: undefined };
   if (range === "custom") {
-    return { ...state, range, asOf: new Date().toISOString(), parentRange: undefined, window: state.window || "day" };
+    return { ...selection, range, asOf: new Date().toISOString(), parentRange: undefined, window: state.window || "day" };
   }
   return {
-    ...state,
+    ...selection,
     range,
     asOf: new Date().toISOString(),
     parentRange: undefined,
