@@ -99,7 +99,7 @@ impl CodexLiveParse<'_> {
     fn ingest_oversized(&mut self, prefix: &[u8]) -> Result<JsonlRecordDisposition> {
         match classify_oversized_codex_prefix(prefix) {
             CodexOversizedClass::Recovered(value) => self.ingest(value),
-            CodexOversizedClass::Skipped => Ok(JsonlRecordDisposition::Skipped),
+            CodexOversizedClass::Skipped => Ok(JsonlRecordDisposition::Accepted),
             CodexOversizedClass::Oversized => Ok(JsonlRecordDisposition::Ignored),
         }
     }
@@ -1554,12 +1554,19 @@ mod tests {
     }
 
     #[test]
-    fn oversized_non_token_count_line_is_skipped_and_later_rows_parse() -> Result<()> {
+    fn oversized_non_token_count_line_is_silently_skipped_and_later_rows_parse() -> Result<()> {
         let dir = TempDir::new()?;
         let path = dir.path().join("session.jsonl");
         let mut content = br#"{"timestamp":"2026-05-12T08:03:00.000Z","type":"event_msg","payload":{"type":"function_call","arguments":""#.to_vec();
         content.extend(std::iter::repeat_n(b'x', 10 * 1024 * 1024));
         content.extend_from_slice(b"\"}}\n");
+        let mut tool_output = br#"{"timestamp":"2026-05-12T08:03:01.000Z","type":"response_item","payload":{"type":"custom_tool_call_output","output":""#.to_vec();
+        tool_output.extend(std::iter::repeat_n(
+            b'y',
+            crate::parsers::file_state::DEFAULT_MAX_JSONL_RECORD_BYTES + 64,
+        ));
+        tool_output.extend_from_slice(b"\"}}\n");
+        content.extend_from_slice(&tool_output);
         let follow = token_count_line(100, 50);
         content.extend_from_slice(follow.as_bytes());
         content.push(b'\n');
@@ -1574,11 +1581,8 @@ mod tests {
             &mut Default::default(),
             &CancellationToken::new(),
         )?;
-        assert_eq!(result.parse_issues.skipped_lines, 1);
-        assert_eq!(
-            result.parse_issues.samples[0].reason,
-            "oversized_non_usage_record"
-        );
+        assert_eq!(result.parse_issues.skipped_lines, 0);
+        assert!(result.parse_issues.samples.is_empty());
         assert_eq!(result.parse_issues.oversized_lines, 0);
         assert_eq!(result.parse_issues.malformed_lines, 0);
         assert_eq!(result.parse_issues.accounting_anomaly_lines, 0);

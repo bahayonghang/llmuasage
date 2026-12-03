@@ -484,11 +484,11 @@ fn parse_session_file(
         |prefix, start_offset| match classify_oversized_pi_prefix(prefix) {
             PiOversizedClass::Recovered(value) => {
                 match ingest.borrow_mut().ingest(&value, start_offset)? {
-                    JsonlRecordDisposition::Ignored => Ok(JsonlRecordDisposition::Skipped),
+                    JsonlRecordDisposition::Ignored => Ok(JsonlRecordDisposition::Accepted),
                     disposition => Ok(disposition),
                 }
             }
-            PiOversizedClass::NonUsage => Ok(JsonlRecordDisposition::Skipped),
+            PiOversizedClass::NonUsage => Ok(JsonlRecordDisposition::Accepted),
             PiOversizedClass::Oversized => Ok(JsonlRecordDisposition::Ignored),
         },
     )?;
@@ -1144,19 +1144,16 @@ mod tests {
     }
 
     #[test]
-    fn oversized_non_assistant_line_is_skipped_not_faulted() {
+    fn oversized_non_assistant_line_is_silently_skipped_not_faulted() {
         let limit = crate::parsers::file_state::DEFAULT_MAX_JSONL_RECORD_BYTES;
         let tool_result = format!(
             r#"{{"type":"message","timestamp":"2026-01-02T00:00:00.000Z","message":{{"role":"toolResult","content":"{}"}}}}"#,
             "y".repeat(limit + 16)
         );
         let parsed = parse_full(&format!("{tool_result}\n{}", usage_line(None)));
-        assert_eq!(parsed.parse_issues.skipped_lines, 1);
+        assert_eq!(parsed.parse_issues.skipped_lines, 0);
         assert_eq!(parsed.parse_issues.oversized_lines, 0);
-        assert_eq!(
-            parsed.parse_issues.samples[0].reason,
-            "oversized_non_usage_record"
-        );
+        assert!(parsed.parse_issues.samples.is_empty());
         assert_eq!(parsed.events.len(), 1);
     }
 
