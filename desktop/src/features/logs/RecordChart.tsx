@@ -4,10 +4,10 @@ import { allocateRequestId, invokeCommand, normalizeInvokeError } from "../../ru
 import type { FilterDto, Locale } from "../../app/types";
 import type { createSectionQueue } from "../../app/secondary";
 
-export function RecordChart({ filter, schedule, read = invokeCommand, locale, trail, onDrill, onUndo }: {
+export function RecordChart({ filter, schedule, read = invokeCommand, locale, trail, onDrill, onUndo, onReady }: {
   read?: typeof invokeCommand;
   filter: FilterDto; schedule: ReturnType<typeof createSectionQueue>; locale: Locale; trail: RecordDrill[];
-  onDrill: (drill: RecordDrill) => void; onUndo: () => void;
+  onDrill: (drill: RecordDrill) => void; onUndo: () => void; onReady?: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const [metric, setMetric] = useState<RecordMetric>("tokens");
@@ -17,8 +17,8 @@ export function RecordChart({ filter, schedule, read = invokeCommand, locale, tr
   const [result, setResult] = useState<{
     selection: typeof selection; status: "ready" | "error"; data?: RecordDistribution; error?: string;
   }>();
-  const callbacks = useRef({onDrill, onUndo});
-  callbacks.current = {onDrill, onUndo};
+  const callbacks = useRef({onDrill, onUndo, onReady});
+  callbacks.current = {onDrill, onUndo, onReady};
   useEffect(() => {
     let active = true;
     let started = false;
@@ -48,6 +48,7 @@ export function RecordChart({ filter, schedule, read = invokeCommand, locale, tr
       onChange: (key, value) => key === "metric" ? setMetric(value as RecordMetric) : setSplit(value as RecordSplit),
       onRetry: () => retry(value => value + 1),
     });
+    if (visible.status === "ready") callbacks.current.onReady?.();
   }, [selection, result, locale, filter.timezone, trail, metric, split]);
   return <div id="record-chart" className="block" ref={panel} />;
 }

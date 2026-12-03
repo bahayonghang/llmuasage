@@ -127,6 +127,7 @@ export function Shell() {
     const followLocation = () => {
       const next = window.location.hash.slice(1);
       if (pageRef.current === "records" && pageForAnchor(next) !== "records") {
+        restoreDrill.current = null;
         if (pageForAnchor(next) === "sessions" && rankOrigin.current) {
           if (rankOrigin.current.recent) recentSessions.focus = rankOrigin.current.id;
           else focusRank.current = rankOrigin.current.id;
@@ -172,6 +173,7 @@ export function Shell() {
   const [commandError, setCommandError] = useState<DesktopCommandError | null>(null);
   const [explorerQuery, setExplorerQuery] = useState<ExplorerQueryState>(DEFAULT_EXPLORER_QUERY);
   const [sessionsSort, setSessionsSort] = useState<"tokens" | "duration" | "cost">("tokens");
+  const restoreDrill = useRef<(RecordDrill & { previous: FilterState }) | null>(null);
   const [recordTrail, setRecordTrail] = useState<(RecordDrill & { previous: FilterState })[]>([]);
   const recordsQuery = useMemo(() => activeLoad && { ...activeLoad, filter: { ...activeLoad.filter, canonical_session: logsSession || undefined } }, [activeLoad, logsSession]);
   const [secondary, setSecondary] = useState<Record<string, SecondarySectionState<unknown>>>({});
@@ -518,6 +520,7 @@ export function Shell() {
   }
 
   function changeSelection(update: (base: FilterState) => FilterState) {
+    restoreDrill.current = null;
     const base = recordTrail[0]?.previous ?? filter;
     setRecordTrail([]);
     setFilter(update(base));
@@ -539,9 +542,29 @@ export function Shell() {
   function undoRecordDrill() {
     const last = recordTrail.at(-1);
     if (!last) return;
+    restoreDrill.current = last;
     setRecordTrail(recordTrail.slice(0, -1));
     setFilter(last.previous);
   }
+
+  function restoreDrillFocus(calendar: boolean) {
+    const last = restoreDrill.current;
+    if (!last || Boolean(last.calendar) !== calendar || scopeRef.current?.state !== last.previous ||
+        filterRef.current !== last.previous || pageRef.current !== "records") return;
+    const selector = last.calendar ? "#heatmap [data-date]" :
+      last.filter.model || last.filter.source ? "#record-chart [data-rank]" : "#record-chart [data-period]";
+    const target = Array.from(document.querySelectorAll<HTMLButtonElement>(selector)).find(el =>
+      last.calendar ? el.dataset.date === last.calendar :
+      el.hasAttribute("data-rank") ? el.querySelector("span")?.textContent === (last.filter.model ?? last.filter.source) :
+      el.getAttribute("aria-label")?.startsWith(last.label + " · "));
+    if (!target) return;
+    restoreDrill.current = null;
+    if (document.activeElement === document.body || document.activeElement?.closest(".record-drill")) target.focus();
+  }
+
+  useEffect(() => {
+    if (secondary.heatmap?.status === "ready") restoreDrillFocus(true);
+  }, [secondary.heatmap]);
 
   function handleHeatmapDate(date: string) {
     if (recordTrail.at(-1)?.calendar === date) undoRecordDrill();
@@ -845,7 +868,7 @@ export function Shell() {
             {page === "records" && recordsQuery && (
               <div id="records">
                 <h1 className="section-title">{copy.navRecords}</h1>
-                <RecordChart read={statisticsReads.read} filter={recordsQuery.filter} schedule={queue} locale={locale} trail={recordTrail} onDrill={applyRecordDrill} onUndo={undoRecordDrill} />
+                <RecordChart read={statisticsReads.read} filter={recordsQuery.filter} schedule={queue} locale={locale} trail={recordTrail} onDrill={applyRecordDrill} onUndo={undoRecordDrill} onReady={() => restoreDrillFocus(false)} />
                 <HeatmapPanel
                   status={readSection<HeatmapPoint[]>(secondary, "heatmap").status}
                   rows={readSection<HeatmapPoint[]>(secondary, "heatmap").payload}
