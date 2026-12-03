@@ -162,6 +162,9 @@ fn empty_dates_keep_the_latest_event_for_the_same_model() -> Result<()> {
         INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,
             cache_read_tokens,cache_creation_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at)
         VALUES ('a','codex','A','2026-01-01T02:30:00Z','',0,0,0,0,0,0,''),
+               ('fraction','codex','A','2026-01-01T02:30:00.900Z','',0,0,0,0,0,0,''),
+               ('latest','codex','A','2026-01-01T03:30:00.900000001+01:00','',0,0,0,0,0,0,''),
+               ('earlier','codex','A','2026-01-01T04:30:00+03:00','',0,0,0,0,0,0,''),
                ('b','codex','B','2026-02-01T02:30:00Z','',0,0,0,0,0,0,'');")?;
     let summary = Dashboard::open(&store)?.statistics_summary(&QueryFilter {
         model: Some("A".into()),
@@ -171,7 +174,7 @@ fn empty_dates_keep_the_latest_event_for_the_same_model() -> Result<()> {
     assert_eq!(summary.event_count, 0);
     assert_eq!(
         serde_json::to_value(summary)?["latest_matching_event_at"],
-        "2026-01-01T02:30:00Z"
+        "2026-01-01T03:30:00.900000001+01:00"
     );
     Ok(())
 }

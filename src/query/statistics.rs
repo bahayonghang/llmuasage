@@ -1,6 +1,6 @@
 use super::{Dashboard, QueryFilter, top_sessions::report_session_identity_sql};
 use crate::error::Result;
-use rusqlite::params_from_iter;
+use rusqlite::{OptionalExtension, params_from_iter};
 use serde::{Deserialize, Serialize};
 
 pub(super) const PRICED: &str = "pricing_status IN ('static', 'snapshot', 'source_reported')";
@@ -100,14 +100,20 @@ impl Dashboard {
                 ..filter.clone()
             };
             let history = all_dates.event_filter(None);
-            summary.latest_matching_event_at = self.conn.query_row(
-                &format!(
-                    "SELECT MAX(event_at) FROM usage_event {}",
-                    history.where_sql()
-                ),
-                params_from_iter(history.params().iter()),
-                |row| row.get(0),
-            )?;
+            // SQLite rounds fractional instants to milliseconds. Compare whole UTC seconds
+            // with the stored offset first, then all nine fraction digits, returning the original.
+            let sql = format!(
+                "SELECT event_at FROM usage_event {}
+                 ORDER BY unixepoch(substr(event_at,1,19) || ltrim(substr(event_at,20),'.0123456789')) DESC,
+                          llmusage_fraction_ns(event_at) DESC LIMIT 1",
+                history.where_sql()
+            );
+            summary.latest_matching_event_at = self
+                .conn
+                .query_row(&sql, params_from_iter(history.params().iter()), |row| {
+                    row.get(0)
+                })
+                .optional()?;
         }
         Ok(summary)
     }
