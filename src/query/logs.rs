@@ -155,8 +155,7 @@ pub(crate) fn load(
             .transpose()?
     };
 
-    let mut filter = dashboard.window.bind(&query.filter).event_filter(Some("e"));
-    scope.apply(&mut filter, Some("e"));
+    let mut filter = scope.event_filter(&dashboard.window.bind(&query.filter), Some("e"));
     apply_session_filter(dashboard, &mut filter, query.session.as_deref())?;
     let total =
         if query.include_total && !detail_mode {
@@ -173,16 +172,20 @@ pub(crate) fn load(
     if let Some(event_key) = event_key {
         filter.push("e.event_key = ?", event_key.to_string());
     }
+    let instant = super::filter::utc_instant_sql("e.event_at");
     if let Some(cursor) = &cursor {
-        let second = cursor
-            .event_at
-            .get(..19)
-            .ok_or_else(|| invalid_cursor("invalid event_at"))?;
-        // Keep an indexed upper bound even when the cursor second has multiple UTC spellings.
-        filter.push("e.event_at < ?", format!("{second}~"));
-        filter.push_raw("(substr(e.event_at,1,19), llmusage_fraction_ns(e.event_at), e.event_key) < (?, llmusage_fraction_ns(?), ?)");
-        filter.push_value(SqlValue::Text(second.to_owned()));
-        filter.push_value(SqlValue::Text(cursor.event_at.clone()));
+        let at = chrono::DateTime::parse_from_rfc3339(&cursor.event_at)
+            .map_err(invalid_cursor)?
+            .to_utc();
+        // The greatest possible wall time for an earlier RFC 3339 instant is less than one day ahead.
+        filter.push(
+            "e.event_at < strftime('%Y-%m-%dT%H:%M:%S', ?, '+1 day', '+1 second')",
+            at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+        );
+        filter.push_raw(format!("({instant}, e.event_key) < (?, ?)"));
+        filter.push_value(SqlValue::Text(
+            at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
+        ));
         filter.push_value(SqlValue::Text(cursor.event_key.clone()));
     }
 
@@ -196,14 +199,14 @@ pub(crate) fn load(
     };
     let selection = filter.where_sql();
     let limit = filter.params().len() + 1;
-    // The index supplies a cheap cutoff for the newest page. Include every spelling of
-    // its final UTC second before sorting nanoseconds and stable event keys.
+    // The indexed wall-time shortlist bounds the candidate window. Two opposite UTC
+    // offsets can differ by almost two days; earlier wall times cannot enter this page.
     let page_rows = if detail_mode {
         String::new()
     } else {
-        format!("WHERE e.event_at >= (SELECT substr(MIN(event_at), 1, 19) FROM
+        format!("WHERE e.event_at >= (SELECT strftime('%Y-%m-%dT%H:%M:%S', substr(MIN(event_at),1,19), '-2 days') FROM
                     (SELECT event_at FROM eligible ORDER BY event_at DESC LIMIT ?{limit}))
-                 ORDER BY substr(e.event_at,1,19) DESC, llmusage_fraction_ns(e.event_at) DESC, e.event_key DESC")
+                 ORDER BY {instant} DESC, e.event_key DESC")
     };
     let sql = format!(
         r#"

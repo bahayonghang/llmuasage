@@ -86,9 +86,7 @@ impl Dashboard {
     }
 
     fn recent_selection(&self, filter: &QueryFilter, record_scope: &RecordScope) -> SqlFilter {
-        let mut selection = self.window.bind(filter).event_filter(Some("e"));
-        record_scope.apply(&mut selection, Some("e"));
-        selection
+        record_scope.event_filter(&self.window.bind(filter), Some("e"))
     }
 
     fn recent_cursor(

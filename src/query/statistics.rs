@@ -244,8 +244,7 @@ impl Dashboard {
         drill: &super::RecordScope,
     ) -> Result<StatisticsDistribution> {
         let window = self.window.bind(filter);
-        let mut scope = window.event_filter(None);
-        drill.apply(&mut scope, None);
+        let scope = drill.event_filter(&window, None);
         let where_sql = scope.where_sql();
         let columns = metric_columns();
         self.with_read_snapshot(|| {

@@ -207,14 +207,53 @@ impl RecordScope {
         self.period.is_none() && self.session.is_none()
     }
 
-    pub(crate) fn apply(&self, sql: &mut SqlFilter, alias: Option<&str>) {
-        if let Some((start, end)) = self.period {
-            sql.intersect_instants(&column(alias, "event_at"), start, end);
-        }
+    pub(crate) fn event_filter(&self, window: &WindowFilter<'_>, alias: Option<&str>) -> SqlFilter {
+        let mut sql = if let Some((mut start, mut end)) = self.period {
+            // Combine the calendar selection, rolling window and drill before comparing exact
+            // instants. A legacy offset can put the stored wall time on the adjacent date.
+            if let Some(since) = window.since {
+                start = start.max(window.local_date_start_utc(since));
+            }
+            if let Some(exclusive) = window.until.and_then(|day| day.succ_opt()) {
+                end = end.min(window.local_date_start_utc(exclusive));
+            }
+            if let Some((from, to)) = window.window.rolling_bounds() {
+                start = start.max(from);
+                end = end.min(to);
+            }
+            let stable = QueryFilter {
+                since: None,
+                until: None,
+                ..window.filter.clone()
+            };
+            let mut selection = stable.event_filter(alias);
+            let time = column(alias, "event_at");
+            let instant = utc_instant_sql(&time);
+            selection.push(
+                format!("{time} >= strftime('%Y-%m-%dT%H:%M:%S', ?, '-1 day')"),
+                start.format("%Y-%m-%dT%H:%M:%S").to_string(),
+            );
+            selection.push(
+                format!("{time} < strftime('%Y-%m-%dT%H:%M:%S', ?, '+1 day', '+1 second')"),
+                end.format("%Y-%m-%dT%H:%M:%S").to_string(),
+            );
+            selection.push(
+                format!("{instant} >= ?"),
+                start.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
+            );
+            selection.push(
+                format!("{instant} < ?"),
+                end.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
+            );
+            selection
+        } else {
+            window.event_filter(alias)
+        };
         if let Some(session) = &self.session {
             let identity = super::top_sessions::report_session_identity_sql(alias.unwrap_or(""));
             sql.push(format!("({identity}) = ?"), session.clone());
         }
+        sql
     }
 }
 

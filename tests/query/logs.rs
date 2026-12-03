@@ -1,6 +1,6 @@
 use anyhow::Result;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use llmusage::{AppPaths, Dashboard, LogsQuery, store::Store};
+use llmusage::{AppPaths, Dashboard, LogsQuery, QueryFilter, store::Store};
 use tempfile::TempDir;
 
 fn fixture() -> Result<(TempDir, Store)> {
@@ -180,8 +180,8 @@ fn historical_timestamp_spellings_page_by_instant_then_event_key() -> Result<()>
     let (_temp, store) = fixture()?;
     store.open_connection()?.execute_batch(
         "UPDATE usage_event SET event_at = CASE event_key
-            WHEN 'event-a' THEN '2026-11-01T05:00:00.000000001Z'
-            WHEN 'event-b' THEN '2026-11-01T05:00:00Z'
+            WHEN 'event-a' THEN '2026-11-01T03:00:00.000000001-02:00'
+            WHEN 'event-b' THEN '2026-11-01T07:00:00+02:00'
             ELSE '2026-11-01T05:00:00+00:00' END;",
     )?;
     let dashboard = Dashboard::open(&store)?;
@@ -213,7 +213,7 @@ fn record_drill_keeps_only_the_exact_session_and_half_open_instants() -> Result<
     let db = store.open_connection()?;
     db.execute_batch(
         "UPDATE usage_event SET event_at = CASE event_key
-        WHEN 'event-a' THEN '2026-11-01T06:20:00.000000001Z'
+        WHEN 'event-a' THEN '2026-10-31T22:20:00.000000001-08:00'
         WHEN 'event-b' THEN '2026-11-01T06:20:00.100Z' ELSE '2026-11-01T06:20:00.010Z' END;
         UPDATE usage_event SET session_id = 'session-a' WHERE event_key='event-b';
         UPDATE usage_event SET session_label = 'codex:session-a' WHERE event_key='event-c';",
@@ -225,11 +225,23 @@ fn record_drill_keeps_only_the_exact_session_and_half_open_instants() -> Result<
     )
     .unwrap();
     let dashboard = Dashboard::open(&store)?;
-    let page = dashboard.record_logs(&Default::default(), &scope)?;
+    let filter = QueryFilter {
+        since: Some("2026-11-01".parse()?),
+        until: Some("2026-11-01".parse()?),
+        timezone: llmusage::ReportTimezone::Utc,
+        ..Default::default()
+    };
+    let page = dashboard.record_logs(
+        &LogsQuery {
+            filter: filter.clone(),
+            ..Default::default()
+        },
+        &scope,
+    )?;
     assert_eq!(page.records.len(), 1);
     assert_eq!(page.records[0].event_key, "event-a");
     let distribution = dashboard.record_distribution(
-        &Default::default(),
+        &filter,
         StatisticsMetric::Records,
         Some(StatisticsSplit::Model),
         &scope,

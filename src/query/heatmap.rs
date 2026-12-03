@@ -87,8 +87,7 @@ fn load_observed(
         let source = sql.bucket_rows();
         (sql, source, "hour_start", "SUM(event_count)")
     } else {
-        let mut sql = window.event_filter(None);
-        scope.apply(&mut sql, None);
+        let sql = scope.event_filter(&window, None);
         (sql, "usage_event", "event_at", "COUNT(*)")
     };
     let local_date = filter.local_date_expr(time);
