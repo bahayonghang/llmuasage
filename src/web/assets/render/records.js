@@ -73,6 +73,8 @@ export function renderRecordChart(root, options) {
     const max = Math.max(1e-15, ...rows.map(row => row[key] || 0));
     const start = Date.parse(rows[0].start_at);
     const span = Date.parse(rows.at(-1).end_at) - start;
+    const shortest = Math.min(...rows.map(row => Date.parse(row.end_at) - Date.parse(row.start_at)));
+    const slots = shortest > 0 ? Math.ceil(span / shortest) : rows.length;
     const bars = rows.map((row, index) => {
       const position = span > 0 ? (Date.parse(row.start_at) - start) / span : index / rows.length;
       const width = span > 0 ? (Date.parse(row.end_at) - Date.parse(row.start_at)) / span : 1 / rows.length;
@@ -89,7 +91,8 @@ export function renderRecordChart(root, options) {
     subtotal = `<dl class="record-subtotals" aria-label="${words.scope}">${stats.map(([field,value]) => `<div><dt>${words[field]}</dt><dd>${formatted(value,field,words)}</dd></div>`).join('')}</dl>
       <p class="record-coverage">${priced} / ${sum('event_count')} ${words.priced} · USD · ${escapeHtml(options.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone)}</p>`;
     body = `<div class="record-compare"><section><h3>${words.trend} · ${words[metric]}</h3>
-      <div class="record-plot" role="group" aria-label="${words.trend}">${bars}</div><div class="record-axis"><span>${escapeHtml(periods[0])}</span><span>${escapeHtml(periods.at(-1))}</span></div>
+      <div class="record-timeline"><div class="record-timeline-inner" style="--record-slots:${slots}">
+      <div class="record-plot" role="group" aria-label="${words.trend}">${bars}</div><div class="record-axis"><span>${escapeHtml(periods[0])}</span><span>${escapeHtml(periods.at(-1))}</span></div></div></div>
       <p class="record-readout" aria-live="polite"></p></section><section><h3>${words[split]} · ${words.ranking}</h3><ul class="record-ranks">${ranking}</ul></section></div>`;
   }
   root.innerHTML = `${undo}${subtotal}<div class="record-controls">${controls}</div>${body}`;

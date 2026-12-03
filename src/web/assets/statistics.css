@@ -8,6 +8,8 @@
 .stat-metric { min-width: 0; }
 .stat-headline { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(150px, 1.35fr); }
 @media (max-width: 720px) {
+  .local-statistics :is(button, summary, [data-stat-period]) { min-width: 44px; min-height: 44px; }
+  .local-statistics .stat-rank button { align-items: center; }
   .local-statistics .applied-scope { margin: 4px 0 6px; }
   .stat-headline { display: flex; padding-block: 6px; }
 }

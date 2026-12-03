@@ -49,7 +49,12 @@
 .session-groups span { overflow-wrap: anywhere; }
 .session-groups :is(b,small) { text-align: end; font-variant-numeric: tabular-nums; }
 .session-groups small { color: var(--text-muted); font-size: inherit; }
-@media(max-width:720px) { .session-daily .record-choices button { min-height: 44px; } .session-groups { grid-template-columns: minmax(0,1fr); } }
+@media(max-width:720px) {
+  .record-choices button, .record-ranks button, .record-drill button, #record-chart [data-retry] { min-height: 44px; min-width: 44px; }
+  .record-timeline { overflow-x: auto; }
+  .record-timeline-inner { min-width: calc(44px * var(--record-slots)); }
+  .session-groups { grid-template-columns: minmax(0,1fr); }
+}
 @media(forced-colors:active) { .session-bars i { background: Highlight; } }
 
 #recent-sessions h3 { margin: 0 0 .7rem; font-size: 1rem; }
@@ -68,3 +73,9 @@
   .recent-scroll td:first-child { min-width: 8rem; max-width: 12rem; }
   .recent-controls button, .recent-name { min-height: 44px; }
 }
+
+.record-detail { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: .5rem 0; }
+.record-detail div { display: grid; gap: .15rem; }
+.record-detail dt, .logs-table small { font-size: .8rem; }
+.record-detail dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.logs-table small { display: block; }

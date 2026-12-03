@@ -188,6 +188,14 @@ def keys(page, attr):
     return page.locator(f"[{attr}]").evaluate_all("(rows,a)=>rows.map(r=>r.getAttribute(a))", attr)
 
 
+def touch_targets(page, selectors):
+    for selector in selectors:
+        bounds = page.locator(selector).evaluate_all(
+            "els=>els.map(e=>[e.offsetWidth,e.offsetHeight])"
+        )
+        assert bounds and all(min(size) >= 44 for size in bounds), (selector, bounds)
+
+
 def overflow(page, selector):
     report = page.locator(selector).evaluate("""el => {
       const previous=el.scrollLeft;
@@ -255,6 +263,8 @@ def experiment(browser, origin, width, lang, theme, out, view, sessions, db):
         "e=>{const b=e.getBoundingClientRect();return {top:b.top,bottom:b.bottom,visible:b.top>=0&&b.bottom<=innerHeight}}"
     )
     snap("overview")
+    if width == 390:
+        touch_targets(page, [".stat-rank button", ".stat-details summary", "[data-stat-period]"])
     for k, source in {
         "event_count": "events",
         "session_count": "sessions",
@@ -300,6 +310,8 @@ def experiment(browser, origin, width, lang, theme, out, view, sessions, db):
     navigate(page, "records")
     records = page.locator("[data-log-key]")
     expect(records).to_have_count(model_facts["events"])
+    if width == 390:
+        touch_targets(page, [".record-choices button", ".record-ranks button", ".record-bar"])
     full = keys(page, "data-log-key")
     with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
         rows = conn.execute("SELECT event_key, event_at FROM usage_event WHERE model=?", (model,)).fetchall()
