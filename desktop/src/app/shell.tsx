@@ -477,10 +477,6 @@ export function Shell() {
   }
 
   function changeSelection(update: (base: FilterState) => FilterState) {
-    if (page === "records" && rankOrigin.current) {
-      setLogsSession("");
-      rankOrigin.current = null;
-    }
     const base = recordTrail[0]?.previous ?? filter;
     setRecordTrail([]);
     setFilter(update(base));
@@ -614,6 +610,12 @@ export function Shell() {
                   aria-current={page === item.id ? "location" : undefined}
                   data-testid={"nav-" + item.id}
                   onClick={() => {
+                    // Direct navigation follows the current selection. History and the explicit
+                    // back action restore the session's original selection and focus.
+                    if (page === "records" && item.id === "sessions" && rankOrigin.current &&
+                        JSON.stringify(recordTrail[0]?.previous ?? filter) !== JSON.stringify(rankOrigin.current.state)) {
+                      rankOrigin.current = null;
+                    }
                     if (page === "records" && item.id !== "records" && recordTrail.length) {
                       setFilter(recordTrail[0].previous);
                       setRecordTrail([]);
@@ -665,7 +667,7 @@ export function Shell() {
           <div className="topbar-actions">
             {page !== "quota" && (
               <button type="button" className="btn" data-testid="refresh-stats" disabled={!prefsReady}
-                onClick={() => changeSelection(current => ({ ...current, asOf: new Date().toISOString() }))}>
+                onClick={() => setFilter(current => ({ ...current, asOf: new Date().toISOString() }))}>
                 {copy.refreshRange}
               </button>
             )}
