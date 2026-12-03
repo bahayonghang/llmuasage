@@ -180,7 +180,12 @@ impl Dashboard {
 
     /// Loads a stable, server-ranked Top Sessions list.
     pub fn top_sessions(&self, query: &TopSessionsQuery) -> Result<Vec<TopSessionRow>> {
-        top_sessions::load(self, query)
+        top_sessions::load(self, query, false)
+    }
+
+    /// The statistics clients request priced-record coverage alongside the existing server ordering.
+    pub fn ranked_sessions(&self, query: &TopSessionsQuery) -> Result<Vec<TopSessionRow>> {
+        top_sessions::load(self, query, true)
     }
 
     /// Loads a zero-filled Monday-first 7x24 activity grid.

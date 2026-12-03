@@ -1,3 +1,4 @@
+import { sessionCost, readableSessionLabel } from "../../../../src/web/assets/render/session-analysis.js";
 import type { Copy } from "../../app/i18n";
 import type { SecondarySectionStatus, TopSessionRow } from "../../app/types";
 
@@ -19,7 +20,7 @@ function formatMetric(row: TopSessionRow, sort: string): string {
     return `${value}m`;
   }
   if (sort === "cost") {
-    return `$${value.toFixed(2)}`;
+    return sessionCost(row);
   }
   return new Intl.NumberFormat().format(value);
 }
@@ -55,6 +56,7 @@ export function TopSessionsPanel({
       <div className="ready-widget-head">
         <div>
           <h2 className="section-title">{copy.topSessionsTitle}</h2>
+          <p className="muted">{copy.rankRange}</p>
         </div>
         <div className="seg" role="group">
           {SORTS.map((key) => (
@@ -86,8 +88,8 @@ export function TopSessionsPanel({
               data-session-id={row.session_id}
               onClick={() => onSessionClick(row.session_id)}
             >
-              <div>{row.project_label || row.session_label || row.session_id}</div>
-              <div className="muted">{[row.source, row.project_label && row.session_label].filter(Boolean).join(" · ") || row.session_id}</div>
+              <div>{readableSessionLabel(row) || row.project_label || [row.source, copy.unnamedSession].filter(Boolean).join(" ")}</div>
+              <div className="muted">{[row.source, readableSessionLabel(row) && row.project_label, row.last_event_at].filter(Boolean).join(" · ")}</div>
               <div className="num">{formatMetric(row, sort)}</div>
             </button>
           ))}

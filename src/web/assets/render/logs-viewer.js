@@ -38,7 +38,7 @@ function render(state) {
   const copy = UI_COPY.sessionAnalytics.logs;
   if (state.rawData?.access?.mode === 'public_read_only') { root.textContent = UI_COPY.hero.unavailable; return; }
   if (state.mode === 'snapshot') { root.innerHTML = `<div class="empty-state">${escapeHtml(copy.liveOnly)}</div>`; return; }
-  const filter = view.session ? `<div class="logs-session-filter"><span>${escapeHtml(copy.session)}: <strong>${escapeHtml(view.session)}</strong></span><button type="button" class="btn" data-clear-session>${escapeHtml(copy.clear)}</button></div>` : '';
+  const filter = view.session ? `<div class="logs-session-filter"><span>${escapeHtml(copy.session)}: <strong>${escapeHtml(state.recordSessionLabel || view.session)}</strong></span><button type="button" class="btn" data-rank-back>${escapeHtml(UI_COPY.sessionAnalytics.topSessions.back)}</button><button type="button" class="btn" data-clear-session>${escapeHtml(copy.clear)}</button></div>` : '';
   const drill = state.recordTrail?.length ? `<div class="record-drill"><strong>${state.recordTrail.map(item => escapeHtml(item.label)).join(' › ')}</strong> <button type="button" class="btn" data-clear-drill>${escapeHtml(UI_COPY.statistics.restore)}</button></div>` : '';
   const rows = view.rows.map((row) => {
     const eventKey = row.event_key;
@@ -49,6 +49,7 @@ function render(state) {
   }).join('');
   const table = rows ? `<div class="logs-table-wrap"><table class="data-table logs-table"><thead><tr><th class="logs-col-time">${copy.time}</th><th class="logs-col-source">${copy.source}</th><th class="logs-col-model">${copy.model}</th><th class="logs-col-session">${copy.session}</th><th class="logs-col-tokens r">${copy.tokens}</th><th class="logs-col-cost r">${copy.cost}</th><th class="logs-col-project">${copy.project}</th></tr></thead><tbody>${rows}</tbody></table></div>` : view.error ? '' : `<div class="empty-state compact">${escapeHtml(view.loading ? copy.loading : copy.empty)}</div>`;
   root.innerHTML = `${drill}${filter}${view.error ? `<p class="logs-error" role="alert">${escapeHtml(view.error)} <button type="button" class="btn" data-log-retry>${escapeHtml(UI_COPY.hero.retry)}</button></p>` : ''}${table}${view.loading ? `<button type="button" class="btn" data-log-cancel>${escapeHtml(copy.cancel)}</button>` : ''}${!view.cursor && rows && !view.loading ? `<p role="status">${escapeHtml(copy.end)}</p>` : ''}${view.cursor && !view.error ? `<button class="btn logs-more" type="button" data-load-more ${view.loading ? 'disabled' : ''}>${copy.more}</button>` : ''}`;
+  root.querySelector('[data-rank-back]')?.addEventListener('click', state.returnToRank);
   root.querySelector('[data-clear-drill]')?.addEventListener('click', state.undoRecordDrill);
   root.querySelector('[data-log-retry]')?.addEventListener('click', () => void loadPage(state, Boolean(view.cursor), false, true));
   root.querySelector('[data-log-cancel]')?.addEventListener('click', () => {
@@ -61,6 +62,8 @@ function render(state) {
   root.querySelector('[data-clear-session]')?.addEventListener('click', () => {
     view.session = '';
     state.recordSession = '';
+    state.recordSessionLabel = '';
+    window.history.replaceState({...window.history.state, rankedSession:null}, '');
     resetLogsViewer(state);
     if (state.reloadRecords) state.reloadRecords();
     else void loadPage(state, false, false, true);
@@ -136,7 +139,7 @@ async function loadPage(state, append = false, scheduled = false, focusPage = fa
     }
   }
 }
-export function resetLogsViewer(state) { view.generation += 1; view.controller?.abort(); view.signature = ''; view.historical = false; view.rows = []; view.cursor = null; view.loading = false; view.error = null; view.raw.clear(); render(state); }
+export function resetLogsViewer(state) { view.session = state.recordSession || ''; view.generation += 1; view.controller?.abort(); view.signature = ''; view.historical = false; view.rows = []; view.cursor = null; view.loading = false; view.error = null; view.raw.clear(); render(state); }
 export function loadInitialLogs(state) { return loadPage(state, false, true); }
 export function setupLogsViewer(state) {
   render(state);

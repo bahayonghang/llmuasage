@@ -51,6 +51,7 @@ function installInvoke(
     if (ops !== undefined) {
       return ops;
     }
+    if (command === "session_analysis") return {summary:statisticsSummary, days:[], models:[], projects:[]};
     if (command === "statistics_summary") return statisticsSummary;
     if (command === "statistics_distribution") return secondary.statistics_distribution ?? distribution;
     if (command === "source_options") return snapshot.sources.map(row => row.source);
@@ -320,7 +321,7 @@ describe("Shell", () => {
     render(<Shell />);
     await screen.findByTestId("hero");
     await waitFor(() => expect(lastCall("statistics_distribution")).toBeDefined());
-    for (const command of ["logs", "top_sessions", "fetch_quota", "activity", "explorer"]) {
+    for (const command of ["logs", "top_sessions", "session_analysis", "fetch_quota", "activity", "explorer"]) {
       expect(lastCall(command), command).toBeUndefined();
     }
     const records = screen.getByTestId("nav-records");
@@ -888,6 +889,8 @@ describe("Shell", () => {
     await waitFor(() => expect(screen.getByTestId("session-row-sess-1")).toBeInTheDocument());
     await user.click(screen.getByTestId("session-row-sess-1"));
     expect(seen).toEqual([{ session: "sess-1" }]);
+    await user.click(await screen.findByRole("button", {name:COPY.zh.rankBack}));
+    await waitFor(() => expect(screen.getByTestId("session-row-sess-1")).toHaveFocus());
     window.removeEventListener(LOGS_NAVIGATE_EVENT, handler);
   });
 
@@ -944,7 +947,7 @@ describe("Shell", () => {
     await waitFor(() => {
       const logsCalls = invokeMock.mock.calls.filter((call) => call[0] === "logs");
       const withSession = logsCalls.find(
-        (call) => (call[1] as { request: { session?: string } }).request.session === "sess-1",
+        (call) => (call[1] as { request: { filter: {canonical_session?: string} } }).request.filter.canonical_session === "sess-1",
       );
       expect(withSession).toBeTruthy();
       expect((withSession?.[1] as { request: { page_size: number } }).request.page_size).toBe(20);

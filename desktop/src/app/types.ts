@@ -292,6 +292,7 @@ export type HourOfWeekCell = {
 };
 
 export type TopSessionRow = {
+  priced_records?: number;
   session_id: string;
   session_label?: string | null;
   project_label?: string | null;

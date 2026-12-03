@@ -15,6 +15,8 @@ import { ModelsPanel } from "../features/models/ModelsPanel";
 import { OverviewPanel } from "../features/overview/OverviewPanel";
 import { ProjectsPanel } from "../features/projects/ProjectsPanel";
 import { QuotaPage } from "../features/quota/QuotaPage";
+import { SessionAnalysisPanel } from "../features/sessions/SessionAnalysisPanel";
+import { readableSessionLabel, type SessionAnalysis } from "../../../src/web/assets/render/session-analysis.js";
 import { TopSessionsPanel } from "../features/sessions/TopSessionsPanel";
 import { SourcesPanel } from "../features/sources/SourcesPanel";
 import { deriveRuntimeStatus, StatusPanel } from "../features/status/StatusPanel";
@@ -114,8 +116,22 @@ export function Shell() {
   const pageRef = useRef(page);
   pageRef.current = page;
   const [logsSession, setLogsSession] = useState("");
+  const rankOrigin = useRef<{ id: string; label: string; state: FilterState } | null>(null);
+  const focusRank = useRef("");
   useEffect(() => {
-    const followLocation = () => setAnchor(window.location.hash.slice(1));
+    const followLocation = () => {
+      const next = window.location.hash.slice(1);
+      if (pageRef.current === "records" && pageForAnchor(next) !== "records") {
+        if (pageForAnchor(next) === "sessions" && rankOrigin.current) {
+          focusRank.current = rankOrigin.current.id;
+          setFilter(rankOrigin.current.state);
+          setRecordTrail([]);
+        }
+        setLogsSession("");
+        rankOrigin.current = null;
+      }
+      setAnchor(next);
+    };
     const followSession = (event: Event) => {
       setLogsSession((event as CustomEvent<{ session: string }>).detail.session);
       window.location.hash = "logs";
@@ -532,6 +548,12 @@ export function Shell() {
     document.getElementById(anchor)?.scrollIntoView?.({ block: "start" });
   }, [anchor, page, renderedPage]);
 
+  useEffect(() => {
+    if (page !== "sessions" || !focusRank.current || secondary.top_sessions?.status !== "ready") return;
+    const row = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-session-id]")).find(el => el.dataset.sessionId === focusRank.current);
+    if (row) { row.focus(); focusRank.current = ""; }
+  }, [page, secondary.top_sessions]);
+
   const syncActionProps = { job, status, copy, pending: syncPending, onAction: () => void handleSyncAction() };
 
   const refreshLabel: Record<AutoRefreshMs, string> = {
@@ -767,12 +789,16 @@ export function Shell() {
                 />
                 {recordTrail.length > 0 && <div className="record-drill"><strong>{recordTrail.map(item => item.label).join(" › ")}</strong>
                   <button type="button" className="btn" onClick={undoRecordDrill}>{copy.logsUndo}</button></div>}
-                <LogsPage query={recordsQuery} schedule={queue} session={logsSession} onClearSession={() => setLogsSession("")} copy={copy} />
+                <LogsPage query={recordsQuery} schedule={queue} session={logsSession} sessionLabel={rankOrigin.current?.label}
+                  onRankBack={rankOrigin.current ? () => { window.location.hash = "sessions"; } : undefined}
+                  onClearSession={() => { rankOrigin.current = null; setLogsSession(""); }} copy={copy} />
               </div>
             )}
             {page === "sessions" && (
               <div id="sessions">
                 <h1 className="section-title">{copy.navSessions}</h1>
+                {currentLoad && <SessionAnalysisPanel result={readSection<SessionAnalysis>(secondary, "session_analysis")}
+                  filter={currentLoad.filter} locale={locale} copy={copy} onRetry={() => void loadSection("session_analysis", currentLoad.generation, currentLoad.filter)} />}
                 <div className="session-layout">
                   <TopSessionsPanel
                     status={readSection<TopSessionRow[]>(secondary, "top_sessions").status}
@@ -781,7 +807,15 @@ export function Shell() {
                     reason={readSection<TopSessionRow[]>(secondary, "top_sessions").error}
                     copy={copy}
                     onSortChange={(sort) => void handleSessionsSort(sort)}
-                    onSessionClick={(session) => emitLogsNavigationIntent(session)}
+                    onSessionClick={(session) => {
+                      const row = readSection<TopSessionRow[]>(secondary, "top_sessions").payload?.find(item => item.session_id === session);
+                      if (!row || !currentLoad) return;
+                      const state = { ...filter, asOf: currentLoad.filter.as_of ?? filter.asOf };
+                      const label = readableSessionLabel(row) || row.project_label || [row.source, copy.unnamedSession].filter(Boolean).join(" ");
+                      rankOrigin.current = {id:session,label,state};
+                      setFilter(state);
+                      emitLogsNavigationIntent(session);
+                    }}
                   />
                   <HourOfWeekPanel
                     status={readSection<HourOfWeekCell[]>(secondary, "hour_of_week").status}

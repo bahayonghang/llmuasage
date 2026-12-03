@@ -645,6 +645,7 @@ fn html_shell(mode: &str) -> String {
 
     <section id="sessions" class="block" data-page="sessions" hidden>
       <h1 class="section-title" data-i18n="shell.nav.item.sessions">会话</h1>
+      <div class="panel" id="session-analysis"></div>
       <div class="dash-grid">
         <div class="panel" id="top-sessions" aria-live="polite"></div>
         <div class="panel" id="hour-of-week" aria-live="polite"></div>

@@ -378,6 +378,7 @@ export async function fetchTopSessions(state, options = {}) {
   const params = new URLSearchParams(buildFilterQuery(state).slice(1));
   params.set('sort', options.sort || state.topSessionsSort || 'tokens');
   params.set('limit', '10');
+  if (state.page === 'sessions') params.set('include_pricing', 'true');
   return loadLiveJson(`/api/sessions?${params}`, options);
 }
 
@@ -392,7 +393,7 @@ export async function fetchLogs(state, options = {}) {
   if (state.mode === 'snapshot') return { records: [], next_cursor: null };
   const params = recordParams(state);
   params.set('page_size', String(LOGS_PAGE_SIZE));
-  if (options.session) params.set('session', options.session);
+  if (options.session && !state.recordSession) params.set('session', options.session);
   if (options.cursor) params.set('cursor', options.cursor);
   if (options.eventKey) params.set('event_key', options.eventKey);
   return loadLiveJson(`/api/logs?${params}`, options);
@@ -411,6 +412,7 @@ export function loadDashboardSecondarySections(state, options = {}) {
     record_distribution: () => fetchRecordDistribution(state, options),
     heatmap: () => fetchHeatmap(state, options),
     trends_daily: () => fetchTrendsDaily(state, options),
+    session_analysis: () => loadSection(state, 'session_analysis', '/api/statistics/sessions', options),
     top_sessions: () => fetchTopSessions(state, options),
     hour_of_week: () => fetchHourOfWeek(state, options),
   };

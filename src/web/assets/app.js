@@ -45,6 +45,7 @@ import {
 import { renderExplorer } from './render/explorer.js';
 import { renderSummaryCards } from './render/summary-cards.js';
 import { fetchRecordDistribution } from './data/fetch.js';
+import { renderSessionAnalysis } from './render/session-analysis.js';
 import { renderRecordChart } from './render/records.js';
 import { renderCalendarHeatmap } from './render/calendar-heatmap.js';
 import { renderTrendsDaily } from './render/trends-daily.js';
@@ -332,7 +333,19 @@ async function refreshRecordChart(state) {
   }
   if (current()) renderRecords(state.rawData, state);
 }
+function renderSessions(raw, state) {
+  if (state?.page !== 'sessions') return;
+  const root = document.getElementById('session-analysis');
+  if (!root) return;
+  const data = raw?.session_analysis;
+  const status = state.mode === 'snapshot' ? 'snapshot' : data?.support?.level === 'degraded' ? 'error' : data?.summary ? 'ready' : 'loading';
+  renderSessionAnalysis(root, { data, status, locale: getLocale(), timezone: state.filters?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+    scope: [rangeDescription(raw, state), state.filters?.source, state.filters?.model, state.filters?.host_id, state.filters?.project_hash].filter(Boolean).join(' · '),
+    onRetry: state.reloadRecords });
+}
+
 function renderDashboard(rawData) {
+  renderSessions(rawData,dashboardState);
   renderRecords(rawData, dashboardState);
   renderPrimaryDashboard(rawData);
   renderBehaviorSections(rawData);
@@ -656,6 +669,7 @@ async function loadDashboardProgressive(state, options = {}) {
       updateSyncButton(state);
       return state.rawData;
     }
+    if (state.page === 'sessions' && !options.silent) state.rawData.session_analysis = null;
     if (state.page === 'records' && !options.silent) {
       state.rawData.record_distribution = null;
       if (!options.preserveRecordPage) resetLogsViewer(state);
@@ -748,6 +762,7 @@ function renderSecondarySection(section, rawData) {
     if (rawData.statistics) renderLocalStatistics(rawData, dashboardState);
     return;
   }
+  if (section === 'session_analysis') { renderSessions(rawData, dashboardState); return; }
   if (section === 'record_distribution') { renderRecords(rawData, dashboardState); return; }
   if (section === 'source_summary') {
     if (!Array.isArray(rawData.source_summary)) rawData.source_summary = undefined;
@@ -1112,12 +1127,21 @@ export function setupNavigation(state, reload = loadDashboardProgressive) {
       state.heatmapDrill = null;
       syncFilterControls(state);
     }
+    const entry = window.history?.state || {};
+    const ranked = next === 'records' ? entry.rankedSession : null;
+    const changedSession = (state.recordSession || '') !== (ranked?.id || '');
+    state.recordSession = ranked?.id || '';
+    state.recordSessionLabel = ranked?.label || '';
+    if (next === 'sessions' && previous === 'records' && entry.rankOrigin) {
+      state.pendingRankFocus = entry.rankOrigin.id;
+      state.topSessionsSort = entry.rankOrigin.sort;
+    }
     showPage(state, next, publicMode);
     const trail = next === 'records' ? window.history?.state?.recordTrail || [] : [];
     const changedDrill = JSON.stringify(trail) !== JSON.stringify(state.recordTrail || []);
     state.recordTrail = trail;
     if (changedDrill && next === 'records') document.getElementById('record-chart')?.focus({preventScroll:true});
-    if (previous !== next || changedFilters || changedDrill) {
+    if (previous !== next || changedFilters || changedDrill || changedSession) {
       resetLogsViewer(state);
       if (state.mode === 'snapshot') {
         if (state.rawData) renderDashboard(state.rawData);
@@ -1127,6 +1151,23 @@ export function setupNavigation(state, reload = loadDashboardProgressive) {
     }
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' });
   };
+  state.openRankedSession = (id, label) => {
+    if (state.mode !== 'live') return;
+    const origin = { id, label, url: window.location.href, sort: state.topSessionsSort || 'tokens' };
+    window.history.replaceState({ ...window.history.state, rankOrigin: origin }, '');
+    window.history.pushState({ rankedSession: origin }, '', '#logs');
+    navigate();
+    document.getElementById('logs')?.focus({preventScroll:true});
+  };
+  state.returnToRank = () => {
+    const origin = window.history.state?.rankedSession;
+    if (!origin) return;
+    window.history.pushState({ rankOrigin: origin }, '', origin.url);
+    navigate();
+  };
+  const ranked = state.page === 'records' && window.history?.state?.rankedSession;
+  state.recordSession = ranked?.id || '';
+  state.recordSessionLabel = ranked?.label || '';
   window.addEventListener('popstate', navigate);
   window.addEventListener('hashchange', navigate);
 }

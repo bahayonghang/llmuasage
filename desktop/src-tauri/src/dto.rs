@@ -49,6 +49,8 @@ pub struct StatisticsDistributionDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TopSessionsDto {
+    #[serde(default)]
+    pub include_pricing: bool,
     pub request_id: u64,
     pub filter: FilterDto,
     pub sort: String,

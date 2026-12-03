@@ -1175,6 +1175,7 @@ async fn api_sessions(StatisticsRequest { state, params }: StatisticsRequest) ->
             .and_then(|raw| raw.parse::<u32>().ok())
             .unwrap_or(10),
     };
+    let include_pricing = parse_bool_query(params.get("include_pricing"));
     let query_started = Instant::now();
     let result = load_behavior_api(
         state,
@@ -1182,7 +1183,11 @@ async fn api_sessions(StatisticsRequest { state, params }: StatisticsRequest) ->
         move |dashboard| {
             Ok(TopSessionsPayload {
                 support: supported_section(),
-                rows: dashboard.top_sessions(&query)?,
+                rows: if include_pricing {
+                    dashboard.ranked_sessions(&query)?
+                } else {
+                    dashboard.top_sessions(&query)?
+                },
             })
         },
         |reason| TopSessionsPayload {
@@ -3736,6 +3741,7 @@ mod tests {
                 "render/summary-cards.js",
                 "render/calendar-heatmap.js",
                 "render/trends-daily.js",
+                "render/session-analysis.js",
                 "render/top-sessions.js",
                 "render/logs-viewer.js",
                 "render/records.js",

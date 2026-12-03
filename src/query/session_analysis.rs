@@ -52,7 +52,7 @@ impl Dashboard {
 
             let groups = |key: &str, name: &str| -> Result<Vec<SessionGroup>> {
                 let sql = format!("WITH grouped AS (
-                    SELECT NULLIF({key}, '') AS id, MIN(NULLIF(trim({name}), '')) AS label,
+                    SELECT CASE WHEN trim({key}) <> '' THEN {key} END AS id, MIN(NULLIF(trim({name}), '')) AS label,
                         COUNT(*) AS records, SUM(total_tokens) AS tokens FROM usage_event {}
                     GROUP BY id
                 ), ranked AS (

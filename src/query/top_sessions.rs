@@ -77,6 +77,8 @@ pub struct TopSessionRow {
     pub total_tokens: i64,
     pub output_tokens: i64,
     pub cost_usd: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priced_records: Option<i64>,
     pub span_minutes: i64,
     pub active_minutes: i64,
     pub event_count: i64,
@@ -137,9 +139,13 @@ impl SqliteFloatSum {
     }
 }
 
-pub(crate) fn load(dashboard: &Dashboard, query: &TopSessionsQuery) -> Result<Vec<TopSessionRow>> {
+pub(crate) fn load(
+    dashboard: &Dashboard,
+    query: &TopSessionsQuery,
+    include_pricing: bool,
+) -> Result<Vec<TopSessionRow>> {
     let limit = normalize_limit(query.limit);
-    let (sql, filter) = grouped_sql(query, dashboard.window);
+    let (sql, filter) = grouped_sql(query, dashboard.window, include_pricing);
     let mut params = filter.params().to_vec();
     if query.sort != TopSessionsSort::Duration {
         params.push(Value::Integer(i64::from(limit)));
@@ -155,6 +161,7 @@ pub(crate) fn load(dashboard: &Dashboard, query: &TopSessionsQuery) -> Result<Ve
                 total_tokens: row.get(4)?,
                 output_tokens: row.get(5)?,
                 cost_usd: row.get(6)?,
+                priced_records: row.get(10)?,
                 span_minutes: 0,
                 active_minutes: 0,
                 event_count: row.get(7)?,
@@ -191,6 +198,7 @@ pub(crate) fn load(dashboard: &Dashboard, query: &TopSessionsQuery) -> Result<Ve
 fn grouped_sql(
     query: &TopSessionsQuery,
     window: super::StatisticsWindow,
+    include_pricing: bool,
 ) -> (String, super::filter::SqlFilter) {
     let identity = session_identity_sql("e");
     let filter = window.bind(&query.filter).event_filter(Some("e"));
@@ -212,6 +220,16 @@ fn grouped_sql(
     } else {
         "LIMIT ?"
     };
+    let cost_filter = if include_pricing {
+        format!(" FILTER (WHERE {})", super::statistics::PRICED)
+    } else {
+        String::new()
+    };
+    let coverage = if include_pricing {
+        format!("COUNT(*){cost_filter}")
+    } else {
+        "NULL".into()
+    };
     let sql = format!(
         r#"
         /* top_sessions_grouped */
@@ -222,10 +240,10 @@ fn grouped_sql(
             CASE WHEN MIN(e.source) = MAX(e.source) THEN MIN(e.source) ELSE NULL END AS source,
             COALESCE(SUM(e.total_tokens), 0) AS total_tokens,
             COALESCE(SUM(e.output_tokens + e.reasoning_output_tokens), 0) AS output_tokens,
-            COALESCE(SUM(e.cost_with_cache_usd), 0.0) AS cost_usd,
+            COALESCE(SUM(e.cost_with_cache_usd){cost_filter}, 0.0) AS cost_usd,
             COUNT(*) AS event_count,
             MIN(e.event_at) AS first_at,
-            MAX(e.event_at) AS last_at
+            MAX(e.event_at) AS last_at, {coverage}
         FROM {from}
         {}
         GROUP BY canonical_session_id
@@ -276,7 +294,7 @@ fn load_session_times(
 
 #[cfg(test)]
 fn projection_sql(query: &TopSessionsQuery) -> (String, super::filter::SqlFilter) {
-    grouped_sql(query, Default::default())
+    grouped_sql(query, Default::default(), false)
 }
 
 #[cfg(test)]
@@ -1162,6 +1180,7 @@ mod tests {
             total_tokens: primary,
             output_tokens: 0,
             cost_usd: primary as f64,
+            priced_records: None,
             span_minutes: 0,
             active_minutes: primary,
             event_count: 1,
@@ -1224,6 +1243,7 @@ mod tests {
                     total_tokens: row.get(4)?,
                     output_tokens: row.get(5)?,
                     cost_usd: row.get(6)?,
+                    priced_records: None,
                     span_minutes: 0,
                     active_minutes: 0,
                     event_count: row.get(7)?,

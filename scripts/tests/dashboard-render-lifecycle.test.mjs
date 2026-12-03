@@ -1335,3 +1335,12 @@ test('a run starting in the local completion second supersedes it only with a la
   assert.equal(loadState.isNewerSyncRun(run('2026-08-19T13:00:01Z', '2026-08-19T13:00:01Z'), local), false);
   assert.equal(loadState.isNewerSyncRun(run('2026-08-19T13:00:00Z', '2026-08-19T13:00:01Z'), local), false);
 });
+
+test('the session ranking distinguishes unpriced sessions from measured zero and preserves a readable session title', () => {
+  const row = {source:'codex',session_id:'codex:abc',session_label:'Sprint notes',project_label:'North',cost_usd:0,priced_records:0};
+  assert.notEqual(topSessions.formatSessionMetric(row, 'cost'), '$0.00');
+  assert.equal(topSessions.formatSessionMetric({...row,priced_records:1}, 'cost'), '$0.00');
+  const label = topSessions.sessionPresentation(row);
+  assert.match(label.title + label.subtitle, /Sprint notes/);
+  assert.match(label.title + label.subtitle, /North/);
+});

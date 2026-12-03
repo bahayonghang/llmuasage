@@ -72,7 +72,7 @@ export function HourOfWeekPanel({
                     <span
                       key={hour}
                       className={`hour-cell hm-l${cellLevel(tokens, max)}`}
-                      title={`${copy[key]} ${time(hour)} · ${tokens} ${copy.tokenUnit} · ${cell?.event_count || 0} ${copy.requestUnit}`}
+                      title={`${copy[key]} ${time(hour)} · ${tokens} ${copy.tokenUnit} · ${cell?.event_count || 0} ${copy.recordsUnit}`}
                     />
                   );
                 })}
@@ -83,7 +83,7 @@ export function HourOfWeekPanel({
           <details className="hour-values">
             <summary>{copy.exactHours}</summary>
             <table className="data-table">
-              <thead><tr><th>{copy.range}</th><th className="num">{copy.cardTokens}</th><th className="num">{copy.cardRequests}</th></tr></thead>
+              <thead><tr><th>{copy.range}</th><th className="num">{copy.cardTokens}</th><th className="num">{copy.recordsUnit}</th></tr></thead>
               <tbody>{active.map((row) =>
                 <tr key={`${row.dow}:${row.hour}`}><td>{copy[WEEKDAY_KEYS[row.dow]]} {time(row.hour)}</td>
                   <td className="num">{row.total_tokens}</td><td className="num">{row.event_count}</td></tr>)}</tbody>

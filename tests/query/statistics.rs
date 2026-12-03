@@ -44,6 +44,22 @@ fn statistics_account_for_each_event_before_aggregating() -> Result<()> {
         (3, 2, 1)
     );
     assert_eq!((summary.priced_records, summary.cost_usd), (2, Some(0.375)));
+    let ranked = dashboard.ranked_sessions(&llmusage::query::TopSessionsQuery {
+        sort: llmusage::query::TopSessionsSort::Cost,
+        ..Default::default()
+    })?;
+    assert_eq!(
+        (
+            ranked[0].session_id.as_str(),
+            ranked[0].cost_usd,
+            ranked[0].priced_records
+        ),
+        ("codex:shared", 0.375, Some(2))
+    );
+    assert_eq!(
+        (ranked[1].cost_usd, ranked[1].priced_records),
+        (0.0, Some(0))
+    );
     Ok(())
 }
 

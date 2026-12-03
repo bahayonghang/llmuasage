@@ -1,10 +1,10 @@
+import { readableSessionLabel, sessionCost } from './session-analysis.js';
 import { UI_COPY } from '../copy.js';
 import {
   escapeHtml,
   fetchTopSessions,
   formatDateTime,
   formatNumber,
-  formatUsd,
 } from '../data.js';
 import { sourceDisplayName } from '../data/source-catalog.js';
 import { isDegradedSectionPayload } from '../load-state.js';
@@ -42,7 +42,7 @@ export function sessionMetricRatio(value, maximum) {
 export function formatSessionMetric(row, sort) {
   const value = sessionMetricValue(row, sort);
   if (sort === 'duration') return `${formatNumber(value)}m`;
-  if (sort === 'cost') return formatUsd(value);
+  if (sort === 'cost') return sessionCost(row);
   return formatNumber(value);
 }
 
@@ -58,7 +58,8 @@ export function sessionPresentation(row, options = {}) {
   const timeZone = options.timeZone;
   const agent = options.agentName || sourceDisplayName(row?.source) || copy.unknownAgent;
   const project = String(row?.project_label || '').trim();
-  const title = project || replaceFields(copy.sessionFallback, { agent });
+  const name = readableSessionLabel(row);
+  const title = name || project || replaceFields(copy.sessionFallback, { agent });
   const firstAt = String(row?.first_event_at || '').trim();
   const lastAt = String(row?.last_event_at || '').trim();
 
@@ -75,6 +76,7 @@ export function sessionPresentation(row, options = {}) {
     });
   }
 
+  if (name && project && name !== project) subtitle = project + " · " + subtitle;
   return { title, subtitle, agent };
 }
 
@@ -192,11 +194,19 @@ export function renderTopSessions(context, state = {}) {
     root.innerHTML = `${head}${statusMarkup}<div class="top-session-list" aria-busy="${busy}">${rowMarkup}</div>`;
   }
 
+  if (!busy && state.pendingRankFocus) {
+    const selected = Array.from(root.querySelectorAll('[data-session-id]')).find(button => button.dataset.sessionId === state.pendingRankFocus);
+    if (selected) { selected.focus(); state.pendingRankFocus = null; }
+  }
   root.querySelectorAll('[data-session-sort]').forEach((button) => {
     button.addEventListener('click', () => void changeTopSessionsSort(button.dataset.sessionSort, state));
   });
   root.querySelectorAll('[data-session-id]').forEach((button) => {
     button.addEventListener('click', () => {
+      if (state.openRankedSession) {
+        state.openRankedSession(button.dataset.sessionId, button.querySelector('strong')?.textContent || '');
+        return;
+      }
       window.dispatchEvent(new CustomEvent('llmusage:session-select', {
         detail: { session: button.dataset.sessionId },
       }));

@@ -10,7 +10,7 @@ export function isSingleDayRange(state) {
 const PAGE_SECTIONS = {
   overview: ['statistics_distribution'],
   records: ['record_distribution', 'logs', 'heatmap'],
-  sessions: ['top_sessions', 'hour_of_week'],
+  sessions: ['session_analysis', 'top_sessions', 'hour_of_week'],
   behavior: ['activity', 'tools', 'optimize', 'compare'],
   explorer: ['explorer'],
   status: [],

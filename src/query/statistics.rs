@@ -3,7 +3,7 @@ use crate::error::Result;
 use rusqlite::params_from_iter;
 use serde::{Deserialize, Serialize};
 
-const PRICED: &str = "pricing_status IN ('static', 'snapshot', 'source_reported')";
+pub(super) const PRICED: &str = "pricing_status IN ('static', 'snapshot', 'source_reported')";
 
 /// Exact range totals for the local statistics clients, independent of auxiliary queries.
 #[derive(Debug, Clone, Serialize)]

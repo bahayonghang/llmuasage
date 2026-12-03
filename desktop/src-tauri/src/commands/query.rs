@@ -211,7 +211,13 @@ pub async fn top_sessions(
         request.request_id,
         request.filter.statistics_window()?,
         SECONDARY_TIMEOUT,
-        move |dashboard| dashboard.top_sessions(&query),
+        move |dashboard| {
+            if request.include_pricing {
+                dashboard.ranked_sessions(&query)
+            } else {
+                dashboard.top_sessions(&query)
+            }
+        },
     )
     .await
 }

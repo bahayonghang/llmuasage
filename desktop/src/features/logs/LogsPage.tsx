@@ -35,12 +35,14 @@ export function toLogsDto(args: {
 
 type LogsQuery = { state: FilterState; filter: FilterDto };
 
-export function LogsPage({ query, copy, session, onClearSession, schedule }: {
+export function LogsPage({ query, copy, session, sessionLabel, onRankBack, onClearSession, schedule }: {
   query: LogsQuery;
   schedule: ReturnType<typeof createSectionQueue>;
   copy: Copy;
   session: string;
   onClearSession: () => void;
+  sessionLabel?: string;
+  onRankBack?: () => void;
 }) {
   const [records, setRecords] = useState<LogRecord[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -74,7 +76,7 @@ export function LogsPage({ query, copy, session, onClearSession, schedule }: {
       inflight.current.add(requestId);
       try {
         return await invokeCommand<LogsPage>("logs", {
-          request: toLogsDto({ ...options, requestId, filter: applied.filter, session: session || null }),
+          request: toLogsDto({ ...options, requestId, filter: applied.filter, session: applied.filter.canonical_session ? null : session || null }),
         });
       } finally {
         inflight.current.delete(requestId);
@@ -187,8 +189,9 @@ export function LogsPage({ query, copy, session, onClearSession, schedule }: {
       {session ? (
         <div className="logs-session-filter" data-testid="logs-session-filter">
           <span>
-            {copy.logsSession}: <strong>{session}</strong>
+            {copy.logsSession}: <strong>{sessionLabel || session}</strong>
           </span>
+          {onRankBack && <button type="button" className="btn" data-rank-back onClick={onRankBack}>{copy.rankBack}</button>}
           <button type="button" className="btn" data-testid="logs-clear-session" onClick={() => { focusPage.current = true; onClearSession(); }}>
             {copy.logsClear}
           </button>
