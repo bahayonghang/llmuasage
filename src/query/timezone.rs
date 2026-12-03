@@ -7,9 +7,8 @@
 //! wrong local day, week and month, and per-period cost totals were skewed.
 //!
 //! This module resolves the machine's IANA zone once per query and evaluates the
-//! offset *per timestamp* using the tz database. `Utc` and `Fixed` keep using a
-//! plain SQLite time modifier so their generated SQL — and therefore their
-//! behavior — is byte-for-byte unchanged.
+//! offset per timestamp using the tz database. Fixed zones apply SQLite's time
+//! modifier to whole UTC seconds so a fractional timestamp stays in its own bucket.
 
 use chrono::{DateTime, Duration, FixedOffset, NaiveDate, NaiveDateTime, Offset, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -114,12 +113,11 @@ impl ResolvedZone {
 
     /// SQL expression yielding the local `YYYY-MM-DD` for `column`.
     ///
-    /// Fixed offsets keep the original `date(col, '+N seconds')` form so their
-    /// query plans and results are unchanged. IANA zones use the registered
-    /// scalar function, which consults the tz database per row.
+    /// Fixed offsets use SQLite's date modifier. IANA zones consult the tz database per row.
     pub(crate) fn local_date_expr(&self, column: &str) -> String {
         match self {
             Self::Fixed(offset) => {
+                let column = super::filter::utc_second_sql(column);
                 format!("date({column}, '{}')", seconds_modifier(*offset))
             }
             Self::Iana(tz) => format!("{FN_LOCAL_DATE}({column}, '{}')", tz.name()),
@@ -130,6 +128,7 @@ impl ResolvedZone {
     pub(crate) fn local_month_expr(&self, column: &str) -> String {
         match self {
             Self::Fixed(offset) => {
+                let column = super::filter::utc_second_sql(column);
                 format!(
                     "strftime('%Y-%m', {column}, '{}')",
                     seconds_modifier(*offset)
@@ -143,6 +142,7 @@ impl ResolvedZone {
     pub(crate) fn local_week_expr(&self, column: &str) -> String {
         match self {
             Self::Fixed(offset) => {
+                let column = super::filter::utc_second_sql(column);
                 format!(
                     "strftime('%Y-%W', {column}, '{}')",
                     seconds_modifier(*offset)
@@ -156,6 +156,7 @@ impl ResolvedZone {
     pub(crate) fn local_hour_expr(&self, column: &str) -> String {
         match self {
             Self::Fixed(offset) => {
+                let column = super::filter::utc_second_sql(column);
                 format!(
                     "strftime('%Y-%m-%d %H:00', {column}, '{}')",
                     seconds_modifier(*offset)
@@ -410,38 +411,25 @@ mod tests {
         assert!(start >= utc("2026-03-28T22:00:00Z"));
     }
 
-    /// Fixed and UTC zones must keep emitting the exact SQL they emitted before
-    /// DATA-003, so their behavior is provably unchanged.
     #[test]
-    fn fixed_and_utc_sql_is_unchanged_native_sqlite() {
-        let utc_zone = ResolvedZone::Fixed(FixedOffset::east_opt(0).unwrap());
-        assert_eq!(
-            utc_zone.local_date_expr("hour_start"),
-            "date(hour_start, '+0 seconds')"
-        );
-        assert_eq!(
-            utc_zone.local_month_expr("hour_start"),
-            "strftime('%Y-%m', hour_start, '+0 seconds')"
-        );
-        assert_eq!(
-            utc_zone.local_week_expr("hour_start"),
-            "strftime('%Y-%W', hour_start, '+0 seconds')"
-        );
-        assert_eq!(
-            utc_zone.local_hour_expr("hour_start"),
-            "strftime('%Y-%m-%d %H:00', hour_start, '+0 seconds')"
-        );
-
-        let plus8 = ResolvedZone::Fixed(FixedOffset::east_opt(8 * 3600).unwrap());
-        assert_eq!(
-            plus8.local_date_expr("event_at"),
-            "date(event_at, '+28800 seconds')"
-        );
-        let minus5 = ResolvedZone::Fixed(FixedOffset::east_opt(-5 * 3600).unwrap());
-        assert_eq!(
-            minus5.local_date_expr("event_at"),
-            "date(event_at, '-18000 seconds')"
-        );
+    fn fixed_zone_buckets_keep_the_final_nanosecond_of_the_month() {
+        let conn = conn_with_functions();
+        let zone = ResolvedZone::Fixed(FixedOffset::east_opt(8 * 3600).unwrap());
+        for (expr, expected) in [
+            (zone.local_date_expr("?1"), "2026-01-31"),
+            (zone.local_month_expr("?1"), "2026-01"),
+            (zone.local_week_expr("?1"), "2026-04"),
+            (zone.local_hour_expr("?1"), "2026-01-31 23:00"),
+        ] {
+            let actual: String = conn
+                .query_row(
+                    &format!("SELECT {expr}"),
+                    ["2026-01-31T10:59:59.999999999-05:00"],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(actual, expected);
+        }
     }
 
     /// IANA zones must route to the scalar function instead.

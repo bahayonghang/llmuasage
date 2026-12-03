@@ -138,7 +138,7 @@ fn both_occurrences_of_the_fall_back_hour_have_distinct_utc_bounds() -> Result<(
 
 #[test]
 fn normal_date_and_rolling_selections_include_equivalent_offset_instants() -> Result<()> {
-    use llmusage::query::{LogsQuery, StatisticsWindow};
+    use llmusage::query::{LogsQuery, StatisticsMetric, StatisticsWindow};
     let temp = tempfile::tempdir()?;
     let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
     store.bootstrap()?;
@@ -164,6 +164,15 @@ fn normal_date_and_rolling_selections_include_equivalent_offset_instants() -> Re
         let dashboard = Dashboard::open(&store)?.with_statistics_window(window);
         let summary = dashboard.statistics_summary(&filter)?;
         assert_eq!((summary.event_count, summary.total_tokens), (4, 137));
+        let distribution = dashboard.statistics_distribution(&filter, StatisticsMetric::Tokens)?;
+        assert_eq!(
+            distribution
+                .periods
+                .iter()
+                .map(|p| p.start_at.format("%H").to_string())
+                .collect::<Vec<_>>(),
+            ["03", "04", "05", "06"]
+        );
         let logs = dashboard.logs(&LogsQuery {
             filter: filter.clone(),
             ..Default::default()

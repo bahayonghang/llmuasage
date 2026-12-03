@@ -463,12 +463,12 @@ fn last_event_at_by_group(
     group_column: &str,
 ) -> Result<HashMap<String, Option<String>>> {
     let event_filter = filter.event_filter(None);
+    let instant = super::filter::utc_instant_sql("event_at");
     let sql = format!(
         r#"
         /* last_event_at_grouped */
         -- SQLite's single MAX selects the original event_at from the winning row.
-        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.
-        SELECT {group_column}, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))
+        SELECT {group_column}, event_at, MAX({instant})
         FROM usage_event
         {}
         GROUP BY {group_column}

@@ -251,9 +251,9 @@ impl Dashboard {
             let key = self.statistics_bucket_expr(filter, "all", "event_at")?;
             let sql = format!("SELECT {key} AS label,
                 SUM(input_tokens), SUM(output_tokens), {columns}
-                FROM usage_event {where_sql} GROUP BY label ORDER BY MIN(event_at)");
+                FROM usage_event {where_sql} GROUP BY label");
             let zone = filter.timezone.resolved();
-            let periods: Vec<StatisticsPeriod> = self.conn.prepare(&sql)?.query_map(params_from_iter(scope.params().iter()), |row| {
+            let mut periods: Vec<StatisticsPeriod> = self.conn.prepare(&sql)?.query_map(params_from_iter(scope.params().iter()), |row| {
                 use chrono::{DateTime, Duration};
                 let label: String = row.get(0)?;
                 let (unit, mut start_at, mut end_at) = if let Ok(hour) = DateTime::parse_from_rfc3339(&label) {
@@ -283,6 +283,7 @@ impl Dashboard {
                 Ok(StatisticsPeriod { label, unit, since:since.to_string(), until:until.to_string(), start_at, end_at,
                     input_tokens: row.get(1)?, output_tokens: row.get(2)?, metrics: read_metrics(row)? })
             })?.collect::<rusqlite::Result<_>>()?;
+            periods.sort_by_key(|period| period.start_at);
             let ranking = |dimension: &str| -> Result<Vec<StatisticsRank>> {
                 let order = metric.column();
                 let sql = format!("WITH grouped AS (

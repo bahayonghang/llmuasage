@@ -388,20 +388,24 @@ impl Dashboard {
                     format!("llmusage_hour_with_offset({column}, '{}')", zone.name())
                 }
                 timezone::ResolvedZone::Fixed(offset) => format!(
-                    "strftime('%Y-%m-%dT%H:00:00', {column}, '{} seconds') || '{}'",
+                    "strftime('%Y-%m-%dT%H:00:00', {}, '{} seconds') || '{}'",
+                    super::filter::utc_second_sql(column),
                     offset.local_minus_utc(),
                     offset
                 ),
             },
             "week" | "month" => filter.local_date_expr(column),
             _ => {
-                // Keep long histories to at most 120 calendar buckets. Index endpoints
-                // are sufficient to choose the scale; only matching events set its span.
+                // Probe the indexed wall-time endpoints, then resolve the UTC extrema
+                // within their offset envelopes. Only the reporting years affect scale.
                 let sql_filter = filter.event_filter(None);
+                let second = super::filter::utc_second_sql("event_at");
                 let sql = format!(
                     "WITH matched AS NOT MATERIALIZED (SELECT event_at FROM usage_event {})
-                    SELECT (SELECT event_at FROM matched ORDER BY event_at LIMIT 1),
-                           (SELECT event_at FROM matched ORDER BY event_at DESC LIMIT 1)",
+                    SELECT (SELECT MIN({second}) || 'Z' FROM matched WHERE event_at <
+                                date(substr((SELECT MIN(event_at) FROM matched),1,10), '+3 days')),
+                           (SELECT MAX({second}) || 'Z' FROM matched WHERE event_at >=
+                                date(substr((SELECT MAX(event_at) FROM matched),1,10), '-2 days'))",
                     sql_filter.where_sql()
                 );
                 let (first, last): (Option<String>, Option<String>) = self.conn.query_row(
@@ -473,10 +477,11 @@ impl Dashboard {
             FROM {bucket_rows}
             {}
             GROUP BY label
-            ORDER BY MIN(hour_start) ASC
+            ORDER BY MIN({instant}) ASC
             "#,
             sql_filter.where_sql(),
             bucket_rows = sql_filter.bucket_rows(),
+            instant = super::filter::utc_second_sql("hour_start"),
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {
