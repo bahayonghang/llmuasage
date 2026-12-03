@@ -347,12 +347,23 @@ function paintRecentSessions(state) {
 function refreshRecentSessions(state, controller) {
   const query = buildFilterQuery(state, {includeWindow:false});
   const list = state.recentSessions ??= new RecentSessions();
-  return list.activate(query, cursor => state.enqueueSecondary(() => {
-    const params = new URLSearchParams(query);
-    params.set('page_size','20');
-    if (cursor) params.set('cursor',cursor);
-    return loadJson('/api/statistics/recent-sessions?' + params, {signal:controller.signal});
-  }), () => paintRecentSessions(state));
+  return list.activate(query, cursor => {
+    const version = list.version;
+    return state.enqueueSecondary(async () => {
+      const params = new URLSearchParams(query);
+      params.set('page_size', '20');
+      if (cursor) params.set('cursor', cursor);
+      const cached = state.recentSessionPage;
+      const revalidate = cursor && cached?.cursor === cursor && cached.query === query;
+      if (revalidate) params.set('validate_cursor', 'true');
+      const page = await loadJson('/api/statistics/recent-sessions?' + params, {signal:controller.signal});
+      if (revalidate && page === null) return cached.page;
+      if (version === list.version && !controller.signal.aborted) {
+        state.recentSessionPage = {query, cursor:page.first_cursor ?? cursor, page};
+      }
+      return page;
+    });
+  }, () => paintRecentSessions(state));
 }
 
 function renderSessions(raw, state) {

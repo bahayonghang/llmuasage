@@ -67,45 +67,67 @@ impl Dashboard {
         } else {
             page_size.min(100)
         };
-        let provided = cursor.map(Cursor::decode).transpose()?;
+        let selection = self.recent_selection(filter, record_scope);
+        self.with_read_snapshot(|| {
+            let current = self.recent_cursor(filter, &selection, cursor)?;
+            self.read_recent_page(selection, limit, current)
+        })
+    }
+
+    pub(crate) fn validate_recent_session_cursor(
+        &self,
+        filter: &QueryFilter,
+        record_scope: &RecordScope,
+        cursor: &str,
+    ) -> Result<()> {
+        let selection = self.recent_selection(filter, record_scope);
+        self.recent_cursor(filter, &selection, Some(cursor))?;
+        Ok(())
+    }
+
+    fn recent_selection(&self, filter: &QueryFilter, record_scope: &RecordScope) -> SqlFilter {
         let mut selection = self.window.bind(filter).event_filter(Some("e"));
         record_scope.apply(&mut selection, Some("e"));
+        selection
+    }
+
+    fn recent_cursor(
+        &self,
+        filter: &QueryFilter,
+        selection: &SqlFilter,
+        cursor: Option<&str>,
+    ) -> Result<Cursor> {
+        let provided = cursor.map(Cursor::decode).transpose()?;
         let scope = URL_SAFE_NO_PAD.encode(Sha256::digest(format!(
             "{:?}|{:?}",
             filter.timezone, selection
         )));
-        self.with_read_snapshot(|| self.read_recent_page(selection, scope, limit, provided))
-    }
-
-    fn read_recent_page(
-        &self,
-        selection: SqlFilter,
-        scope: String,
-        limit: u32,
-        provided: Option<Cursor>,
-    ) -> Result<RecentSessionPage> {
         let (database, revision): (String, i64) = self.conn.query_row(
             "SELECT database_id, revision FROM usage_revision WHERE id=1",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        let mut current = Cursor {
+        if let Some(cursor) = provided {
+            if cursor.scope != scope || cursor.database != database || cursor.revision != revision {
+                return Err(LlmusageError::StaleSessionCursor);
+            }
+            return Ok(cursor);
+        }
+        Ok(Cursor {
             scope,
             database,
             revision,
             after: None,
-        };
-        let after = match provided {
-            Some(cursor)
-                if cursor.scope != current.scope
-                    || cursor.database != current.database
-                    || cursor.revision != current.revision =>
-            {
-                return Err(LlmusageError::StaleSessionCursor);
-            }
-            Some(cursor) => cursor.after,
-            None => None,
-        };
+        })
+    }
+
+    fn read_recent_page(
+        &self,
+        selection: SqlFilter,
+        limit: u32,
+        mut current: Cursor,
+    ) -> Result<RecentSessionPage> {
+        let after = current.after.take();
         let first_cursor = after.is_none().then(|| current.encode());
         let mut params = selection.params().to_vec();
         let boundary = if let Some((at, id)) = after {

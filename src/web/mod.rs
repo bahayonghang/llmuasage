@@ -916,8 +916,28 @@ async fn api_recent_sessions(StatisticsRequest { state, params }: StatisticsRequ
     let filter = dashboard_filter_from_params(&params);
     let scope = state.record_scope.clone();
     let cursor = params.get("cursor").cloned();
+    let validate = match params.get("validate_cursor").map(String::as_str) {
+        None | Some("false") => false,
+        Some("true") => true,
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error":{"code":"invalid_query","detail":"invalid validate_cursor"}})),
+            )
+                .into_response();
+        }
+    };
     let result = load_via_dashboard(state, "recent-sessions", move |dashboard| {
-        dashboard.recent_sessions(&filter, &scope, size.unwrap_or_default(), cursor.as_deref())
+        if validate {
+            let cursor = cursor
+                .as_deref()
+                .ok_or(LlmusageError::InvalidSessionCursor)?;
+            dashboard.validate_recent_session_cursor(&filter, &scope, cursor)?;
+            return Ok(None);
+        }
+        dashboard
+            .recent_sessions(&filter, &scope, size.unwrap_or_default(), cursor.as_deref())
+            .map(Some)
     })
     .await;
     match result {
@@ -2530,6 +2550,24 @@ mod tests {
         let next = format!("{path}&cursor={cursor}");
         let (_, page) = route_json(server.addr(), "GET", &next, None).await?;
         assert_eq!(page["rows"][0]["session_id"], "codex:a");
+        let validate = format!("{next}&validate_cursor=true");
+        let (status, body) = route_text(server.addr(), "GET", &validate).await?;
+        assert_eq!((status, body.as_str()), (StatusCode::OK, "null"));
+        for invalid in [
+            format!("{path}&validate_cursor=true"),
+            format!("{path}&validate_cursor=true&cursor=bad"),
+            format!("{next}&validate_cursor=typo"),
+        ] {
+            let (status, _) = route_text(server.addr(), "GET", &invalid).await?;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+        let (status, _) = route_text(
+            server.addr(),
+            "GET",
+            &validate.replace("model=A", "model=B"),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::CONFLICT);
         let (status, _) =
             route_text(server.addr(), "GET", &next.replace("model=A", "model=B")).await?;
         assert_eq!(status, StatusCode::CONFLICT);
@@ -2546,11 +2584,18 @@ mod tests {
             "unchanged event values keep the cursor"
         );
         assert_eq!(page["rows"][0]["session_id"], "codex:a");
+        let (status, body) = route_text(server.addr(), "GET", &validate).await?;
+        assert_eq!((status, body.as_str()), (StatusCode::OK, "null"));
         writer.execute(
             "UPDATE usage_event SET session_label='Renamed' WHERE event_key='b'",
             [],
         )?;
         let (status, payload) = route_json(server.addr(), "GET", &next, None).await?;
+        assert_eq!(
+            (status, payload["error"]["code"].as_str()),
+            (StatusCode::CONFLICT, Some("stale_cursor"))
+        );
+        let (status, payload) = route_json(server.addr(), "GET", &validate, None).await?;
         assert_eq!(
             (status, payload["error"]["code"].as_str()),
             (StatusCode::CONFLICT, Some("stale_cursor"))
