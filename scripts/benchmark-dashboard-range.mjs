@@ -56,7 +56,7 @@ function summarize(samples) {
 
 async function requestSample(baseUrl, range, asOf) {
   const url = new URL('/api/dashboard', baseUrl);
-  url.searchParams.set('scope', 'usage');
+  url.searchParams.set('scope', 'statistics');
   url.searchParams.set('as_of', asOf);
   url.searchParams.set('timezone', 'UTC');
   url.searchParams.set('range', range);
@@ -65,12 +65,16 @@ async function requestSample(baseUrl, range, asOf) {
   const started = performance.now();
   const response = await fetch(url, { cache: 'no-store' });
   const body = new Uint8Array(await response.arrayBuffer());
+  const duration = performance.now() - started;
   if (!response.ok) {
     throw new Error(`${url.pathname} returned ${response.status}: ${new TextDecoder().decode(body)}`);
   }
+  const tokens = JSON.parse(new TextDecoder().decode(body)).statistics?.total_tokens;
+  if (!Number.isSafeInteger(tokens) || tokens < 0) throw new Error('Missing exact statistics total');
   return {
-    duration_ms: Number((performance.now() - started).toFixed(2)),
+    duration_ms: Number(duration.toFixed(2)),
     bytes: body.byteLength,
+    total_tokens: tokens,
   };
 }
 
@@ -195,10 +199,19 @@ async function pageTarget(browserWebSocketUrl) {
   throw new Error('Chrome did not expose a page target');
 }
 
-function browserClickBenchmarkExpression() {
+function readVisibleTokens() {
+  const element = document.getElementById('overview-total');
+  if (!element?.getClientRects().length) return null;
+  const text = element.textContent.trim().replace(/[,\s]/g, '');
+  return /^\d+$/.test(text) ? Number(text) : null;
+}
+
+function browserClickBenchmarkExpression(expected) {
   return `
     (async () => {
       const presets = ['7d', '30d', 'all', 'today', 'rolling24h'];
+      const expected = ${JSON.stringify(expected)};
+      const readTokens = ${readVisibleTokens.toString()};
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const waitFor = async (read, timeoutMs, label) => {
         const started = performance.now();
@@ -223,7 +236,7 @@ function browserClickBenchmarkExpression() {
       }
 
       await waitFor(
-        () => document.querySelector('[data-range-preset="today"]') && !document.querySelector('.stale-refresh-notice'),
+        () => document.getElementById('statistics-summary') && readTokens() !== null && !document.querySelector('.stale-refresh-notice'),
         20000,
         'initial dashboard render',
       );
@@ -236,12 +249,12 @@ function browserClickBenchmarkExpression() {
       for (const preset of presets) {
         performance.clearResourceTimings();
         const button = document.querySelector('[data-range-preset="' + preset + '"]');
-        const trendHost = document.getElementById('trends-table');
+        const summary = document.getElementById('statistics-summary');
         let renderAt = null;
         const mutation = new MutationObserver(() => {
-          if (renderAt === null) renderAt = performance.now();
+          if (renderAt === null && readTokens() === expected[preset]) renderAt = performance.now();
         });
-        mutation.observe(trendHost, { childList: true, subtree: true, characterData: true });
+        mutation.observe(summary.parentElement, { childList: true, subtree: true, characterData: true });
         const started = performance.now();
         button.click();
         const feedbackAt = await waitFor(
@@ -250,13 +263,15 @@ function browserClickBenchmarkExpression() {
           preset + ' click feedback',
         );
         const interactive = await waitFor(
-          () => apiEntries(started).find((entry) => entry.name.includes('scope=usage') && entry.responseEnd > 0),
+          () => apiEntries(started).find((entry) => entry.name.includes('scope=statistics') && entry.responseEnd > 0),
           15000,
           preset + ' interactive response',
         );
-        await waitFor(() => renderAt, 5000, preset + ' critical render');
+        const contentAt = await waitFor(() => readTokens() === expected[preset]
+          && Math.max(interactive.responseEnd, renderAt ?? performance.now()), 5000, preset + ' exact visible total');
         const secondaryAt = await waitFor(
-          () => !document.querySelector('.stale-refresh-notice') && performance.now(),
+          () => apiEntries(started).some((entry) => new URL(entry.name).pathname === '/api/statistics/distribution')
+            && !document.querySelector('.stale-refresh-notice') && performance.now(),
           20000,
           preset + ' secondary completion',
         );
@@ -266,10 +281,11 @@ function browserClickBenchmarkExpression() {
           preset,
           feedback_ms: Number((feedbackAt - started).toFixed(2)),
           interactive_response_ms: Number((interactive.responseEnd - started).toFixed(2)),
-          critical_render_ms: Number((renderAt - started).toFixed(2)),
+          critical_render_ms: Number((contentAt - started).toFixed(2)),
+          visible_tokens: readTokens(),
           secondary_complete_ms: Number((secondaryAt - started).toFixed(2)),
           request_count: resources.length,
-          payload_bytes: resources.reduce((sum, entry) => sum + (entry.encodedBodySize || entry.decodedBodySize || 0), 0),
+          payload_bytes: resources.reduce((sum, entry) => sum + entry.decodedBodySize, 0),
         });
       }
 
@@ -282,10 +298,11 @@ function browserClickBenchmarkExpression() {
   `;
 }
 
-function rapidBrowserBenchmarkExpression() {
+function rapidBrowserBenchmarkExpression(expectedTotal) {
   return `
     (async () => {
       const presets = ['rolling24h', 'today', '7d', '30d', 'all'];
+      const readTokens = ${readVisibleTokens.toString()};
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const waitFor = async (read, timeoutMs, label) => {
         const started = performance.now();
@@ -297,7 +314,7 @@ function rapidBrowserBenchmarkExpression() {
         throw new Error('Timed out waiting for ' + label);
       };
       await waitFor(
-        () => document.querySelector('[data-range-preset="today"]') && !document.querySelector('.stale-refresh-notice'),
+        () => document.getElementById('statistics-summary') && readTokens() !== null && !document.querySelector('.stale-refresh-notice'),
         20000,
         'initial dashboard render',
       );
@@ -317,7 +334,7 @@ function rapidBrowserBenchmarkExpression() {
       const latestResponse = await waitFor(
         () => performance.getEntriesByType('resource').find((entry) =>
           entry.name.includes('/api/dashboard') &&
-          entry.name.includes('scope=usage') &&
+          entry.name.includes('scope=statistics') &&
           entry.name.includes('range=all') &&
           entry.responseEnd > 0
         ),
@@ -325,7 +342,10 @@ function rapidBrowserBenchmarkExpression() {
         'rapid latest interactive response',
       );
       const completeAt = await waitFor(
-        () => !document.querySelector('.stale-refresh-notice') && performance.now(),
+        () => readTokens() === ${JSON.stringify(expectedTotal)} && !document.querySelector('.stale-refresh-notice')
+          && performance.getEntriesByType('resource').some((entry) => entry.startTime >= finalClickAt
+            && new URL(entry.name).pathname === '/api/statistics/distribution' && new URL(entry.name).searchParams.get('range') === 'all')
+          && performance.now(),
         20000,
         'rapid secondary completion',
       );
@@ -337,14 +357,15 @@ function rapidBrowserBenchmarkExpression() {
         complete_ms: Number((completeAt - finalClickAt).toFixed(2)),
         active_preset: document.querySelector('[data-range-preset][aria-pressed="true"]')?.dataset?.rangePreset || null,
         request_count: resources.length,
-        interactive_requests: resources.filter((entry) => entry.name.includes('scope=usage')).length,
-        payload_bytes: resources.reduce((sum, entry) => sum + (entry.encodedBodySize || entry.decodedBodySize || 0), 0),
+        visible_tokens: readTokens(),
+        interactive_requests: resources.filter((entry) => entry.name.includes('scope=statistics')).length,
+        payload_bytes: resources.reduce((sum, entry) => sum + entry.decodedBodySize, 0),
       };
     })()
   `;
 }
 
-async function benchmarkBrowser(baseUrl, chromeOverride, asOf) {
+async function benchmarkBrowser(baseUrl, chromeOverride, asOf, totals) {
   const chromePath = findChrome(chromeOverride);
   const browser = await launchBrowser(chromePath);
   let client = null;
@@ -367,7 +388,7 @@ async function benchmarkBrowser(baseUrl, chromeOverride, asOf) {
     await client.send('Page.navigate', { url: baseUrl });
     await loaded;
     const evaluated = await client.send('Runtime.evaluate', {
-      expression: browserClickBenchmarkExpression(),
+      expression: browserClickBenchmarkExpression(totals),
       awaitPromise: true,
       returnByValue: true,
     });
@@ -378,7 +399,7 @@ async function benchmarkBrowser(baseUrl, chromeOverride, asOf) {
     await client.send('Page.reload', { ignoreCache: true });
     await reloaded;
     const rapid = await client.send('Runtime.evaluate', {
-      expression: rapidBrowserBenchmarkExpression(),
+      expression: rapidBrowserBenchmarkExpression(totals.all),
       awaitPromise: true,
       returnByValue: true,
     });
@@ -409,13 +430,16 @@ if (options.help) {
   process.exit(0);
 }
 
+const asOf = options.asOf || new Date().toISOString();
+const http = await benchmarkHttp(options.url, options.iterations, asOf);
+const totals = Object.fromEntries(Object.entries(http).map(([key, value]) => [key, value.samples.at(-1).total_tokens]));
 const result = {
   generated_at: new Date().toISOString(),
   url: options.url,
   budgets: { click_feedback_p95_ms: 100, interactive_api_p95_ms: 400, interactive_bytes: 128 * 1024 },
-  as_of: options.asOf,
-  http: await benchmarkHttp(options.url, options.iterations, options.asOf || new Date().toISOString()),
-  browser: await benchmarkBrowser(options.url, options.chrome, options.asOf),
+  as_of: asOf,
+  http,
+  browser: await benchmarkBrowser(options.url, options.chrome, asOf, totals),
 };
 
 const json = `${JSON.stringify(result, null, 2)}\n`;
