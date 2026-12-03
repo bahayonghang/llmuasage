@@ -1,0 +1,302 @@
+{
+  "trace": {
+    "start": 1796297633484,
+    "requests": [
+      {
+        "start": 360.5,
+        "name": "runtime_info",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 2,
+        "headers_at": 376.90000000037253,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 377.40000000037253,
+        "runtime": {
+          "root": "<isolated-runtime>",
+          "schema": 24
+        },
+        "bytes": 261
+      },
+      {
+        "start": 361.09999999962747,
+        "name": "load_prefs",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 2,
+        "headers_at": 382.19999999925494,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 382.5,
+        "bytes": 201
+      },
+      {
+        "start": 383.40000000037253,
+        "name": "save_prefs",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 211,
+        "headers_at": 394.09999999962747,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 394.59999999962747,
+        "bytes": 201
+      },
+      {
+        "start": 393.30000000074506,
+        "name": "dashboard_interactive",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 71,
+        "filter": {
+          "timezone": "UTC"
+        },
+        "headers_at": 457.69999999925494,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 458.09999999962747,
+        "bytes": 4556
+      },
+      {
+        "start": 459,
+        "name": "activity",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 56,
+        "filter": {
+          "timezone": "UTC"
+        },
+        "headers_at": 467.19999999925494,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 467.69999999925494,
+        "bytes": 173
+      },
+      {
+        "start": 459.19999999925494,
+        "name": "tools",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 56,
+        "filter": {
+          "timezone": "UTC"
+        },
+        "headers_at": 601.8000000007451,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 602,
+        "bytes": 318
+      },
+      {
+        "start": 466.19999999925494,
+        "name": "logs",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 164,
+        "filter": {
+          "timezone": "UTC"
+        },
+        "headers_at": 528.6999999992549,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 529.0999999996275,
+        "bytes": 17691
+      },
+      {
+        "start": 466.59999999962747,
+        "name": "fetch_quota",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 21,
+        "bypass_cache": false,
+        "headers_at": 472.69999999925494,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 473,
+        "quota": {
+          "hit": false,
+          "providers": 0,
+          "diagnostics": 0
+        },
+        "bytes": 60
+      },
+      {
+        "start": 466.90000000037253,
+        "name": "runtime_info",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 2,
+        "headers_at": 473.09999999962747,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 474,
+        "runtime": {
+          "root": "<isolated-runtime>",
+          "schema": 24
+        },
+        "bytes": 261
+      },
+      {
+        "start": 467.80000000074506,
+        "name": "optimize",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 56,
+        "filter": {
+          "timezone": "UTC"
+        },
+        "headers_at": 474,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 475,
+        "bytes": 253
+      },
+      {
+        "start": 475.09999999962747,
+        "name": "explorer",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 182,
+        "filter": {
+          "timezone": "UTC"
+        },
+        "headers_at": 489.80000000074506,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 490.30000000074506,
+        "bytes": 16826
+      },
+      {
+        "start": 490.40000000037253,
+        "name": "compare",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 56,
+        "filter": {
+          "timezone": "UTC"
+        },
+        "headers_at": 502,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 502.19999999925494,
+        "bytes": 2332
+      },
+      {
+        "start": 502.40000000037253,
+        "name": "home_overview",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 56,
+        "filter": {
+          "timezone": "UTC"
+        },
+        "headers_at": 592.3000000007451,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 592.5999999996275,
+        "bytes": 22423
+      },
+      {
+        "start": 592.8000000007451,
+        "name": "heatmap",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 56,
+        "filter": {
+          "timezone": "UTC"
+        },
+        "headers_at": 605,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 605.1999999992549,
+        "bytes": 20376
+      },
+      {
+        "start": 602.0999999996275,
+        "name": "trends_daily",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 57,
+        "filter": {
+          "timezone": "UTC"
+        },
+        "headers_at": 612.6999999992549,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 613,
+        "bytes": 11101
+      },
+      {
+        "start": 605.4000000003725,
+        "name": "top_sessions",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 84,
+        "filter": {
+          "timezone": "UTC"
+        },
+        "headers_at": 670,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 670.1999999992549,
+        "bytes": 2950
+      },
+      {
+        "start": 613.1999999992549,
+        "name": "hour_of_week",
+        "query": "",
+        "channel": "IPC",
+        "req_bytes": 57,
+        "filter": {
+          "timezone": "UTC"
+        },
+        "headers_at": 625.5999999996275,
+        "status": 200,
+        "ipc_status": "ok",
+        "end": 625.9000000003725,
+        "bytes": 9675
+      }
+    ],
+    "totals": [
+      {
+        "at": 465.59999999962747,
+        "number": 528240,
+        "text": "528,240 Token"
+      }
+    ],
+    "clicks": [],
+    "logs": [
+      {
+        "at": 530,
+        "row": "logs-row-opencode:range-fixture:59:23:15"
+      }
+    ],
+    "firstRank": {
+      "at": 673.5,
+      "session": "opencode:range-11-11"
+    }
+  },
+  "timezone": "UTC",
+  "viewport": [
+    1280,
+    800,
+    1.25
+  ],
+  "responseStart": 140.5,
+  "window": [
+    {
+      "title": "llmusage",
+      "client_px": [
+        1600,
+        1000
+      ],
+      "dpi": 120
+    }
+  ],
+  "html_timezone_gate_ms": 61.84,
+  "launch_epoch_ms": 1796297633016.82,
+  "launch_to_correct_ms": 932.78,
+  "first_byte_to_correct_ms": 325.1,
+  "finished": "2026-12-03T11:33:54.517892+00:00",
+  "fixture": "252e764b7d5c84c7ffbdf3aeb9f0611f43b6b9bf7d36902e803dc382eb584215"
+}

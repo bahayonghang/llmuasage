@@ -1,0 +1,102 @@
+{
+  "baseline": "2e96ac2a6b06a1f677eb39e43cec4dc905fd6090",
+  "csv": {
+    "bytes": 955,
+    "sha256": "17393b5b79e83f3517119d4bfd3355f06259be8cadc04fa45a80ad8eda1475e3",
+    "encoding": "UTF-8",
+    "bom_count": 1,
+    "line_ending": "CRLF",
+    "crlf_count": 47,
+    "trailing_crlf": false,
+    "sections": [
+      {
+        "title": "Summary",
+        "headers": [
+          "Metric",
+          "Value"
+        ],
+        "data_rows": 6
+      },
+      {
+        "title": "Daily token usage",
+        "headers": [
+          "Date",
+          "Token usage",
+          "Estimated cost"
+        ],
+        "data_rows": 2
+      },
+      {
+        "title": "Projects",
+        "headers": [
+          "Project",
+          "Token usage",
+          "Estimated cost"
+        ],
+        "data_rows": 2
+      },
+      {
+        "title": "Models",
+        "headers": [
+          "Model",
+          "Token usage",
+          "Estimated cost"
+        ],
+        "data_rows": 7
+      },
+      {
+        "title": "Sources",
+        "headers": [
+          "Source",
+          "Token usage"
+        ],
+        "data_rows": 4
+      },
+      {
+        "title": "Highest-usage sessions",
+        "headers": [
+          "Session",
+          "Token usage",
+          "Active minutes",
+          "Estimated cost"
+        ],
+        "data_rows": 10
+      }
+    ],
+    "formula_row": "\"'=synthetic,\"\"routed\"\"\",9,0.25",
+    "formula_model_after_csv_parse": "'=synthetic,\"routed\""
+  },
+  "captures": {
+    "web": {
+      "mode": "web",
+      "fixture_sha256": "8a3760d8ac60b521f3428b27fac74b880977f53c88ff25bf82561d5e7416307f",
+      "range": "all",
+      "timezone": "UTC",
+      "locale": "en",
+      "suggested_filename": "llmusage-analytics-20261203.csv",
+      "bytes": 955,
+      "sha256": "17393b5b79e83f3517119d4bfd3355f06259be8cadc04fa45a80ad8eda1475e3"
+    },
+    "native": {
+      "mode": "native",
+      "fixture_sha256": "8a3760d8ac60b521f3428b27fac74b880977f53c88ff25bf82561d5e7416307f",
+      "range": "all",
+      "timezone": "UTC",
+      "locale": "en",
+      "dialog": {
+        "dialog_class": "#32770",
+        "owner_matches_host": true,
+        "filename_control_id": 1001,
+        "save_control_id": 1
+      },
+      "ipc": [
+        "plugin:dialog|save",
+        "plugin:fs|write_text_file"
+      ],
+      "schema": 24,
+      "bytes": 955,
+      "sha256": "17393b5b79e83f3517119d4bfd3355f06259be8cadc04fa45a80ad8eda1475e3"
+    }
+  },
+  "golden_base64": "77u/U3VtbWFyeQ0KTWV0cmljLFZhbHVlDQpTZXNzaW9ucyw2Ng0KUmVxdWVzdHMsOTYNClRva2VuIHVzYWdlLDMwMjgNCkVzdGltYXRlZCBjb3N0LDAuMzc1DQpBY3RpdmUgZGF5cywyDQpDYWNoZS1yZWFkIHNoYXJlLDEuNCUNCg0KRGFpbHkgdG9rZW4gdXNhZ2UNCkRhdGUsVG9rZW4gdXNhZ2UsRXN0aW1hdGVkIGNvc3QNCjIwMjYtMTEtMDEsMzAxNCwwLjM3NQ0KMjAyNi0xMS0wMiwxNCwwDQoNClByb2plY3RzDQpQcm9qZWN0LFRva2VuIHVzYWdlLEVzdGltYXRlZCBjb3N0DQpOb3J0aCwzMDE5LDAuMTI1DQpTb3V0aCwwLDANCg0KTW9kZWxzDQpNb2RlbCxUb2tlbiB1c2FnZSxFc3RpbWF0ZWQgY29zdA0KdGllcywyODYwLDANCmdwdC01LDEzOSwwLjEyNQ0KYm91bmRzLDE1LDANCiInPXN5bnRoZXRpYywiInJvdXRlZCIiIiw5LDAuMjUNCmxlZ2FjeSw0LDANCmxvbmctbW9kZWwtbmFtZS1tb2RlbC1uYW1lLW1vZGVsLW5hbWUtbW9kZWwtbmFtZS1tb2RlbC1uYW1lLW1vZGVsLW5hbWUtbW9kZWwtbmFtZS1tb2RlbC1uYW1lLW1vZGVsLW5hbWUtbW9kZWwtbmFtZS1tb2RlbC1uYW1lLW1vZGVsLW5hbWUtLDEsMA0Kc29ubmV0LDAsMA0KDQpTb3VyY2VzDQpTb3VyY2UsVG9rZW4gdXNhZ2UNCmNvZGV4LDMwMTYNCm9tcCw5DQpjbGF1ZGUsMg0Kb3BlbmNvZGUsMQ0KDQpIaWdoZXN0LXVzYWdlIHNlc3Npb25zDQpTZXNzaW9uLFRva2VuIHVzYWdlLEFjdGl2ZSBtaW51dGVzLEVzdGltYXRlZCBjb3N0DQpjb2RleDp0aWVkLTAwLDEzNzUsMCwwDQpTaGFyZWQsMTM1LDAsMC4xMjUNCmNvZGV4OnRpZWQtMDEsNTQsMCwwDQpjb2RleDp0aWVkLTAyLDUzLDAsMA0KY29kZXg6dGllZC0wMyw1MiwwLDANCmNvZGV4OnRpZWQtMDQsNTEsMCwwDQpjb2RleDp0aWVkLTA1LDUwLDAsMA0KY29kZXg6dGllZC0wNiw0OSwwLDANCmNvZGV4OnRpZWQtMDcsNDgsMCwwDQpjb2RleDp0aWVkLTA4LDQ3LDAsMA=="
+}

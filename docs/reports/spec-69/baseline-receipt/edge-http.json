@@ -1,0 +1,27 @@
+{
+  "commit": "2e96ac2a6b06a1f677eb39e43cec4dc905fd6090",
+  "params": {
+    "range": "all",
+    "timezone": "UTC"
+  },
+  "home": {
+    "total_sessions": 66,
+    "total_requests": 96,
+    "total_tokens": 3028,
+    "total_cost_usd": 0.375,
+    "cache_efficiency": 0.014032743067156699,
+    "active_days": 2,
+    "platforms": 4
+  },
+  "interactive_total": 3028,
+  "log_pages": [
+    20,
+    20,
+    20,
+    20,
+    16
+  ],
+  "ordered_keys_sha256": "2eec794928335e92e48f4aca37aa018f66d6d49addc3d9184c074933ce0c03d5",
+  "sql_and_http_event_order_equal": true,
+  "returned_ranking_rows": 50
+}

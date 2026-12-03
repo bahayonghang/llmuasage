@@ -1,0 +1,464 @@
+{
+  "started": "2026-12-03T11:25:58.093230+00:00",
+  "build": "locked debug",
+  "info": {
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+    "timezone": "UTC",
+    "inner": [
+      1440,
+      900
+    ],
+    "dpr": 1
+  },
+  "fixture": "252e764b7d5c84c7ffbdf3aeb9f0611f43b6b9bf7d36902e803dc382eb584215",
+  "cold": {
+    "start": 1796297159453.8,
+    "requests": [
+      {
+        "start": 77,
+        "name": "api/dashboard",
+        "query": "?window=all&range=all&timezone=UTC&scope=interactive",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 147.5,
+        "status": 200,
+        "end": 148.19999999925494,
+        "bytes": 4846
+      },
+      {
+        "start": 177.7999999988824,
+        "name": "api/home_overview",
+        "query": "?window=all&range=all&timezone=UTC&compact=true",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 244,
+        "status": 200,
+        "end": 247.2999999988824,
+        "bytes": 867
+      },
+      {
+        "start": 178.09999999962747,
+        "name": "api/heatmap",
+        "query": "?window=all&range=all&timezone=UTC&days=366",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 191.69999999925494,
+        "status": 200,
+        "end": 192.09999999962747,
+        "bytes": 20431
+      },
+      {
+        "start": 198.59999999962747,
+        "name": "api/hour_of_week",
+        "query": "?window=all&range=all&timezone=UTC",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 209.39999999850988,
+        "status": 200,
+        "end": 209.59999999962747,
+        "bytes": 9675
+      },
+      {
+        "start": 212,
+        "name": "api/sessions",
+        "query": "?window=all&range=all&timezone=UTC&sort=tokens&limit=10",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 282.3999999985099,
+        "status": 200,
+        "end": 282.7999999988824,
+        "bytes": 3022
+      },
+      {
+        "start": 248.19999999925494,
+        "name": "api/trends_daily",
+        "query": "?window=all&range=all&timezone=UTC",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 260,
+        "status": 200,
+        "end": 260.69999999925494,
+        "bytes": 11101
+      },
+      {
+        "start": 263.7999999988824,
+        "name": "api/activity",
+        "query": "?window=all&range=all&timezone=UTC",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 268.8999999985099,
+        "status": 200,
+        "end": 269.2999999988824,
+        "bytes": 173
+      },
+      {
+        "start": 270.09999999962747,
+        "name": "api/tools",
+        "query": "?window=all&range=all&timezone=UTC",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 379.8999999985099,
+        "status": 200,
+        "end": 380.2999999988824,
+        "bytes": 318
+      },
+      {
+        "start": 284.8999999985099,
+        "name": "api/optimize",
+        "query": "?window=all&range=all&timezone=UTC",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 289.69999999925494,
+        "status": 200,
+        "end": 290.09999999962747,
+        "bytes": 253
+      },
+      {
+        "start": 291,
+        "name": "api/explorer",
+        "query": "?range=all&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 304.2999999988824,
+        "status": 200,
+        "end": 304.7999999988824,
+        "bytes": 16826
+      },
+      {
+        "start": 307.3999999985099,
+        "name": "api/compare",
+        "query": "?window=all&range=all&timezone=UTC",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 318.59999999962747,
+        "status": 200,
+        "end": 319,
+        "bytes": 2332
+      }
+    ],
+    "totals": [
+      {
+        "at": 178.09999999962747,
+        "number": 528240,
+        "text": "528,240"
+      }
+    ],
+    "clicks": [],
+    "firstRank": {
+      "at": 285.19999999925494,
+      "session": "opencode:range-11-11"
+    }
+  },
+  "actions": [
+    {
+      "name": "first-records",
+      "before": {
+        "r": 11,
+        "c": 0,
+        "t": 1088.3999999985099
+      },
+      "after": {
+        "r": 12,
+        "c": 1,
+        "t": 1543.7999999988824
+      },
+      "hash": "#logs",
+      "first_row": "opencode:range-fixture:59:23:15"
+    },
+    {
+      "name": "return-overview",
+      "before": {
+        "r": 12,
+        "c": 1,
+        "t": 1554.3999999985099
+      },
+      "after": {
+        "r": 12,
+        "c": 2,
+        "t": 1640.3999999985099
+      },
+      "hash": "#overview",
+      "first_row": "opencode:range-fixture:59:23:15"
+    },
+    {
+      "name": "first-ranked-session-drill",
+      "before": {
+        "r": 12,
+        "c": 2,
+        "t": 1648.0999999996275
+      },
+      "after": {
+        "r": 13,
+        "c": 3,
+        "t": 2050.39999999851
+      },
+      "hash": "#logs",
+      "first_row": "opencode:range-fixture:11:11:15"
+    },
+    {
+      "name": "return-overview-after-rank",
+      "before": {
+        "r": 13,
+        "c": 3,
+        "t": 2057.89999999851
+      },
+      "after": {
+        "r": 13,
+        "c": 4,
+        "t": 2147.699999999255
+      },
+      "hash": "#overview",
+      "first_row": "opencode:range-fixture:11:11:15"
+    },
+    {
+      "name": "hot-records",
+      "before": {
+        "r": 13,
+        "c": 4,
+        "t": 2155.699999999255
+      },
+      "after": {
+        "r": 13,
+        "c": 5,
+        "t": 2259.39999999851
+      },
+      "hash": "#logs",
+      "first_row": "opencode:range-fixture:11:11:15"
+    },
+    {
+      "name": "hot-overview",
+      "before": {
+        "r": 13,
+        "c": 5,
+        "t": 2266.39999999851
+      },
+      "after": {
+        "r": 13,
+        "c": 6,
+        "t": 2348.5
+      },
+      "hash": "#overview",
+      "first_row": "opencode:range-fixture:11:11:15"
+    }
+  ],
+  "trace": {
+    "start": 1796297159453.8,
+    "requests": [
+      {
+        "start": 77,
+        "name": "api/dashboard",
+        "query": "?window=all&range=all&timezone=UTC&scope=interactive",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 147.5,
+        "status": 200,
+        "end": 148.19999999925494,
+        "bytes": 4846
+      },
+      {
+        "start": 177.7999999988824,
+        "name": "api/home_overview",
+        "query": "?window=all&range=all&timezone=UTC&compact=true",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 244,
+        "status": 200,
+        "end": 247.2999999988824,
+        "bytes": 867
+      },
+      {
+        "start": 178.09999999962747,
+        "name": "api/heatmap",
+        "query": "?window=all&range=all&timezone=UTC&days=366",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 191.69999999925494,
+        "status": 200,
+        "end": 192.09999999962747,
+        "bytes": 20431
+      },
+      {
+        "start": 198.59999999962747,
+        "name": "api/hour_of_week",
+        "query": "?window=all&range=all&timezone=UTC",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 209.39999999850988,
+        "status": 200,
+        "end": 209.59999999962747,
+        "bytes": 9675
+      },
+      {
+        "start": 212,
+        "name": "api/sessions",
+        "query": "?window=all&range=all&timezone=UTC&sort=tokens&limit=10",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 282.3999999985099,
+        "status": 200,
+        "end": 282.7999999988824,
+        "bytes": 3022
+      },
+      {
+        "start": 248.19999999925494,
+        "name": "api/trends_daily",
+        "query": "?window=all&range=all&timezone=UTC",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 260,
+        "status": 200,
+        "end": 260.69999999925494,
+        "bytes": 11101
+      },
+      {
+        "start": 263.7999999988824,
+        "name": "api/activity",
+        "query": "?window=all&range=all&timezone=UTC",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 268.8999999985099,
+        "status": 200,
+        "end": 269.2999999988824,
+        "bytes": 173
+      },
+      {
+        "start": 270.09999999962747,
+        "name": "api/tools",
+        "query": "?window=all&range=all&timezone=UTC",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 379.8999999985099,
+        "status": 200,
+        "end": 380.2999999988824,
+        "bytes": 318
+      },
+      {
+        "start": 284.8999999985099,
+        "name": "api/optimize",
+        "query": "?window=all&range=all&timezone=UTC",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 289.69999999925494,
+        "status": 200,
+        "end": 290.09999999962747,
+        "bytes": 253
+      },
+      {
+        "start": 291,
+        "name": "api/explorer",
+        "query": "?range=all&timezone=UTC&granularity=day&metric=attributed_cost_usd&group_by=source&limit=8&include_other=true",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 304.2999999988824,
+        "status": 200,
+        "end": 304.7999999988824,
+        "bytes": 16826
+      },
+      {
+        "start": 307.3999999985099,
+        "name": "api/compare",
+        "query": "?window=all&range=all&timezone=UTC",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 318.59999999962747,
+        "status": 200,
+        "end": 319,
+        "bytes": 2332
+      },
+      {
+        "start": 1132.699999999255,
+        "name": "api/logs",
+        "query": "?window=all&range=all&timezone=UTC&page_size=20",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 1182.5,
+        "status": 200,
+        "end": 1182.8999999985099,
+        "bytes": 17691
+      },
+      {
+        "start": 1670.0999999996275,
+        "name": "api/logs",
+        "query": "?window=all&range=all&timezone=UTC&page_size=20&session=opencode%3Arange-11-11",
+        "channel": "HTTP",
+        "req_bytes": 0,
+        "headers_at": 1694.0999999996275,
+        "status": 200,
+        "end": 1694.5,
+        "bytes": 14063
+      }
+    ],
+    "totals": [
+      {
+        "at": 178.09999999962747,
+        "number": 528240,
+        "text": "528,240"
+      }
+    ],
+    "clicks": [
+      {
+        "start": 1128.199999999255,
+        "preset": "",
+        "destination": "logs",
+        "trusted": true,
+        "session": null,
+        "core_at": 1184.199999999255
+      },
+      {
+        "start": 1577,
+        "preset": "",
+        "destination": "overview",
+        "trusted": true,
+        "session": null,
+        "core_at": 1583.199999999255
+      },
+      {
+        "start": 1667.7999999988824,
+        "preset": "",
+        "destination": "session-drill",
+        "trusted": true,
+        "session": "opencode:range-11-11"
+      },
+      {
+        "start": 2076.699999999255,
+        "preset": "",
+        "destination": "overview",
+        "trusted": true,
+        "session": null,
+        "core_at": 2083.39999999851
+      },
+      {
+        "start": 2176.199999999255,
+        "preset": "",
+        "destination": "logs",
+        "trusted": true,
+        "session": null,
+        "core_at": 2180.199999999255
+      },
+      {
+        "start": 2286,
+        "preset": "",
+        "destination": "overview",
+        "trusted": true,
+        "session": null,
+        "core_at": 2292.199999999255
+      }
+    ],
+    "firstRank": {
+      "at": 285.19999999925494,
+      "session": "opencode:range-11-11"
+    },
+    "logs": [
+      {
+        "at": 1184.199999999255,
+        "row": "opencode:range-fixture:59:23:15"
+      },
+      {
+        "at": 1695.0999999996275,
+        "row": "opencode:range-fixture:11:11:15"
+      }
+    ]
+  },
+  "finished": "2026-12-03T11:26:01.813572+00:00",
+  "final_zone": "UTC"
+}

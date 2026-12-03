@@ -1,0 +1,20 @@
+{
+  "baseline": "2e96ac2a6b06a1f677eb39e43cec4dc905fd6090",
+  "through": "2026-12-03",
+  "reference_T": "2026-12-03T12:00:00Z",
+  "cpu": "Intel Core Ultra 9 275HX",
+  "os": "Windows 11 10.0.26300",
+  "edge": "158.0.4370.45",
+  "webview2": "158.0.4370.45",
+  "sha256": {
+    "fixture": "252e764b7d5c84c7ffbdf3aeb9f0611f43b6b9bf7d36902e803dc382eb584215",
+    "cli": "7d3cb50d91ca1abbb33df655c90c7a64b629ada1863614c73bfb69dbf5b0032a",
+    "host": "1c4aacfdb4a95ae0b4aacf10901bcaa3e0340f992dc602e1e3e7f8409ad8c948",
+    "dist": {
+      "index.html": "66c0b63b1eb5c55017516de63f78f4722dc153b369cc7c6efa42fbdc8d348f38",
+      "assets/icon-BJY3i5SS.png": "bfd84147eb81564ee03d6ac8e6f8923848574152ecb780c0ee4bce917f88cafc",
+      "assets/index-BCeJEqMa.js": "47b1e222bae69b68b5ca1998f4117b3b9305c92b76f28e224e04e6b6027e6381",
+      "assets/index-DfO3ggh-.css": "192e0b17fb4a673a5c8993c21e73101afe3620012a6e38e6670b20bb4b6c32e3"
+    }
+  }
+}

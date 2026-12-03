@@ -1,0 +1,314 @@
+{
+  "through": "2026-12-03",
+  "reference_T": "2026-12-03T12:00:00Z",
+  "sha256": "252e764b7d5c84c7ffbdf3aeb9f0611f43b6b9bf7d36902e803dc382eb584215",
+  "schema": [
+    "event_key",
+    "source",
+    "model",
+    "event_at",
+    "hour_start",
+    "input_tokens",
+    "cache_read_tokens",
+    "output_tokens",
+    "reasoning_output_tokens",
+    "total_tokens",
+    "project_hash",
+    "project_label",
+    "project_ref",
+    "path_hash",
+    "session_id",
+    "session_label",
+    "source_path_hash",
+    "created_at",
+    "cache_creation_tokens",
+    "cost_with_cache_usd",
+    "cost_without_cache_usd",
+    "pricing_status",
+    "pricing_source",
+    "pricing_rate",
+    "project_path",
+    "provider_label",
+    "host_id"
+  ],
+  "integrity": "ok",
+  "oracle": {
+    "1d": {
+      "since": "2026-12-02",
+      "until": "2026-12-03",
+      "sql": "SELECT count(*) AS records, count(DISTINCT source || char(31) || coalesce(session_id,event_key)) AS sessions, sum(input_tokens) AS input_tokens, sum(cache_read_tokens) AS cache_read_tokens, sum(cache_creation_tokens) AS cache_creation_tokens, sum(output_tokens) AS output_tokens, sum(reasoning_output_tokens) AS reasoning_output_tokens, sum(total_tokens) AS total_tokens, sum(cost_with_cache_usd) AS cost_with_cache_usd FROM usage_event WHERE date(event_at) BETWEEN ? AND ?",
+      "result": {
+        "records": 768,
+        "sessions": 48,
+        "input_tokens": 9952,
+        "cache_read_tokens": 768,
+        "cache_creation_tokens": 1152,
+        "output_tokens": 5392,
+        "reasoning_output_tokens": 384,
+        "total_tokens": 17648,
+        "cost_with_cache_usd": 0.0
+      }
+    },
+    "7d": {
+      "since": "2026-11-27",
+      "until": "2026-12-03",
+      "sql": "SELECT count(*) AS records, count(DISTINCT source || char(31) || coalesce(session_id,event_key)) AS sessions, sum(input_tokens) AS input_tokens, sum(cache_read_tokens) AS cache_read_tokens, sum(cache_creation_tokens) AS cache_creation_tokens, sum(output_tokens) AS output_tokens, sum(reasoning_output_tokens) AS reasoning_output_tokens, sum(total_tokens) AS total_tokens, sum(cost_with_cache_usd) AS cost_with_cache_usd FROM usage_event WHERE date(event_at) BETWEEN ? AND ?",
+      "result": {
+        "records": 2688,
+        "sessions": 168,
+        "input_tokens": 34880,
+        "cache_read_tokens": 2688,
+        "cache_creation_tokens": 4032,
+        "output_tokens": 18784,
+        "reasoning_output_tokens": 1344,
+        "total_tokens": 61728,
+        "cost_with_cache_usd": 0.0
+      }
+    },
+    "30d": {
+      "since": "2026-11-04",
+      "until": "2026-12-03",
+      "sql": "SELECT count(*) AS records, count(DISTINCT source || char(31) || coalesce(session_id,event_key)) AS sessions, sum(input_tokens) AS input_tokens, sum(cache_read_tokens) AS cache_read_tokens, sum(cache_creation_tokens) AS cache_creation_tokens, sum(output_tokens) AS output_tokens, sum(reasoning_output_tokens) AS reasoning_output_tokens, sum(total_tokens) AS total_tokens, sum(cost_with_cache_usd) AS cost_with_cache_usd FROM usage_event WHERE date(event_at) BETWEEN ? AND ?",
+      "result": {
+        "records": 11520,
+        "sessions": 720,
+        "input_tokens": 149168,
+        "cache_read_tokens": 11520,
+        "cache_creation_tokens": 17280,
+        "output_tokens": 80432,
+        "reasoning_output_tokens": 5760,
+        "total_tokens": 264160,
+        "cost_with_cache_usd": 0.0
+      }
+    },
+    "all": {
+      "since": "2026-10-05",
+      "until": "2026-12-03",
+      "sql": "SELECT count(*) AS records, count(DISTINCT source || char(31) || coalesce(session_id,event_key)) AS sessions, sum(input_tokens) AS input_tokens, sum(cache_read_tokens) AS cache_read_tokens, sum(cache_creation_tokens) AS cache_creation_tokens, sum(output_tokens) AS output_tokens, sum(reasoning_output_tokens) AS reasoning_output_tokens, sum(total_tokens) AS total_tokens, sum(cost_with_cache_usd) AS cost_with_cache_usd FROM usage_event WHERE date(event_at) BETWEEN ? AND ?",
+      "result": {
+        "records": 23040,
+        "sessions": 1440,
+        "input_tokens": 298320,
+        "cache_read_tokens": 23040,
+        "cache_creation_tokens": 34560,
+        "output_tokens": 160800,
+        "reasoning_output_tokens": 11520,
+        "total_tokens": 528240,
+        "cost_with_cache_usd": 0.0
+      }
+    },
+    "today": {
+      "start_inclusive": "2026-12-03T00:00:00Z",
+      "end_exclusive": "2026-12-04T00:00:00Z",
+      "sql": "SELECT count(*) AS records, count(DISTINCT source || char(31) || coalesce(session_id,event_key)) AS sessions, sum(input_tokens) AS input_tokens, sum(cache_read_tokens) AS cache_read_tokens, sum(cache_creation_tokens) AS cache_creation_tokens, sum(output_tokens) AS output_tokens, sum(reasoning_output_tokens) AS reasoning_output_tokens, sum(total_tokens) AS total_tokens, sum(cost_with_cache_usd) AS cost_with_cache_usd FROM usage_event WHERE event_at>=? AND event_at<?",
+      "result": {
+        "records": 384,
+        "sessions": 24,
+        "input_tokens": 4992,
+        "cache_read_tokens": 384,
+        "cache_creation_tokens": 576,
+        "output_tokens": 2704,
+        "reasoning_output_tokens": 192,
+        "total_tokens": 8848,
+        "cost_with_cache_usd": 0.0
+      }
+    },
+    "rolling24h": {
+      "start_inclusive": "2026-12-02T12:00:00Z",
+      "end_exclusive": "2026-12-03T12:00:00Z",
+      "sql": "SELECT count(*) AS records, count(DISTINCT source || char(31) || coalesce(session_id,event_key)) AS sessions, sum(input_tokens) AS input_tokens, sum(cache_read_tokens) AS cache_read_tokens, sum(cache_creation_tokens) AS cache_creation_tokens, sum(output_tokens) AS output_tokens, sum(reasoning_output_tokens) AS reasoning_output_tokens, sum(total_tokens) AS total_tokens, sum(cost_with_cache_usd) AS cost_with_cache_usd FROM usage_event WHERE event_at>=? AND event_at<?",
+      "result": {
+        "records": 384,
+        "sessions": 24,
+        "input_tokens": 5088,
+        "cache_read_tokens": 384,
+        "cache_creation_tokens": 576,
+        "output_tokens": 2656,
+        "reasoning_output_tokens": 192,
+        "total_tokens": 8896,
+        "cost_with_cache_usd": 0.0
+      }
+    }
+  },
+  "dimensions": {
+    "source": [
+      {
+        "source": "claude",
+        "records": 7680,
+        "sessions": 480,
+        "input_tokens": 98880,
+        "cache_read_tokens": 7680,
+        "cache_creation_tokens": 11520,
+        "output_tokens": 54000,
+        "reasoning_output_tokens": 3840,
+        "total_tokens": 175920,
+        "cost_with_cache_usd": 0.0
+      },
+      {
+        "source": "codex",
+        "records": 7680,
+        "sessions": 480,
+        "input_tokens": 99600,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 11520,
+        "output_tokens": 53520,
+        "reasoning_output_tokens": 3840,
+        "total_tokens": 168480,
+        "cost_with_cache_usd": 0.0
+      },
+      {
+        "source": "opencode",
+        "records": 7680,
+        "sessions": 480,
+        "input_tokens": 99840,
+        "cache_read_tokens": 15360,
+        "cache_creation_tokens": 11520,
+        "output_tokens": 53280,
+        "reasoning_output_tokens": 3840,
+        "total_tokens": 183840,
+        "cost_with_cache_usd": 0.0
+      }
+    ],
+    "model": [
+      {
+        "model": "claude-sonnet-4",
+        "records": 7680,
+        "sessions": 480,
+        "input_tokens": 98880,
+        "cache_read_tokens": 7680,
+        "cache_creation_tokens": 11520,
+        "output_tokens": 54000,
+        "reasoning_output_tokens": 3840,
+        "total_tokens": 175920,
+        "cost_with_cache_usd": 0.0
+      },
+      {
+        "model": "gpt-5",
+        "records": 7680,
+        "sessions": 480,
+        "input_tokens": 99600,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 11520,
+        "output_tokens": 53520,
+        "reasoning_output_tokens": 3840,
+        "total_tokens": 168480,
+        "cost_with_cache_usd": 0.0
+      },
+      {
+        "model": "o3",
+        "records": 7680,
+        "sessions": 480,
+        "input_tokens": 99840,
+        "cache_read_tokens": 15360,
+        "cache_creation_tokens": 11520,
+        "output_tokens": 53280,
+        "reasoning_output_tokens": 3840,
+        "total_tokens": 183840,
+        "cost_with_cache_usd": 0.0
+      }
+    ],
+    "pricing_status": [
+      {
+        "pricing_status": "unpriced",
+        "records": 23040,
+        "sessions": 1440,
+        "input_tokens": 298320,
+        "cache_read_tokens": 23040,
+        "cache_creation_tokens": 34560,
+        "output_tokens": 160800,
+        "reasoning_output_tokens": 11520,
+        "total_tokens": 528240,
+        "cost_with_cache_usd": 0.0
+      }
+    ],
+    "pricing_source": [
+      {
+        "pricing_source": null,
+        "records": 23040,
+        "sessions": 1440,
+        "input_tokens": 298320,
+        "cache_read_tokens": 23040,
+        "cache_creation_tokens": 34560,
+        "output_tokens": 160800,
+        "reasoning_output_tokens": 11520,
+        "total_tokens": 528240,
+        "cost_with_cache_usd": 0.0
+      }
+    ],
+    "host_id": [
+      {
+        "host_id": "local",
+        "records": 23040,
+        "sessions": 1440,
+        "input_tokens": 298320,
+        "cache_read_tokens": 23040,
+        "cache_creation_tokens": 34560,
+        "output_tokens": 160800,
+        "reasoning_output_tokens": 11520,
+        "total_tokens": 528240,
+        "cost_with_cache_usd": 0.0
+      }
+    ],
+    "project_hash": [
+      {
+        "project_hash": "project-0-0",
+        "records": 5760,
+        "sessions": 360,
+        "input_tokens": 73920,
+        "cache_read_tokens": 5760,
+        "cache_creation_tokens": 0,
+        "output_tokens": 40560,
+        "reasoning_output_tokens": 0,
+        "total_tokens": 120240,
+        "cost_with_cache_usd": 0.0
+      },
+      {
+        "project_hash": "project-1-0",
+        "records": 5760,
+        "sessions": 360,
+        "input_tokens": 74640,
+        "cache_read_tokens": 5760,
+        "cache_creation_tokens": 5760,
+        "output_tokens": 40320,
+        "reasoning_output_tokens": 5760,
+        "total_tokens": 132240,
+        "cost_with_cache_usd": 0.0
+      },
+      {
+        "project_hash": "project-2-0",
+        "records": 5760,
+        "sessions": 360,
+        "input_tokens": 75360,
+        "cache_read_tokens": 5760,
+        "cache_creation_tokens": 11520,
+        "output_tokens": 40080,
+        "reasoning_output_tokens": 0,
+        "total_tokens": 132720,
+        "cost_with_cache_usd": 0.0
+      },
+      {
+        "project_hash": "project-3-0",
+        "records": 5760,
+        "sessions": 360,
+        "input_tokens": 74400,
+        "cache_read_tokens": 5760,
+        "cache_creation_tokens": 17280,
+        "output_tokens": 39840,
+        "reasoning_output_tokens": 5760,
+        "total_tokens": 143040,
+        "cost_with_cache_usd": 0.0
+      }
+    ]
+  },
+  "session_outside_top": [
+    {
+      "source": "claude",
+      "session_id": "range-48-13",
+      "first_ts": "2026-11-22T13:00:00Z",
+      "last_ts": "2026-11-22T13:15:00Z",
+      "records": 16,
+      "tokens": 432
+    }
+  ],
+  "distinct_keys": 23040
+}

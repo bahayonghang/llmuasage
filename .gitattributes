@@ -10,3 +10,6 @@
 
 # Official Agent artwork is byte-pinned in tests and attribution records.
 src/web/assets/agent-logos/*.svg text eol=lf
+
+# The pre-redesign measurements include a SHA-256 manifest of the original bytes.
+docs/reports/spec-69/baseline-receipt/** -text whitespace=cr-at-eol,-blank-at-eof
