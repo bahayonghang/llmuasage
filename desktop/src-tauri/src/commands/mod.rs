@@ -27,6 +27,22 @@ pub async fn dashboard_usage(
 }
 
 #[tauri::command]
+pub async fn statistics_summary(
+    state: State<'_, AppState>,
+    request: SecondaryRequest,
+) -> Result<llmusage::query::StatisticsSummary, DesktopError> {
+    query::statistics_summary(&state, request).await
+}
+
+#[tauri::command]
+pub async fn statistics_distribution(
+    state: State<'_, AppState>,
+    request: crate::dto::StatisticsDistributionDto,
+) -> Result<llmusage::query::StatisticsDistribution, DesktopError> {
+    query::statistics_distribution(&state, request).await
+}
+
+#[tauri::command]
 pub async fn source_options(
     state: State<'_, AppState>,
     request: SecondaryRequest,

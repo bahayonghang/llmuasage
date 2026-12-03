@@ -37,6 +37,36 @@ pub async fn dashboard_usage(
     .await
 }
 
+pub async fn statistics_summary(
+    state: &AppState,
+    request: SecondaryRequest,
+) -> Result<llmusage::query::StatisticsSummary, DesktopError> {
+    let filter = crate::dto::convert_filter(&request.filter)?;
+    run_window_query(
+        state,
+        request.request_id,
+        request.filter.statistics_window()?,
+        INTERACTIVE_TIMEOUT,
+        move |dashboard| dashboard.statistics_summary(&filter),
+    )
+    .await
+}
+
+pub async fn statistics_distribution(
+    state: &AppState,
+    request: crate::dto::StatisticsDistributionDto,
+) -> Result<llmusage::query::StatisticsDistribution, DesktopError> {
+    let filter = crate::dto::convert_filter(&request.filter)?;
+    run_window_query(
+        state,
+        request.request_id,
+        request.filter.statistics_window()?,
+        SECONDARY_TIMEOUT,
+        move |dashboard| dashboard.statistics_distribution(&filter, request.metric),
+    )
+    .await
+}
+
 pub async fn source_options(
     state: &AppState,
     request: SecondaryRequest,

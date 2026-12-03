@@ -36,6 +36,14 @@ pub struct SecondaryRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StatisticsDistributionDto {
+    pub request_id: u64,
+    pub filter: FilterDto,
+    #[serde(default)]
+    pub metric: llmusage::query::StatisticsMetric,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TopSessionsDto {
     pub request_id: u64,
     pub filter: FilterDto,

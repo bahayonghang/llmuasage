@@ -82,6 +82,7 @@ const PUBLIC_READ_ROUTE_INVENTORY: &[&str] =
     &["/", "/assets/{*path}", "/api/dashboard", "/api/health"];
 #[cfg(test)]
 const LOOPBACK_ONLY_READ_ROUTE_INVENTORY: &[&str] = &[
+    "/api/statistics/distribution",
     "/api/overview",
     "/api/trends",
     "/api/trends_daily",
@@ -541,6 +542,10 @@ fn public_router() -> Router<WebState> {
 fn loopback_router() -> Router<WebState> {
     browser_shell_router(get(index_live))
         .route("/api/dashboard", get(api_dashboard))
+        .route(
+            "/api/statistics/distribution",
+            get(api_statistics_distribution),
+        )
         .route("/api/overview", get(api_overview))
         .route("/api/trends", get(api_trends))
         .route("/api/trends_daily", get(api_trends_daily))
@@ -873,6 +878,25 @@ async fn api_dashboard(StatisticsRequest { state, params }: StatisticsRequest) -
     api_json_async(
         "/api/dashboard",
         load_dashboard_snapshot_resilient(state, filter, scope, window),
+    )
+    .await
+}
+
+async fn api_statistics_distribution(
+    StatisticsRequest { state, params }: StatisticsRequest,
+) -> Response {
+    let metric = match params.get("metric").map(String::as_str) {
+        None | Some("tokens") => crate::query::StatisticsMetric::Tokens,
+        Some("cost") => crate::query::StatisticsMetric::Cost,
+        Some("records") => crate::query::StatisticsMetric::Records,
+        _ => return (StatusCode::BAD_REQUEST, Json(json!({"error":{"code":"invalid_query","detail":"expected tokens, records or cost"}}))).into_response(),
+    };
+    let filter = dashboard_filter_from_params(&params);
+    api_json_async(
+        "/api/statistics/distribution",
+        load_via_dashboard(state, "statistics-distribution", move |d| {
+            d.statistics_distribution(&filter, metric)
+        }),
     )
     .await
 }
@@ -1819,14 +1843,23 @@ async fn load_dashboard_snapshot_resilient(
     scope: DashboardScope,
     window: String,
 ) -> LlmusageResult<serde_json::Value> {
-    if matches!(scope, DashboardScope::Usage | DashboardScope::Interactive) {
+    if matches!(
+        scope,
+        DashboardScope::Statistics | DashboardScope::Usage | DashboardScope::Interactive
+    ) {
         let bounds = json!({
             "since": filter.since,
             "until": filter.until,
             "rolling": state.statistics_window.rolling_bounds(),
             "as_of": state.statistics_window.as_of(),
         });
-        let mut payload = if scope == DashboardScope::Usage {
+        let mut payload = if scope == DashboardScope::Statistics {
+            let summary = load_via_dashboard(state, "statistics-summary", move |d| {
+                d.statistics_summary(&filter)
+            })
+            .await?;
+            json!({"statistics":summary})
+        } else if scope == DashboardScope::Usage {
             json!(
                 load_via_dashboard(state, "dashboard:usage", move |dashboard| {
                     dashboard.usage_snapshot(&filter, &window)
@@ -1921,6 +1954,7 @@ async fn load_dashboard_snapshot_resilient(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DashboardScope {
+    Statistics,
     Full,
     Core,
     Interactive,
@@ -1929,6 +1963,7 @@ enum DashboardScope {
 
 fn dashboard_scope_from_params(params: &HashMap<String, String>) -> DashboardScope {
     match params.get("scope").map(String::as_str) {
+        Some("statistics") => DashboardScope::Statistics,
         Some("usage") => DashboardScope::Usage,
         Some("core") => DashboardScope::Core,
         Some("interactive") => DashboardScope::Interactive,
