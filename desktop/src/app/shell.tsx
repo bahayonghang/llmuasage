@@ -8,6 +8,8 @@ import { ExplorerPanel } from "../features/explorer/ExplorerPanel";
 import { HeatmapPanel } from "../features/heatmap/HeatmapPanel";
 import { HourOfWeekPanel } from "../features/heatmap/HourOfWeekPanel";
 import { HostsPanel } from "../features/hosts/HostsPanel";
+import { applyRecordDrills, type RecordDrill } from "../../../src/web/assets/render/records.js";
+import { RecordChart } from "../features/logs/RecordChart";
 import { LogsPage } from "../features/logs/LogsPage";
 import { ModelsPanel } from "../features/models/ModelsPanel";
 import { OverviewPanel } from "../features/overview/OverviewPanel";
@@ -45,9 +47,7 @@ import {
   createSecondaryLoaders,
   createSectionQueue,
   type SecondarySection,
-  applyHeatmapDateClick,
   emitLogsNavigationIntent,
-  type HeatmapDrill,
 } from "./secondary";
 import type {
   ActivityPayload,
@@ -150,7 +150,8 @@ export function Shell() {
   const [commandError, setCommandError] = useState<DesktopCommandError | null>(null);
   const [explorerQuery, setExplorerQuery] = useState<ExplorerQueryState>(DEFAULT_EXPLORER_QUERY);
   const [sessionsSort, setSessionsSort] = useState<"tokens" | "duration" | "cost">("tokens");
-  const [heatmapDrill, setHeatmapDrill] = useState<HeatmapDrill>({ date: null, previous: null });
+  const [recordTrail, setRecordTrail] = useState<(RecordDrill & { previous: FilterState })[]>([]);
+  const recordsQuery = useMemo(() => activeLoad && { ...activeLoad, filter: { ...activeLoad.filter, canonical_session: logsSession || undefined } }, [activeLoad, logsSession]);
   const [secondary, setSecondary] = useState<Record<string, SecondarySectionState<unknown>>>({});
   const copy = COPY[locale];
 
@@ -191,7 +192,7 @@ export function Shell() {
     const explorer = explorerQueryRef.current;
     const sort = sessionsSortRef.current;
     const loaders = createSecondaryLoaders({
-      filter, explorer, sessionsSort: sort, onRequestId: trackRequestId,
+      filter: section === "heatmap" && logsSession ? { ...filter, canonical_session: logsSession } : filter, explorer, sessionsSort: sort, onRequestId: trackRequestId,
       isCurrent: () => isCurrentGeneration(generation) &&
         (section !== "top_sessions" || sort === sessionsSortRef.current) &&
         (section !== "explorer" || explorer === explorerQueryRef.current),
@@ -309,7 +310,7 @@ export function Shell() {
     if (!prefsReady) {
       return;
     }
-    void savePrefs(toPrefsDto(theme, locale, autoRefreshMs, filter)).catch((error) => {
+    void savePrefs(toPrefsDto(theme, locale, autoRefreshMs, recordTrail[0]?.previous ?? filter)).catch((error) => {
       setCommandError(normalizeInvokeError(error));
     });
   }, [prefsReady, theme, locale, autoRefreshMs, filter]);
@@ -336,7 +337,7 @@ export function Shell() {
       return;
     }
     void controllerRef.current.loadDashboardProgressive(filter);
-  }, [filter, prefsReady, page]);
+  }, [filter, prefsReady, page, logsSession]);
 
   useEffect(() => {
     if (!job || (job.status !== "running" && job.status !== "cancelling")) {
@@ -431,11 +432,31 @@ export function Shell() {
     await loadSection("top_sessions", currentLoad.generation, currentLoad.filter);
   }
 
-  function handleHeatmapDate(date: string): void {
-    const next = applyHeatmapDateClick(filter, heatmapDrill, date);
-    setHeatmapDrill(next.drill);
-    setFilter(next.filter);
+  function applyRecordDrill(drill: RecordDrill) {
+    if (JSON.stringify(recordTrail.at(-1)?.filter) === JSON.stringify(drill.filter)) return;
+    const next = applyRecordDrills(filter, [drill]);
+    if (drill.filter.since) {
+      next.parentRange = filter.parentRange ?? filter.range;
+      next.range = "custom";
+    }
+    next.asOf = filter.asOf ?? activeLoad?.filter.as_of ?? new Date().toISOString();
+    setRecordTrail([...recordTrail, { ...drill, previous: filter }]);
+    setFilter(next);
+    if (!drill.calendar) document.getElementById("logs")?.focus();
   }
+
+  function undoRecordDrill() {
+    const last = recordTrail.at(-1);
+    if (!last) return;
+    setRecordTrail(recordTrail.slice(0, -1));
+    setFilter(last.previous);
+  }
+
+  function handleHeatmapDate(date: string) {
+    if (recordTrail.at(-1)?.calendar === date) undoRecordDrill();
+    else applyRecordDrill({filter: { since: date, until: date }, calendar: date, label: date});
+  }
+
 
   const currentLoad = activeLoad?.page === page && activeLoad.state === filter ? activeLoad : null;
   const needsCore = page === "overview" || page === "status";
@@ -524,6 +545,10 @@ export function Shell() {
                   aria-current={page === item.id ? "location" : undefined}
                   data-testid={"nav-" + item.id}
                   onClick={() => {
+                    if (page === "records" && item.id !== "records" && recordTrail.length) {
+                      setFilter(recordTrail[0].previous);
+                      setRecordTrail([]);
+                    }
                     if (item.id === "records") setLogsSession("");
                     if (window.location.hash === "#" + item.id) setAnchor(item.id);
                   }}
@@ -639,7 +664,7 @@ export function Shell() {
                   aria-pressed={filter.range === range}
                   data-testid={`range-${range}`}
                   onClick={() => {
-                    setHeatmapDrill({ date: null, previous: null });
+                    setRecordTrail([]);
                     setFilter((current) => applyRange(current, range));
                   }}
                 >
@@ -725,20 +750,23 @@ export function Shell() {
                 <CostsPanel costs={snapshot.costs} copy={copy} />
               </>
             )}
-            {page === "records" && activeLoad && (
+            {page === "records" && recordsQuery && (
               <div id="records">
                 <h1 className="section-title">{copy.navRecords}</h1>
+                <RecordChart filter={recordsQuery.filter} schedule={queue} locale={locale} trail={recordTrail} onDrill={applyRecordDrill} onUndo={undoRecordDrill} />
                 <HeatmapPanel
                   status={readSection<HeatmapPoint[]>(secondary, "heatmap").status}
                   rows={readSection<HeatmapPoint[]>(secondary, "heatmap").payload}
                   reason={readSection<HeatmapPoint[]>(secondary, "heatmap").error}
                   since={filter.range === "custom" ? filter.since : undefined}
                   until={filter.range === "custom" ? filter.until : undefined}
-                  selectedDate={filter.since === heatmapDrill.date && filter.until === heatmapDrill.date ? heatmapDrill.date : null}
+                  selectedDate={recordTrail.at(-1)?.calendar}
                   copy={copy}
                   onDateClick={handleHeatmapDate}
                 />
-                <LogsPage query={activeLoad} schedule={queue} session={logsSession} onClearSession={() => setLogsSession("")} copy={copy} />
+                {recordTrail.length > 0 && <div className="record-drill"><strong>{recordTrail.map(item => item.label).join(" › ")}</strong>
+                  <button type="button" className="btn" onClick={undoRecordDrill}>{copy.logsUndo}</button></div>}
+                <LogsPage query={recordsQuery} schedule={queue} session={logsSession} onClearSession={() => setLogsSession("")} copy={copy} />
               </div>
             )}
             {page === "sessions" && (

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 globalThis.window = {
@@ -7,9 +6,7 @@ globalThis.window = {
   location: { origin: 'http://127.0.0.1' },
 };
 
-const source = await readFile(new URL('../../src/web/assets/data/fetch.js', import.meta.url), 'utf8');
-const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
-const dashboardFetch = await import(moduleUrl);
+const dashboardFetch = await import('../../src/web/assets/data/fetch.js');
 
 function response(payload) {
   return {

@@ -182,7 +182,7 @@ export function LogsPage({ query, copy, session, onClearSession, schedule }: {
   }
 
   return (
-    <section id="logs" ref={panelRef} className="block" data-testid="logs-panel">
+    <section id="logs" tabIndex={-1} ref={panelRef} className="block" data-testid="logs-panel">
       <h2 className="section-title">{copy.logsTitle}</h2>
       {session ? (
         <div className="logs-session-filter" data-testid="logs-session-filter">

@@ -9,7 +9,7 @@ export function isSingleDayRange(state) {
 
 const PAGE_SECTIONS = {
   overview: ['home_overview', 'trends_daily', 'source_summary'],
-  records: ['logs', 'heatmap'],
+  records: ['record_distribution', 'logs', 'heatmap'],
   sessions: ['top_sessions', 'hour_of_week'],
   behavior: ['activity', 'tools', 'optimize', 'compare'],
   explorer: ['explorer'],
@@ -32,7 +32,7 @@ export function secondaryPlan(state, target = '') {
   const id = target.replace(/^#/, '').replaceAll('-', '_').replace('calendar_heatmap', 'heatmap');
   const first = sections.find((key) => id === key || id.startsWith(key + '_'));
   const ordered = first ? [first, ...sections.filter((key) => key !== first)] : sections;
-  return ordered.filter((key) => key !== 'heatmap' || !isSingleDayRange(state) || state.heatmapDrill?.date);
+  return ordered;
 }
 
 export const CORE_SLOW_MS = 2000;

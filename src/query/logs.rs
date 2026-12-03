@@ -132,7 +132,11 @@ struct CursorPayload {
     event_key: String,
 }
 
-pub(crate) fn load(dashboard: &Dashboard, query: &LogsQuery) -> Result<LogsPage> {
+pub(crate) fn load(
+    dashboard: &Dashboard,
+    query: &LogsQuery,
+    scope: &super::RecordScope,
+) -> Result<LogsPage> {
     let event_key = query
         .event_key
         .as_deref()
@@ -152,6 +156,7 @@ pub(crate) fn load(dashboard: &Dashboard, query: &LogsQuery) -> Result<LogsPage>
     };
 
     let mut filter = dashboard.window.bind(&query.filter).event_filter(Some("e"));
+    scope.apply(&mut filter, Some("e"));
     apply_session_filter(dashboard, &mut filter, query.session.as_deref())?;
     let total =
         if query.include_total && !detail_mode {

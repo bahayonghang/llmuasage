@@ -72,6 +72,8 @@ export type Copy = {
   autoRefreshOff: string;
   autoRefresh30: string;
   autoRefresh60: string;
+  logsUndo: string;
+  logsRecordUnit: string;
   logsSession: string;
   logsClear: string;
   logsTime: string;
@@ -277,6 +279,8 @@ export const COPY: Record<Locale, Copy> = {
     autoRefreshOff: "关闭刷新",
     autoRefresh30: "30秒",
     autoRefresh60: "60秒",
+    logsUndo: "撤销下钻",
+    logsRecordUnit: "条记录",
     logsSession: "会话",
     logsClear: "清除",
     logsTime: "时间",
@@ -480,6 +484,8 @@ export const COPY: Record<Locale, Copy> = {
     autoRefreshOff: "Refresh off",
     autoRefresh30: "30s",
     autoRefresh60: "60s",
+    logsUndo: "Undo drill-down",
+    logsRecordUnit: "records",
     logsSession: "Session",
     logsClear: "Clear",
     logsTime: "Time",

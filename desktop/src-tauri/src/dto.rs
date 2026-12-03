@@ -11,6 +11,9 @@ use crate::error::DesktopError;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FilterDto {
+    pub start_at: Option<String>,
+    pub end_at: Option<String>,
+    pub canonical_session: Option<String>,
     pub range: Option<String>,
     pub as_of: Option<String>,
     pub source: Option<String>,
@@ -37,6 +40,7 @@ pub struct SecondaryRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatisticsDistributionDto {
+    pub split: Option<llmusage::query::StatisticsSplit>,
     pub request_id: u64,
     pub filter: FilterDto,
     #[serde(default)]
@@ -129,6 +133,14 @@ impl Default for PrefsDto {
 }
 
 impl FilterDto {
+    pub fn record_scope(&self) -> Result<llmusage::query::RecordScope, DesktopError> {
+        llmusage::query::RecordScope::parse(
+            self.start_at.as_deref(),
+            self.end_at.as_deref(),
+            self.canonical_session.as_deref(),
+        )
+        .map_err(DesktopError::invalid_request)
+    }
     pub fn statistics_window(&self) -> Result<llmusage::query::StatisticsWindow, DesktopError> {
         llmusage::query::StatisticsWindow::parse(self.range.as_deref(), self.as_of.as_deref())
             .map_err(DesktopError::invalid_request)

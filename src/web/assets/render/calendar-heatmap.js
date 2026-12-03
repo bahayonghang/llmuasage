@@ -36,6 +36,12 @@ function restoreDateFocus(container, state) {
 
 function applyDate(date, state) {
   if (state.mode === 'snapshot') return;
+  if (state.onRecordDrill && !state.rawData?.heatmap?.some(row => row.date === date && row.event_count > 0)) return;
+  if (state.onRecordDrill) {
+    if (state.recordTrail?.at(-1)?.calendar === date) state.undoRecordDrill();
+    else state.onRecordDrill({filter: {since: date, until: date}, label: date, calendar: date});
+    return;
+  }
   const active = document.activeElement;
   if (active?.dataset?.date === date && active.matches(':focus-visible')) state.heatmapFocusDate = date;
   state.filters ||= {};
@@ -179,7 +185,7 @@ export function renderCalendarHeatmap(context, state = {}) {
     state.heatmapFocusDate = active.dataset.date;
   }
 
-  if (isSingleDayRange(state)) {
+  if (isSingleDayRange(state) && !state.onRecordDrill) {
     const date = state.filters?.since;
     const drilled = Boolean(date && state.heatmapDrill?.date === date);
     container.hidden = !drilled;
@@ -201,14 +207,14 @@ export function renderCalendarHeatmap(context, state = {}) {
   }
   if (!rows.some((row) => Number(row.event_count || 0) > 0)) {
     const message = support?.reason || copy.empty;
-    container.innerHTML = `<div class="ready-widget-head"><div><h3>${escapeHtml(copy.title)}</h3><p>${escapeHtml(copy.sub)}</p></div></div><div class="empty-state compact">${escapeHtml(message)}</div>`;
+    container.innerHTML = `<div class="ready-widget-head"><div><h3>${escapeHtml(copy.title)}</h3><p>${escapeHtml(copy.sub)}</p></div></div><div class="empty-state compact">${escapeHtml(message)} ${rows.length ? escapeHtml(rows[0].date + ' – ' + rows.at(-1).date) : ''}</div>`;
     return;
   }
 
   const values = rows.map(activeMetricValue);
   const levels = heatmapLevels(values);
-  const selectedDate = state?.filters?.since === state?.filters?.until ? state.filters.since : null;
-  const rangeNote = state?.rangePreset === 'all' ? `<span>${escapeHtml(copy.recentYear)}</span>` : '';
+  const selectedDate = state.recordTrail?.at(-1)?.calendar || (state?.filters?.since === state?.filters?.until ? state.filters.since : null);
+  const rangeNote = `<span>${escapeHtml(rows[0].date)} – ${escapeHtml(rows.at(-1).date)}</span>`;
   const chart = rows.length <= STRIP_MAX_DAYS
     ? renderDayStrip(rows, levels, copy, selectedDate)
     : renderWeekCalendar(rows, levels, copy, selectedDate);

@@ -290,6 +290,7 @@ pub struct WebState {
     dashboard_query_supervisor: Arc<DashboardQuerySupervisor>,
     listener_port: u16,
     statistics_window: StatisticsWindow,
+    record_scope: crate::query::RecordScope,
 }
 
 impl WebState {
@@ -330,6 +331,7 @@ impl WebState {
             dashboard_query_supervisor: Arc::new(DashboardQuerySupervisor::new()),
             listener_port: 0,
             statistics_window: StatisticsWindow::default(),
+            record_scope: Default::default(),
         }
     }
 
@@ -815,7 +817,20 @@ impl axum::extract::FromRequestParts<WebState> for StatisticsRequest {
             )
                 .into_response()
         })?;
+        let record_scope = crate::query::RecordScope::parse(
+            params.get("start_at").map(String::as_str),
+            params.get("end_at").map(String::as_str),
+            params.get("canonical_session").map(String::as_str),
+        )
+        .map_err(|detail| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error":{"code":"invalid_query","detail":detail}})),
+            )
+                .into_response()
+        })?;
         let state = WebState {
+            record_scope,
             statistics_window,
             ..shared.clone()
         };
@@ -891,11 +906,23 @@ async fn api_statistics_distribution(
         Some("records") => crate::query::StatisticsMetric::Records,
         _ => return (StatusCode::BAD_REQUEST, Json(json!({"error":{"code":"invalid_query","detail":"expected tokens, records or cost"}}))).into_response(),
     };
+    let split =
+        match params.get("split").map(String::as_str) {
+            None => None,
+            Some("source") => Some(crate::query::StatisticsSplit::Source),
+            Some("model") => Some(crate::query::StatisticsSplit::Model),
+            _ => return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error":{"code":"invalid_query","detail":"expected source or model"}})),
+            )
+                .into_response(),
+        };
+    let scope = state.record_scope.clone();
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/statistics/distribution",
         load_via_dashboard(state, "statistics-distribution", move |d| {
-            d.statistics_distribution(&filter, metric)
+            d.record_distribution(&filter, metric, split, &scope)
         }),
     )
     .await
@@ -1102,6 +1129,7 @@ async fn api_home_overview(StatisticsRequest { state, params }: StatisticsReques
 }
 
 async fn api_heatmap(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
+    let scope = state.record_scope.clone();
     let days = params
         .get("days")
         .and_then(|raw| raw.parse::<u32>().ok())
@@ -1109,7 +1137,9 @@ async fn api_heatmap(StatisticsRequest { state, params }: StatisticsRequest) -> 
     let filter = dashboard_filter_from_params(&params);
     api_json_async(
         "/api/heatmap",
-        load_via_dashboard(state, "heatmap", move |d| d.heatmap(&filter, days)),
+        load_via_dashboard(state, "heatmap", move |d| {
+            d.record_heatmap(&filter, days, &scope)
+        }),
     )
     .await
 }
@@ -1168,6 +1198,7 @@ async fn api_hour_of_week(StatisticsRequest { state, params }: StatisticsRequest
 }
 
 async fn api_logs(StatisticsRequest { state, params }: StatisticsRequest) -> Response {
+    let scope = state.record_scope.clone();
     let cursor = params
         .get("cursor")
         .map(|raw| raw.trim().to_string())
@@ -1203,13 +1234,17 @@ async fn api_logs(StatisticsRequest { state, params }: StatisticsRequest) -> Res
                 .get("include_raw")
                 .or_else(|| params.get("include_raw_json")),
         ),
-        session: query_string(&params, "session"),
+        session: if params.contains_key("canonical_session") {
+            None
+        } else {
+            query_string(&params, "session")
+        },
         event_key: query_string(&params, "event_key"),
     };
 
     api_json_async(
         "/api/logs",
-        load_via_dashboard(state, "logs", move |d| d.logs(&query)),
+        load_via_dashboard(state, "logs", move |d| d.record_logs(&query, &scope)),
     )
     .await
 }
@@ -3650,6 +3685,7 @@ mod tests {
                 "layout.css",
                 "components.css",
                 "charts.css",
+                "records.css",
                 "app.js",
                 "load-state.js",
                 "copy.js",
@@ -3669,6 +3705,7 @@ mod tests {
                 "render/trends-daily.js",
                 "render/top-sessions.js",
                 "render/logs-viewer.js",
+                "render/records.js",
                 "render/hour-of-week.js",
                 "csv-export.js",
                 "render/sync-command-center.js",

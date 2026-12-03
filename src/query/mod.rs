@@ -31,7 +31,7 @@ pub use explorer::{
     ExplorerTotals,
 };
 use filter::WindowFilter;
-pub use filter::{QueryFilter, ReportTimezone, StatisticsWindow};
+pub use filter::{QueryFilter, RecordScope, ReportTimezone, StatisticsWindow};
 pub use heatmap::HeatmapPoint;
 pub use home_overview::{
     HomeOverviewBootstrap, HomeOverviewPayload, HomeOverviewPlatformStats, HomeOverviewSeriesItem,
@@ -57,7 +57,7 @@ mod snapshot;
 mod statistics;
 pub use statistics::{
     StatisticsDistribution, StatisticsMetric, StatisticsMetrics, StatisticsPeriod, StatisticsRank,
-    StatisticsSummary,
+    StatisticsSplit, StatisticsSummary,
 };
 mod tools;
 

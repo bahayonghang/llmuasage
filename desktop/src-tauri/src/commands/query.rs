@@ -56,13 +56,16 @@ pub async fn statistics_distribution(
     state: &AppState,
     request: crate::dto::StatisticsDistributionDto,
 ) -> Result<llmusage::query::StatisticsDistribution, DesktopError> {
+    let scope = request.filter.record_scope()?;
     let filter = crate::dto::convert_filter(&request.filter)?;
     run_window_query(
         state,
         request.request_id,
         request.filter.statistics_window()?,
         SECONDARY_TIMEOUT,
-        move |dashboard| dashboard.statistics_distribution(&filter, request.metric),
+        move |dashboard| {
+            dashboard.record_distribution(&filter, request.metric, request.split, &scope)
+        },
     )
     .await
 }
@@ -141,13 +144,14 @@ pub async fn heatmap(
     state: &AppState,
     request: SecondaryRequest,
 ) -> Result<Vec<HeatmapPoint>, DesktopError> {
+    let scope = request.filter.record_scope()?;
     let filter = crate::dto::convert_filter(&request.filter)?;
     run_window_query(
         state,
         request.request_id,
         request.filter.statistics_window()?,
         SECONDARY_TIMEOUT,
-        move |dashboard| dashboard.heatmap(&filter, HEATMAP_DAYS),
+        move |dashboard| dashboard.record_heatmap(&filter, HEATMAP_DAYS, &scope),
     )
     .await
 }
@@ -273,13 +277,17 @@ pub async fn explorer(
 }
 
 pub async fn logs(state: &AppState, request: LogsDto) -> Result<LogsPage, DesktopError> {
-    let (request_id, query) = crate::dto::convert_logs(&request)?;
+    let scope = request.filter.record_scope()?;
+    let (request_id, mut query) = crate::dto::convert_logs(&request)?;
+    if request.filter.canonical_session.is_some() {
+        query.session = None;
+    }
     run_window_query(
         state,
         request_id,
         request.filter.statistics_window()?,
         SECONDARY_TIMEOUT,
-        move |dashboard| dashboard.logs(&query),
+        move |dashboard| dashboard.record_logs(&query, &scope),
     )
     .await
 }

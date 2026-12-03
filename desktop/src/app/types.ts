@@ -3,6 +3,9 @@ export type ThemeName = "light" | "dark";
 export type Locale = "zh" | "en";
 
 export type FilterDto = {
+  start_at?: string;
+  end_at?: string;
+  canonical_session?: string;
   range?: string | null;
   as_of?: string | null;
   source?: string | null;
@@ -31,6 +34,9 @@ export type SyncStartDto = {
 };
 
 export type FilterState = {
+  start_at?: string;
+  end_at?: string;
+  canonical_session?: string;
   range: RangePreset;
   asOf?: string;
   timezone?: string;

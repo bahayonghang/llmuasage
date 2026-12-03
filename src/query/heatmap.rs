@@ -27,9 +27,16 @@ pub(super) fn load(
     dashboard: &Dashboard,
     filter: &QueryFilter,
     days: u32,
+    scope: &super::RecordScope,
 ) -> Result<Vec<HeatmapPoint>> {
     let window = days.clamp(1, MAX_DAYS);
-    let window_end = filter.until.unwrap_or_else(|| today_in(&filter.timezone));
+    let window_end = filter.until.unwrap_or_else(|| {
+        dashboard
+            .window
+            .as_of()
+            .map(|t| filter.timezone.date_at(t))
+            .unwrap_or_else(|| today_in(&filter.timezone))
+    });
     let earliest = window_end
         .checked_sub_signed(Duration::days((window - 1) as i64))
         .unwrap_or(window_end);
@@ -40,7 +47,7 @@ pub(super) fn load(
         earliest
     };
     let days = (window_end - earliest).num_days() + 1;
-    let observed = load_observed(dashboard, filter, &earliest)?;
+    let observed = load_observed(dashboard, filter, &earliest, scope)?;
 
     Ok((0..days)
         .map(|offset| {
@@ -64,6 +71,7 @@ fn load_observed(
     dashboard: &Dashboard,
     filter: &QueryFilter,
     earliest_local: &NaiveDate,
+    scope: &super::RecordScope,
 ) -> Result<Vec<(String, i64, i64)>> {
     let coverage = QueryFilter {
         since: Some(
@@ -73,21 +81,29 @@ fn load_observed(
         ),
         ..filter.clone()
     };
-    let sql_filter = dashboard.window.bind(&coverage).bucket_filter(None);
-    let local_date = filter.local_date_expr("hour_start");
+    let window = dashboard.window.bind(&coverage);
+    let (sql_filter, source, time, count) = if scope.is_empty() {
+        let sql = window.bucket_filter(None);
+        let source = sql.bucket_rows();
+        (sql, source, "hour_start", "SUM(event_count)")
+    } else {
+        let mut sql = window.event_filter(None);
+        scope.apply(&mut sql, None);
+        (sql, "usage_event", "event_at", "COUNT(*)")
+    };
+    let local_date = filter.local_date_expr(time);
     let sql = format!(
         r#"
         SELECT
             {local_date} AS local_date,
-            COALESCE(SUM(event_count), 0),
+            COALESCE({count}, 0),
             COALESCE(SUM(total_tokens), 0)
-        FROM {bucket_rows}
+        FROM {source}
         {}
         GROUP BY local_date
         ORDER BY local_date ASC
         "#,
         sql_filter.where_sql(),
-        bucket_rows = sql_filter.bucket_rows(),
     );
     let mut stmt = dashboard.conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(sql_filter.params().iter()), |row| {

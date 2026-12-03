@@ -213,8 +213,8 @@ test('requested destination and calendar visibility determine the exact live pla
   assert.deepEqual(secondaryPlan(multi), ['home_overview', 'trends_daily', 'source_summary']);
   assert.deepEqual(secondaryPlan(multi, '#sessions'), ['top_sessions', 'hour_of_week']);
   assert.deepEqual(secondaryPlan(multi, '#top-sessions'), ['top_sessions', 'hour_of_week']);
-  assert.deepEqual(secondaryPlan(multi, '#logs'), ['logs', 'heatmap']);
-  assert.deepEqual(secondaryPlan({ rangePreset: '1d' }, '#records'), ['logs']);
+  assert.deepEqual(secondaryPlan(multi, '#logs'), ['logs', 'record_distribution', 'heatmap']);
+  assert.deepEqual(secondaryPlan({ rangePreset: '1d' }, '#records'), ['record_distribution','logs','heatmap']);
   assert.deepEqual(secondaryPlan(multi, '#status'), []);
   assert.deepEqual(secondaryPlan(multi, '#explorer'), ['explorer']);
   assert.equal(secondaryPlan(multi, '#tools-table')[0], 'tools');

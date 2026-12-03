@@ -42,6 +42,8 @@ import {
 } from './render/behavior.js';
 import { renderExplorer } from './render/explorer.js';
 import { renderSummaryCards } from './render/summary-cards.js';
+import { fetchRecordDistribution } from './data/fetch.js';
+import { renderRecordChart } from './render/records.js';
 import { renderCalendarHeatmap } from './render/calendar-heatmap.js';
 import { renderTrendsDaily } from './render/trends-daily.js';
 import { renderTopSessions } from './render/top-sessions.js';
@@ -119,6 +121,23 @@ async function main() {
     loadState: createDashboardLoadState(0),
     rawData: null,
     onSessionSortChange: updateExportButton,
+    recordTrail: window.history.state?.recordTrail || [],
+    recordMetric: 'tokens',
+    recordSplit: 'model',
+    reloadRecords: () => void loadDashboardProgressive(state).catch(error => renderBootstrapError(error, state)),
+    onRecordDrill: (drill) => {
+      if (JSON.stringify(state.recordTrail.at(-1)?.filter) === JSON.stringify(drill.filter)) return;
+      state.recordTrail = [...state.recordTrail, drill];
+      window.history.pushState({ ...window.history.state, recordTrail: state.recordTrail }, '');
+      state.reloadRecords();
+      const logs = document.getElementById('logs');
+      logs?.scrollIntoView({block: 'start'});
+      logs?.focus({preventScroll:true});
+    },
+    undoRecordDrill: () => {
+      if (window.history.state?.recordTrail?.length) window.history.back();
+      else { state.recordTrail = state.recordTrail.slice(0,-1); state.reloadRecords(); }
+    },
     onHeatmapDateChange: () => reloadDashboard(state, { invalidate: true }).catch((error) => renderBootstrapError(error, state)),
     expanded: {
       models: false,
@@ -277,7 +296,39 @@ function jobFingerprintPart(snapshot) {
   };
 }
 
+function renderRecords(rawData, state) {
+  if (state?.page !== 'records') return;
+  const root = document.getElementById('record-chart');
+  if (!root) return;
+  const data = rawData?.record_distribution;
+  const status = state.mode === 'snapshot' ? 'snapshot' : data?.support?.level === 'degraded' ? 'error' : !data || data?.support?.level === 'loading' ? 'loading' : 'ready';
+  renderRecordChart(root, {
+    data, status, error: data?.support?.reason, locale: getLocale(), timezone: state.filters?.timezone,
+    trail: state.recordTrail, metric: state.recordMetric || 'tokens', split: state.recordSplit || 'model',
+    onDrill: state.onRecordDrill, onUndo: state.undoRecordDrill, onRetry: state.reloadRecords,
+    onChange: (name, value) => {
+      state[name === 'metric' ? 'recordMetric' : 'recordSplit'] = value;
+      void refreshRecordChart(state);
+    },
+  });
+}
+async function refreshRecordChart(state) {
+  const generation = state.reloadGeneration;
+  const version = (state.recordVersion || 0) + 1;
+  state.recordVersion = version;
+  state.rawData.record_distribution = secondaryLoadingPayload('record_distribution');
+  renderRecords(state.rawData, state);
+  const current = () => generation === state.reloadGeneration && version === state.recordVersion && state.page === 'records';
+  try {
+    const payload = await state.enqueueSecondary(() => fetchRecordDistribution(state, {signal: state.rangeReloadController.signal}), true);
+    if (current()) state.rawData.record_distribution = payload;
+  } catch (error) {
+    if (current()) state.rawData.record_distribution = secondaryFailurePayload('record_distribution', error);
+  }
+  if (current()) renderRecords(state.rawData, state);
+}
 function renderDashboard(rawData) {
+  renderRecords(rawData, dashboardState);
   renderPrimaryDashboard(rawData);
   renderBehaviorSections(rawData);
   renderExplorerPanel(rawData);
@@ -466,6 +517,12 @@ async function loadInteractiveCore(state, generation, controller, options = {}) 
 }
 
 async function loadDashboardProgressive(state, options = {}) {
+  const recordBase = buildFilterQuery(state);
+  if (state.recordBase && state.recordBase !== recordBase) {
+    state.recordTrail = [];
+    window.history.replaceState({ ...window.history.state, recordTrail: [] }, '');
+  }
+  state.recordBase = recordBase;
   const generation = ++state.reloadGeneration;
   if (state.loadCompletionFrame !== null) {
     window.cancelAnimationFrame(state.loadCompletionFrame);
@@ -526,7 +583,10 @@ async function loadDashboardProgressive(state, options = {}) {
       updateSyncButton(state);
       return state.rawData;
     }
-    if (state.page === 'records' && !options.silent) resetLogsViewer(state);
+    if (state.page === 'records' && !options.silent) {
+      state.rawData.record_distribution = null;
+      resetLogsViewer(state);
+    }
     for (const section of SECONDARY_SECTIONS) {
       // Once the new core is visible, its overview must not show old range totals.
       if (!previous || (!options.silent && HOME_PANELS[section])) {
@@ -564,12 +624,13 @@ async function settleSecondarySections(state, generation, controller, options = 
   const available = loadDashboardSecondarySections(state, { signal: controller.signal });
   available.logs = () => loadInitialLogs(state);
   const loaders = Object.fromEntries(state.loadState.plannedSections.map((key) => [key, available[key]]));
+  const recordVersion = state.recordVersion || 0;
   const explorerVersion = state.explorerVersion || 0;
   await runLoadersWithConcurrency(loaders, SECONDARY_LOAD_CONCURRENCY, (section, payload, error) => {
     if (generation !== state.reloadGeneration || controller.signal.aborted) return;
     const sectionPayload = error ? secondaryFailurePayload(section, error) : payload;
     const degraded = isDegradedSectionPayload(sectionPayload);
-    if (section !== 'logs' && (section !== 'explorer' || explorerVersion === (state.explorerVersion || 0))) {
+    if (section !== 'logs' && (section !== 'record_distribution' || recordVersion === (state.recordVersion || 0)) && (section !== 'explorer' || explorerVersion === (state.explorerVersion || 0))) {
       state.rawData = { ...state.rawData, [section]: sectionPayload };
     }
     state.loadState = reduceDashboardLoadState(state.loadState, {
@@ -610,6 +671,7 @@ function renderExplorerPanel(rawData) {
 
 // secondary 到达回调：按 section 路由，只更新自己的 section。
 function renderSecondarySection(section, rawData) {
+  if (section === 'record_distribution') { renderRecords(rawData, dashboardState); return; }
   if (section === 'source_summary') {
     if (!Array.isArray(rawData.source_summary)) rawData.source_summary = undefined;
     renderDashboardHero(rawData, buildContext(rawData), dashboardState);
@@ -965,7 +1027,11 @@ export function setupNavigation(state, reload = loadDashboardProgressive) {
       syncFilterControls(state);
     }
     showPage(state, next, publicMode);
-    if (previous !== next || changedFilters) {
+    const trail = next === 'records' ? window.history?.state?.recordTrail || [] : [];
+    const changedDrill = JSON.stringify(trail) !== JSON.stringify(state.recordTrail || []);
+    state.recordTrail = trail;
+    if (changedDrill && next === 'records') document.getElementById('record-chart')?.focus({preventScroll:true});
+    if (previous !== next || changedFilters || changedDrill) {
       resetLogsViewer(state);
       if (state.mode === 'snapshot') {
         if (state.rawData) renderDashboard(state.rawData);
@@ -1390,7 +1456,7 @@ function syncUrlFromState(state) {
   }
   const mergedQuery = params.toString();
   const next = `${window.location.pathname}${mergedQuery ? `?${mergedQuery}` : ''}${window.location.hash || ''}`;
-  window.history.replaceState(null, '', next);
+  window.history.replaceState(window.history.state, '', next);
 }
 
 export async function reloadDashboard(state, options = {}) {

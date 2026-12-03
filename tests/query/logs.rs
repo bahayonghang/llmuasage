@@ -203,3 +203,37 @@ fn historical_timestamp_spellings_page_by_instant_then_event_key() -> Result<()>
     assert!(last.next_cursor.is_none());
     Ok(())
 }
+
+#[test]
+fn record_drill_keeps_only_the_exact_session_and_half_open_instants() -> Result<()> {
+    use llmusage::query::{RecordScope, StatisticsMetric, StatisticsSplit};
+    let (_temp, store) = fixture()?;
+    let db = store.open_connection()?;
+    db.execute_batch(
+        "UPDATE usage_event SET event_at = CASE event_key
+        WHEN 'event-a' THEN '2026-11-01T06:20:00.000000001Z'
+        WHEN 'event-b' THEN '2026-11-01T06:20:00.100Z' ELSE '2026-11-01T06:20:00.010Z' END;
+        UPDATE usage_event SET session_id = 'session-a' WHERE event_key='event-b';
+        UPDATE usage_event SET session_label = 'codex:session-a' WHERE event_key='event-c';",
+    )?;
+    let scope = RecordScope::parse(
+        Some("2026-11-01T06:20:00.000000001Z"),
+        Some("2026-11-01T06:20:00.100Z"),
+        Some("codex:session-a"),
+    )
+    .unwrap();
+    let dashboard = Dashboard::open(&store)?;
+    let page = dashboard.record_logs(&Default::default(), &scope)?;
+    assert_eq!(page.records.len(), 1);
+    assert_eq!(page.records[0].event_key, "event-a");
+    let distribution = dashboard.record_distribution(
+        &Default::default(),
+        StatisticsMetric::Records,
+        Some(StatisticsSplit::Model),
+        &scope,
+    )?;
+    assert_eq!(distribution.series.len(), 1);
+    assert_eq!(distribution.series[0].metrics.event_count, 1);
+    assert_eq!(distribution.models[0].metrics.total_tokens, 2);
+    Ok(())
+}
