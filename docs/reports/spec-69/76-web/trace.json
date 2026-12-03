@@ -1,0 +1,510 @@
+{
+  "as_of": "2026-11-02T06:07:13.000Z",
+  "timezone": "America/New_York",
+  "sha256": {
+    "exe": "51498f13c7dc94daea4c2b18664ae56f4e24105f275560a47982b1d97139d389",
+    "db": "aa9d7ab95879b7ba4d03d3892513aaa9cd19b95ebd72c47b811c228b626baa6b",
+    "views": "3474e33bdd6686b647d910770804e9c078b1eba752a3c6033f94045405af9ebe",
+    "sessions": "3dc055ac68e6d60309a260e9167bfc92342b62bb6796b3b1b07e514b09e74113"
+  },
+  "edge_version": "158.0.4370.45",
+  "1440": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "locale": "en",
+    "theme": "light",
+    "contrast": {
+      "primary": {
+        "ink": [
+          36,
+          48,
+          58
+        ],
+        "background": [
+          242,
+          248,
+          252
+        ],
+        "min_ratio": 12.58
+      },
+      "metadata": {
+        "ink": [
+          92,
+          107,
+          118
+        ],
+        "background": [
+          241,
+          248,
+          244
+        ],
+        "min_ratio": 5.1
+      },
+      "input": {
+        "ink": [
+          31,
+          108,
+          176
+        ],
+        "background": [
+          243,
+          248,
+          251
+        ],
+        "min_ratio": 5.13
+      },
+      "output": {
+        "ink": [
+          49,
+          122,
+          69
+        ],
+        "background": [
+          242,
+          249,
+          251
+        ],
+        "min_ratio": 4.93
+      },
+      "row_focus": {
+        "ink": [
+          31,
+          108,
+          176
+        ],
+        "background": [
+          242,
+          249,
+          249
+        ],
+        "min_ratio": 5.14,
+        "outline": "solid 2px"
+      },
+      "row_label": {
+        "ink": [
+          36,
+          48,
+          58
+        ],
+        "background": [
+          242,
+          249,
+          249
+        ],
+        "min_ratio": 12.63
+      }
+    },
+    "overview_calls": {
+      "/api/dashboard": 1,
+      "/api/statistics/distribution": 1
+    },
+    "first_viewport_total": {
+      "top": 389.5625,
+      "bottom": 425.5625,
+      "visible": true
+    },
+    "summary": {
+      "tokens": 3028,
+      "events": 96,
+      "sessions": 63,
+      "active_days": 3,
+      "priced": 3,
+      "known_usd": 0.375
+    },
+    "legend": [
+      "━ Total",
+      "┄ Non-cached input",
+      "··· Output"
+    ],
+    "series": {
+      "total": {
+        "stroke": "rgb(36, 48, 58)",
+        "dash": "none"
+      },
+      "input": {
+        "stroke": "rgb(31, 108, 176)",
+        "dash": "6px, 3px"
+      },
+      "output": {
+        "stroke": "rgb(49, 122, 69)",
+        "dash": "2px, 2px"
+      }
+    },
+    "record_table": {
+      "viewport": 1440,
+      "document": 1440,
+      "table": 1068,
+      "region": 1068,
+      "travelled": 0,
+      "windowX": 0
+    },
+    "numeric": [
+      "right",
+      "tabular-nums"
+    ],
+    "chart": {
+      "date": "2026-10",
+      "model": "gpt-5",
+      "drill": [
+        "codex:cross:0"
+      ],
+      "restored": [
+        "codex:cross:3",
+        "codex:cross:2",
+        "codex:second-hour",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "restored_focus": {
+        "tag": "BUTTON",
+        "id": "",
+        "period": "0",
+        "role": null,
+        "name": "2026-10 · Tokens 1 · gpt-5 1",
+        "hash": "#records"
+      },
+      "utc_bounds": [
+        "2026-10-01T04:00:00Z",
+        "2026-11-01T04:00:00Z"
+      ]
+    },
+    "directory_table": {
+      "viewport": 1440,
+      "document": 1440,
+      "table": 1070,
+      "region": 1070,
+      "travelled": 0,
+      "windowX": 0
+    },
+    "directory": {
+      "page": 2,
+      "id": "codex:tied-37",
+      "members": [
+        "codex:tied:37:00"
+      ],
+      "rank_size": 10,
+      "first": "codex:tied-18",
+      "last": "codex:tied-37",
+      "focus": "codex:tied-37",
+      "visible_rows_at_return": [
+        "codex:tied-28",
+        "codex:tied-29",
+        "codex:tied-30",
+        "codex:tied-31",
+        "codex:tied-32",
+        "codex:tied-33",
+        "codex:tied-34",
+        "codex:tied-35",
+        "codex:tied-36",
+        "codex:tied-37"
+      ]
+    },
+    "record_palette": [
+      {
+        "label": "ties",
+        "color": "rgb(31, 108, 176)"
+      },
+      {
+        "label": "gpt-5",
+        "color": "rgb(49, 122, 69)"
+      },
+      {
+        "label": "bounds",
+        "color": "rgb(124, 58, 237)"
+      },
+      {
+        "label": "=synthetic,\"routed\"",
+        "color": "rgb(120, 76, 8)"
+      },
+      {
+        "label": "legacy",
+        "color": "rgb(8, 145, 178)"
+      },
+      {
+        "label": "Other",
+        "color": "rgb(92, 107, 118)"
+      }
+    ],
+    "history_focus": {
+      "two_back_steps": [
+        "2026-10",
+        "gpt-5"
+      ],
+      "restored_split": "model",
+      "moved_while_pending": "filter-model",
+      "calendar": "2026-10-31"
+    },
+    "long_model": {
+      "characters": 137,
+      "lines": 3,
+      "fits": true,
+      "document": 1440
+    },
+    "recovery": {
+      "status": 503,
+      "retry_restored": true,
+      "empty": "No usage records in this range."
+    },
+    "calls": {
+      "/api/dashboard": 6,
+      "/api/statistics/distribution": 17,
+      "/api/logs": 9,
+      "/api/heatmap": 9,
+      "/api/statistics/sessions": 2,
+      "/api/sessions": 2,
+      "/api/hour_of_week": 2,
+      "/api/statistics/recent-sessions": 4
+    }
+  },
+  "390": {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "locale": "zh",
+    "theme": "dark",
+    "contrast": {
+      "primary": {
+        "ink": [
+          231,
+          237,
+          243
+        ],
+        "background": [
+          24,
+          36,
+          44
+        ],
+        "min_ratio": 13.41
+      },
+      "metadata": {
+        "ink": [
+          163,
+          175,
+          189
+        ],
+        "background": [
+          24,
+          37,
+          43
+        ],
+        "min_ratio": 7.04
+      },
+      "input": {
+        "ink": [
+          130,
+          192,
+          255
+        ],
+        "background": [
+          25,
+          36,
+          44
+        ],
+        "min_ratio": 8.22
+      },
+      "output": {
+        "ink": [
+          124,
+          209,
+          143
+        ],
+        "background": [
+          24,
+          37,
+          43
+        ],
+        "min_ratio": 8.5
+      },
+      "row_focus": {
+        "ink": [
+          130,
+          192,
+          255
+        ],
+        "background": [
+          23,
+          36,
+          42
+        ],
+        "min_ratio": 8.27,
+        "outline": "solid 2px"
+      },
+      "row_label": {
+        "ink": [
+          231,
+          237,
+          243
+        ],
+        "background": [
+          23,
+          36,
+          42
+        ],
+        "min_ratio": 13.47
+      }
+    },
+    "overview_calls": {
+      "/api/dashboard": 1,
+      "/api/statistics/distribution": 1
+    },
+    "first_viewport_total": {
+      "top": 812.234375,
+      "bottom": 834.234375,
+      "visible": true
+    },
+    "summary": {
+      "tokens": 3028,
+      "events": 96,
+      "sessions": 63,
+      "active_days": 3,
+      "priced": 3,
+      "known_usd": 0.375
+    },
+    "legend": [
+      "━ 总量",
+      "┄ 非缓存输入",
+      "··· 输出"
+    ],
+    "series": {
+      "total": {
+        "stroke": "rgb(231, 237, 243)",
+        "dash": "none"
+      },
+      "input": {
+        "stroke": "rgb(130, 192, 255)",
+        "dash": "6px, 3px"
+      },
+      "output": {
+        "stroke": "rgb(124, 209, 143)",
+        "dash": "2px, 2px"
+      }
+    },
+    "record_table": {
+      "viewport": 390,
+      "document": 390,
+      "table": 960,
+      "region": 310,
+      "travelled": 650,
+      "windowX": 0
+    },
+    "numeric": [
+      "right",
+      "tabular-nums"
+    ],
+    "chart": {
+      "date": "2026-10",
+      "model": "gpt-5",
+      "drill": [
+        "codex:cross:0"
+      ],
+      "restored": [
+        "codex:cross:3",
+        "codex:cross:2",
+        "codex:second-hour",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "restored_focus": {
+        "tag": "BUTTON",
+        "id": "",
+        "period": "0",
+        "role": null,
+        "name": "2026-10 · Token 1 · gpt-5 1",
+        "hash": "#records"
+      },
+      "utc_bounds": [
+        "2026-10-01T04:00:00Z",
+        "2026-11-01T04:00:00Z"
+      ]
+    },
+    "directory_table": {
+      "viewport": 390,
+      "document": 390,
+      "table": 546,
+      "region": 312,
+      "travelled": 234,
+      "windowX": 0
+    },
+    "directory": {
+      "page": 2,
+      "id": "codex:tied-37",
+      "members": [
+        "codex:tied:37:00"
+      ],
+      "rank_size": 10,
+      "first": "codex:tied-18",
+      "last": "codex:tied-37",
+      "focus": "codex:tied-37",
+      "visible_rows_at_return": [
+        "codex:tied-31",
+        "codex:tied-32",
+        "codex:tied-33",
+        "codex:tied-34",
+        "codex:tied-35",
+        "codex:tied-36",
+        "codex:tied-37"
+      ]
+    },
+    "record_palette": [
+      {
+        "label": "ties",
+        "color": "rgb(130, 192, 255)"
+      },
+      {
+        "label": "gpt-5",
+        "color": "rgb(124, 209, 143)"
+      },
+      {
+        "label": "bounds",
+        "color": "rgb(167, 139, 250)"
+      },
+      {
+        "label": "=synthetic,\"routed\"",
+        "color": "rgb(241, 196, 119)"
+      },
+      {
+        "label": "legacy",
+        "color": "rgb(34, 211, 238)"
+      },
+      {
+        "label": "其他",
+        "color": "rgb(163, 175, 189)"
+      }
+    ],
+    "history_focus": {
+      "two_back_steps": [
+        "2026-10",
+        "gpt-5"
+      ],
+      "restored_split": "model",
+      "moved_while_pending": "filter-model",
+      "calendar": "2026-10-31"
+    },
+    "long_model": {
+      "characters": 137,
+      "lines": 4,
+      "fits": true,
+      "document": 390
+    },
+    "recovery": {
+      "status": 503,
+      "retry_restored": true,
+      "empty": "当前范围没有用量记录。"
+    },
+    "calls": {
+      "/api/dashboard": 6,
+      "/api/statistics/distribution": 17,
+      "/api/logs": 9,
+      "/api/heatmap": 9,
+      "/api/statistics/sessions": 2,
+      "/api/sessions": 2,
+      "/api/hour_of_week": 2,
+      "/api/statistics/recent-sessions": 4
+    }
+  }
+}

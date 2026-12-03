@@ -1,0 +1,70 @@
+{
+  "product": "a4d748285b9d72cd2dd6120be32014d43b790240",
+  "binary_sha256": "1b2f2cc48cf48892fe0b70abb6fad692e5bb458bcf4d768d28ca02f0e777fbe7",
+  "chart_focus": {
+    "tag": "BODY",
+    "id": "",
+    "period": null,
+    "n": null
+  },
+  "focus_tail": [
+    [
+      "focusout",
+      "BODY",
+      "",
+      null,
+      "",
+      null,
+      "btn"
+    ],
+    [
+      "focusin",
+      "DIV",
+      "record-chart",
+      null,
+      "record-chart",
+      null,
+      "panel"
+    ],
+    [
+      "focusout",
+      "BODY",
+      "",
+      null,
+      "record-chart",
+      null,
+      "panel"
+    ]
+  ],
+  "chart_month": "2026-10 · Tokens 1 · gpt-5 1",
+  "drill_members": [
+    "codex:cross:0"
+  ],
+  "restored_model": "gpt-5",
+  "restored_members": [
+    "codex:cross:3",
+    "codex:cross:2",
+    "codex:second-hour",
+    "codex:exact",
+    "codex:cross:1",
+    "codex:cross:0"
+  ],
+  "light_coverage": {
+    "ink": [
+      92,
+      107,
+      118
+    ],
+    "background": [
+      218,
+      236,
+      226
+    ],
+    "min_ratio": 4.47
+  },
+  "narrow_total_box": {
+    "top": 823.234375,
+    "bottom": 845.234375,
+    "visible": false
+  }
+}

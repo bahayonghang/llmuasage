@@ -1,0 +1,209 @@
+{
+  "version": "0.10.0",
+  "baseline": "2e96ac2a6b06a1f677eb39e43cec4dc905fd6090",
+  "candidate": "a3604ba508194e9ce9489aea6777b54ec767ff49",
+  "runs": [
+    {
+      "id": "baseline_web",
+      "scope": "app",
+      "exit": 1,
+      "files": 4,
+      "floor": 0,
+      "house": 0,
+      "reflex": 6,
+      "warn": 0,
+      "note": 0,
+      "waived": 0,
+      "findings": [
+        [
+          "74",
+          "src/web/assets/base.css",
+          42
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          47
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          50
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          51
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          54
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          55
+        ]
+      ]
+    },
+    {
+      "id": "baseline_native",
+      "scope": "app",
+      "exit": 1,
+      "files": 35,
+      "floor": 0,
+      "house": 0,
+      "reflex": 6,
+      "warn": 0,
+      "note": 0,
+      "waived": 0,
+      "findings": [
+        [
+          "74",
+          "src/web/assets/base.css",
+          42
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          47
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          50
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          51
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          54
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          55
+        ]
+      ]
+    },
+    {
+      "id": "web",
+      "scope": "app",
+      "exit": 1,
+      "files": 6,
+      "floor": 0,
+      "house": 0,
+      "reflex": 6,
+      "warn": 0,
+      "note": 0,
+      "waived": 0,
+      "findings": [
+        [
+          "74",
+          "src/web/assets/base.css",
+          42
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          47
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          50
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          51
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          54
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          55
+        ]
+      ]
+    },
+    {
+      "id": "native",
+      "scope": "app",
+      "exit": 1,
+      "files": 38,
+      "floor": 0,
+      "house": 0,
+      "reflex": 6,
+      "warn": 0,
+      "note": 0,
+      "waived": 0,
+      "findings": [
+        [
+          "74",
+          "src/web/assets/base.css",
+          42
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          47
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          50
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          51
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          54
+        ],
+        [
+          "74",
+          "src/web/assets/base.css",
+          55
+        ]
+      ]
+    },
+    {
+      "id": "web_statistics",
+      "scope": "component",
+      "exit": 0,
+      "files": 2,
+      "floor": 0,
+      "house": 0,
+      "reflex": 0,
+      "warn": 0,
+      "note": 0,
+      "waived": 0,
+      "findings": []
+    },
+    {
+      "id": "native_statistics",
+      "scope": "component",
+      "exit": 0,
+      "files": 8,
+      "floor": 0,
+      "house": 0,
+      "reflex": 0,
+      "warn": 0,
+      "note": 0,
+      "waived": 0,
+      "findings": []
+    }
+  ]
+}
