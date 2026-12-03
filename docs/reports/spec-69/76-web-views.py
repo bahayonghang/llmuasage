@@ -471,6 +471,22 @@ def experiment(browser, origin, width, lang, theme, out, view, sessions, db):
         "moved_while_pending": "filter-model",
         "calendar": "2026-10-31",
     }
+    parent.press("Enter")
+    expect(records).to_have_count(len(full))
+    saved_trail = page.evaluate("history.state.recordTrail")
+    navigate(page, "overview")
+    page.locator('[data-stat-filter=model][data-value="ties"]').press("Enter")
+    page.wait_for_url("**model=ties**")
+    page.go_back()
+    expect(records).to_have_count(len(full))
+    assert keys(page, "data-log-key") == full and page.evaluate("history.state.recordTrail") == saved_trail
+    expect(page.locator("[data-clear-drill]")).to_be_visible()
+    page.go_forward()
+    expect(page.locator("#filter-model")).to_have_value("ties")
+    page.go_back()
+    page.locator("[data-clear-drill]").press("Enter")
+    expect(parent).to_be_focused()
+    expect(records).to_have_count(20)
     navigate(page, "overview")
     expect(total).to_have_text(f"{summary['tokens']:,}")
     # The unchanged edge fixture already contains a long model. Fetch it using the visible filter.

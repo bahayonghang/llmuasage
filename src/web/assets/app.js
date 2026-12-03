@@ -633,7 +633,7 @@ async function loadInteractiveCore(state, generation, controller, options = {}) 
 
 async function loadDashboardProgressive(state, options = {}) {
   const query = buildFilterQuery(state);
-  if (state.recordBase && state.recordBase !== query) {
+  if (!options.restoredEntry && state.recordBase && state.recordBase !== query) {
     state.recordTrail = [];
     window.history.replaceState({ ...window.history.state, recordTrail: [] }, '');
   }
@@ -1236,7 +1236,7 @@ export function setupNavigation(state, reload = loadDashboardProgressive) {
       if (state.mode === 'snapshot') {
         if (state.rawData) renderDashboard(state.rawData);
       } else {
-        void reload(state, { returnDrill }).catch((error) => logger.error('Dashboard navigation failed', error));
+        void reload(state, { returnDrill, restoredEntry: true }).catch((error) => logger.error('Dashboard navigation failed', error));
       }
     }
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' });
