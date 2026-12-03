@@ -893,6 +893,26 @@ describe("Shell", () => {
     });
   });
 
+  it("restores the ranking metric, dimension and focused model after undoing a Records drill", async () => {
+    const user = userEvent.setup();
+    const metrics = { total_tokens: 139, event_count: 6, priced_records: 0, cost_usd: null };
+    installInvoke(undefined, undefined, { statistics_distribution: {
+      periods: [{ ...metrics, label: "2026-10", unit: "month", since: "2026-10-01", until: "2026-10-31",
+        start_at: "2026-10-01T00:00:00Z", end_at: "2026-11-01T00:00:00Z" }],
+      models: [{ ...metrics, name: "gpt-5" }], sources: [{ ...metrics, name: "codex" }],
+    } });
+    window.history.replaceState(null, "", "#records");
+    render(<Shell />);
+    await user.click(await screen.findByRole("button", { name: /gpt-5/ }));
+    await user.click(screen.getByRole("button", { name: "记录数" }));
+    await user.click(screen.getByRole("button", { name: "来源", exact: true }));
+    await screen.findByRole("button", { name: /codex/ });
+    await user.click(screen.getAllByRole("button", { name: "撤销下钻" })[0]);
+    await waitFor(() => expect(screen.getByRole("button", { name: /gpt-5/ })).toHaveFocus());
+    expect(document.querySelector("[data-metric=tokens]")).toHaveAttribute("aria-pressed", "true");
+    expect(document.querySelector("[data-split=model]")).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("applies a toolbar edit to the original selection after a calendar drill", async () => {
     const user = userEvent.setup();
     installInvoke();

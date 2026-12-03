@@ -4,14 +4,16 @@ import { allocateRequestId, invokeCommand, normalizeInvokeError } from "../../ru
 import type { FilterDto, Locale } from "../../app/types";
 import type { createSectionQueue } from "../../app/secondary";
 
-export function RecordChart({ filter, schedule, read = invokeCommand, locale, trail, onDrill, onUndo, onReady }: {
+export type RecordChartView = { metric: RecordMetric; split: RecordSplit };
+
+export function RecordChart({ filter, schedule, read = invokeCommand, locale, trail, view, onViewChange, onDrill, onUndo, onReady }: {
   read?: typeof invokeCommand;
   filter: FilterDto; schedule: ReturnType<typeof createSectionQueue>; locale: Locale; trail: RecordDrill[];
+  view: RecordChartView; onViewChange: (view: RecordChartView) => void;
   onDrill: (drill: RecordDrill) => void; onUndo: () => void; onReady?: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  const [metric, setMetric] = useState<RecordMetric>("tokens");
-  const [split, setSplit] = useState<RecordSplit>("model");
+  const { metric, split } = view;
   const [attempt, retry] = useState(0);
   const selection = useMemo(() => ({filter, metric, split, attempt}), [filter, metric, split, attempt]);
   const [result, setResult] = useState<{
@@ -45,10 +47,10 @@ export function RecordChart({ filter, schedule, read = invokeCommand, locale, tr
     const visible = result?.selection === selection ? result : {status: "loading" as const};
     renderRecordChart(panel.current, { ...visible, locale, timezone: filter.timezone, trail, metric, split,
       onDrill: drill => callbacks.current.onDrill(drill), onUndo: () => callbacks.current.onUndo(),
-      onChange: (key, value) => key === "metric" ? setMetric(value as RecordMetric) : setSplit(value as RecordSplit),
+      onChange: (key, value) => onViewChange({ ...view, [key]: value }),
       onRetry: () => retry(value => value + 1),
     });
     if (visible.status === "ready") callbacks.current.onReady?.();
-  }, [selection, result, locale, filter.timezone, trail, metric, split]);
+  }, [selection, result, locale, filter.timezone, trail, view, metric, split, onViewChange]);
   return <div id="record-chart" className="block" ref={panel} />;
 }

@@ -9,7 +9,7 @@ import { HeatmapPanel } from "../features/heatmap/HeatmapPanel";
 import { HourOfWeekPanel } from "../features/heatmap/HourOfWeekPanel";
 import { HostsPanel } from "../features/hosts/HostsPanel";
 import { applyRecordDrills, type RecordDrill } from "../../../src/web/assets/render/records.js";
-import { RecordChart } from "../features/logs/RecordChart";
+import { RecordChart, type RecordChartView } from "../features/logs/RecordChart";
 import { LogsPage } from "../features/logs/LogsPage";
 import { ModelsPanel } from "../features/models/ModelsPanel";
 import { OverviewPanel } from "../features/overview/OverviewPanel";
@@ -79,6 +79,7 @@ import type {
 
 const DEFAULT_FILTER: FilterState = { range: "all", window: "all" };
 const RANGES: RangePreset[] = ["today", "rolling24h", "7d", "30d", "all", "custom"];
+type RecordHistoryEntry = RecordDrill & { previous: FilterState; view: RecordChartView };
 
 function loadingSection<T>(): SecondarySectionState<T> {
   return { status: "loading", payload: null };
@@ -173,8 +174,9 @@ export function Shell() {
   const [commandError, setCommandError] = useState<DesktopCommandError | null>(null);
   const [explorerQuery, setExplorerQuery] = useState<ExplorerQueryState>(DEFAULT_EXPLORER_QUERY);
   const [sessionsSort, setSessionsSort] = useState<"tokens" | "duration" | "cost">("tokens");
-  const restoreDrill = useRef<(RecordDrill & { previous: FilterState }) | null>(null);
-  const [recordTrail, setRecordTrail] = useState<(RecordDrill & { previous: FilterState })[]>([]);
+  const [recordView, setRecordView] = useState<RecordChartView>({metric: "tokens", split: "model"});
+  const restoreDrill = useRef<RecordHistoryEntry | null>(null);
+  const [recordTrail, setRecordTrail] = useState<RecordHistoryEntry[]>([]);
   const recordsQuery = useMemo(() => activeLoad && { ...activeLoad, filter: { ...activeLoad.filter, canonical_session: logsSession || undefined } }, [activeLoad, logsSession]);
   const [secondary, setSecondary] = useState<Record<string, SecondarySectionState<unknown>>>({});
   const copy = COPY[locale];
@@ -534,7 +536,7 @@ export function Shell() {
       next.range = "custom";
     }
     next.asOf = filter.asOf ?? activeLoad?.filter.as_of ?? new Date().toISOString();
-    setRecordTrail([...recordTrail, { ...drill, previous: filter }]);
+    setRecordTrail([...recordTrail, { ...drill, previous: filter, view: recordView }]);
     setFilter(next);
     if (!drill.calendar) document.getElementById("logs")?.focus();
   }
@@ -543,6 +545,7 @@ export function Shell() {
     const last = recordTrail.at(-1);
     if (!last) return;
     restoreDrill.current = last;
+    setRecordView(last.view);
     setRecordTrail(recordTrail.slice(0, -1));
     setFilter(last.previous);
   }
@@ -868,7 +871,8 @@ export function Shell() {
             {page === "records" && recordsQuery && (
               <div id="records">
                 <h1 className="section-title">{copy.navRecords}</h1>
-                <RecordChart read={statisticsReads.read} filter={recordsQuery.filter} schedule={queue} locale={locale} trail={recordTrail} onDrill={applyRecordDrill} onUndo={undoRecordDrill} onReady={() => restoreDrillFocus(false)} />
+                <RecordChart read={statisticsReads.read} filter={recordsQuery.filter} schedule={queue} locale={locale} trail={recordTrail}
+                  view={recordView} onViewChange={setRecordView} onDrill={applyRecordDrill} onUndo={undoRecordDrill} onReady={() => restoreDrillFocus(false)} />
                 <HeatmapPanel
                   status={readSection<HeatmapPoint[]>(secondary, "heatmap").status}
                   rows={readSection<HeatmapPoint[]>(secondary, "heatmap").payload}

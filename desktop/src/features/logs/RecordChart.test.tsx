@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { expect, it, vi } from "vitest";
 import { createSectionQueue } from "../../app/secondary";
-import { RecordChart } from "./RecordChart";
+import { useState } from "react";
+import { RecordChart, type RecordChartView } from "./RecordChart";
 
 it("changes dimension while a returned model series has more members than the source ranking", async () => {
   const value = {total_tokens: 2, event_count: 1, priced_records: 0, cost_usd: null};
@@ -14,7 +15,12 @@ it("changes dimension while a returned model series has more members than the so
     return { periods: [period], sources: [{...value,name:"Codex"}], models: ["A","B"].map(name=>({...value,name})),
       series: [{...value, period:0, rank:request.split==="model" ? 1 : 0}] };
   });
-  render(<RecordChart filter={{}} schedule={createSectionQueue()} locale="en" trail={[]} onDrill={() => {}} onUndo={() => {}} />);
+  const schedule = createSectionQueue();
+  function Chart() {
+    const [view, setView] = useState<RecordChartView>({ metric: "tokens", split: "model" });
+    return <RecordChart filter={{}} schedule={schedule} locale="en" trail={[]} view={view} onViewChange={setView} onDrill={() => {}} onUndo={() => {}} />;
+  }
+  render(<Chart />);
   await screen.findByRole("heading", {name:"Model · ranking"});
   await userEvent.click(screen.getByRole("button", {name:"Source"}));
   await screen.findByRole("heading", {name:"Source · ranking"});
