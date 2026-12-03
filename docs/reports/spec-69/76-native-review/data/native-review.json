@@ -1,0 +1,1282 @@
+{
+  "commit": "8f520723e108e2c9373fc8f75bba697a0b0d573e",
+  "csv": {
+    "model": {
+      "displayed_selection": {
+        "model": "gpt-5",
+        "records": 6,
+        "tokens": 139,
+        "event_keys": [
+          "codex:cross:3",
+          "codex:cross:2",
+          "codex:second-hour",
+          "codex:exact",
+          "codex:cross:1",
+          "codex:cross:0"
+        ]
+      },
+      "global_scope": "all",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "web_bytes": 955,
+      "web_sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "system_dialog": {
+        "dialog_class": "#32770",
+        "owner_matches_host": true,
+        "filename_control_id": 1001,
+        "save_control_id": 1
+      },
+      "commands": [
+        "dashboard_usage",
+        "statistics_summary",
+        "trends_daily",
+        "top_sessions",
+        "plugin%3Adialog%7Csave",
+        "plugin%3Afs%7Cwrite_text_file"
+      ],
+      "summary": {
+        "Sessions": "63",
+        "Requests": "96",
+        "Token usage": "3028",
+        "Estimated cost": "0.375",
+        "Active days": "2",
+        "Cache-read share": "1.4%"
+      }
+    },
+    "source": {
+      "displayed_selection": {
+        "source": "omp",
+        "records": 1,
+        "tokens": 9,
+        "event_keys": [
+          "omp:with-path"
+        ]
+      },
+      "global_scope": "all",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "web_bytes": 955,
+      "web_sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "system_dialog": {
+        "dialog_class": "#32770",
+        "owner_matches_host": true,
+        "filename_control_id": 1001,
+        "save_control_id": 1
+      },
+      "commands": [
+        "dashboard_usage",
+        "statistics_summary",
+        "trends_daily",
+        "top_sessions",
+        "plugin%3Adialog%7Csave",
+        "plugin%3Afs%7Cwrite_text_file"
+      ],
+      "summary": {
+        "Sessions": "63",
+        "Requests": "96",
+        "Token usage": "3028",
+        "Estimated cost": "0.375",
+        "Active days": "2",
+        "Cache-read share": "1.4%"
+      }
+    },
+    "date": {
+      "displayed_selection": {
+        "date": "2026-11-02",
+        "tokens": 14,
+        "records": 4
+      },
+      "global_scope": "all",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "web_bytes": 955,
+      "web_sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "system_dialog": {
+        "dialog_class": "#32770",
+        "owner_matches_host": true,
+        "filename_control_id": 1001,
+        "save_control_id": 1
+      },
+      "commands": [
+        "dashboard_usage",
+        "statistics_summary",
+        "trends_daily",
+        "top_sessions",
+        "plugin%3Adialog%7Csave",
+        "plugin%3Afs%7Cwrite_text_file"
+      ],
+      "summary": {
+        "Sessions": "63",
+        "Requests": "96",
+        "Token usage": "3028",
+        "Estimated cost": "0.375",
+        "Active days": "2",
+        "Cache-read share": "1.4%"
+      }
+    },
+    "hour": {
+      "displayed_selection": {
+        "hour": "2026-11-02 06:00 +00:00 · Tokens 12 · codex 12",
+        "event_keys": [
+          "codex:boundary:3",
+          "codex:boundary:2"
+        ],
+        "tokens": 12,
+        "records": 2
+      },
+      "global_scope": "all",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "web_bytes": 955,
+      "web_sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "system_dialog": {
+        "dialog_class": "#32770",
+        "owner_matches_host": true,
+        "filename_control_id": 1001,
+        "save_control_id": 1
+      },
+      "commands": [
+        "dashboard_usage",
+        "statistics_summary",
+        "trends_daily",
+        "top_sessions",
+        "plugin%3Adialog%7Csave",
+        "plugin%3Afs%7Cwrite_text_file"
+      ],
+      "summary": {
+        "Sessions": "63",
+        "Requests": "96",
+        "Token usage": "3028",
+        "Estimated cost": "0.375",
+        "Active days": "2",
+        "Cache-read share": "1.4%"
+      }
+    },
+    "records-page-two": {
+      "displayed_selection": {
+        "page": 2,
+        "first_key": "codex:tied:38:00"
+      },
+      "global_scope": "all",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "web_bytes": 955,
+      "web_sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "system_dialog": {
+        "dialog_class": "#32770",
+        "owner_matches_host": true,
+        "filename_control_id": 1001,
+        "save_control_id": 1
+      },
+      "commands": [
+        "dashboard_usage",
+        "statistics_summary",
+        "trends_daily",
+        "top_sessions",
+        "plugin%3Adialog%7Csave",
+        "plugin%3Afs%7Cwrite_text_file"
+      ],
+      "summary": {
+        "Sessions": "63",
+        "Requests": "96",
+        "Token usage": "3028",
+        "Estimated cost": "0.375",
+        "Active days": "2",
+        "Cache-read share": "1.4%"
+      }
+    },
+    "recent-page-two": {
+      "displayed_selection": {
+        "page": 2,
+        "ids": [
+          "codex:tied-18",
+          "codex:tied-19",
+          "codex:tied-20",
+          "codex:tied-21",
+          "codex:tied-22",
+          "codex:tied-23",
+          "codex:tied-24",
+          "codex:tied-25",
+          "codex:tied-26",
+          "codex:tied-27",
+          "codex:tied-28",
+          "codex:tied-29",
+          "codex:tied-30",
+          "codex:tied-31",
+          "codex:tied-32",
+          "codex:tied-33",
+          "codex:tied-34",
+          "codex:tied-35",
+          "codex:tied-36",
+          "codex:tied-37"
+        ]
+      },
+      "global_scope": "all",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "web_bytes": 955,
+      "web_sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "system_dialog": {
+        "dialog_class": "#32770",
+        "owner_matches_host": true,
+        "filename_control_id": 1001,
+        "save_control_id": 1
+      },
+      "commands": [
+        "dashboard_usage",
+        "statistics_summary",
+        "trends_daily",
+        "top_sessions",
+        "plugin%3Adialog%7Csave",
+        "plugin%3Afs%7Cwrite_text_file"
+      ],
+      "summary": {
+        "Sessions": "63",
+        "Requests": "96",
+        "Token usage": "3028",
+        "Estimated cost": "0.375",
+        "Active days": "2",
+        "Cache-read share": "1.4%"
+      }
+    },
+    "session": {
+      "displayed_selection": {
+        "page": 2,
+        "canonical_session": "codex:tied-18",
+        "event": "codex:tied:18:00"
+      },
+      "global_scope": "all",
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "web_bytes": 955,
+      "web_sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "system_dialog": {
+        "dialog_class": "#32770",
+        "owner_matches_host": true,
+        "filename_control_id": 1001,
+        "save_control_id": 1
+      },
+      "commands": [
+        "dashboard_usage",
+        "statistics_summary",
+        "trends_daily",
+        "top_sessions",
+        "plugin%3Adialog%7Csave",
+        "plugin%3Afs%7Cwrite_text_file"
+      ],
+      "summary": {
+        "Sessions": "63",
+        "Requests": "96",
+        "Token usage": "3028",
+        "Estimated cost": "0.375",
+        "Active days": "2",
+        "Cache-read share": "1.4%"
+      }
+    },
+    "global-model": {
+      "displayed_selection": {
+        "model": "gpt-5"
+      },
+      "global_scope": "gpt5",
+      "bytes": 503,
+      "sha256": "79d55dc528c9cfff890727793e592318098c27d96216641ee94c541c320b8a06",
+      "web_bytes": 503,
+      "web_sha256": "79d55dc528c9cfff890727793e592318098c27d96216641ee94c541c320b8a06",
+      "system_dialog": {
+        "dialog_class": "#32770",
+        "owner_matches_host": true,
+        "filename_control_id": 1001,
+        "save_control_id": 1
+      },
+      "commands": [
+        "dashboard_usage",
+        "trends_daily",
+        "top_sessions",
+        "plugin%3Adialog%7Csave",
+        "plugin%3Afs%7Cwrite_text_file"
+      ],
+      "summary": {
+        "Sessions": "2",
+        "Requests": "6",
+        "Token usage": "139",
+        "Estimated cost": "0.125",
+        "Active days": "2",
+        "Cache-read share": "37.4%"
+      }
+    },
+    "global-model-with-date": {
+      "displayed_selection": {
+        "global_model": "gpt-5",
+        "records": 2,
+        "tokens": 2
+      },
+      "global_scope": "gpt5",
+      "bytes": 503,
+      "sha256": "79d55dc528c9cfff890727793e592318098c27d96216641ee94c541c320b8a06",
+      "web_bytes": 503,
+      "web_sha256": "79d55dc528c9cfff890727793e592318098c27d96216641ee94c541c320b8a06",
+      "system_dialog": {
+        "dialog_class": "#32770",
+        "owner_matches_host": true,
+        "filename_control_id": 1001,
+        "save_control_id": 1
+      },
+      "commands": [
+        "dashboard_usage",
+        "statistics_summary",
+        "trends_daily",
+        "top_sessions",
+        "plugin%3Adialog%7Csave",
+        "plugin%3Afs%7Cwrite_text_file"
+      ],
+      "summary": {
+        "Sessions": "2",
+        "Requests": "6",
+        "Token usage": "139",
+        "Estimated cost": "0.125",
+        "Active days": "2",
+        "Cache-read share": "37.4%"
+      }
+    }
+  },
+  "checks": {
+    "model_data": {
+      "actual": [
+        96,
+        3028
+      ],
+      "expected": [
+        96,
+        3028
+      ],
+      "pass": true
+    },
+    "model_same_bytes": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "model_bom_crlf": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "restore_parent_controls_and_focus": {
+      "actual": {
+        "metric": "tokens",
+        "split": "model",
+        "focus": "gpt-5"
+      },
+      "expected": {
+        "metric": "tokens",
+        "split": "model",
+        "focus": "gpt-5"
+      },
+      "pass": true
+    },
+    "source_data": {
+      "actual": [
+        96,
+        3028
+      ],
+      "expected": [
+        96,
+        3028
+      ],
+      "pass": true
+    },
+    "source_same_bytes": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "source_bom_crlf": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "date_data": {
+      "actual": [
+        96,
+        3028
+      ],
+      "expected": [
+        96,
+        3028
+      ],
+      "pass": true
+    },
+    "date_same_bytes": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "date_bom_crlf": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "hour_data": {
+      "actual": [
+        96,
+        3028
+      ],
+      "expected": [
+        96,
+        3028
+      ],
+      "pass": true
+    },
+    "hour_same_bytes": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "hour_bom_crlf": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "records-page-two_data": {
+      "actual": [
+        96,
+        3028
+      ],
+      "expected": [
+        96,
+        3028
+      ],
+      "pass": true
+    },
+    "records-page-two_same_bytes": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "records-page-two_bom_crlf": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "recent-page-two_data": {
+      "actual": [
+        96,
+        3028
+      ],
+      "expected": [
+        96,
+        3028
+      ],
+      "pass": true
+    },
+    "recent-page-two_same_bytes": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "recent-page-two_bom_crlf": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "session_data": {
+      "actual": [
+        96,
+        3028
+      ],
+      "expected": [
+        96,
+        3028
+      ],
+      "pass": true
+    },
+    "session_same_bytes": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "session_bom_crlf": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "session_page_restored": {
+      "actual": [
+        "codex:tied-18",
+        "codex:tied-19",
+        "codex:tied-20",
+        "codex:tied-21",
+        "codex:tied-22",
+        "codex:tied-23",
+        "codex:tied-24",
+        "codex:tied-25",
+        "codex:tied-26",
+        "codex:tied-27",
+        "codex:tied-28",
+        "codex:tied-29",
+        "codex:tied-30",
+        "codex:tied-31",
+        "codex:tied-32",
+        "codex:tied-33",
+        "codex:tied-34",
+        "codex:tied-35",
+        "codex:tied-36",
+        "codex:tied-37"
+      ],
+      "expected": [
+        "codex:tied-18",
+        "codex:tied-19",
+        "codex:tied-20",
+        "codex:tied-21",
+        "codex:tied-22",
+        "codex:tied-23",
+        "codex:tied-24",
+        "codex:tied-25",
+        "codex:tied-26",
+        "codex:tied-27",
+        "codex:tied-28",
+        "codex:tied-29",
+        "codex:tied-30",
+        "codex:tied-31",
+        "codex:tied-32",
+        "codex:tied-33",
+        "codex:tied-34",
+        "codex:tied-35",
+        "codex:tied-36",
+        "codex:tied-37"
+      ],
+      "pass": true
+    },
+    "global-model_data": {
+      "actual": [
+        6,
+        139
+      ],
+      "expected": [
+        6,
+        139
+      ],
+      "pass": true
+    },
+    "global-model_same_bytes": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "global-model_bom_crlf": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "global-model-with-date_data": {
+      "actual": [
+        6,
+        139
+      ],
+      "expected": [
+        6,
+        139
+      ],
+      "pass": true
+    },
+    "global-model-with-date_same_bytes": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "global-model-with-date_bom_crlf": {
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    "quota_calls": {
+      "actual": [],
+      "expected": [],
+      "pass": true
+    },
+    "modern_ranked_output": {
+      "actual": 30,
+      "expected": 30,
+      "pass": true
+    },
+    "modern_codex_shared_members": {
+      "actual": [
+        135,
+        2,
+        60,
+        0
+      ],
+      "expected": [
+        135,
+        2,
+        60,
+        0
+      ],
+      "pass": true
+    },
+    "same_day_today_members": {
+      "actual": [
+        "codex:second-hour",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "expected": [
+        "codex:second-hour",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "pass": true
+    },
+    "same_day_today_tokens": {
+      "actual": 137,
+      "expected": 137,
+      "pass": true
+    },
+    "same_day_today_summary": {
+      "actual": [
+        4,
+        137
+      ],
+      "expected": [
+        4,
+        137
+      ],
+      "pass": true
+    },
+    "same_day_today_hourly_buckets": {
+      "actual": {
+        "1793502000000000000": [
+          1,
+          1
+        ],
+        "1793505600000000000": [
+          1,
+          1
+        ],
+        "1793509200000000000": [
+          1,
+          130
+        ],
+        "1793512800000000000": [
+          1,
+          5
+        ]
+      },
+      "expected": {
+        "1793502000000000000": [
+          1,
+          1
+        ],
+        "1793505600000000000": [
+          1,
+          1
+        ],
+        "1793509200000000000": [
+          1,
+          130
+        ],
+        "1793512800000000000": [
+          1,
+          5
+        ]
+      },
+      "pass": true
+    },
+    "same_day_rolling_members": {
+      "actual": [
+        "codex:second-hour",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "expected": [
+        "codex:second-hour",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "pass": true
+    },
+    "same_day_rolling_tokens": {
+      "actual": 137,
+      "expected": 137,
+      "pass": true
+    },
+    "same_day_rolling_summary": {
+      "actual": [
+        4,
+        137
+      ],
+      "expected": [
+        4,
+        137
+      ],
+      "pass": true
+    },
+    "same_day_rolling_hourly_buckets": {
+      "actual": {
+        "1793502000000000000": [
+          1,
+          1
+        ],
+        "1793505600000000000": [
+          1,
+          1
+        ],
+        "1793509200000000000": [
+          1,
+          130
+        ],
+        "1793512800000000000": [
+          1,
+          5
+        ]
+      },
+      "expected": {
+        "1793502000000000000": [
+          1,
+          1
+        ],
+        "1793505600000000000": [
+          1,
+          1
+        ],
+        "1793509200000000000": [
+          1,
+          130
+        ],
+        "1793512800000000000": [
+          1,
+          5
+        ]
+      },
+      "pass": true
+    },
+    "same_day_exact_members": {
+      "actual": [
+        "codex:second-hour",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "expected": [
+        "codex:second-hour",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "pass": true
+    },
+    "same_day_exact_tokens": {
+      "actual": 137,
+      "expected": 137,
+      "pass": true
+    },
+    "duration_span_first_last": {
+      "actual": {
+        "codex:rank-a": [
+          31,
+          62,
+          1792468800100000001,
+          1792472579100000001
+        ],
+        "codex:rank-b": [
+          31,
+          31,
+          1792468800000000000,
+          1792470660000000000
+        ],
+        "codex:newer": [
+          0,
+          0,
+          1792479600000000001,
+          1792479600000000002
+        ],
+        "codex:older": [
+          0,
+          0,
+          1792479599999999999,
+          1792479600000000001
+        ]
+      },
+      "expected": {
+        "codex:rank-a": [
+          31,
+          62,
+          1792468800100000001,
+          1792472579100000001
+        ],
+        "codex:rank-b": [
+          31,
+          31,
+          1792468800000000000,
+          1792470660000000000
+        ],
+        "codex:older": [
+          0,
+          0,
+          1792479599999999999,
+          1792479600000000001
+        ],
+        "codex:newer": [
+          0,
+          0,
+          1792479600000000001,
+          1792479600000000002
+        ]
+      },
+      "pass": true
+    },
+    "duration_tie_and_order": {
+      "actual": [
+        "codex:rank-a",
+        "codex:rank-b",
+        "codex:newer",
+        "codex:older"
+      ],
+      "expected": [
+        "codex:rank-a",
+        "codex:rank-b",
+        "codex:newer",
+        "codex:older"
+      ],
+      "pass": true
+    },
+    "historical_recent_keyset": {
+      "actual": [
+        [
+          "codex:newer",
+          1792479600000000002
+        ],
+        [
+          "codex:older",
+          1792479600000000001
+        ],
+        [
+          "codex:rank-a",
+          1792472579100000001
+        ],
+        [
+          "codex:rank-b",
+          1792470660000000000
+        ]
+      ],
+      "expected": [
+        [
+          "codex:newer",
+          1792479600000000002
+        ],
+        [
+          "codex:older",
+          1792479600000000001
+        ],
+        [
+          "codex:rank-a",
+          1792472579100000001
+        ],
+        [
+          "codex:rank-b",
+          1792470660000000000
+        ]
+      ],
+      "pass": true
+    },
+    "legacy_log_order_at_twenty_rows_per_page": {
+      "actual": [
+        "codex:tied:04:00",
+        "codex:tied:03:00",
+        "codex:tied:02:00",
+        "codex:tied:01:00",
+        "codex:tied:00:24",
+        "codex:tied:00:23",
+        "codex:tied:00:22",
+        "codex:tied:00:21",
+        "codex:tied:00:20",
+        "codex:tied:00:19",
+        "codex:tied:00:18",
+        "codex:tied:00:17",
+        "codex:tied:00:16",
+        "codex:tied:00:15",
+        "codex:tied:00:14",
+        "codex:tied:00:13",
+        "codex:tied:00:12",
+        "codex:tied:00:11",
+        "codex:tied:00:09",
+        "codex:tied:00:10",
+        "codex:tied:00:08",
+        "codex:tied:00:07",
+        "codex:tied:00:03",
+        "codex:tied:00:02",
+        "codex:tied:00:06",
+        "codex:tied:00:01",
+        "codex:tied:00:05",
+        "codex:tied:00:00",
+        "codex:tied:00:04"
+      ],
+      "expected": [
+        "codex:tied:04:00",
+        "codex:tied:03:00",
+        "codex:tied:02:00",
+        "codex:tied:01:00",
+        "codex:tied:00:24",
+        "codex:tied:00:23",
+        "codex:tied:00:22",
+        "codex:tied:00:21",
+        "codex:tied:00:20",
+        "codex:tied:00:19",
+        "codex:tied:00:18",
+        "codex:tied:00:17",
+        "codex:tied:00:16",
+        "codex:tied:00:15",
+        "codex:tied:00:14",
+        "codex:tied:00:13",
+        "codex:tied:00:12",
+        "codex:tied:00:11",
+        "codex:tied:00:09",
+        "codex:tied:00:10",
+        "codex:tied:00:08",
+        "codex:tied:00:07",
+        "codex:tied:00:03",
+        "codex:tied:00:02",
+        "codex:tied:00:06",
+        "codex:tied:00:01",
+        "codex:tied:00:05",
+        "codex:tied:00:00",
+        "codex:tied:00:04"
+      ],
+      "pass": true
+    },
+    "legacy_hour_drill_half_open_nanosecond_edge": {
+      "actual": [
+        "codex:tied:00:10",
+        "codex:tied:00:08"
+      ],
+      "expected": [
+        "codex:tied:00:10",
+        "codex:tied:00:08"
+      ],
+      "pass": true
+    },
+    "history_empty_date": {
+      "actual": 1792479600000000002,
+      "expected": 1792479600000000002,
+      "pass": true
+    },
+    "history_matched_range": {
+      "actual": null,
+      "expected": null,
+      "pass": true
+    },
+    "history_empty_model": {
+      "actual": null,
+      "expected": null,
+      "pass": true
+    }
+  },
+  "runtime": {
+    "viewport": [
+      1280,
+      800,
+      1.25
+    ],
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+    "instant": "2026-12-03T12:00:00.000Z",
+    "zone": "UTC",
+    "client_px": [
+      1600,
+      1000
+    ],
+    "dpi": 120,
+    "host_sha256": "d0a0328d38c5c543d8e2766ad88584a46f0de37a3693aab1d57db5f4062a72a5",
+    "database_sha256": "aa9d7ab95879b7ba4d03d3892513aaa9cd19b95ebd72c47b811c228b626baa6b",
+    "dist": {
+      "assets/icon-BJY3i5SS.png": "bfd84147eb81564ee03d6ac8e6f8923848574152ecb780c0ee4bce917f88cafc",
+      "assets/index-By8muPmC.css": "1a250842b0eba5debd268b0710be583f541e88c8a89a86e2ce9e7f58265c39cc",
+      "assets/index-DxT8cLA1.js": "8a23cb8cfaf3d9a3c5583ad76cb79cc660fa18e4f572b5ab3b6c04f349c05784",
+      "index.html": "89367212ef5e46e77860e00c476364b92ef7d2deb0a9232ff1b32f0f6d9fc4d6"
+    }
+  },
+  "session_oracle_sha256": "3dc055ac68e6d60309a260e9167bfc92342b62bb6796b3b1b07e514b09e74113",
+  "before_undo": {
+    "metric": "cost",
+    "split": "source",
+    "focus": null
+  },
+  "modern_codex_shared": {
+    "session_id": "codex:shared",
+    "session_label": "Shared",
+    "project_label": "North",
+    "source": "codex",
+    "first_event_at": "2026-11-01T05:15:00Z",
+    "last_event_at": "2026-11-01T06:15:00Z",
+    "total_tokens": 135,
+    "output_tokens": 30,
+    "cost_usd": 0.125,
+    "priced_records": 1,
+    "span_minutes": 60,
+    "active_minutes": 0,
+    "event_count": 2
+  },
+  "same_utc_day": {
+    "today": {
+      "selection": {
+        "timezone": "UTC",
+        "source": "codex",
+        "model": "gpt-5",
+        "range": "today",
+        "as_of": "2026-11-01T18:00:00Z"
+      },
+      "members": [
+        "codex:second-hour",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "positive_buckets": [
+        {
+          "unit": "hour",
+          "start_at": "2026-11-01T03:00:00Z",
+          "end_at": "2026-11-01T04:00:00Z",
+          "event_count": 1,
+          "total_tokens": 1
+        },
+        {
+          "unit": "hour",
+          "start_at": "2026-11-01T04:00:00Z",
+          "end_at": "2026-11-01T05:00:00Z",
+          "event_count": 1,
+          "total_tokens": 1
+        },
+        {
+          "unit": "hour",
+          "start_at": "2026-11-01T05:00:00Z",
+          "end_at": "2026-11-01T06:00:00Z",
+          "event_count": 1,
+          "total_tokens": 130
+        },
+        {
+          "unit": "hour",
+          "start_at": "2026-11-01T06:00:00Z",
+          "end_at": "2026-11-01T07:00:00Z",
+          "event_count": 1,
+          "total_tokens": 5
+        }
+      ]
+    },
+    "rolling": {
+      "selection": {
+        "timezone": "UTC",
+        "source": "codex",
+        "model": "gpt-5",
+        "range": "rolling24h",
+        "as_of": "2026-11-02T00:00:00Z"
+      },
+      "members": [
+        "codex:second-hour",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "positive_buckets": [
+        {
+          "unit": "hour",
+          "start_at": "2026-11-01T03:00:00Z",
+          "end_at": "2026-11-01T04:00:00Z",
+          "event_count": 1,
+          "total_tokens": 1
+        },
+        {
+          "unit": "hour",
+          "start_at": "2026-11-01T04:00:00Z",
+          "end_at": "2026-11-01T05:00:00Z",
+          "event_count": 1,
+          "total_tokens": 1
+        },
+        {
+          "unit": "hour",
+          "start_at": "2026-11-01T05:00:00Z",
+          "end_at": "2026-11-01T06:00:00Z",
+          "event_count": 1,
+          "total_tokens": 130
+        },
+        {
+          "unit": "hour",
+          "start_at": "2026-11-01T06:00:00Z",
+          "end_at": "2026-11-01T07:00:00Z",
+          "event_count": 1,
+          "total_tokens": 5
+        }
+      ]
+    },
+    "exact": {
+      "selection": {
+        "timezone": "UTC",
+        "source": "codex",
+        "model": "gpt-5",
+        "range": "all",
+        "start_at": "2026-11-01T00:00:00Z",
+        "end_at": "2026-11-02T00:00:00Z"
+      },
+      "members": [
+        "codex:second-hour",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "positive_buckets": [
+        {
+          "unit": "month",
+          "start_at": "2026-11-01T00:00:00Z",
+          "end_at": "2026-11-02T00:00:00Z",
+          "event_count": 4,
+          "total_tokens": 137
+        }
+      ]
+    }
+  },
+  "legacy_stored_instants": {
+    "rank-a": [
+      "2026-10-20T05:00:00.100000001+01:00",
+      "2026-10-20T04:30:59.100000001Z",
+      "2026-10-20T05:01:59.100000001Z",
+      "2026-10-20T05:02:59.100000001Z"
+    ],
+    "rank-b": [
+      "2026-10-20T04:00:00Z",
+      "2026-10-20T04:20:00Z",
+      "2026-10-20T04:31:00Z"
+    ],
+    "older": [
+      "2026-10-20T08:59:59.999999999+02:00",
+      "2026-10-20T07:00:00.000000001Z"
+    ],
+    "newer": [
+      "2026-10-20T08:00:00.000000002+01:00",
+      "2026-10-20T07:00:00.000000001Z"
+    ]
+  },
+  "legacy_duration_rows": [
+    {
+      "session_id": "codex:rank-a",
+      "session_label": null,
+      "project_label": "North",
+      "source": "codex",
+      "first_event_at": "2026-10-20T05:00:00.100000001+01:00",
+      "last_event_at": "2026-10-20T05:02:59.100000001Z",
+      "total_tokens": 220,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "priced_records": 0,
+      "span_minutes": 62,
+      "active_minutes": 31,
+      "event_count": 4
+    },
+    {
+      "session_id": "codex:rank-b",
+      "session_label": null,
+      "project_label": "North",
+      "source": "codex",
+      "first_event_at": "2026-10-20T04:00:00Z",
+      "last_event_at": "2026-10-20T04:31:00Z",
+      "total_tokens": 165,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "priced_records": 0,
+      "span_minutes": 31,
+      "active_minutes": 31,
+      "event_count": 3
+    },
+    {
+      "session_id": "codex:newer",
+      "session_label": null,
+      "project_label": "North",
+      "source": "codex",
+      "first_event_at": "2026-10-20T07:00:00.000000001Z",
+      "last_event_at": "2026-10-20T08:00:00.000000002+01:00",
+      "total_tokens": 110,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "priced_records": 0,
+      "span_minutes": 0,
+      "active_minutes": 0,
+      "event_count": 2
+    },
+    {
+      "session_id": "codex:older",
+      "session_label": null,
+      "project_label": "North",
+      "source": "codex",
+      "first_event_at": "2026-10-20T08:59:59.999999999+02:00",
+      "last_event_at": "2026-10-20T07:00:00.000000001Z",
+      "total_tokens": 110,
+      "output_tokens": 0,
+      "cost_usd": 0,
+      "priced_records": 0,
+      "span_minutes": 0,
+      "active_minutes": 0,
+      "event_count": 2
+    }
+  ],
+  "legacy_recent_rows": [
+    {
+      "session_id": "codex:newer",
+      "session_label": null,
+      "project_label": "North",
+      "source": "codex",
+      "last_event_at": "2026-10-20T07:00:00.000000002Z",
+      "event_count": 2,
+      "total_tokens": 110,
+      "priced_records": 0,
+      "cost_usd": 0
+    },
+    {
+      "session_id": "codex:older",
+      "session_label": null,
+      "project_label": "North",
+      "source": "codex",
+      "last_event_at": "2026-10-20T07:00:00.000000001Z",
+      "event_count": 2,
+      "total_tokens": 110,
+      "priced_records": 0,
+      "cost_usd": 0
+    },
+    {
+      "session_id": "codex:rank-a",
+      "session_label": null,
+      "project_label": "North",
+      "source": "codex",
+      "last_event_at": "2026-10-20T05:02:59.100000001Z",
+      "event_count": 4,
+      "total_tokens": 220,
+      "priced_records": 0,
+      "cost_usd": 0
+    },
+    {
+      "session_id": "codex:rank-b",
+      "session_label": null,
+      "project_label": "North",
+      "source": "codex",
+      "last_event_at": "2026-10-20T04:31:00.000000000Z",
+      "event_count": 3,
+      "total_tokens": 165,
+      "priced_records": 0,
+      "cost_usd": 0
+    }
+  ],
+  "history": {
+    "empty_date": {
+      "event_count": 0,
+      "latest_matching_event_at": "2026-10-20T08:00:00.000000002+01:00"
+    },
+    "matched_range": {
+      "event_count": 11,
+      "latest_matching_event_at": null
+    },
+    "empty_model": {
+      "event_count": 0,
+      "latest_matching_event_at": null
+    }
+  }
+}

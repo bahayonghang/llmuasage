@@ -1,0 +1,1881 @@
+{
+  "mode": "candidate",
+  "runtime": {
+    "viewport": [
+      1280,
+      800,
+      1.25
+    ],
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+    "instant": "2026-12-03T12:00:00.000Z",
+    "zone": "UTC",
+    "client_px": [
+      1600,
+      1000
+    ],
+    "dpi": 120,
+    "host_sha256": "d0a0328d38c5c543d8e2766ad88584a46f0de37a3693aab1d57db5f4062a72a5",
+    "database_sha256": "22e7d13e67011da2be20fa06b2caf0ae6bfc864fec8c143db85a9742dafb6746",
+    "dist": {
+      "assets/icon-BJY3i5SS.png": "bfd84147eb81564ee03d6ac8e6f8923848574152ecb780c0ee4bce917f88cafc",
+      "assets/index-By8muPmC.css": "1a250842b0eba5debd268b0710be583f541e88c8a89a86e2ce9e7f58265c39cc",
+      "assets/index-DxT8cLA1.js": "8a23cb8cfaf3d9a3c5583ad76cb79cc660fa18e4f572b5ab3b6c04f349c05784",
+      "index.html": "89367212ef5e46e77860e00c476364b92ef7d2deb0a9232ff1b32f0f6d9fc4d6"
+    }
+  },
+  "sequence": [
+    "7d",
+    "30d",
+    "all",
+    "today",
+    "rolling24h"
+  ],
+  "summaries": {
+    "comparable_ranges": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 15,
+      "feedback_p95_ms": 17,
+      "correct_p95_ms": 22,
+      "ipc_calls": 30,
+      "ipc_p95_ms": 7,
+      "request_bytes": 3220,
+      "response_bytes": 9385,
+      "commands": {
+        "save_prefs": 15,
+        "runtime_info": 15
+      }
+    },
+    "7d": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 5,
+      "feedback_p95_ms": 12,
+      "correct_p95_ms": 22,
+      "ipc_calls": 10,
+      "ipc_p95_ms": 7,
+      "request_bytes": 1070,
+      "response_bytes": 3125,
+      "commands": {
+        "save_prefs": 5,
+        "runtime_info": 5
+      }
+    },
+    "30d": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 5,
+      "feedback_p95_ms": 17,
+      "correct_p95_ms": 18,
+      "ipc_calls": 10,
+      "ipc_p95_ms": 7,
+      "request_bytes": 1080,
+      "response_bytes": 3135,
+      "commands": {
+        "save_prefs": 5,
+        "runtime_info": 5
+      }
+    },
+    "all": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 5,
+      "feedback_p95_ms": 14,
+      "correct_p95_ms": 21,
+      "ipc_calls": 10,
+      "ipc_p95_ms": 7,
+      "request_bytes": 1070,
+      "response_bytes": 3125,
+      "commands": {
+        "save_prefs": 5,
+        "runtime_info": 5
+      }
+    },
+    "today": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 5,
+      "feedback_p95_ms": 16,
+      "correct_p95_ms": 22,
+      "ipc_calls": 10,
+      "ipc_p95_ms": 6,
+      "request_bytes": 1080,
+      "response_bytes": 3135,
+      "commands": {
+        "save_prefs": 5,
+        "runtime_info": 5
+      }
+    },
+    "rolling24h": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 5,
+      "feedback_p95_ms": 17,
+      "correct_p95_ms": 17,
+      "ipc_calls": 10,
+      "ipc_p95_ms": 7,
+      "request_bytes": 1105,
+      "response_bytes": 3160,
+      "commands": {
+        "save_prefs": 5,
+        "runtime_info": 5
+      }
+    },
+    "first-records": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 1,
+      "feedback_p95_ms": 12,
+      "correct_p95_ms": 174,
+      "ipc_calls": 5,
+      "ipc_p95_ms": 150,
+      "request_bytes": 564,
+      "response_bytes": 40709,
+      "commands": {
+        "runtime_info": 1,
+        "statistics_distribution": 1,
+        "logs": 1,
+        "heatmap": 1,
+        "source_options": 1
+      }
+    },
+    "first-overview": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 1,
+      "feedback_p95_ms": 9,
+      "correct_p95_ms": 25,
+      "ipc_calls": 1,
+      "ipc_p95_ms": 7,
+      "request_bytes": 2,
+      "response_bytes": 342,
+      "commands": {
+        "runtime_info": 1
+      }
+    },
+    "hot-records": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 5,
+      "feedback_p95_ms": 17,
+      "correct_p95_ms": 28,
+      "ipc_calls": 5,
+      "ipc_p95_ms": 7,
+      "request_bytes": 10,
+      "response_bytes": 1710,
+      "commands": {
+        "runtime_info": 5
+      }
+    },
+    "hot-overview": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 5,
+      "feedback_p95_ms": 14,
+      "correct_p95_ms": 25,
+      "ipc_calls": 5,
+      "ipc_p95_ms": 7,
+      "request_bytes": 10,
+      "response_bytes": 1710,
+      "commands": {
+        "runtime_info": 5
+      }
+    },
+    "first-sessions": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 1,
+      "feedback_p95_ms": 15,
+      "correct_p95_ms": 192,
+      "ipc_calls": 5,
+      "ipc_p95_ms": 175,
+      "request_bytes": 505,
+      "response_bytes": 23801,
+      "commands": {
+        "runtime_info": 1,
+        "session_analysis": 1,
+        "top_sessions": 1,
+        "hour_of_week": 1,
+        "recent_sessions": 1
+      }
+    },
+    "first-from-sessions": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 1,
+      "feedback_p95_ms": 12,
+      "correct_p95_ms": 29,
+      "ipc_calls": 1,
+      "ipc_p95_ms": 7,
+      "request_bytes": 2,
+      "response_bytes": 342,
+      "commands": {
+        "runtime_info": 1
+      }
+    },
+    "hot-sessions": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 5,
+      "feedback_p95_ms": 21,
+      "correct_p95_ms": 26,
+      "ipc_calls": 5,
+      "ipc_p95_ms": 10,
+      "request_bytes": 10,
+      "response_bytes": 1710,
+      "commands": {
+        "runtime_info": 5
+      }
+    },
+    "hot-from-sessions": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 5,
+      "feedback_p95_ms": 17,
+      "correct_p95_ms": 27,
+      "ipc_calls": 5,
+      "ipc_p95_ms": 8,
+      "request_bytes": 10,
+      "response_bytes": 1710,
+      "commands": {
+        "runtime_info": 5
+      }
+    }
+  },
+  "samples": [
+    {
+      "action": "first-records",
+      "round": null,
+      "expected": "logs-row-opencode:range-fixture:59:23:15",
+      "click": 612,
+      "trusted": true,
+      "feedback_ms": 12,
+      "ready_ms": 174,
+      "observed": "logs-row-opencode:range-fixture:59:23:15",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 615,
+          "end_ms": 620,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_distribution",
+          "request_bytes": 139,
+          "response_bytes": 2271,
+          "start_ms": 620,
+          "end_ms": 770,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "logs",
+          "request_bytes": 213,
+          "response_bytes": 17691,
+          "start_ms": 621,
+          "end_ms": 629,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 105,
+          "response_bytes": 20376,
+          "start_ms": 629,
+          "end_ms": 640,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "source_options",
+          "request_bytes": 105,
+          "response_bytes": 29,
+          "start_ms": 641,
+          "end_ms": 672,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "first-overview",
+      "round": null,
+      "expected": "528,240",
+      "click": 1144,
+      "trusted": true,
+      "feedback_ms": 9,
+      "ready_ms": 25,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 1150,
+          "end_ms": 1157,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-records",
+      "round": null,
+      "expected": "logs-row-opencode:range-fixture:59:23:15",
+      "click": 1525,
+      "trusted": true,
+      "feedback_ms": 12,
+      "ready_ms": 28,
+      "observed": "logs-row-opencode:range-fixture:59:23:15",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 1531,
+          "end_ms": 1537,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-overview",
+      "round": null,
+      "expected": "528,240",
+      "click": 1908,
+      "trusted": true,
+      "feedback_ms": 14,
+      "ready_ms": 14,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 1913,
+          "end_ms": 1920,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-records",
+      "round": null,
+      "expected": "logs-row-opencode:range-fixture:59:23:15",
+      "click": 2289,
+      "trusted": true,
+      "feedback_ms": 17,
+      "ready_ms": 17,
+      "observed": "logs-row-opencode:range-fixture:59:23:15",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 2295,
+          "end_ms": 2301,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-overview",
+      "round": null,
+      "expected": "528,240",
+      "click": 2671,
+      "trusted": true,
+      "feedback_ms": 7,
+      "ready_ms": 17,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 2678,
+          "end_ms": 2683,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-records",
+      "round": null,
+      "expected": "logs-row-opencode:range-fixture:59:23:15",
+      "click": 3053,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 23,
+      "observed": "logs-row-opencode:range-fixture:59:23:15",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 3059,
+          "end_ms": 3066,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-overview",
+      "round": null,
+      "expected": "528,240",
+      "click": 3436,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 20,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 3441,
+          "end_ms": 3448,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-records",
+      "round": null,
+      "expected": "logs-row-opencode:range-fixture:59:23:15",
+      "click": 3817,
+      "trusted": true,
+      "feedback_ms": 8,
+      "ready_ms": 24,
+      "observed": "logs-row-opencode:range-fixture:59:23:15",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 3823,
+          "end_ms": 3830,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-overview",
+      "round": null,
+      "expected": "528,240",
+      "click": 4200,
+      "trusted": true,
+      "feedback_ms": 9,
+      "ready_ms": 25,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 4205,
+          "end_ms": 4212,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-records",
+      "round": null,
+      "expected": "logs-row-opencode:range-fixture:59:23:15",
+      "click": 4582,
+      "trusted": true,
+      "feedback_ms": 11,
+      "ready_ms": 26,
+      "observed": "logs-row-opencode:range-fixture:59:23:15",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 4587,
+          "end_ms": 4594,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-overview",
+      "round": null,
+      "expected": "528,240",
+      "click": 4965,
+      "trusted": true,
+      "feedback_ms": 12,
+      "ready_ms": 12,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 4970,
+          "end_ms": 4976,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "first-sessions",
+      "round": null,
+      "expected": "528,240",
+      "click": 5345,
+      "trusted": true,
+      "feedback_ms": 15,
+      "ready_ms": 192,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 5351,
+          "end_ms": 5359,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "session_analysis",
+          "request_bytes": 106,
+          "response_bytes": 5743,
+          "start_ms": 5359,
+          "end_ms": 5534,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 156,
+          "response_bytes": 3140,
+          "start_ms": 5359,
+          "end_ms": 5500,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 106,
+          "response_bytes": 9675,
+          "start_ms": 5500,
+          "end_ms": 5510,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "recent_sessions",
+          "request_bytes": 135,
+          "response_bytes": 4901,
+          "start_ms": 5510,
+          "end_ms": 5583,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "first-from-sessions",
+      "round": null,
+      "expected": "528,240",
+      "click": 5956,
+      "trusted": true,
+      "feedback_ms": 12,
+      "ready_ms": 29,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 5962,
+          "end_ms": 5969,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-sessions",
+      "round": null,
+      "expected": "528,240",
+      "click": 6338,
+      "trusted": true,
+      "feedback_ms": 18,
+      "ready_ms": 18,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 6343,
+          "end_ms": 6349,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-from-sessions",
+      "round": null,
+      "expected": "528,240",
+      "click": 6720,
+      "trusted": true,
+      "feedback_ms": 17,
+      "ready_ms": 17,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 6727,
+          "end_ms": 6733,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-sessions",
+      "round": null,
+      "expected": "528,240",
+      "click": 7104,
+      "trusted": true,
+      "feedback_ms": 21,
+      "ready_ms": 21,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 7109,
+          "end_ms": 7117,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-from-sessions",
+      "round": null,
+      "expected": "528,240",
+      "click": 7484,
+      "trusted": true,
+      "feedback_ms": 7,
+      "ready_ms": 20,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 7490,
+          "end_ms": 7497,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-sessions",
+      "round": null,
+      "expected": "528,240",
+      "click": 7866,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 23,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 7871,
+          "end_ms": 7880,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-from-sessions",
+      "round": null,
+      "expected": "528,240",
+      "click": 8248,
+      "trusted": true,
+      "feedback_ms": 9,
+      "ready_ms": 25,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 8254,
+          "end_ms": 8262,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-sessions",
+      "round": null,
+      "expected": "528,240",
+      "click": 8630,
+      "trusted": true,
+      "feedback_ms": 11,
+      "ready_ms": 26,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 8635,
+          "end_ms": 8645,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-from-sessions",
+      "round": null,
+      "expected": "528,240",
+      "click": 9019,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 23,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 9025,
+          "end_ms": 9032,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-sessions",
+      "round": null,
+      "expected": "528,240",
+      "click": 9400,
+      "trusted": true,
+      "feedback_ms": 9,
+      "ready_ms": 25,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 9406,
+          "end_ms": 9414,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "hot-from-sessions",
+      "round": null,
+      "expected": "528,240",
+      "click": 9782,
+      "trusted": true,
+      "feedback_ms": 10,
+      "ready_ms": 27,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 9789,
+          "end_ms": 9795,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "7d",
+      "round": 0,
+      "expected": "61,728",
+      "click": 10165,
+      "trusted": true,
+      "feedback_ms": 12,
+      "ready_ms": 28,
+      "observed": "61,728",
+      "visible": "61,728",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 212,
+          "response_bytes": 283,
+          "start_ms": 10166,
+          "end_ms": 10172,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 10167,
+          "end_ms": 10173,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_summary",
+          "request_bytes": 163,
+          "response_bytes": 352,
+          "start_ms": 10173,
+          "end_ms": 10185,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_distribution",
+          "request_bytes": 147,
+          "response_bytes": 2399,
+          "start_ms": 10186,
+          "end_ms": 10200,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "30d",
+      "round": 0,
+      "expected": "264,160",
+      "click": 10582,
+      "trusted": true,
+      "feedback_ms": 10,
+      "ready_ms": 43,
+      "observed": "264,160",
+      "visible": "264,160",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 214,
+          "response_bytes": 285,
+          "start_ms": 10582,
+          "end_ms": 10587,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 10583,
+          "end_ms": 10589,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_summary",
+          "request_bytes": 165,
+          "response_bytes": 358,
+          "start_ms": 10589,
+          "end_ms": 10623,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_distribution",
+          "request_bytes": 148,
+          "response_bytes": 8339,
+          "start_ms": 10624,
+          "end_ms": 10679,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "all",
+      "round": 0,
+      "expected": "528,240",
+      "click": 11061,
+      "trusted": true,
+      "feedback_ms": 12,
+      "ready_ms": 75,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 212,
+          "response_bytes": 283,
+          "start_ms": 11061,
+          "end_ms": 11066,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 11062,
+          "end_ms": 11068,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_summary",
+          "request_bytes": 121,
+          "response_bytes": 362,
+          "start_ms": 11068,
+          "end_ms": 11129,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_distribution",
+          "request_bytes": 106,
+          "response_bytes": 1393,
+          "start_ms": 11130,
+          "end_ms": 11211,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "today",
+      "round": 0,
+      "expected": "8,848",
+      "click": 11595,
+      "trusted": true,
+      "feedback_ms": 5,
+      "ready_ms": 22,
+      "observed": "8,848",
+      "visible": "8,848",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 214,
+          "response_bytes": 285,
+          "start_ms": 11596,
+          "end_ms": 11601,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 11597,
+          "end_ms": 11602,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_summary",
+          "request_bytes": 165,
+          "response_bytes": 343,
+          "start_ms": 11602,
+          "end_ms": 11607,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_distribution",
+          "request_bytes": 150,
+          "response_bytes": 7058,
+          "start_ms": 11608,
+          "end_ms": 11614,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "rolling24h",
+      "round": 0,
+      "expected": "8,896",
+      "click": 11998,
+      "trusted": true,
+      "feedback_ms": 5,
+      "ready_ms": 19,
+      "observed": "8,896",
+      "visible": "8,896",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 219,
+          "response_bytes": 290,
+          "start_ms": 11999,
+          "end_ms": 12004,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 11999,
+          "end_ms": 12007,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_summary",
+          "request_bytes": 128,
+          "response_bytes": 343,
+          "start_ms": 12007,
+          "end_ms": 12013,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "statistics_distribution",
+          "request_bytes": 113,
+          "response_bytes": 7057,
+          "start_ms": 12016,
+          "end_ms": 12023,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "7d",
+      "round": 1,
+      "expected": "61,728",
+      "click": 12394,
+      "trusted": true,
+      "feedback_ms": 7,
+      "ready_ms": 7,
+      "observed": "61,728",
+      "visible": "61,728",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 212,
+          "response_bytes": 283,
+          "start_ms": 12394,
+          "end_ms": 12399,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 12395,
+          "end_ms": 12400,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "30d",
+      "round": 1,
+      "expected": "264,160",
+      "click": 12783,
+      "trusted": true,
+      "feedback_ms": 5,
+      "ready_ms": 18,
+      "observed": "264,160",
+      "visible": "264,160",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 214,
+          "response_bytes": 285,
+          "start_ms": 12783,
+          "end_ms": 12788,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 12784,
+          "end_ms": 12790,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "all",
+      "round": 1,
+      "expected": "528,240",
+      "click": 13157,
+      "trusted": true,
+      "feedback_ms": 14,
+      "ready_ms": 14,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 212,
+          "response_bytes": 283,
+          "start_ms": 13158,
+          "end_ms": 13164,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 13158,
+          "end_ms": 13164,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "today",
+      "round": 1,
+      "expected": "8,848",
+      "click": 13532,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 21,
+      "observed": "8,848",
+      "visible": "8,848",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 214,
+          "response_bytes": 285,
+          "start_ms": 13533,
+          "end_ms": 13538,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 13533,
+          "end_ms": 13539,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "rolling24h",
+      "round": 1,
+      "expected": "8,896",
+      "click": 13907,
+      "trusted": true,
+      "feedback_ms": 14,
+      "ready_ms": 14,
+      "observed": "8,896",
+      "visible": "8,896",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 219,
+          "response_bytes": 290,
+          "start_ms": 13908,
+          "end_ms": 13913,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 13908,
+          "end_ms": 13915,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "7d",
+      "round": 2,
+      "expected": "61,728",
+      "click": 14296,
+      "trusted": true,
+      "feedback_ms": 8,
+      "ready_ms": 8,
+      "observed": "61,728",
+      "visible": "61,728",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 212,
+          "response_bytes": 283,
+          "start_ms": 14297,
+          "end_ms": 14302,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 14298,
+          "end_ms": 14303,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "30d",
+      "round": 2,
+      "expected": "264,160",
+      "click": 14686,
+      "trusted": true,
+      "feedback_ms": 5,
+      "ready_ms": 18,
+      "observed": "264,160",
+      "visible": "264,160",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 214,
+          "response_bytes": 285,
+          "start_ms": 14687,
+          "end_ms": 14691,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 14687,
+          "end_ms": 14694,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "all",
+      "round": 2,
+      "expected": "528,240",
+      "click": 15067,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 21,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 212,
+          "response_bytes": 283,
+          "start_ms": 15067,
+          "end_ms": 15073,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 15068,
+          "end_ms": 15074,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "today",
+      "round": 2,
+      "expected": "8,848",
+      "click": 15442,
+      "trusted": true,
+      "feedback_ms": 15,
+      "ready_ms": 15,
+      "observed": "8,848",
+      "visible": "8,848",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 214,
+          "response_bytes": 285,
+          "start_ms": 15443,
+          "end_ms": 15448,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 15443,
+          "end_ms": 15449,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "rolling24h",
+      "round": 2,
+      "expected": "8,896",
+      "click": 15832,
+      "trusted": true,
+      "feedback_ms": 9,
+      "ready_ms": 9,
+      "observed": "8,896",
+      "visible": "8,896",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 219,
+          "response_bytes": 290,
+          "start_ms": 15832,
+          "end_ms": 15837,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 15832,
+          "end_ms": 15839,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "7d",
+      "round": 3,
+      "expected": "61,728",
+      "click": 16221,
+      "trusted": true,
+      "feedback_ms": 4,
+      "ready_ms": 19,
+      "observed": "61,728",
+      "visible": "61,728",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 212,
+          "response_bytes": 283,
+          "start_ms": 16221,
+          "end_ms": 16226,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 16222,
+          "end_ms": 16227,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "30d",
+      "round": 3,
+      "expected": "264,160",
+      "click": 16610,
+      "trusted": true,
+      "feedback_ms": 15,
+      "ready_ms": 15,
+      "observed": "264,160",
+      "visible": "264,160",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 214,
+          "response_bytes": 285,
+          "start_ms": 16610,
+          "end_ms": 16615,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 16611,
+          "end_ms": 16617,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "all",
+      "round": 3,
+      "expected": "528,240",
+      "click": 17005,
+      "trusted": true,
+      "feedback_ms": 5,
+      "ready_ms": 21,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 212,
+          "response_bytes": 283,
+          "start_ms": 17005,
+          "end_ms": 17010,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 17006,
+          "end_ms": 17012,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "today",
+      "round": 3,
+      "expected": "8,848",
+      "click": 17394,
+      "trusted": true,
+      "feedback_ms": 15,
+      "ready_ms": 15,
+      "observed": "8,848",
+      "visible": "8,848",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 214,
+          "response_bytes": 285,
+          "start_ms": 17394,
+          "end_ms": 17399,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 17395,
+          "end_ms": 17401,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "rolling24h",
+      "round": 3,
+      "expected": "8,896",
+      "click": 17783,
+      "trusted": true,
+      "feedback_ms": 10,
+      "ready_ms": 10,
+      "observed": "8,896",
+      "visible": "8,896",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 219,
+          "response_bytes": 290,
+          "start_ms": 17783,
+          "end_ms": 17788,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 17784,
+          "end_ms": 17790,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "7d",
+      "round": 4,
+      "expected": "61,728",
+      "click": 18171,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 22,
+      "observed": "61,728",
+      "visible": "61,728",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 212,
+          "response_bytes": 283,
+          "start_ms": 18172,
+          "end_ms": 18177,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 18172,
+          "end_ms": 18179,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "30d",
+      "round": 4,
+      "expected": "264,160",
+      "click": 18560,
+      "trusted": true,
+      "feedback_ms": 17,
+      "ready_ms": 17,
+      "observed": "264,160",
+      "visible": "264,160",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 214,
+          "response_bytes": 285,
+          "start_ms": 18561,
+          "end_ms": 18566,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 18561,
+          "end_ms": 18568,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "all",
+      "round": 4,
+      "expected": "528,240",
+      "click": 18950,
+      "trusted": true,
+      "feedback_ms": 10,
+      "ready_ms": 10,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 212,
+          "response_bytes": 283,
+          "start_ms": 18950,
+          "end_ms": 18955,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 18950,
+          "end_ms": 18956,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "today",
+      "round": 4,
+      "expected": "8,848",
+      "click": 19338,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 22,
+      "observed": "8,848",
+      "visible": "8,848",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 214,
+          "response_bytes": 285,
+          "start_ms": 19339,
+          "end_ms": 19344,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 19340,
+          "end_ms": 19345,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "rolling24h",
+      "round": 4,
+      "expected": "8,896",
+      "click": 19728,
+      "trusted": true,
+      "feedback_ms": 17,
+      "ready_ms": 17,
+      "observed": "8,896",
+      "visible": "8,896",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 219,
+          "response_bytes": 290,
+          "start_ms": 19728,
+          "end_ms": 19733,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 19728,
+          "end_ms": 19734,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "7d",
+      "round": 5,
+      "expected": "61,728",
+      "click": 20116,
+      "trusted": true,
+      "feedback_ms": 12,
+      "ready_ms": 12,
+      "observed": "61,728",
+      "visible": "61,728",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 212,
+          "response_bytes": 283,
+          "start_ms": 20117,
+          "end_ms": 20122,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 20118,
+          "end_ms": 20124,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "30d",
+      "round": 5,
+      "expected": "264,160",
+      "click": 20512,
+      "trusted": true,
+      "feedback_ms": 16,
+      "ready_ms": 16,
+      "observed": "264,160",
+      "visible": "264,160",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 214,
+          "response_bytes": 285,
+          "start_ms": 20512,
+          "end_ms": 20517,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 20513,
+          "end_ms": 20518,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "all",
+      "round": 5,
+      "expected": "528,240",
+      "click": 20901,
+      "trusted": true,
+      "feedback_ms": 13,
+      "ready_ms": 13,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 212,
+          "response_bytes": 283,
+          "start_ms": 20901,
+          "end_ms": 20907,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 20902,
+          "end_ms": 20909,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "today",
+      "round": 5,
+      "expected": "8,848",
+      "click": 21297,
+      "trusted": true,
+      "feedback_ms": 16,
+      "ready_ms": 16,
+      "observed": "8,848",
+      "visible": "8,848",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 214,
+          "response_bytes": 285,
+          "start_ms": 21297,
+          "end_ms": 21302,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 21298,
+          "end_ms": 21304,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "rolling24h",
+      "round": 5,
+      "expected": "8,896",
+      "click": 21686,
+      "trusted": true,
+      "feedback_ms": 10,
+      "ready_ms": 10,
+      "observed": "8,896",
+      "visible": "8,896",
+      "ipc": [
+        {
+          "name": "save_prefs",
+          "request_bytes": 219,
+          "response_bytes": 290,
+          "start_ms": 21686,
+          "end_ms": 21691,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 342,
+          "start_ms": 21687,
+          "end_ms": 21692,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,6 @@
-# Windows 原生三视图验收
+# Windows 原生三视图首轮验收
+
+本页保存评审前候选的样本。最终产品提交 `8f520723` 的系统另存为、交互及冷启动和热切数据见[最终 Windows 实屏与性能复验](76-native-review/README.md)。
 
 Windows 11 10.0.26300，Intel Core Ultra 9 275HX，WebView2 158.0.4370.45。所有界面操作都进入 Windows Tauri 宿主。可见客户区为 1600 × 1000 物理像素，系统缩放 125%，对应 1280 × 800 CSS 像素。独立运行目录、用户目录、来源目录和额度缓存均在临时副本中。浏览器调试协议只控制该宿主的 WebView2。Tauri 通过真实 Rust IPC 查询 SQLite。
 

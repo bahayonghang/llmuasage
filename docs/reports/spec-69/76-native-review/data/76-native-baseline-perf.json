@@ -1,0 +1,3929 @@
+{
+  "mode": "baseline",
+  "runtime": {
+    "viewport": [
+      1280,
+      800,
+      1.25
+    ],
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+    "instant": "2026-12-03T12:00:00.000Z",
+    "zone": "UTC",
+    "client_px": [
+      1600,
+      1000
+    ],
+    "dpi": 120,
+    "host_sha256": "1c4aacfdb4a95ae0b4aacf10901bcaa3e0340f992dc602e1e3e7f8409ad8c948",
+    "database_sha256": "252e764b7d5c84c7ffbdf3aeb9f0611f43b6b9bf7d36902e803dc382eb584215",
+    "dist": {
+      "assets/icon-BJY3i5SS.png": "bfd84147eb81564ee03d6ac8e6f8923848574152ecb780c0ee4bce917f88cafc",
+      "assets/index-BCeJEqMa.js": "47b1e222bae69b68b5ca1998f4117b3b9305c92b76f28e224e04e6b6027e6381",
+      "assets/index-DfO3ggh-.css": "192e0b17fb4a673a5c8993c21e73101afe3620012a6e38e6670b20bb4b6c32e3",
+      "index.html": "66c0b63b1eb5c55017516de63f78f4722dc153b369cc7c6efa42fbdc8d348f38"
+    }
+  },
+  "sequence": [
+    "7d",
+    "30d",
+    "all",
+    "1d"
+  ],
+  "summaries": {
+    "comparable_ranges": {
+      "core_ipc_samples": 15,
+      "core_ipc_p95_ms": 44,
+      "max_core_json_bytes": 5735,
+      "samples": 15,
+      "feedback_p95_ms": 19,
+      "correct_p95_ms": 62,
+      "ipc_calls": 225,
+      "ipc_p95_ms": 55,
+      "request_bytes": 23864,
+      "response_bytes": 1304950,
+      "commands": {
+        "logs": 15,
+        "save_prefs": 15,
+        "cancel_queries": 15,
+        "dashboard_interactive": 15,
+        "activity": 15,
+        "tools": 15,
+        "runtime_info": 15,
+        "optimize": 15,
+        "explorer": 15,
+        "compare": 15,
+        "home_overview": 15,
+        "heatmap": 15,
+        "trends_daily": 15,
+        "top_sessions": 15,
+        "hour_of_week": 15
+      }
+    },
+    "7d": {
+      "core_ipc_samples": 5,
+      "core_ipc_p95_ms": 24,
+      "max_core_json_bytes": 4709,
+      "samples": 5,
+      "feedback_p95_ms": 19,
+      "correct_p95_ms": 45,
+      "ipc_calls": 75,
+      "ipc_p95_ms": 24,
+      "request_bytes": 8790,
+      "response_bytes": 330005,
+      "commands": {
+        "logs": 5,
+        "save_prefs": 5,
+        "cancel_queries": 5,
+        "dashboard_interactive": 5,
+        "activity": 5,
+        "tools": 5,
+        "runtime_info": 5,
+        "optimize": 5,
+        "explorer": 5,
+        "compare": 5,
+        "home_overview": 5,
+        "heatmap": 5,
+        "trends_daily": 5,
+        "top_sessions": 5,
+        "hour_of_week": 5
+      }
+    },
+    "30d": {
+      "core_ipc_samples": 5,
+      "core_ipc_p95_ms": 44,
+      "max_core_json_bytes": 5735,
+      "samples": 5,
+      "feedback_p95_ms": 13,
+      "correct_p95_ms": 60,
+      "ipc_calls": 75,
+      "ipc_p95_ms": 54,
+      "request_bytes": 8807,
+      "response_bytes": 429265,
+      "commands": {
+        "logs": 5,
+        "save_prefs": 5,
+        "cancel_queries": 5,
+        "dashboard_interactive": 5,
+        "activity": 5,
+        "tools": 5,
+        "runtime_info": 5,
+        "optimize": 5,
+        "explorer": 5,
+        "compare": 5,
+        "home_overview": 5,
+        "heatmap": 5,
+        "trends_daily": 5,
+        "top_sessions": 5,
+        "hour_of_week": 5
+      }
+    },
+    "all": {
+      "core_ipc_samples": 5,
+      "core_ipc_p95_ms": 42,
+      "max_core_json_bytes": 4555,
+      "samples": 5,
+      "feedback_p95_ms": 17,
+      "correct_p95_ms": 62,
+      "ipc_calls": 75,
+      "ipc_p95_ms": 104,
+      "request_bytes": 6267,
+      "response_bytes": 545680,
+      "commands": {
+        "logs": 5,
+        "save_prefs": 5,
+        "cancel_queries": 5,
+        "dashboard_interactive": 5,
+        "activity": 5,
+        "tools": 5,
+        "runtime_info": 5,
+        "optimize": 5,
+        "explorer": 5,
+        "compare": 5,
+        "home_overview": 5,
+        "heatmap": 5,
+        "trends_daily": 5,
+        "top_sessions": 5,
+        "hour_of_week": 5
+      }
+    },
+    "1d": {
+      "core_ipc_samples": 5,
+      "core_ipc_p95_ms": 22,
+      "max_core_json_bytes": 5954,
+      "samples": 5,
+      "feedback_p95_ms": 15,
+      "correct_p95_ms": 38,
+      "ipc_calls": 75,
+      "ipc_p95_ms": 20,
+      "request_bytes": 8791,
+      "response_bytes": 313925,
+      "commands": {
+        "logs": 5,
+        "save_prefs": 5,
+        "cancel_queries": 5,
+        "dashboard_interactive": 5,
+        "activity": 5,
+        "tools": 5,
+        "runtime_info": 5,
+        "optimize": 5,
+        "explorer": 5,
+        "compare": 5,
+        "home_overview": 5,
+        "heatmap": 5,
+        "trends_daily": 5,
+        "top_sessions": 5,
+        "hour_of_week": 5
+      }
+    },
+    "first-records": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 1,
+      "feedback_p95_ms": 5,
+      "correct_p95_ms": 5,
+      "ipc_calls": 0,
+      "ipc_p95_ms": null,
+      "request_bytes": 0,
+      "response_bytes": 0,
+      "commands": {}
+    },
+    "first-overview": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 1,
+      "feedback_p95_ms": 16,
+      "correct_p95_ms": 16,
+      "ipc_calls": 0,
+      "ipc_p95_ms": null,
+      "request_bytes": 0,
+      "response_bytes": 0,
+      "commands": {}
+    },
+    "hot-records": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 5,
+      "feedback_p95_ms": 15,
+      "correct_p95_ms": 15,
+      "ipc_calls": 0,
+      "ipc_p95_ms": null,
+      "request_bytes": 0,
+      "response_bytes": 0,
+      "commands": {}
+    },
+    "hot-overview": {
+      "core_ipc_samples": 0,
+      "core_ipc_p95_ms": null,
+      "max_core_json_bytes": null,
+      "samples": 5,
+      "feedback_p95_ms": 15,
+      "correct_p95_ms": 15,
+      "ipc_calls": 0,
+      "ipc_p95_ms": null,
+      "request_bytes": 0,
+      "response_bytes": 0,
+      "commands": {}
+    }
+  },
+  "samples": [
+    {
+      "action": "first-records",
+      "round": null,
+      "expected": "logs-row-opencode:range-fixture:59:23:15",
+      "click": 684,
+      "trusted": true,
+      "feedback_ms": 5,
+      "ready_ms": 5,
+      "observed": "logs-row-opencode:range-fixture:59:23:15",
+      "visible": "logs-row-opencode:range-fixture:59:23:15",
+      "ipc": []
+    },
+    {
+      "action": "first-overview",
+      "round": null,
+      "expected": "528,240",
+      "click": 722,
+      "trusted": true,
+      "feedback_ms": 16,
+      "ready_ms": 16,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": []
+    },
+    {
+      "action": "hot-records",
+      "round": null,
+      "expected": "logs-row-opencode:range-fixture:59:23:15",
+      "click": 772,
+      "trusted": true,
+      "feedback_ms": 12,
+      "ready_ms": 12,
+      "observed": "logs-row-opencode:range-fixture:59:23:15",
+      "visible": "logs-row-opencode:range-fixture:59:23:15",
+      "ipc": []
+    },
+    {
+      "action": "hot-overview",
+      "round": null,
+      "expected": "528,240",
+      "click": 813,
+      "trusted": true,
+      "feedback_ms": 8,
+      "ready_ms": 8,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": []
+    },
+    {
+      "action": "hot-records",
+      "round": null,
+      "expected": "logs-row-opencode:range-fixture:59:23:15",
+      "click": 841,
+      "trusted": true,
+      "feedback_ms": 7,
+      "ready_ms": 7,
+      "observed": "logs-row-opencode:range-fixture:59:23:15",
+      "visible": "logs-row-opencode:range-fixture:59:23:15",
+      "ipc": []
+    },
+    {
+      "action": "hot-overview",
+      "round": null,
+      "expected": "528,240",
+      "click": 867,
+      "trusted": true,
+      "feedback_ms": 14,
+      "ready_ms": 14,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": []
+    },
+    {
+      "action": "hot-records",
+      "round": null,
+      "expected": "logs-row-opencode:range-fixture:59:23:15",
+      "click": 902,
+      "trusted": true,
+      "feedback_ms": 11,
+      "ready_ms": 11,
+      "observed": "logs-row-opencode:range-fixture:59:23:15",
+      "visible": "logs-row-opencode:range-fixture:59:23:15",
+      "ipc": []
+    },
+    {
+      "action": "hot-overview",
+      "round": null,
+      "expected": "528,240",
+      "click": 930,
+      "trusted": true,
+      "feedback_ms": 15,
+      "ready_ms": 15,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": []
+    },
+    {
+      "action": "hot-records",
+      "round": null,
+      "expected": "logs-row-opencode:range-fixture:59:23:15",
+      "click": 965,
+      "trusted": true,
+      "feedback_ms": 12,
+      "ready_ms": 12,
+      "observed": "logs-row-opencode:range-fixture:59:23:15",
+      "visible": "logs-row-opencode:range-fixture:59:23:15",
+      "ipc": []
+    },
+    {
+      "action": "hot-overview",
+      "round": null,
+      "expected": "528,240",
+      "click": 999,
+      "trusted": true,
+      "feedback_ms": 11,
+      "ready_ms": 11,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": []
+    },
+    {
+      "action": "hot-records",
+      "round": null,
+      "expected": "logs-row-opencode:range-fixture:59:23:15",
+      "click": 1027,
+      "trusted": true,
+      "feedback_ms": 15,
+      "ready_ms": 15,
+      "observed": "logs-row-opencode:range-fixture:59:23:15",
+      "visible": "logs-row-opencode:range-fixture:59:23:15",
+      "ipc": []
+    },
+    {
+      "action": "hot-overview",
+      "round": null,
+      "expected": "528,240",
+      "click": 1062,
+      "trusted": true,
+      "feedback_ms": 11,
+      "ready_ms": 11,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": []
+    },
+    {
+      "action": "7d",
+      "round": 0,
+      "expected": "61,728",
+      "click": 1091,
+      "trusted": true,
+      "feedback_ms": 14,
+      "ready_ms": 29,
+      "observed": "61,728",
+      "visible": "61,728",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 207,
+          "response_bytes": 17691,
+          "start_ms": 1093,
+          "end_ms": 1100,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 211,
+          "response_bytes": 201,
+          "start_ms": 1093,
+          "end_ms": 1098,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 54,
+          "response_bytes": 4,
+          "start_ms": 1094,
+          "end_ms": 1098,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 115,
+          "response_bytes": 4709,
+          "start_ms": 1098,
+          "end_ms": 1111,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 99,
+          "response_bytes": 173,
+          "start_ms": 1112,
+          "end_ms": 1118,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 99,
+          "response_bytes": 316,
+          "start_ms": 1112,
+          "end_ms": 1130,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 1115,
+          "end_ms": 1120,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 99,
+          "response_bytes": 253,
+          "start_ms": 1118,
+          "end_ms": 1121,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 225,
+          "response_bytes": 2440,
+          "start_ms": 1122,
+          "end_ms": 1126,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 99,
+          "response_bytes": 2359,
+          "start_ms": 1126,
+          "end_ms": 1132,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 99,
+          "response_bytes": 3911,
+          "start_ms": 1130,
+          "end_ms": 1142,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 99,
+          "response_bytes": 20111,
+          "start_ms": 1132,
+          "end_ms": 1138,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 99,
+          "response_bytes": 1296,
+          "start_ms": 1138,
+          "end_ms": 1146,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 126,
+          "response_bytes": 2939,
+          "start_ms": 1142,
+          "end_ms": 1155,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 99,
+          "response_bytes": 9339,
+          "start_ms": 1146,
+          "end_ms": 1152,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "30d",
+      "round": 0,
+      "expected": "264,160",
+      "click": 1527,
+      "trusted": true,
+      "feedback_ms": 10,
+      "ready_ms": 43,
+      "observed": "264,160",
+      "visible": "264,160",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 207,
+          "response_bytes": 17691,
+          "start_ms": 1529,
+          "end_ms": 1535,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 213,
+          "response_bytes": 203,
+          "start_ms": 1529,
+          "end_ms": 1534,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 62,
+          "response_bytes": 4,
+          "start_ms": 1530,
+          "end_ms": 1534,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 116,
+          "response_bytes": 5735,
+          "start_ms": 1534,
+          "end_ms": 1565,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 99,
+          "response_bytes": 173,
+          "start_ms": 1566,
+          "end_ms": 1586,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 99,
+          "response_bytes": 317,
+          "start_ms": 1566,
+          "end_ms": 1615,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 1570,
+          "end_ms": 1574,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 99,
+          "response_bytes": 253,
+          "start_ms": 1586,
+          "end_ms": 1589,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 225,
+          "response_bytes": 8692,
+          "start_ms": 1589,
+          "end_ms": 1596,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 99,
+          "response_bytes": 2351,
+          "start_ms": 1596,
+          "end_ms": 1603,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 99,
+          "response_bytes": 11948,
+          "start_ms": 1603,
+          "end_ms": 1633,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 99,
+          "response_bytes": 20226,
+          "start_ms": 1615,
+          "end_ms": 1622,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 99,
+          "response_bytes": 5551,
+          "start_ms": 1622,
+          "end_ms": 1627,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 126,
+          "response_bytes": 2943,
+          "start_ms": 1627,
+          "end_ms": 1653,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 99,
+          "response_bytes": 9507,
+          "start_ms": 1633,
+          "end_ms": 1639,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "all",
+      "round": 0,
+      "expected": "528,240",
+      "click": 2020,
+      "trusted": true,
+      "feedback_ms": 13,
+      "ready_ms": 46,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 165,
+          "response_bytes": 17691,
+          "start_ms": 2022,
+          "end_ms": 2059,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 211,
+          "response_bytes": 201,
+          "start_ms": 2022,
+          "end_ms": 2027,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 62,
+          "response_bytes": 4,
+          "start_ms": 2023,
+          "end_ms": 2027,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 72,
+          "response_bytes": 4555,
+          "start_ms": 2027,
+          "end_ms": 2063,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 57,
+          "response_bytes": 173,
+          "start_ms": 2063,
+          "end_ms": 2084,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 57,
+          "response_bytes": 318,
+          "start_ms": 2064,
+          "end_ms": 2157,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 2066,
+          "end_ms": 2070,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 57,
+          "response_bytes": 253,
+          "start_ms": 2084,
+          "end_ms": 2089,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 183,
+          "response_bytes": 16826,
+          "start_ms": 2089,
+          "end_ms": 2099,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 57,
+          "response_bytes": 2332,
+          "start_ms": 2099,
+          "end_ms": 2106,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 57,
+          "response_bytes": 22422,
+          "start_ms": 2106,
+          "end_ms": 2162,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 57,
+          "response_bytes": 20376,
+          "start_ms": 2157,
+          "end_ms": 2166,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 57,
+          "response_bytes": 11101,
+          "start_ms": 2162,
+          "end_ms": 2171,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 84,
+          "response_bytes": 2950,
+          "start_ms": 2166,
+          "end_ms": 2208,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 57,
+          "response_bytes": 9675,
+          "start_ms": 2171,
+          "end_ms": 2181,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "1d",
+      "round": 0,
+      "expected": "17,648",
+      "click": 2576,
+      "trusted": true,
+      "feedback_ms": 17,
+      "ready_ms": 17,
+      "observed": "17,648",
+      "visible": "17,648",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 207,
+          "response_bytes": 17691,
+          "start_ms": 2578,
+          "end_ms": 2585,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 210,
+          "response_bytes": 200,
+          "start_ms": 2578,
+          "end_ms": 2583,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 62,
+          "response_bytes": 4,
+          "start_ms": 2578,
+          "end_ms": 2583,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 114,
+          "response_bytes": 5954,
+          "start_ms": 2583,
+          "end_ms": 2591,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 99,
+          "response_bytes": 173,
+          "start_ms": 2591,
+          "end_ms": 2600,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 99,
+          "response_bytes": 314,
+          "start_ms": 2591,
+          "end_ms": 2599,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 2593,
+          "end_ms": 2597,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 99,
+          "response_bytes": 253,
+          "start_ms": 2599,
+          "end_ms": 2603,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 225,
+          "response_bytes": 1094,
+          "start_ms": 2600,
+          "end_ms": 2604,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 99,
+          "response_bytes": 2326,
+          "start_ms": 2603,
+          "end_ms": 2619,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 99,
+          "response_bytes": 2159,
+          "start_ms": 2604,
+          "end_ms": 2610,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 99,
+          "response_bytes": 20086,
+          "start_ms": 2610,
+          "end_ms": 2615,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 99,
+          "response_bytes": 371,
+          "start_ms": 2615,
+          "end_ms": 2620,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 126,
+          "response_bytes": 2922,
+          "start_ms": 2619,
+          "end_ms": 2627,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 99,
+          "response_bytes": 8979,
+          "start_ms": 2620,
+          "end_ms": 2625,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "7d",
+      "round": 1,
+      "expected": "61,728",
+      "click": 2999,
+      "trusted": true,
+      "feedback_ms": 10,
+      "ready_ms": 26,
+      "observed": "61,728",
+      "visible": "61,728",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 207,
+          "response_bytes": 17691,
+          "start_ms": 3001,
+          "end_ms": 3007,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 211,
+          "response_bytes": 201,
+          "start_ms": 3001,
+          "end_ms": 3006,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 62,
+          "response_bytes": 4,
+          "start_ms": 3001,
+          "end_ms": 3006,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 115,
+          "response_bytes": 4709,
+          "start_ms": 3006,
+          "end_ms": 3018,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 99,
+          "response_bytes": 173,
+          "start_ms": 3018,
+          "end_ms": 3023,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 99,
+          "response_bytes": 316,
+          "start_ms": 3019,
+          "end_ms": 3043,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 3020,
+          "end_ms": 3024,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 99,
+          "response_bytes": 253,
+          "start_ms": 3023,
+          "end_ms": 3027,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 225,
+          "response_bytes": 2440,
+          "start_ms": 3027,
+          "end_ms": 3031,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 99,
+          "response_bytes": 2359,
+          "start_ms": 3031,
+          "end_ms": 3035,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 99,
+          "response_bytes": 3911,
+          "start_ms": 3035,
+          "end_ms": 3048,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 99,
+          "response_bytes": 20111,
+          "start_ms": 3043,
+          "end_ms": 3050,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 99,
+          "response_bytes": 1296,
+          "start_ms": 3048,
+          "end_ms": 3055,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 126,
+          "response_bytes": 2939,
+          "start_ms": 3050,
+          "end_ms": 3059,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 99,
+          "response_bytes": 9339,
+          "start_ms": 3055,
+          "end_ms": 3062,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "30d",
+      "round": 1,
+      "expected": "264,160",
+      "click": 3430,
+      "trusted": true,
+      "feedback_ms": 10,
+      "ready_ms": 43,
+      "observed": "264,160",
+      "visible": "264,160",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 207,
+          "response_bytes": 17691,
+          "start_ms": 3431,
+          "end_ms": 3437,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 213,
+          "response_bytes": 203,
+          "start_ms": 3432,
+          "end_ms": 3437,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 62,
+          "response_bytes": 4,
+          "start_ms": 3432,
+          "end_ms": 3437,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 116,
+          "response_bytes": 5735,
+          "start_ms": 3437,
+          "end_ms": 3469,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 99,
+          "response_bytes": 173,
+          "start_ms": 3469,
+          "end_ms": 3491,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 99,
+          "response_bytes": 317,
+          "start_ms": 3469,
+          "end_ms": 3518,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 3471,
+          "end_ms": 3476,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 99,
+          "response_bytes": 253,
+          "start_ms": 3491,
+          "end_ms": 3494,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 225,
+          "response_bytes": 8692,
+          "start_ms": 3494,
+          "end_ms": 3500,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 99,
+          "response_bytes": 2351,
+          "start_ms": 3500,
+          "end_ms": 3506,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 99,
+          "response_bytes": 11948,
+          "start_ms": 3506,
+          "end_ms": 3536,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 99,
+          "response_bytes": 20226,
+          "start_ms": 3518,
+          "end_ms": 3524,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 99,
+          "response_bytes": 5551,
+          "start_ms": 3524,
+          "end_ms": 3529,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 126,
+          "response_bytes": 2943,
+          "start_ms": 3529,
+          "end_ms": 3556,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 99,
+          "response_bytes": 9507,
+          "start_ms": 3537,
+          "end_ms": 3543,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "all",
+      "round": 1,
+      "expected": "528,240",
+      "click": 3937,
+      "trusted": true,
+      "feedback_ms": 16,
+      "ready_ms": 50,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 165,
+          "response_bytes": 17691,
+          "start_ms": 3939,
+          "end_ms": 3975,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 211,
+          "response_bytes": 201,
+          "start_ms": 3939,
+          "end_ms": 3944,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 62,
+          "response_bytes": 4,
+          "start_ms": 3939,
+          "end_ms": 3943,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 72,
+          "response_bytes": 4555,
+          "start_ms": 3943,
+          "end_ms": 3980,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 57,
+          "response_bytes": 173,
+          "start_ms": 3980,
+          "end_ms": 4002,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 57,
+          "response_bytes": 318,
+          "start_ms": 3981,
+          "end_ms": 4070,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 3983,
+          "end_ms": 3988,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 57,
+          "response_bytes": 253,
+          "start_ms": 4002,
+          "end_ms": 4006,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 183,
+          "response_bytes": 16826,
+          "start_ms": 4006,
+          "end_ms": 4014,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 57,
+          "response_bytes": 2332,
+          "start_ms": 4015,
+          "end_ms": 4021,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 57,
+          "response_bytes": 22422,
+          "start_ms": 4021,
+          "end_ms": 4076,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 57,
+          "response_bytes": 20376,
+          "start_ms": 4070,
+          "end_ms": 4077,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 57,
+          "response_bytes": 11101,
+          "start_ms": 4076,
+          "end_ms": 4084,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 84,
+          "response_bytes": 2950,
+          "start_ms": 4077,
+          "end_ms": 4124,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 57,
+          "response_bytes": 9675,
+          "start_ms": 4084,
+          "end_ms": 4092,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "1d",
+      "round": 1,
+      "expected": "17,648",
+      "click": 4507,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 38,
+      "observed": "17,648",
+      "visible": "17,648",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 207,
+          "response_bytes": 17691,
+          "start_ms": 4509,
+          "end_ms": 4517,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 210,
+          "response_bytes": 200,
+          "start_ms": 4509,
+          "end_ms": 4515,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 62,
+          "response_bytes": 4,
+          "start_ms": 4510,
+          "end_ms": 4513,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 114,
+          "response_bytes": 5954,
+          "start_ms": 4513,
+          "end_ms": 4535,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 99,
+          "response_bytes": 173,
+          "start_ms": 4536,
+          "end_ms": 4541,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 100,
+          "response_bytes": 314,
+          "start_ms": 4536,
+          "end_ms": 4556,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 4538,
+          "end_ms": 4542,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 100,
+          "response_bytes": 253,
+          "start_ms": 4541,
+          "end_ms": 4545,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 226,
+          "response_bytes": 1094,
+          "start_ms": 4545,
+          "end_ms": 4550,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 100,
+          "response_bytes": 2326,
+          "start_ms": 4550,
+          "end_ms": 4563,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 100,
+          "response_bytes": 2159,
+          "start_ms": 4556,
+          "end_ms": 4565,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 100,
+          "response_bytes": 20086,
+          "start_ms": 4563,
+          "end_ms": 4570,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 100,
+          "response_bytes": 371,
+          "start_ms": 4565,
+          "end_ms": 4569,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 127,
+          "response_bytes": 2922,
+          "start_ms": 4569,
+          "end_ms": 4579,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 100,
+          "response_bytes": 8979,
+          "start_ms": 4570,
+          "end_ms": 4577,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "7d",
+      "round": 2,
+      "expected": "61,728",
+      "click": 4965,
+      "trusted": true,
+      "feedback_ms": 13,
+      "ready_ms": 45,
+      "observed": "61,728",
+      "visible": "61,728",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 208,
+          "response_bytes": 17691,
+          "start_ms": 4967,
+          "end_ms": 4975,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 211,
+          "response_bytes": 201,
+          "start_ms": 4968,
+          "end_ms": 4972,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 71,
+          "response_bytes": 4,
+          "start_ms": 4968,
+          "end_ms": 4971,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 116,
+          "response_bytes": 4709,
+          "start_ms": 4971,
+          "end_ms": 4995,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 100,
+          "response_bytes": 173,
+          "start_ms": 4995,
+          "end_ms": 5001,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 100,
+          "response_bytes": 316,
+          "start_ms": 4996,
+          "end_ms": 5029,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 5000,
+          "end_ms": 5007,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 100,
+          "response_bytes": 253,
+          "start_ms": 5001,
+          "end_ms": 5006,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 226,
+          "response_bytes": 2440,
+          "start_ms": 5006,
+          "end_ms": 5011,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 100,
+          "response_bytes": 2359,
+          "start_ms": 5011,
+          "end_ms": 5015,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 100,
+          "response_bytes": 3911,
+          "start_ms": 5015,
+          "end_ms": 5026,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 100,
+          "response_bytes": 20111,
+          "start_ms": 5026,
+          "end_ms": 5037,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 100,
+          "response_bytes": 1296,
+          "start_ms": 5029,
+          "end_ms": 5035,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 127,
+          "response_bytes": 2939,
+          "start_ms": 5035,
+          "end_ms": 5050,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 100,
+          "response_bytes": 9339,
+          "start_ms": 5037,
+          "end_ms": 5043,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "30d",
+      "round": 2,
+      "expected": "264,160",
+      "click": 5438,
+      "trusted": true,
+      "feedback_ms": 5,
+      "ready_ms": 50,
+      "observed": "264,160",
+      "visible": "264,160",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 208,
+          "response_bytes": 17691,
+          "start_ms": 5440,
+          "end_ms": 5450,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 213,
+          "response_bytes": 203,
+          "start_ms": 5440,
+          "end_ms": 5445,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 5441,
+          "end_ms": 5444,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 117,
+          "response_bytes": 5735,
+          "start_ms": 5444,
+          "end_ms": 5482,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 100,
+          "response_bytes": 173,
+          "start_ms": 5482,
+          "end_ms": 5495,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 100,
+          "response_bytes": 317,
+          "start_ms": 5482,
+          "end_ms": 5543,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 5488,
+          "end_ms": 5493,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 100,
+          "response_bytes": 253,
+          "start_ms": 5495,
+          "end_ms": 5500,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 226,
+          "response_bytes": 8692,
+          "start_ms": 5500,
+          "end_ms": 5507,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 100,
+          "response_bytes": 2351,
+          "start_ms": 5508,
+          "end_ms": 5515,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 100,
+          "response_bytes": 11948,
+          "start_ms": 5515,
+          "end_ms": 5550,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 100,
+          "response_bytes": 20226,
+          "start_ms": 5543,
+          "end_ms": 5554,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 100,
+          "response_bytes": 5551,
+          "start_ms": 5550,
+          "end_ms": 5559,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 127,
+          "response_bytes": 2943,
+          "start_ms": 5554,
+          "end_ms": 5585,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 100,
+          "response_bytes": 9507,
+          "start_ms": 5559,
+          "end_ms": 5566,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "all",
+      "round": 2,
+      "expected": "528,240",
+      "click": 5972,
+      "trusted": true,
+      "feedback_ms": 13,
+      "ready_ms": 62,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 166,
+          "response_bytes": 17691,
+          "start_ms": 5974,
+          "end_ms": 6019,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 211,
+          "response_bytes": 201,
+          "start_ms": 5974,
+          "end_ms": 5979,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 5974,
+          "end_ms": 5978,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 73,
+          "response_bytes": 4555,
+          "start_ms": 5978,
+          "end_ms": 6020,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 58,
+          "response_bytes": 173,
+          "start_ms": 6021,
+          "end_ms": 6028,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 58,
+          "response_bytes": 318,
+          "start_ms": 6021,
+          "end_ms": 6126,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 6023,
+          "end_ms": 6029,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 58,
+          "response_bytes": 253,
+          "start_ms": 6028,
+          "end_ms": 6031,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 184,
+          "response_bytes": 16826,
+          "start_ms": 6032,
+          "end_ms": 6042,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 58,
+          "response_bytes": 2332,
+          "start_ms": 6042,
+          "end_ms": 6049,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 58,
+          "response_bytes": 22422,
+          "start_ms": 6049,
+          "end_ms": 6111,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 58,
+          "response_bytes": 20376,
+          "start_ms": 6112,
+          "end_ms": 6120,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 58,
+          "response_bytes": 11101,
+          "start_ms": 6120,
+          "end_ms": 6151,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 85,
+          "response_bytes": 2950,
+          "start_ms": 6126,
+          "end_ms": 6179,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 58,
+          "response_bytes": 9675,
+          "start_ms": 6151,
+          "end_ms": 6161,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "1d",
+      "round": 2,
+      "expected": "17,648",
+      "click": 6563,
+      "trusted": true,
+      "feedback_ms": 15,
+      "ready_ms": 29,
+      "observed": "17,648",
+      "visible": "17,648",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 208,
+          "response_bytes": 17691,
+          "start_ms": 6565,
+          "end_ms": 6573,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 210,
+          "response_bytes": 200,
+          "start_ms": 6566,
+          "end_ms": 6570,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 6566,
+          "end_ms": 6569,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 115,
+          "response_bytes": 5954,
+          "start_ms": 6569,
+          "end_ms": 6578,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 100,
+          "response_bytes": 173,
+          "start_ms": 6579,
+          "end_ms": 6588,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 100,
+          "response_bytes": 314,
+          "start_ms": 6579,
+          "end_ms": 6589,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 6584,
+          "end_ms": 6592,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 100,
+          "response_bytes": 253,
+          "start_ms": 6588,
+          "end_ms": 6593,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 226,
+          "response_bytes": 1094,
+          "start_ms": 6589,
+          "end_ms": 6596,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 100,
+          "response_bytes": 2326,
+          "start_ms": 6593,
+          "end_ms": 6599,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 100,
+          "response_bytes": 2159,
+          "start_ms": 6596,
+          "end_ms": 6604,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 100,
+          "response_bytes": 20086,
+          "start_ms": 6599,
+          "end_ms": 6606,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 100,
+          "response_bytes": 371,
+          "start_ms": 6604,
+          "end_ms": 6611,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 127,
+          "response_bytes": 2922,
+          "start_ms": 6606,
+          "end_ms": 6614,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 100,
+          "response_bytes": 8979,
+          "start_ms": 6611,
+          "end_ms": 6619,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "7d",
+      "round": 3,
+      "expected": "61,728",
+      "click": 7008,
+      "trusted": true,
+      "feedback_ms": 19,
+      "ready_ms": 34,
+      "observed": "61,728",
+      "visible": "61,728",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 208,
+          "response_bytes": 17691,
+          "start_ms": 7010,
+          "end_ms": 7020,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 211,
+          "response_bytes": 201,
+          "start_ms": 7011,
+          "end_ms": 7016,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 7011,
+          "end_ms": 7016,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 116,
+          "response_bytes": 4709,
+          "start_ms": 7016,
+          "end_ms": 7031,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 100,
+          "response_bytes": 173,
+          "start_ms": 7032,
+          "end_ms": 7042,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 100,
+          "response_bytes": 316,
+          "start_ms": 7032,
+          "end_ms": 7051,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 7034,
+          "end_ms": 7043,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 100,
+          "response_bytes": 253,
+          "start_ms": 7043,
+          "end_ms": 7048,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 226,
+          "response_bytes": 2440,
+          "start_ms": 7048,
+          "end_ms": 7055,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 100,
+          "response_bytes": 2359,
+          "start_ms": 7051,
+          "end_ms": 7087,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 100,
+          "response_bytes": 3911,
+          "start_ms": 7055,
+          "end_ms": 7066,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 100,
+          "response_bytes": 20111,
+          "start_ms": 7066,
+          "end_ms": 7076,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 100,
+          "response_bytes": 1296,
+          "start_ms": 7076,
+          "end_ms": 7084,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 127,
+          "response_bytes": 2939,
+          "start_ms": 7084,
+          "end_ms": 7097,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 100,
+          "response_bytes": 9339,
+          "start_ms": 7087,
+          "end_ms": 7091,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "30d",
+      "round": 3,
+      "expected": "264,160",
+      "click": 7478,
+      "trusted": true,
+      "feedback_ms": 11,
+      "ready_ms": 44,
+      "observed": "264,160",
+      "visible": "264,160",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 208,
+          "response_bytes": 17691,
+          "start_ms": 7480,
+          "end_ms": 7488,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 213,
+          "response_bytes": 203,
+          "start_ms": 7481,
+          "end_ms": 7486,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 7481,
+          "end_ms": 7485,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 117,
+          "response_bytes": 5735,
+          "start_ms": 7485,
+          "end_ms": 7519,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 100,
+          "response_bytes": 173,
+          "start_ms": 7520,
+          "end_ms": 7524,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 100,
+          "response_bytes": 317,
+          "start_ms": 7520,
+          "end_ms": 7574,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 7521,
+          "end_ms": 7527,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 100,
+          "response_bytes": 253,
+          "start_ms": 7525,
+          "end_ms": 7528,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 226,
+          "response_bytes": 8692,
+          "start_ms": 7528,
+          "end_ms": 7536,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 100,
+          "response_bytes": 2351,
+          "start_ms": 7536,
+          "end_ms": 7543,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 100,
+          "response_bytes": 11948,
+          "start_ms": 7543,
+          "end_ms": 7576,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 100,
+          "response_bytes": 20226,
+          "start_ms": 7574,
+          "end_ms": 7584,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 100,
+          "response_bytes": 5551,
+          "start_ms": 7576,
+          "end_ms": 7582,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 127,
+          "response_bytes": 2943,
+          "start_ms": 7582,
+          "end_ms": 7611,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 100,
+          "response_bytes": 9507,
+          "start_ms": 7584,
+          "end_ms": 7590,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "all",
+      "round": 3,
+      "expected": "528,240",
+      "click": 8000,
+      "trusted": true,
+      "feedback_ms": 17,
+      "ready_ms": 50,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 166,
+          "response_bytes": 17691,
+          "start_ms": 8002,
+          "end_ms": 8045,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 211,
+          "response_bytes": 201,
+          "start_ms": 8002,
+          "end_ms": 8006,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 8002,
+          "end_ms": 8006,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 73,
+          "response_bytes": 4555,
+          "start_ms": 8006,
+          "end_ms": 8048,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 58,
+          "response_bytes": 173,
+          "start_ms": 8048,
+          "end_ms": 8054,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 58,
+          "response_bytes": 318,
+          "start_ms": 8048,
+          "end_ms": 8154,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 8050,
+          "end_ms": 8055,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 58,
+          "response_bytes": 253,
+          "start_ms": 8054,
+          "end_ms": 8058,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 184,
+          "response_bytes": 16826,
+          "start_ms": 8058,
+          "end_ms": 8068,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 58,
+          "response_bytes": 2332,
+          "start_ms": 8068,
+          "end_ms": 8077,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 58,
+          "response_bytes": 22422,
+          "start_ms": 8077,
+          "end_ms": 8135,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 58,
+          "response_bytes": 20376,
+          "start_ms": 8135,
+          "end_ms": 8144,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 58,
+          "response_bytes": 11101,
+          "start_ms": 8144,
+          "end_ms": 8155,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 85,
+          "response_bytes": 2950,
+          "start_ms": 8154,
+          "end_ms": 8200,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 58,
+          "response_bytes": 9675,
+          "start_ms": 8155,
+          "end_ms": 8175,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "1d",
+      "round": 3,
+      "expected": "17,648",
+      "click": 8590,
+      "trusted": true,
+      "feedback_ms": 7,
+      "ready_ms": 21,
+      "observed": "17,648",
+      "visible": "17,648",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 208,
+          "response_bytes": 17691,
+          "start_ms": 8592,
+          "end_ms": 8600,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 210,
+          "response_bytes": 200,
+          "start_ms": 8593,
+          "end_ms": 8598,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 8593,
+          "end_ms": 8598,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 115,
+          "response_bytes": 5954,
+          "start_ms": 8598,
+          "end_ms": 8605,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 100,
+          "response_bytes": 173,
+          "start_ms": 8606,
+          "end_ms": 8625,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 100,
+          "response_bytes": 314,
+          "start_ms": 8606,
+          "end_ms": 8614,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 8608,
+          "end_ms": 8613,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 100,
+          "response_bytes": 253,
+          "start_ms": 8614,
+          "end_ms": 8618,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 226,
+          "response_bytes": 1094,
+          "start_ms": 8618,
+          "end_ms": 8622,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 100,
+          "response_bytes": 2326,
+          "start_ms": 8622,
+          "end_ms": 8627,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 100,
+          "response_bytes": 2159,
+          "start_ms": 8625,
+          "end_ms": 8634,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 100,
+          "response_bytes": 20086,
+          "start_ms": 8627,
+          "end_ms": 8632,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 100,
+          "response_bytes": 371,
+          "start_ms": 8633,
+          "end_ms": 8639,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 127,
+          "response_bytes": 2922,
+          "start_ms": 8634,
+          "end_ms": 8642,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 100,
+          "response_bytes": 8979,
+          "start_ms": 8639,
+          "end_ms": 8645,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "7d",
+      "round": 4,
+      "expected": "61,728",
+      "click": 9035,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 38,
+      "observed": "61,728",
+      "visible": "61,728",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 208,
+          "response_bytes": 17691,
+          "start_ms": 9036,
+          "end_ms": 9044,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 211,
+          "response_bytes": 201,
+          "start_ms": 9037,
+          "end_ms": 9042,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 9037,
+          "end_ms": 9041,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 116,
+          "response_bytes": 4709,
+          "start_ms": 9041,
+          "end_ms": 9058,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 100,
+          "response_bytes": 173,
+          "start_ms": 9058,
+          "end_ms": 9063,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 100,
+          "response_bytes": 316,
+          "start_ms": 9058,
+          "end_ms": 9087,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 9062,
+          "end_ms": 9069,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 100,
+          "response_bytes": 253,
+          "start_ms": 9064,
+          "end_ms": 9069,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 226,
+          "response_bytes": 2440,
+          "start_ms": 9069,
+          "end_ms": 9076,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 100,
+          "response_bytes": 2359,
+          "start_ms": 9076,
+          "end_ms": 9083,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 100,
+          "response_bytes": 3911,
+          "start_ms": 9083,
+          "end_ms": 9099,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 100,
+          "response_bytes": 20111,
+          "start_ms": 9087,
+          "end_ms": 9094,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 100,
+          "response_bytes": 1296,
+          "start_ms": 9094,
+          "end_ms": 9101,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 127,
+          "response_bytes": 2939,
+          "start_ms": 9099,
+          "end_ms": 9114,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 100,
+          "response_bytes": 9339,
+          "start_ms": 9101,
+          "end_ms": 9106,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "30d",
+      "round": 4,
+      "expected": "264,160",
+      "click": 9500,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 52,
+      "observed": "264,160",
+      "visible": "264,160",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 208,
+          "response_bytes": 17691,
+          "start_ms": 9502,
+          "end_ms": 9510,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 213,
+          "response_bytes": 203,
+          "start_ms": 9502,
+          "end_ms": 9507,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 9503,
+          "end_ms": 9506,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 117,
+          "response_bytes": 5735,
+          "start_ms": 9506,
+          "end_ms": 9540,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 100,
+          "response_bytes": 173,
+          "start_ms": 9541,
+          "end_ms": 9548,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 100,
+          "response_bytes": 317,
+          "start_ms": 9541,
+          "end_ms": 9611,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 9542,
+          "end_ms": 9549,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 100,
+          "response_bytes": 253,
+          "start_ms": 9548,
+          "end_ms": 9554,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 226,
+          "response_bytes": 8692,
+          "start_ms": 9554,
+          "end_ms": 9562,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 100,
+          "response_bytes": 2351,
+          "start_ms": 9562,
+          "end_ms": 9568,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 100,
+          "response_bytes": 11948,
+          "start_ms": 9568,
+          "end_ms": 9603,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 100,
+          "response_bytes": 20226,
+          "start_ms": 9603,
+          "end_ms": 9611,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 100,
+          "response_bytes": 5551,
+          "start_ms": 9611,
+          "end_ms": 9623,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 127,
+          "response_bytes": 2943,
+          "start_ms": 9611,
+          "end_ms": 9644,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 100,
+          "response_bytes": 9507,
+          "start_ms": 9623,
+          "end_ms": 9632,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "all",
+      "round": 4,
+      "expected": "528,240",
+      "click": 10042,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 55,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 166,
+          "response_bytes": 17691,
+          "start_ms": 10044,
+          "end_ms": 10094,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 211,
+          "response_bytes": 201,
+          "start_ms": 10044,
+          "end_ms": 10049,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 10044,
+          "end_ms": 10049,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 73,
+          "response_bytes": 4555,
+          "start_ms": 10049,
+          "end_ms": 10091,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 58,
+          "response_bytes": 173,
+          "start_ms": 10091,
+          "end_ms": 10097,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 58,
+          "response_bytes": 318,
+          "start_ms": 10091,
+          "end_ms": 10195,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 10093,
+          "end_ms": 10099,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 58,
+          "response_bytes": 253,
+          "start_ms": 10097,
+          "end_ms": 10103,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 184,
+          "response_bytes": 16826,
+          "start_ms": 10103,
+          "end_ms": 10115,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 58,
+          "response_bytes": 2332,
+          "start_ms": 10115,
+          "end_ms": 10125,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 58,
+          "response_bytes": 22422,
+          "start_ms": 10125,
+          "end_ms": 10186,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 58,
+          "response_bytes": 20376,
+          "start_ms": 10186,
+          "end_ms": 10197,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 58,
+          "response_bytes": 11101,
+          "start_ms": 10195,
+          "end_ms": 10206,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 85,
+          "response_bytes": 2950,
+          "start_ms": 10197,
+          "end_ms": 10248,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 58,
+          "response_bytes": 9675,
+          "start_ms": 10207,
+          "end_ms": 10217,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "1d",
+      "round": 4,
+      "expected": "17,648",
+      "click": 10639,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 22,
+      "observed": "17,648",
+      "visible": "17,648",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 208,
+          "response_bytes": 17691,
+          "start_ms": 10641,
+          "end_ms": 10649,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 210,
+          "response_bytes": 200,
+          "start_ms": 10641,
+          "end_ms": 10647,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 10642,
+          "end_ms": 10646,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 115,
+          "response_bytes": 5954,
+          "start_ms": 10646,
+          "end_ms": 10655,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 100,
+          "response_bytes": 173,
+          "start_ms": 10655,
+          "end_ms": 10662,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 100,
+          "response_bytes": 314,
+          "start_ms": 10656,
+          "end_ms": 10676,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 10660,
+          "end_ms": 10667,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 100,
+          "response_bytes": 253,
+          "start_ms": 10662,
+          "end_ms": 10667,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 226,
+          "response_bytes": 1094,
+          "start_ms": 10667,
+          "end_ms": 10672,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 100,
+          "response_bytes": 2326,
+          "start_ms": 10673,
+          "end_ms": 10679,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 100,
+          "response_bytes": 2159,
+          "start_ms": 10676,
+          "end_ms": 10688,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 100,
+          "response_bytes": 20086,
+          "start_ms": 10679,
+          "end_ms": 10684,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 100,
+          "response_bytes": 371,
+          "start_ms": 10684,
+          "end_ms": 10690,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 127,
+          "response_bytes": 2922,
+          "start_ms": 10688,
+          "end_ms": 10701,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 100,
+          "response_bytes": 8979,
+          "start_ms": 10691,
+          "end_ms": 10696,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "7d",
+      "round": 5,
+      "expected": "61,728",
+      "click": 11083,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 22,
+      "observed": "61,728",
+      "visible": "61,728",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 208,
+          "response_bytes": 17691,
+          "start_ms": 11084,
+          "end_ms": 11092,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 211,
+          "response_bytes": 201,
+          "start_ms": 11085,
+          "end_ms": 11090,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 11085,
+          "end_ms": 11089,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 116,
+          "response_bytes": 4709,
+          "start_ms": 11089,
+          "end_ms": 11102,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 100,
+          "response_bytes": 173,
+          "start_ms": 11102,
+          "end_ms": 11110,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 100,
+          "response_bytes": 316,
+          "start_ms": 11102,
+          "end_ms": 11118,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 11104,
+          "end_ms": 11108,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 100,
+          "response_bytes": 253,
+          "start_ms": 11110,
+          "end_ms": 11114,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 226,
+          "response_bytes": 2440,
+          "start_ms": 11114,
+          "end_ms": 11120,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 100,
+          "response_bytes": 2359,
+          "start_ms": 11118,
+          "end_ms": 11124,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 100,
+          "response_bytes": 3911,
+          "start_ms": 11120,
+          "end_ms": 11131,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 100,
+          "response_bytes": 20111,
+          "start_ms": 11124,
+          "end_ms": 11131,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 100,
+          "response_bytes": 1296,
+          "start_ms": 11131,
+          "end_ms": 11139,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 127,
+          "response_bytes": 2939,
+          "start_ms": 11132,
+          "end_ms": 11153,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 100,
+          "response_bytes": 9339,
+          "start_ms": 11139,
+          "end_ms": 11146,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "30d",
+      "round": 5,
+      "expected": "264,160",
+      "click": 11542,
+      "trusted": true,
+      "feedback_ms": 13,
+      "ready_ms": 60,
+      "observed": "264,160",
+      "visible": "264,160",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 208,
+          "response_bytes": 17691,
+          "start_ms": 11544,
+          "end_ms": 11551,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 213,
+          "response_bytes": 203,
+          "start_ms": 11544,
+          "end_ms": 11549,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 11545,
+          "end_ms": 11548,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 117,
+          "response_bytes": 5735,
+          "start_ms": 11548,
+          "end_ms": 11592,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 100,
+          "response_bytes": 173,
+          "start_ms": 11592,
+          "end_ms": 11600,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 100,
+          "response_bytes": 317,
+          "start_ms": 11593,
+          "end_ms": 11650,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 11594,
+          "end_ms": 11604,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 100,
+          "response_bytes": 253,
+          "start_ms": 11600,
+          "end_ms": 11606,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 226,
+          "response_bytes": 8692,
+          "start_ms": 11606,
+          "end_ms": 11614,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 100,
+          "response_bytes": 2351,
+          "start_ms": 11614,
+          "end_ms": 11621,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 100,
+          "response_bytes": 11948,
+          "start_ms": 11621,
+          "end_ms": 11652,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 100,
+          "response_bytes": 20226,
+          "start_ms": 11650,
+          "end_ms": 11659,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 100,
+          "response_bytes": 5551,
+          "start_ms": 11653,
+          "end_ms": 11659,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 127,
+          "response_bytes": 2943,
+          "start_ms": 11659,
+          "end_ms": 11686,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 100,
+          "response_bytes": 9507,
+          "start_ms": 11659,
+          "end_ms": 11673,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "all",
+      "round": 5,
+      "expected": "528,240",
+      "click": 12076,
+      "trusted": true,
+      "feedback_ms": 6,
+      "ready_ms": 53,
+      "observed": "528,240",
+      "visible": "528,240",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 166,
+          "response_bytes": 17691,
+          "start_ms": 12078,
+          "end_ms": 12119,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 211,
+          "response_bytes": 201,
+          "start_ms": 12079,
+          "end_ms": 12083,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 12079,
+          "end_ms": 12082,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 73,
+          "response_bytes": 4555,
+          "start_ms": 12082,
+          "end_ms": 12124,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 58,
+          "response_bytes": 173,
+          "start_ms": 12125,
+          "end_ms": 12131,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 58,
+          "response_bytes": 318,
+          "start_ms": 12125,
+          "end_ms": 12231,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 12127,
+          "end_ms": 12133,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 58,
+          "response_bytes": 253,
+          "start_ms": 12132,
+          "end_ms": 12135,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 184,
+          "response_bytes": 16826,
+          "start_ms": 12135,
+          "end_ms": 12146,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 58,
+          "response_bytes": 2332,
+          "start_ms": 12146,
+          "end_ms": 12154,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 58,
+          "response_bytes": 22422,
+          "start_ms": 12154,
+          "end_ms": 12209,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 58,
+          "response_bytes": 20376,
+          "start_ms": 12209,
+          "end_ms": 12217,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 58,
+          "response_bytes": 11101,
+          "start_ms": 12217,
+          "end_ms": 12225,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 85,
+          "response_bytes": 2950,
+          "start_ms": 12225,
+          "end_ms": 12270,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 58,
+          "response_bytes": 9675,
+          "start_ms": 12231,
+          "end_ms": 12240,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    },
+    {
+      "action": "1d",
+      "round": 5,
+      "expected": "17,648",
+      "click": 12668,
+      "trusted": true,
+      "feedback_ms": 5,
+      "ready_ms": 21,
+      "observed": "17,648",
+      "visible": "17,648",
+      "ipc": [
+        {
+          "name": "logs",
+          "request_bytes": 208,
+          "response_bytes": 17691,
+          "start_ms": 12669,
+          "end_ms": 12676,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "save_prefs",
+          "request_bytes": 210,
+          "response_bytes": 200,
+          "start_ms": 12670,
+          "end_ms": 12674,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "cancel_queries",
+          "request_bytes": 73,
+          "response_bytes": 4,
+          "start_ms": 12670,
+          "end_ms": 12674,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "dashboard_interactive",
+          "request_bytes": 115,
+          "response_bytes": 5954,
+          "start_ms": 12674,
+          "end_ms": 12683,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "activity",
+          "request_bytes": 100,
+          "response_bytes": 173,
+          "start_ms": 12683,
+          "end_ms": 12698,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "tools",
+          "request_bytes": 100,
+          "response_bytes": 314,
+          "start_ms": 12683,
+          "end_ms": 12691,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "runtime_info",
+          "request_bytes": 2,
+          "response_bytes": 259,
+          "start_ms": 12688,
+          "end_ms": 12694,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "optimize",
+          "request_bytes": 100,
+          "response_bytes": 253,
+          "start_ms": 12691,
+          "end_ms": 12695,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "explorer",
+          "request_bytes": 226,
+          "response_bytes": 1094,
+          "start_ms": 12695,
+          "end_ms": 12716,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "compare",
+          "request_bytes": 100,
+          "response_bytes": 2326,
+          "start_ms": 12698,
+          "end_ms": 12705,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "home_overview",
+          "request_bytes": 100,
+          "response_bytes": 2159,
+          "start_ms": 12705,
+          "end_ms": 12714,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "heatmap",
+          "request_bytes": 100,
+          "response_bytes": 20086,
+          "start_ms": 12714,
+          "end_ms": 12721,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "trends_daily",
+          "request_bytes": 100,
+          "response_bytes": 371,
+          "start_ms": 12716,
+          "end_ms": 12721,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "top_sessions",
+          "request_bytes": 127,
+          "response_bytes": 2922,
+          "start_ms": 12721,
+          "end_ms": 12729,
+          "status": "ok",
+          "error": null
+        },
+        {
+          "name": "hour_of_week",
+          "request_bytes": 100,
+          "response_bytes": 8979,
+          "start_ms": 12721,
+          "end_ms": 12731,
+          "status": "ok",
+          "error": null
+        }
+      ]
+    }
+  ]
+}

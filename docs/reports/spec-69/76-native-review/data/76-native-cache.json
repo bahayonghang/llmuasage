@@ -1,0 +1,87 @@
+{
+  "runtime": {
+    "viewport": [
+      1280,
+      800,
+      1.25
+    ],
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+    "instant": "2026-12-03T12:00:00.000Z",
+    "zone": "UTC",
+    "client_px": [
+      1600,
+      1000
+    ],
+    "dpi": 120,
+    "host_sha256": "d0a0328d38c5c543d8e2766ad88584a46f0de37a3693aab1d57db5f4062a72a5",
+    "database_sha256": "aa9d7ab95879b7ba4d03d3892513aaa9cd19b95ebd72c47b811c228b626baa6b",
+    "dist": {
+      "assets/icon-BJY3i5SS.png": "bfd84147eb81564ee03d6ac8e6f8923848574152ecb780c0ee4bce917f88cafc",
+      "assets/index-By8muPmC.css": "1a250842b0eba5debd268b0710be583f541e88c8a89a86e2ce9e7f58265c39cc",
+      "assets/index-DxT8cLA1.js": "8a23cb8cfaf3d9a3c5583ad76cb79cc660fa18e4f572b5ab3b6c04f349c05784",
+      "index.html": "89367212ef5e46e77860e00c476364b92ef7d2deb0a9232ff1b32f0f6d9fc4d6"
+    }
+  },
+  "checks": {
+    "first_records": {
+      "runtime_info": 1,
+      "statistics_distribution": 1,
+      "logs": 1,
+      "heatmap": 1,
+      "source_options": 1
+    },
+    "first_sessions": {
+      "runtime_info": 1,
+      "session_analysis": 1,
+      "top_sessions": 1,
+      "hour_of_week": 1,
+      "recent_sessions": 1
+    },
+    "hot_overview": {
+      "runtime_info": 1
+    },
+    "hot_records": {
+      "runtime_info": 1
+    },
+    "hot_sessions": {
+      "runtime_info": 1
+    },
+    "external_bucket_commit": {
+      "runtime_info": 1,
+      "statistics_distribution": 1,
+      "logs": 1,
+      "heatmap": 1,
+      "source_options": 1
+    },
+    "external_event_commit": {
+      "runtime_info": 1,
+      "statistics_summary": 1,
+      "statistics_distribution": 1
+    },
+    "expired_first_cursor": {
+      "runtime_info": 1,
+      "session_analysis": 1,
+      "top_sessions": 1,
+      "hour_of_week": 1,
+      "source_options": 1,
+      "recent_sessions": 1
+    },
+    "leave_second_page": {
+      "runtime_info": 1
+    },
+    "stale_history_from_external_writer": {
+      "runtime_info": 1,
+      "session_analysis": 1,
+      "top_sessions": 1,
+      "hour_of_week": 1,
+      "source_options": 1,
+      "recent_sessions": 1
+    },
+    "recovered_page": 1,
+    "online_restore": {
+      "runtime_info": 1,
+      "statistics_summary": 1,
+      "statistics_distribution": 1
+    }
+  }
+}

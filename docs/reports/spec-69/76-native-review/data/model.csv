@@ -1,0 +1,48 @@
+﻿Summary
+Metric,Value
+Sessions,63
+Requests,96
+Token usage,3028
+Estimated cost,0.375
+Active days,2
+Cache-read share,1.4%
+
+Daily token usage
+Date,Token usage,Estimated cost
+2026-11-01,3014,0.375
+2026-11-02,14,0
+
+Projects
+Project,Token usage,Estimated cost
+North,3019,0.125
+South,0,0
+
+Models
+Model,Token usage,Estimated cost
+ties,2860,0
+gpt-5,139,0.125
+bounds,15,0
+"'=synthetic,""routed""",9,0.25
+legacy,4,0
+long-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-model-name-,1,0
+sonnet,0,0
+
+Sources
+Source,Token usage
+codex,3016
+omp,9
+claude,2
+opencode,1
+
+Highest-usage sessions
+Session,Token usage,Active minutes,Estimated cost
+codex:tied-00,1375,0,0
+Shared,135,0,0.125
+codex:tied-01,54,0,0
+codex:tied-02,53,0,0
+codex:tied-03,52,0,0
+codex:tied-04,51,0,0
+codex:tied-05,50,0,0
+codex:tied-06,49,0,0
+codex:tied-07,48,0,0
+codex:tied-08,47,0,0

@@ -1,0 +1,30 @@
+﻿Summary
+Metric,Value
+Sessions,2
+Requests,6
+Token usage,139
+Estimated cost,0.125
+Active days,2
+Cache-read share,37.4%
+
+Daily token usage
+Date,Token usage,Estimated cost
+2026-11-01,137,0.125
+2026-11-02,2,0
+
+Projects
+Project,Token usage,Estimated cost
+North,139,0.125
+
+Models
+Model,Token usage,Estimated cost
+gpt-5,139,0.125
+
+Sources
+Source,Token usage
+codex,139
+
+Highest-usage sessions
+Session,Token usage,Active minutes,Estimated cost
+Shared,135,0,0.125
+codex:cross,4,10,0
