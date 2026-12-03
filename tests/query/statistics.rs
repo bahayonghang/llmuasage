@@ -114,3 +114,40 @@ fn both_occurrences_of_the_fall_back_hour_have_distinct_utc_bounds() -> Result<(
     assert_eq!(periods[1]["unit"], "hour");
     Ok(())
 }
+
+#[test]
+fn half_hour_dst_change_has_disjoint_drill_bounds() -> Result<()> {
+    use llmusage::query::{StatisticsMetric, StatisticsWindow};
+    let temp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+    store.bootstrap()?;
+    store.open_connection()?.execute_batch("INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,cache_read_tokens,cache_creation_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at)
+        VALUES ('before','codex','a','2026-04-04T14:45:00Z','',1,0,0,0,0,1,''),
+               ('after','codex','a','2026-04-04T15:15:00Z','',2,0,0,0,0,2,'');")?;
+    let window = StatisticsWindow::parse(Some("today"), Some("2026-04-04T16:00:00Z")).unwrap();
+    let mut filter = QueryFilter {
+        timezone: llmusage::ReportTimezone::Iana(chrono_tz::Australia::Lord_Howe),
+        ..Default::default()
+    };
+    filter.apply_statistics_range("today", window.as_of().unwrap(), false);
+    let dashboard = Dashboard::open(&store)?.with_statistics_window(window);
+    let dist = dashboard.statistics_distribution(&filter, StatisticsMetric::Tokens)?;
+    assert_eq!(dist.periods.len(), 2);
+    let [before, after] = dist.periods.as_slice() else {
+        unreachable!()
+    };
+    assert_eq!(before.end_at.to_rfc3339(), "2026-04-04T15:00:00+00:00");
+    assert_eq!(before.end_at, after.start_at);
+    for (period, key) in [(before, "before"), (after, "after")] {
+        let scope = llmusage::query::RecordScope::parse(
+            Some(&period.start_at.to_rfc3339()),
+            Some(&period.end_at.to_rfc3339()),
+            None,
+        )
+        .unwrap();
+        let log = dashboard.record_logs(&Default::default(), &scope)?;
+        assert_eq!(log.records.len(), 1);
+        assert_eq!(log.records[0].event_key, key);
+    }
+    Ok(())
+}

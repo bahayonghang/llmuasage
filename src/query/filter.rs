@@ -199,6 +199,10 @@ impl RecordScope {
         })
     }
 
+    pub(crate) fn period(&self) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+        self.period
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.period.is_none() && self.session.is_none()
     }

@@ -122,12 +122,14 @@ fn logs_page_size_clamps_and_paginates_with_next_cursor() -> Result<()> {
     let (_temp, store) = fixture()?;
     let dashboard = Dashboard::open(&store)?;
 
+    store.open_connection()?.execute("UPDATE usage_event SET pricing_status='future-provider', cost_with_cache_usd=123 WHERE event_key='event-c'", [])?;
     let default_page = dashboard.logs(&LogsQuery {
         page_size: 0,
         ..Default::default()
     })?;
     assert!(default_page.records.len() <= 50);
     assert_eq!(default_page.records.len(), 3);
+    assert_eq!(default_page.records[0].pricing_status, "unpriced");
 
     let max_page = dashboard.logs(&LogsQuery {
         page_size: 1000,

@@ -213,7 +213,8 @@ impl Dashboard {
                 use chrono::{DateTime, Duration};
                 let label: String = row.get(0)?;
                 let (unit, mut start_at, mut end_at) = if let Ok(hour) = DateTime::parse_from_rfc3339(&label) {
-                    ("hour", hour.to_utc(), hour.to_utc() + Duration::hours(1))
+                    let (start, end) = zone.hour_bounds(hour);
+                    ("hour", start, end)
                 } else {
                     let (unit, since, until) = calendar_bounds(&label).ok_or(rusqlite::Error::InvalidQuery)?;
                     let end = until.succ_opt().ok_or(rusqlite::Error::InvalidQuery)?;
@@ -226,6 +227,10 @@ impl Dashboard {
                     end_at = end_at.min(zone.local_date_start_utc(end));
                 }
                 if let Some((start,end)) = self.window.rolling_bounds() {
+                    start_at = start_at.max(start);
+                    end_at = end_at.min(end);
+                }
+                if let Some((start, end)) = drill.period() {
                     start_at = start_at.max(start);
                     end_at = end_at.min(end);
                 }
