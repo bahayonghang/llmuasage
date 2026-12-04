@@ -1,0 +1,290 @@
+{
+  "steps": {
+    "first": {
+      "rows": [
+        "codex:boundary:3",
+        "codex:boundary:2",
+        "codex:cross:3",
+        "codex:cross:2",
+        "codex:tied:54:00",
+        "codex:tied:53:00",
+        "codex:tied:52:00",
+        "codex:tied:51:00",
+        "codex:tied:50:00",
+        "codex:tied:49:00",
+        "codex:tied:48:00",
+        "codex:tied:47:00",
+        "codex:tied:46:00",
+        "codex:tied:45:00",
+        "codex:tied:44:00",
+        "codex:tied:43:00",
+        "codex:tied:42:00",
+        "codex:tied:41:00",
+        "codex:tied:40:00",
+        "codex:tied:39:00"
+      ],
+      "events": 96,
+      "tokens": 3028
+    },
+    "source": {
+      "rows": [
+        "codex:boundary:3",
+        "codex:boundary:2",
+        "codex:cross:3",
+        "codex:cross:2",
+        "codex:tied:54:00",
+        "codex:tied:53:00",
+        "codex:tied:52:00",
+        "codex:tied:51:00",
+        "codex:tied:50:00",
+        "codex:tied:49:00",
+        "codex:tied:48:00",
+        "codex:tied:47:00",
+        "codex:tied:46:00",
+        "codex:tied:45:00",
+        "codex:tied:44:00",
+        "codex:tied:43:00",
+        "codex:tied:42:00",
+        "codex:tied:41:00",
+        "codex:tied:40:00",
+        "codex:tied:39:00"
+      ],
+      "events": 91,
+      "tokens": 3016
+    },
+    "all_sources": {
+      "rows": [
+        "codex:boundary:3",
+        "codex:boundary:2",
+        "codex:cross:3",
+        "codex:cross:2",
+        "codex:tied:54:00",
+        "codex:tied:53:00",
+        "codex:tied:52:00",
+        "codex:tied:51:00",
+        "codex:tied:50:00",
+        "codex:tied:49:00",
+        "codex:tied:48:00",
+        "codex:tied:47:00",
+        "codex:tied:46:00",
+        "codex:tied:45:00",
+        "codex:tied:44:00",
+        "codex:tied:43:00",
+        "codex:tied:42:00",
+        "codex:tied:41:00",
+        "codex:tied:40:00",
+        "codex:tied:39:00"
+      ],
+      "events": 96,
+      "tokens": 3028
+    },
+    "rank_model": {
+      "rows": [
+        "codex:cross:3",
+        "codex:cross:2",
+        "codex:second-hour",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "events": 6,
+      "tokens": 139
+    },
+    "undo_rank": {
+      "rows": [
+        "codex:boundary:3",
+        "codex:boundary:2",
+        "codex:cross:3",
+        "codex:cross:2",
+        "codex:tied:54:00",
+        "codex:tied:53:00",
+        "codex:tied:52:00",
+        "codex:tied:51:00",
+        "codex:tied:50:00",
+        "codex:tied:49:00",
+        "codex:tied:48:00",
+        "codex:tied:47:00",
+        "codex:tied:46:00",
+        "codex:tied:45:00",
+        "codex:tied:44:00",
+        "codex:tied:43:00",
+        "codex:tied:42:00",
+        "codex:tied:41:00",
+        "codex:tied:40:00",
+        "codex:tied:39:00"
+      ],
+      "events": 96,
+      "tokens": 3028
+    },
+    "calendar": {
+      "rows": [
+        "codex:boundary:3",
+        "codex:boundary:2",
+        "codex:cross:3",
+        "codex:cross:2"
+      ],
+      "events": 4,
+      "tokens": 14
+    },
+    "undo_calendar": {
+      "rows": [
+        "codex:boundary:3",
+        "codex:boundary:2",
+        "codex:cross:3",
+        "codex:cross:2",
+        "codex:tied:54:00",
+        "codex:tied:53:00",
+        "codex:tied:52:00",
+        "codex:tied:51:00",
+        "codex:tied:50:00",
+        "codex:tied:49:00",
+        "codex:tied:48:00",
+        "codex:tied:47:00",
+        "codex:tied:46:00",
+        "codex:tied:45:00",
+        "codex:tied:44:00",
+        "codex:tied:43:00",
+        "codex:tied:42:00",
+        "codex:tied:41:00",
+        "codex:tied:40:00",
+        "codex:tied:39:00"
+      ],
+      "events": 96,
+      "tokens": 3028
+    },
+    "page_2": {
+      "rows": [
+        "codex:tied:38:00",
+        "codex:tied:37:00",
+        "codex:tied:36:00",
+        "codex:tied:35:00",
+        "codex:tied:34:00",
+        "codex:tied:33:00",
+        "codex:tied:32:00",
+        "codex:tied:31:00",
+        "codex:tied:30:00",
+        "codex:tied:29:00",
+        "codex:tied:28:00",
+        "codex:tied:27:00",
+        "codex:tied:26:00",
+        "codex:tied:25:00",
+        "codex:tied:24:00",
+        "codex:tied:23:00",
+        "codex:tied:22:00",
+        "codex:tied:21:00",
+        "codex:tied:20:00",
+        "codex:tied:19:00"
+      ],
+      "events": 96,
+      "tokens": 3028
+    },
+    "page_3": {
+      "rows": [
+        "codex:tied:18:00",
+        "codex:tied:17:00",
+        "codex:tied:16:00",
+        "codex:tied:15:00",
+        "codex:tied:14:00",
+        "codex:tied:13:00",
+        "codex:tied:12:00",
+        "codex:tied:11:00",
+        "codex:tied:10:00",
+        "codex:tied:09:00",
+        "codex:tied:08:00",
+        "codex:tied:07:00",
+        "codex:tied:06:00",
+        "codex:tied:05:00",
+        "codex:tied:04:00",
+        "codex:tied:03:00",
+        "codex:tied:02:00",
+        "codex:tied:01:00",
+        "codex:tied:00:24",
+        "codex:tied:00:23"
+      ],
+      "events": 96,
+      "tokens": 3028
+    },
+    "page_4": {
+      "rows": [
+        "codex:tied:00:22",
+        "codex:tied:00:21",
+        "codex:tied:00:20",
+        "codex:tied:00:19",
+        "codex:tied:00:18",
+        "codex:tied:00:17",
+        "codex:tied:00:16",
+        "codex:tied:00:15",
+        "codex:tied:00:14",
+        "codex:tied:00:13",
+        "codex:tied:00:12",
+        "codex:tied:00:11",
+        "codex:tied:00:10",
+        "codex:tied:00:09",
+        "codex:tied:00:08",
+        "codex:tied:00:07",
+        "codex:tied:00:06",
+        "codex:tied:00:05",
+        "codex:tied:00:04",
+        "codex:tied:00:03"
+      ],
+      "events": 96,
+      "tokens": 3028
+    },
+    "page_5": {
+      "rows": [
+        "codex:tied:00:02",
+        "codex:tied:00:01",
+        "codex:tied:00:00",
+        "single-event-fallback",
+        "codex:archive:run:2",
+        "claude:archive:run:2",
+        "codex:archive:run:1",
+        "claude:archive:run:1",
+        "omp:with-path",
+        "codex:second-hour",
+        "claude:same-id",
+        "codex:boundary:1",
+        "codex:boundary:0",
+        "codex:exact",
+        "codex:cross:1",
+        "codex:cross:0"
+      ],
+      "events": 96,
+      "tokens": 3028
+    }
+  },
+  "returned_total": 3028,
+  "ipc": {
+    "load_prefs": 1,
+    "save_prefs": 7,
+    "runtime_info": 9,
+    "statistics_summary": 1,
+    "statistics_distribution": 5,
+    "logs": 8,
+    "heatmap": 4,
+    "source_options": 4
+  },
+  "runtime": {
+    "viewport": [
+      1280,
+      800,
+      1.25
+    ],
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+    "instant": "2026-12-03T12:00:00.000Z",
+    "zone": "UTC",
+    "client_px": [
+      1600,
+      1000
+    ],
+    "dpi": 120,
+    "host_sha256": "9cec04c59c866d99352899c54db9b595d167367cb561649642e0f3f409391cbe",
+    "database_sha256": "cd85aa9e9c49393b523b9487dd42707ae18f7a5b624687099a90a87fdc50656e",
+    "dist": {
+      "assets/icon-BJY3i5SS.png": "bfd84147eb81564ee03d6ac8e6f8923848574152ecb780c0ee4bce917f88cafc",
+      "assets/index-By8muPmC.css": "1a250842b0eba5debd268b0710be583f541e88c8a89a86e2ce9e7f58265c39cc",
+      "assets/index-JAGrr8zW.js": "7df8a61fe4ed11caf40a78f4053d4a832e0f68604cf5941827f7922edecbcb26",
+      "index.html": "744d329935a2e14c2a869d5310eb1739fd8532a5a106e46b9dbb73bd320c6908"
+    }
+  }
+}

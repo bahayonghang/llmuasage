@@ -27,6 +27,16 @@ pub(crate) enum ResolvedZone {
     Iana(Tz),
 }
 
+/// UTC timestamps already carry the reporting calendar fields. Other offsets
+/// must still be normalized before extracting the date or hour.
+pub(super) fn utc_calendar_expr(column: &str, fast: String, fallback: String) -> String {
+    format!(
+        "CASE WHEN length({column})>=20 AND substr({column},11,1) IN ('T',' ')
+        AND (substr({column},-1)='Z' OR substr({column},-6)='+00:00')
+        THEN {fast} ELSE {fallback} END"
+    )
+}
+
 impl ResolvedZone {
     /// Resolves the machine's local timezone to an IANA zone when possible.
     ///
@@ -116,6 +126,14 @@ impl ResolvedZone {
     /// Fixed offsets use SQLite's date modifier. IANA zones consult the tz database per row.
     pub(crate) fn local_date_expr(&self, column: &str) -> String {
         match self {
+            Self::Fixed(offset) if offset.local_minus_utc() == 0 => utc_calendar_expr(
+                column,
+                format!("substr({column},1,10)"),
+                format!(
+                    "strftime('%Y-%m-%d', {})",
+                    super::filter::utc_second_sql(column)
+                ),
+            ),
             Self::Fixed(offset) => {
                 let column = super::filter::utc_second_sql(column);
                 format!("date({column}, '{}')", seconds_modifier(*offset))
@@ -127,6 +145,14 @@ impl ResolvedZone {
     /// SQL expression yielding the local `YYYY-MM` for `column`.
     pub(crate) fn local_month_expr(&self, column: &str) -> String {
         match self {
+            Self::Fixed(offset) if offset.local_minus_utc() == 0 => utc_calendar_expr(
+                column,
+                format!("substr({column},1,7)"),
+                format!(
+                    "strftime('%Y-%m', {})",
+                    super::filter::utc_second_sql(column)
+                ),
+            ),
             Self::Fixed(offset) => {
                 let column = super::filter::utc_second_sql(column);
                 format!(

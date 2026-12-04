@@ -1,0 +1,203 @@
+{
+  "dev": "d98e96b5065c77144d344f44d0e3caf198a0cb16",
+  "legacy": "2e96ac2a6b06a1f677eb39e43cec4dc905fd6090",
+  "spec_76": "8f520723e108e2c9373fc8f75bba697a0b0d573e",
+  "candidate": "local working tree on dev",
+  "candidate_source_note": "Hashes below identify the measured product sources. After measurement, only two comment lines in src/query/top_sessions.rs changed (delivered blob fa2baec78084a6c5340be44e214354c4beda9538). Explorer test synchronization also changed without affecting the product.",
+  "candidate_source_git_blob": {
+    "desktop/src-tauri/src/commands/query.rs": "43037ef23e6ff664af4c8d82664b2e20775f28d8",
+    "desktop/src-tauri/src/commands/runtime.rs": "f08d79c6aef95630267e93f1fc422d256566dd7f",
+    "desktop/src-tauri/src/state.rs": "a8dd2b4379e59617dc4f142a4dd3e9e0291cf147",
+    "desktop/src/app/statistics-reads.ts": "f8e4e70bde6be5a986a1b08a90b358d8791f5b88",
+    "src/query/breakdowns.rs": "c2e7b998a00c0e34de9d7678cf67b3eeed3e4294",
+    "src/query/filter.rs": "3999eccd04ccc2d7fe4488e0c29a3da8b495580c",
+    "src/query/overview.rs": "0274fb6bc0f4543637e4f48f689c9c0f6001ded4",
+    "src/query/statistics.rs": "5db5df88235c0805867cfb77537d375b7e8bde98",
+    "src/query/timezone.rs": "bd936235d0dd8a9a5a53f6be0f44ab6e366383e3",
+    "src/query/top_sessions.rs": "fe557a48f6e7ef249b4f354043c40e26e3568ef4",
+    "src/store/mod.rs": "2fc1514636eba67b783c3f2d6b122c60eff08156",
+    "src/store/usage_revision.rs": "816700ed7895f4911e80619fe268a8cf3578eaaf"
+  },
+  "build": "Cargo locked debug; Vite production",
+  "environment": {
+    "windows": "10.0.26300",
+    "python": "3.14.10",
+    "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)",
+    "node": "v26.7.0",
+    "edge": "158.0.4370.45",
+    "webview": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+    "cpu": "Intel(R) Core(TM) Ultra 9 275HX",
+    "os": {
+      "Caption": "Microsoft Windows 11 专业版",
+      "Version": "10.0.26300",
+      "BuildNumber": "26300"
+    }
+  },
+  "fixtures": {
+    "v24-range": {
+      "schema": 24,
+      "sha256": "cb271e19fdd322ce5c1baa22b1de4782238dc261b7aa8327c4d5a8cda119f71c",
+      "usage_event": {
+        "rows": 23040,
+        "ordered_row_sha256": "1f9007f10bebafde8cc1a3009155f5fabfcd8774b06c67794e16590bbbd57797"
+      },
+      "usage_bucket_30m": {
+        "rows": 1440,
+        "ordered_row_sha256": "850033540a73b2c0818d4a0bebb558c21d219439f3b2528052c4df674f7d258d"
+      }
+    },
+    "v25-range": {
+      "schema": 25,
+      "sha256": "ea0b5c0dae49472dc7d66e7a8f2a15b73ccd319ee7e892b2063f1af108466006",
+      "usage_event": {
+        "rows": 23040,
+        "ordered_row_sha256": "1f9007f10bebafde8cc1a3009155f5fabfcd8774b06c67794e16590bbbd57797"
+      },
+      "usage_bucket_30m": {
+        "rows": 1440,
+        "ordered_row_sha256": "850033540a73b2c0818d4a0bebb558c21d219439f3b2528052c4df674f7d258d"
+      }
+    },
+    "v25-edge": {
+      "schema": 25,
+      "sha256": "cd85aa9e9c49393b523b9487dd42707ae18f7a5b624687099a90a87fdc50656e",
+      "usage_event": {
+        "rows": 96,
+        "ordered_row_sha256": "c4ff0ce2177c1d204d8fe083e32201249a9690e591aed0bd6a6d0a326243d91b"
+      },
+      "usage_bucket_30m": {
+        "rows": 14,
+        "ordered_row_sha256": "1939de10fe0b614590bb2f385eca9bda634b377d98b752ec7aae8e3217921ab8"
+      }
+    }
+  },
+  "binaries": {
+    "old": {
+      "llmusage.exe": "3a51bdf6be2bf2277e3313d5b81cedaa5eeebde23e38ad18f33c60c0dfbe5873",
+      "attribution_probe_sha256": "4a951d82b263b579ce21f429b5e6140eeff7d6175c3d38a8086148611f0e8a96"
+    },
+    "dev": {
+      "llmusage-desktop.exe": "8e02b4908ef4ef785324a6d2203b93edcf0d022f7f30cd0d69082e5b53afa0b2",
+      "llmusage.exe": "76dbe31f73302e5f03ae694fa8abe6c179407c196ebe87ba0d13d9bd31402243",
+      "attribution_probe_sha256": "61153839e7e35dbb9a473560b1c5fe3872e5920d30d2ea56052c47b8a648929e",
+      "dist": {
+        "assets/icon-BJY3i5SS.png": "bfd84147eb81564ee03d6ac8e6f8923848574152ecb780c0ee4bce917f88cafc",
+        "assets/index-By8muPmC.css": "1a250842b0eba5debd268b0710be583f541e88c8a89a86e2ce9e7f58265c39cc",
+        "assets/index-DxT8cLA1.js": "8a23cb8cfaf3d9a3c5583ad76cb79cc660fa18e4f572b5ab3b6c04f349c05784",
+        "index.html": "89367212ef5e46e77860e00c476364b92ef7d2deb0a9232ff1b32f0f6d9fc4d6"
+      }
+    },
+    "cand": {
+      "llmusage-desktop.exe": "9cec04c59c866d99352899c54db9b595d167367cb561649642e0f3f409391cbe",
+      "llmusage.exe": "0dd6ae7cd744aa295fbc886bdd89c27a0fa197f64ed310766bfd73bc0c7891b3",
+      "attribution_probe_sha256": "0cb3ed5e9b4c82fa8900ed21449b4ab30ab2b9276f8390f882d46d9d05bb5613",
+      "dist": {
+        "assets/icon-BJY3i5SS.png": "bfd84147eb81564ee03d6ac8e6f8923848574152ecb780c0ee4bce917f88cafc",
+        "assets/index-By8muPmC.css": "1a250842b0eba5debd268b0710be583f541e88c8a89a86e2ce9e7f58265c39cc",
+        "assets/index-JAGrr8zW.js": "7df8a61fe4ed11caf40a78f4053d4a832e0f68604cf5941827f7922edecbcb26",
+        "index.html": "744d329935a2e14c2a869d5310eb1739fd8532a5a106e46b9dbb73bd320c6908"
+      }
+    }
+  },
+  "oracle": {
+    "date": "2026-12-04",
+    "clock": "2026-12-04T12:00:00Z",
+    "ranges": {
+      "all": {
+        "lo": null,
+        "hi": null,
+        "event_count": 23040,
+        "total_tokens": 528240,
+        "input_tokens": 298320,
+        "cache_read_tokens": 23040,
+        "cache_creation_tokens": 34560,
+        "output_tokens": 160800,
+        "reasoning_output_tokens": 11520,
+        "session_count": 1440,
+        "active_days": 60,
+        "priced_records": 0,
+        "cost_usd": null
+      },
+      "30d": {
+        "lo": "2026-11-05T00:00:00Z",
+        "hi": "2026-12-05T00:00:00Z",
+        "event_count": 11520,
+        "total_tokens": 264160,
+        "input_tokens": 149168,
+        "cache_read_tokens": 11520,
+        "cache_creation_tokens": 17280,
+        "output_tokens": 80432,
+        "reasoning_output_tokens": 5760,
+        "session_count": 720,
+        "active_days": 30,
+        "priced_records": 0,
+        "cost_usd": null
+      },
+      "7d": {
+        "lo": "2026-11-28T00:00:00Z",
+        "hi": "2026-12-05T00:00:00Z",
+        "event_count": 2688,
+        "total_tokens": 61728,
+        "input_tokens": 34880,
+        "cache_read_tokens": 2688,
+        "cache_creation_tokens": 4032,
+        "output_tokens": 18784,
+        "reasoning_output_tokens": 1344,
+        "session_count": 168,
+        "active_days": 7,
+        "priced_records": 0,
+        "cost_usd": null
+      },
+      "1d": {
+        "lo": "2026-12-03T00:00:00Z",
+        "hi": "2026-12-05T00:00:00Z",
+        "event_count": 768,
+        "total_tokens": 17648,
+        "input_tokens": 9952,
+        "cache_read_tokens": 768,
+        "cache_creation_tokens": 1152,
+        "output_tokens": 5392,
+        "reasoning_output_tokens": 384,
+        "session_count": 48,
+        "active_days": 2,
+        "priced_records": 0,
+        "cost_usd": null
+      },
+      "today": {
+        "lo": "2026-12-04T00:00:00Z",
+        "hi": "2026-12-05T00:00:00Z",
+        "event_count": 384,
+        "total_tokens": 8848,
+        "input_tokens": 4992,
+        "cache_read_tokens": 384,
+        "cache_creation_tokens": 576,
+        "output_tokens": 2704,
+        "reasoning_output_tokens": 192,
+        "session_count": 24,
+        "active_days": 1,
+        "priced_records": 0,
+        "cost_usd": null
+      },
+      "rolling24h": {
+        "lo": "2026-12-03T12:00:00Z",
+        "hi": "2026-12-04T12:00:00Z",
+        "event_count": 384,
+        "total_tokens": 8896,
+        "input_tokens": 5088,
+        "cache_read_tokens": 384,
+        "cache_creation_tokens": 576,
+        "output_tokens": 2656,
+        "reasoning_output_tokens": 192,
+        "session_count": 24,
+        "active_days": 2,
+        "priced_records": 0,
+        "cost_usd": null
+      }
+    },
+    "sql": "SELECT COUNT(*) AS event_count, SUM(total_tokens) AS total_tokens,\n SUM(input_tokens) AS input_tokens, SUM(cache_read_tokens) AS cache_read_tokens,\n SUM(cache_creation_tokens) AS cache_creation_tokens, SUM(output_tokens) AS output_tokens,\n SUM(reasoning_output_tokens) AS reasoning_output_tokens,\n COUNT(DISTINCT source || ':' || session_id) AS session_count,\n COUNT(DISTINCT date(event_at)) AS active_days,\n COUNT(CASE WHEN pricing_status IN ('static','snapshot','source_reported') THEN 1 END) AS priced_records,\n SUM(CASE WHEN pricing_status IN ('static','snapshot','source_reported') THEN cost_with_cache_usd END) AS cost_usd\nFROM usage_event WHERE (:lo IS NULL OR event_at >= :lo) AND (:hi IS NULL OR event_at < :hi)",
+    "checked_schemas": [
+      24,
+      25
+    ]
+  }
+}

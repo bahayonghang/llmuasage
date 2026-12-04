@@ -1,0 +1,1394 @@
+{
+  "label": "perf",
+  "revision": "d98e96b-local-candidate",
+  "clock": "2026-12-04T12:00:00Z",
+  "runtime": {
+    "viewport": [
+      1280,
+      800,
+      1.25
+    ],
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+    "instant": "2026-12-04T12:00:00.000Z",
+    "zone": "UTC",
+    "client_px": [
+      1600,
+      1000
+    ],
+    "dpi": 120,
+    "host_sha256": "9cec04c59c866d99352899c54db9b595d167367cb561649642e0f3f409391cbe",
+    "database_sha256": "ea0b5c0dae49472dc7d66e7a8f2a15b73ccd319ee7e892b2063f1af108466006",
+    "dist": {
+      "assets/icon-BJY3i5SS.png": "bfd84147eb81564ee03d6ac8e6f8923848574152ecb780c0ee4bce917f88cafc",
+      "assets/index-By8muPmC.css": "1a250842b0eba5debd268b0710be583f541e88c8a89a86e2ce9e7f58265c39cc",
+      "assets/index-JAGrr8zW.js": "7df8a61fe4ed11caf40a78f4053d4a832e0f68604cf5941827f7922edecbcb26",
+      "index.html": "744d329935a2e14c2a869d5310eb1739fd8532a5a106e46b9dbb73bd320c6908"
+    }
+  },
+  "summary": {
+    "cold_overview": {
+      "launches": 5,
+      "ipc_calls_per_launch": [
+        5,
+        5,
+        5,
+        5,
+        5
+      ],
+      "commands_per_launch": [
+        {
+          "load_prefs": 1,
+          "save_prefs": 1,
+          "runtime_info": 1,
+          "statistics_summary": 1,
+          "statistics_distribution": 1
+        },
+        {
+          "load_prefs": 1,
+          "save_prefs": 1,
+          "runtime_info": 1,
+          "statistics_summary": 1,
+          "statistics_distribution": 1
+        },
+        {
+          "load_prefs": 1,
+          "save_prefs": 1,
+          "runtime_info": 1,
+          "statistics_summary": 1,
+          "statistics_distribution": 1
+        },
+        {
+          "load_prefs": 1,
+          "save_prefs": 1,
+          "runtime_info": 1,
+          "statistics_summary": 1,
+          "statistics_distribution": 1
+        },
+        {
+          "load_prefs": 1,
+          "save_prefs": 1,
+          "runtime_info": 1,
+          "statistics_summary": 1,
+          "statistics_distribution": 1
+        }
+      ],
+      "forbidden_detail_or_quota_calls_total": 0
+    },
+    "first_records": {
+      "samples": 5,
+      "feedback_ms": {
+        "raw": [
+          4,
+          9,
+          10,
+          15,
+          10
+        ],
+        "median": 10,
+        "p95": 15
+      },
+      "row_ready_ms": {
+        "raw": [
+          19,
+          20,
+          20,
+          15,
+          26
+        ],
+        "median": 20,
+        "p95": 26
+      },
+      "subtotal_ready_ms": {
+        "raw": [
+          66,
+          69,
+          68,
+          62,
+          73
+        ],
+        "median": 68,
+        "p95": 73
+      },
+      "ready_ms": {
+        "raw": [
+          66,
+          69,
+          68,
+          62,
+          73
+        ],
+        "median": 68,
+        "p95": 73
+      },
+      "ipc_calls_per_action": [
+        5,
+        5,
+        5,
+        5,
+        5
+      ],
+      "response_bytes_per_action": [
+        40722,
+        40722,
+        40722,
+        40721,
+        40722
+      ],
+      "ipc_by_command": {
+        "heatmap": {
+          "count": 5,
+          "median_ms": 11,
+          "p95_ms": 12,
+          "median_rel_start_ms": 14,
+          "median_rel_end_ms": 25,
+          "max_response_bytes": 20376
+        },
+        "logs": {
+          "count": 5,
+          "median_ms": 8,
+          "p95_ms": 11,
+          "median_rel_start_ms": 6,
+          "median_rel_end_ms": 14,
+          "max_response_bytes": 17691
+        },
+        "runtime_info": {
+          "count": 5,
+          "median_ms": 9,
+          "p95_ms": 10,
+          "median_rel_start_ms": 3,
+          "median_rel_end_ms": 11,
+          "max_response_bytes": 352
+        },
+        "source_options": {
+          "count": 5,
+          "median_ms": 7,
+          "p95_ms": 11,
+          "median_rel_start_ms": 25,
+          "median_rel_end_ms": 32,
+          "max_response_bytes": 29
+        },
+        "statistics_distribution": {
+          "count": 5,
+          "median_ms": 49,
+          "p95_ms": 53,
+          "median_rel_start_ms": 5,
+          "median_rel_end_ms": 54,
+          "max_response_bytes": 2274
+        }
+      }
+    },
+    "return_overview": {
+      "samples": 5,
+      "feedback_ms": {
+        "raw": [
+          6,
+          10,
+          8,
+          11,
+          15
+        ],
+        "median": 10,
+        "p95": 15
+      },
+      "row_ready_ms": {
+        "raw": [
+          21,
+          10,
+          25,
+          11,
+          15
+        ],
+        "median": 15,
+        "p95": 25
+      },
+      "subtotal_ready_ms": {
+        "raw": [],
+        "median": null,
+        "p95": null
+      },
+      "ready_ms": {
+        "raw": [
+          21,
+          10,
+          25,
+          11,
+          15
+        ],
+        "median": 15,
+        "p95": 25
+      },
+      "ipc_calls_per_action": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "response_bytes_per_action": [
+        352,
+        352,
+        352,
+        351,
+        352
+      ],
+      "ipc_by_command": {
+        "runtime_info": {
+          "count": 5,
+          "median_ms": 3,
+          "p95_ms": 3,
+          "median_rel_start_ms": 6,
+          "median_rel_end_ms": 9,
+          "max_response_bytes": 352
+        }
+      }
+    },
+    "hot_records": {
+      "samples": 5,
+      "feedback_ms": {
+        "raw": [
+          7,
+          15,
+          12,
+          15,
+          6
+        ],
+        "median": 12,
+        "p95": 15
+      },
+      "row_ready_ms": {
+        "raw": [
+          25,
+          15,
+          12,
+          15,
+          17
+        ],
+        "median": 15,
+        "p95": 25
+      },
+      "subtotal_ready_ms": {
+        "raw": [
+          25,
+          15,
+          12,
+          15,
+          17
+        ],
+        "median": 15,
+        "p95": 25
+      },
+      "ready_ms": {
+        "raw": [
+          25,
+          15,
+          12,
+          15,
+          17
+        ],
+        "median": 15,
+        "p95": 25
+      },
+      "ipc_calls_per_action": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "response_bytes_per_action": [
+        352,
+        352,
+        352,
+        351,
+        352
+      ],
+      "ipc_by_command": {
+        "runtime_info": {
+          "count": 5,
+          "median_ms": 3,
+          "p95_ms": 5,
+          "median_rel_start_ms": 5,
+          "median_rel_end_ms": 8,
+          "max_response_bytes": 352
+        }
+      }
+    }
+  },
+  "launches": [
+    {
+      "launch": 1,
+      "cold_overview": {
+        "dwell_ms": 1500,
+        "ipc_calls": 5,
+        "response_bytes": 2673,
+        "commands": {
+          "load_prefs": 1,
+          "save_prefs": 1,
+          "runtime_info": 1,
+          "statistics_summary": 1,
+          "statistics_distribution": 1
+        },
+        "forbidden_detail_or_quota_calls": 0,
+        "ipc": [
+          {
+            "name": "load_prefs",
+            "request_bytes": 2,
+            "response_bytes": 283,
+            "start_ms": 33,
+            "end_ms": 44,
+            "duration_ms": 11,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "save_prefs",
+            "request_bytes": 212,
+            "response_bytes": 283,
+            "start_ms": 44,
+            "end_ms": 49,
+            "duration_ms": 5,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 45,
+            "end_ms": 48,
+            "duration_ms": 3,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "statistics_summary",
+            "request_bytes": 120,
+            "response_bytes": 362,
+            "start_ms": 48,
+            "end_ms": 102,
+            "duration_ms": 54,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "statistics_distribution",
+            "request_bytes": 105,
+            "response_bytes": 1393,
+            "start_ms": 103,
+            "end_ms": 150,
+            "duration_ms": 47,
+            "status": "ok",
+            "error": null
+          }
+        ]
+      },
+      "first_records": {
+        "action": "first-records",
+        "expected": "logs-row-opencode:range-fixture:59:23:15",
+        "click": 2047,
+        "trusted": true,
+        "feedback_ms": 4,
+        "row_ready_ms": 19,
+        "subtotal_ready_ms": 66,
+        "ready_ms": 66,
+        "observed": "logs-row-opencode:range-fixture:59:23:15",
+        "visible": "528,240",
+        "ipc_calls": 5,
+        "request_bytes": 564,
+        "response_bytes": 40722,
+        "commands": {
+          "runtime_info": 1,
+          "statistics_distribution": 1,
+          "logs": 1,
+          "heatmap": 1,
+          "source_options": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 2050,
+            "end_ms": 2060,
+            "duration_ms": 10,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 3,
+            "rel_end_ms": 13
+          },
+          {
+            "name": "statistics_distribution",
+            "request_bytes": 139,
+            "response_bytes": 2274,
+            "start_ms": 2053,
+            "end_ms": 2102,
+            "duration_ms": 49,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 6,
+            "rel_end_ms": 55
+          },
+          {
+            "name": "logs",
+            "request_bytes": 213,
+            "response_bytes": 17691,
+            "start_ms": 2054,
+            "end_ms": 2064,
+            "duration_ms": 10,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 7,
+            "rel_end_ms": 17
+          },
+          {
+            "name": "heatmap",
+            "request_bytes": 105,
+            "response_bytes": 20376,
+            "start_ms": 2064,
+            "end_ms": 2076,
+            "duration_ms": 12,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 17,
+            "rel_end_ms": 29
+          },
+          {
+            "name": "source_options",
+            "request_bytes": 105,
+            "response_bytes": 29,
+            "start_ms": 2076,
+            "end_ms": 2083,
+            "duration_ms": 7,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 29,
+            "rel_end_ms": 36
+          }
+        ]
+      },
+      "return_overview": {
+        "action": "return-overview",
+        "expected": "528,240",
+        "click": 2475,
+        "trusted": true,
+        "feedback_ms": 6,
+        "row_ready_ms": 21,
+        "ready_ms": 21,
+        "observed": "528,240",
+        "visible": "528,240",
+        "ipc_calls": 1,
+        "request_bytes": 2,
+        "response_bytes": 352,
+        "commands": {
+          "runtime_info": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 2481,
+            "end_ms": 2484,
+            "duration_ms": 3,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 6,
+            "rel_end_ms": 9
+          }
+        ]
+      },
+      "hot_records": {
+        "action": "hot-records",
+        "expected": "logs-row-opencode:range-fixture:59:23:15",
+        "click": 2857,
+        "trusted": true,
+        "feedback_ms": 7,
+        "row_ready_ms": 25,
+        "subtotal_ready_ms": 25,
+        "ready_ms": 25,
+        "observed": "logs-row-opencode:range-fixture:59:23:15",
+        "visible": "528,240",
+        "ipc_calls": 1,
+        "request_bytes": 2,
+        "response_bytes": 352,
+        "commands": {
+          "runtime_info": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 2862,
+            "end_ms": 2865,
+            "duration_ms": 3,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 5,
+            "rel_end_ms": 8
+          }
+        ]
+      }
+    },
+    {
+      "launch": 2,
+      "cold_overview": {
+        "dwell_ms": 1500,
+        "ipc_calls": 5,
+        "response_bytes": 2673,
+        "commands": {
+          "load_prefs": 1,
+          "save_prefs": 1,
+          "runtime_info": 1,
+          "statistics_summary": 1,
+          "statistics_distribution": 1
+        },
+        "forbidden_detail_or_quota_calls": 0,
+        "ipc": [
+          {
+            "name": "load_prefs",
+            "request_bytes": 2,
+            "response_bytes": 283,
+            "start_ms": 34,
+            "end_ms": 45,
+            "duration_ms": 11,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "save_prefs",
+            "request_bytes": 212,
+            "response_bytes": 283,
+            "start_ms": 46,
+            "end_ms": 51,
+            "duration_ms": 5,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 47,
+            "end_ms": 50,
+            "duration_ms": 3,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "statistics_summary",
+            "request_bytes": 120,
+            "response_bytes": 362,
+            "start_ms": 50,
+            "end_ms": 105,
+            "duration_ms": 55,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "statistics_distribution",
+            "request_bytes": 105,
+            "response_bytes": 1393,
+            "start_ms": 106,
+            "end_ms": 155,
+            "duration_ms": 49,
+            "status": "ok",
+            "error": null
+          }
+        ]
+      },
+      "first_records": {
+        "action": "first-records",
+        "expected": "logs-row-opencode:range-fixture:59:23:15",
+        "click": 2060,
+        "trusted": true,
+        "feedback_ms": 9,
+        "row_ready_ms": 20,
+        "subtotal_ready_ms": 69,
+        "ready_ms": 69,
+        "observed": "logs-row-opencode:range-fixture:59:23:15",
+        "visible": "528,240",
+        "ipc_calls": 5,
+        "request_bytes": 564,
+        "response_bytes": 40722,
+        "commands": {
+          "runtime_info": 1,
+          "statistics_distribution": 1,
+          "logs": 1,
+          "heatmap": 1,
+          "source_options": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 2062,
+            "end_ms": 2071,
+            "duration_ms": 9,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 2,
+            "rel_end_ms": 11
+          },
+          {
+            "name": "statistics_distribution",
+            "request_bytes": 139,
+            "response_bytes": 2274,
+            "start_ms": 2065,
+            "end_ms": 2114,
+            "duration_ms": 49,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 5,
+            "rel_end_ms": 54
+          },
+          {
+            "name": "logs",
+            "request_bytes": 213,
+            "response_bytes": 17691,
+            "start_ms": 2066,
+            "end_ms": 2074,
+            "duration_ms": 8,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 6,
+            "rel_end_ms": 14
+          },
+          {
+            "name": "heatmap",
+            "request_bytes": 105,
+            "response_bytes": 20376,
+            "start_ms": 2074,
+            "end_ms": 2085,
+            "duration_ms": 11,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 14,
+            "rel_end_ms": 25
+          },
+          {
+            "name": "source_options",
+            "request_bytes": 105,
+            "response_bytes": 29,
+            "start_ms": 2085,
+            "end_ms": 2092,
+            "duration_ms": 7,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 25,
+            "rel_end_ms": 32
+          }
+        ]
+      },
+      "return_overview": {
+        "action": "return-overview",
+        "expected": "528,240",
+        "click": 2487,
+        "trusted": true,
+        "feedback_ms": 10,
+        "row_ready_ms": 10,
+        "ready_ms": 10,
+        "observed": "528,240",
+        "visible": "528,240",
+        "ipc_calls": 1,
+        "request_bytes": 2,
+        "response_bytes": 352,
+        "commands": {
+          "runtime_info": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 2492,
+            "end_ms": 2495,
+            "duration_ms": 3,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 5,
+            "rel_end_ms": 8
+          }
+        ]
+      },
+      "hot_records": {
+        "action": "hot-records",
+        "expected": "logs-row-opencode:range-fixture:59:23:15",
+        "click": 2871,
+        "trusted": true,
+        "feedback_ms": 15,
+        "row_ready_ms": 15,
+        "subtotal_ready_ms": 15,
+        "ready_ms": 15,
+        "observed": "logs-row-opencode:range-fixture:59:23:15",
+        "visible": "528,240",
+        "ipc_calls": 1,
+        "request_bytes": 2,
+        "response_bytes": 352,
+        "commands": {
+          "runtime_info": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 2874,
+            "end_ms": 2879,
+            "duration_ms": 5,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 3,
+            "rel_end_ms": 8
+          }
+        ]
+      }
+    },
+    {
+      "launch": 3,
+      "cold_overview": {
+        "dwell_ms": 1500,
+        "ipc_calls": 5,
+        "response_bytes": 2673,
+        "commands": {
+          "load_prefs": 1,
+          "save_prefs": 1,
+          "runtime_info": 1,
+          "statistics_summary": 1,
+          "statistics_distribution": 1
+        },
+        "forbidden_detail_or_quota_calls": 0,
+        "ipc": [
+          {
+            "name": "load_prefs",
+            "request_bytes": 2,
+            "response_bytes": 283,
+            "start_ms": 32,
+            "end_ms": 42,
+            "duration_ms": 10,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "save_prefs",
+            "request_bytes": 212,
+            "response_bytes": 283,
+            "start_ms": 43,
+            "end_ms": 49,
+            "duration_ms": 6,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 43,
+            "end_ms": 47,
+            "duration_ms": 4,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "statistics_summary",
+            "request_bytes": 120,
+            "response_bytes": 362,
+            "start_ms": 47,
+            "end_ms": 100,
+            "duration_ms": 53,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "statistics_distribution",
+            "request_bytes": 105,
+            "response_bytes": 1393,
+            "start_ms": 101,
+            "end_ms": 146,
+            "duration_ms": 45,
+            "status": "ok",
+            "error": null
+          }
+        ]
+      },
+      "first_records": {
+        "action": "first-records",
+        "expected": "logs-row-opencode:range-fixture:59:23:15",
+        "click": 2044,
+        "trusted": true,
+        "feedback_ms": 10,
+        "row_ready_ms": 20,
+        "subtotal_ready_ms": 68,
+        "ready_ms": 68,
+        "observed": "logs-row-opencode:range-fixture:59:23:15",
+        "visible": "528,240",
+        "ipc_calls": 5,
+        "request_bytes": 564,
+        "response_bytes": 40722,
+        "commands": {
+          "runtime_info": 1,
+          "statistics_distribution": 1,
+          "logs": 1,
+          "heatmap": 1,
+          "source_options": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 2047,
+            "end_ms": 2056,
+            "duration_ms": 9,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 3,
+            "rel_end_ms": 12
+          },
+          {
+            "name": "statistics_distribution",
+            "request_bytes": 139,
+            "response_bytes": 2274,
+            "start_ms": 2050,
+            "end_ms": 2098,
+            "duration_ms": 48,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 6,
+            "rel_end_ms": 54
+          },
+          {
+            "name": "logs",
+            "request_bytes": 213,
+            "response_bytes": 17691,
+            "start_ms": 2050,
+            "end_ms": 2058,
+            "duration_ms": 8,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 6,
+            "rel_end_ms": 14
+          },
+          {
+            "name": "heatmap",
+            "request_bytes": 105,
+            "response_bytes": 20376,
+            "start_ms": 2058,
+            "end_ms": 2069,
+            "duration_ms": 11,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 14,
+            "rel_end_ms": 25
+          },
+          {
+            "name": "source_options",
+            "request_bytes": 105,
+            "response_bytes": 29,
+            "start_ms": 2069,
+            "end_ms": 2075,
+            "duration_ms": 6,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 25,
+            "rel_end_ms": 31
+          }
+        ]
+      },
+      "return_overview": {
+        "action": "return-overview",
+        "expected": "528,240",
+        "click": 2472,
+        "trusted": true,
+        "feedback_ms": 8,
+        "row_ready_ms": 25,
+        "ready_ms": 25,
+        "observed": "528,240",
+        "visible": "528,240",
+        "ipc_calls": 1,
+        "request_bytes": 2,
+        "response_bytes": 352,
+        "commands": {
+          "runtime_info": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 2478,
+            "end_ms": 2480,
+            "duration_ms": 2,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 6,
+            "rel_end_ms": 8
+          }
+        ]
+      },
+      "hot_records": {
+        "action": "hot-records",
+        "expected": "logs-row-opencode:range-fixture:59:23:15",
+        "click": 2853,
+        "trusted": true,
+        "feedback_ms": 12,
+        "row_ready_ms": 12,
+        "subtotal_ready_ms": 12,
+        "ready_ms": 12,
+        "observed": "logs-row-opencode:range-fixture:59:23:15",
+        "visible": "528,240",
+        "ipc_calls": 1,
+        "request_bytes": 2,
+        "response_bytes": 352,
+        "commands": {
+          "runtime_info": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 2859,
+            "end_ms": 2862,
+            "duration_ms": 3,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 6,
+            "rel_end_ms": 9
+          }
+        ]
+      }
+    },
+    {
+      "launch": 4,
+      "cold_overview": {
+        "dwell_ms": 1500,
+        "ipc_calls": 5,
+        "response_bytes": 2672,
+        "commands": {
+          "load_prefs": 1,
+          "save_prefs": 1,
+          "runtime_info": 1,
+          "statistics_summary": 1,
+          "statistics_distribution": 1
+        },
+        "forbidden_detail_or_quota_calls": 0,
+        "ipc": [
+          {
+            "name": "load_prefs",
+            "request_bytes": 2,
+            "response_bytes": 283,
+            "start_ms": 34,
+            "end_ms": 39,
+            "duration_ms": 5,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "save_prefs",
+            "request_bytes": 212,
+            "response_bytes": 283,
+            "start_ms": 39,
+            "end_ms": 47,
+            "duration_ms": 8,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 351,
+            "start_ms": 40,
+            "end_ms": 46,
+            "duration_ms": 6,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "statistics_summary",
+            "request_bytes": 120,
+            "response_bytes": 362,
+            "start_ms": 46,
+            "end_ms": 99,
+            "duration_ms": 53,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "statistics_distribution",
+            "request_bytes": 105,
+            "response_bytes": 1393,
+            "start_ms": 102,
+            "end_ms": 155,
+            "duration_ms": 53,
+            "status": "ok",
+            "error": null
+          }
+        ]
+      },
+      "first_records": {
+        "action": "first-records",
+        "expected": "logs-row-opencode:range-fixture:59:23:15",
+        "click": 2082,
+        "trusted": true,
+        "feedback_ms": 15,
+        "row_ready_ms": 15,
+        "subtotal_ready_ms": 62,
+        "ready_ms": 62,
+        "observed": "logs-row-opencode:range-fixture:59:23:15",
+        "visible": "528,240",
+        "ipc_calls": 5,
+        "request_bytes": 564,
+        "response_bytes": 40721,
+        "commands": {
+          "runtime_info": 1,
+          "statistics_distribution": 1,
+          "logs": 1,
+          "heatmap": 1,
+          "source_options": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 351,
+            "start_ms": 2085,
+            "end_ms": 2092,
+            "duration_ms": 7,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 3,
+            "rel_end_ms": 10
+          },
+          {
+            "name": "statistics_distribution",
+            "request_bytes": 139,
+            "response_bytes": 2274,
+            "start_ms": 2087,
+            "end_ms": 2132,
+            "duration_ms": 45,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 5,
+            "rel_end_ms": 50
+          },
+          {
+            "name": "logs",
+            "request_bytes": 213,
+            "response_bytes": 17691,
+            "start_ms": 2088,
+            "end_ms": 2095,
+            "duration_ms": 7,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 6,
+            "rel_end_ms": 13
+          },
+          {
+            "name": "heatmap",
+            "request_bytes": 105,
+            "response_bytes": 20376,
+            "start_ms": 2095,
+            "end_ms": 2106,
+            "duration_ms": 11,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 13,
+            "rel_end_ms": 24
+          },
+          {
+            "name": "source_options",
+            "request_bytes": 105,
+            "response_bytes": 29,
+            "start_ms": 2106,
+            "end_ms": 2114,
+            "duration_ms": 8,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 24,
+            "rel_end_ms": 32
+          }
+        ]
+      },
+      "return_overview": {
+        "action": "return-overview",
+        "expected": "528,240",
+        "click": 2503,
+        "trusted": true,
+        "feedback_ms": 11,
+        "row_ready_ms": 11,
+        "ready_ms": 11,
+        "observed": "528,240",
+        "visible": "528,240",
+        "ipc_calls": 1,
+        "request_bytes": 2,
+        "response_bytes": 351,
+        "commands": {
+          "runtime_info": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 351,
+            "start_ms": 2509,
+            "end_ms": 2512,
+            "duration_ms": 3,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 6,
+            "rel_end_ms": 9
+          }
+        ]
+      },
+      "hot_records": {
+        "action": "hot-records",
+        "expected": "logs-row-opencode:range-fixture:59:23:15",
+        "click": 2885,
+        "trusted": true,
+        "feedback_ms": 15,
+        "row_ready_ms": 15,
+        "subtotal_ready_ms": 15,
+        "ready_ms": 15,
+        "observed": "logs-row-opencode:range-fixture:59:23:15",
+        "visible": "528,240",
+        "ipc_calls": 1,
+        "request_bytes": 2,
+        "response_bytes": 351,
+        "commands": {
+          "runtime_info": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 351,
+            "start_ms": 2890,
+            "end_ms": 2893,
+            "duration_ms": 3,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 5,
+            "rel_end_ms": 8
+          }
+        ]
+      }
+    },
+    {
+      "launch": 5,
+      "cold_overview": {
+        "dwell_ms": 1500,
+        "ipc_calls": 5,
+        "response_bytes": 2673,
+        "commands": {
+          "load_prefs": 1,
+          "save_prefs": 1,
+          "runtime_info": 1,
+          "statistics_summary": 1,
+          "statistics_distribution": 1
+        },
+        "forbidden_detail_or_quota_calls": 0,
+        "ipc": [
+          {
+            "name": "load_prefs",
+            "request_bytes": 2,
+            "response_bytes": 283,
+            "start_ms": 40,
+            "end_ms": 49,
+            "duration_ms": 9,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "save_prefs",
+            "request_bytes": 212,
+            "response_bytes": 283,
+            "start_ms": 50,
+            "end_ms": 56,
+            "duration_ms": 6,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 51,
+            "end_ms": 54,
+            "duration_ms": 3,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "statistics_summary",
+            "request_bytes": 120,
+            "response_bytes": 362,
+            "start_ms": 54,
+            "end_ms": 109,
+            "duration_ms": 55,
+            "status": "ok",
+            "error": null
+          },
+          {
+            "name": "statistics_distribution",
+            "request_bytes": 105,
+            "response_bytes": 1393,
+            "start_ms": 110,
+            "end_ms": 155,
+            "duration_ms": 45,
+            "status": "ok",
+            "error": null
+          }
+        ]
+      },
+      "first_records": {
+        "action": "first-records",
+        "expected": "logs-row-opencode:range-fixture:59:23:15",
+        "click": 2055,
+        "trusted": true,
+        "feedback_ms": 10,
+        "row_ready_ms": 26,
+        "subtotal_ready_ms": 73,
+        "ready_ms": 73,
+        "observed": "logs-row-opencode:range-fixture:59:23:15",
+        "visible": "528,240",
+        "ipc_calls": 5,
+        "request_bytes": 564,
+        "response_bytes": 40722,
+        "commands": {
+          "runtime_info": 1,
+          "statistics_distribution": 1,
+          "logs": 1,
+          "heatmap": 1,
+          "source_options": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 2057,
+            "end_ms": 2066,
+            "duration_ms": 9,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 2,
+            "rel_end_ms": 11
+          },
+          {
+            "name": "statistics_distribution",
+            "request_bytes": 139,
+            "response_bytes": 2274,
+            "start_ms": 2060,
+            "end_ms": 2113,
+            "duration_ms": 53,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 5,
+            "rel_end_ms": 58
+          },
+          {
+            "name": "logs",
+            "request_bytes": 213,
+            "response_bytes": 17691,
+            "start_ms": 2061,
+            "end_ms": 2072,
+            "duration_ms": 11,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 6,
+            "rel_end_ms": 17
+          },
+          {
+            "name": "heatmap",
+            "request_bytes": 105,
+            "response_bytes": 20376,
+            "start_ms": 2072,
+            "end_ms": 2083,
+            "duration_ms": 11,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 17,
+            "rel_end_ms": 28
+          },
+          {
+            "name": "source_options",
+            "request_bytes": 105,
+            "response_bytes": 29,
+            "start_ms": 2083,
+            "end_ms": 2094,
+            "duration_ms": 11,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 28,
+            "rel_end_ms": 39
+          }
+        ]
+      },
+      "return_overview": {
+        "action": "return-overview",
+        "expected": "528,240",
+        "click": 2497,
+        "trusted": true,
+        "feedback_ms": 15,
+        "row_ready_ms": 15,
+        "ready_ms": 15,
+        "observed": "528,240",
+        "visible": "528,240",
+        "ipc_calls": 1,
+        "request_bytes": 2,
+        "response_bytes": 352,
+        "commands": {
+          "runtime_info": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 2503,
+            "end_ms": 2506,
+            "duration_ms": 3,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 6,
+            "rel_end_ms": 9
+          }
+        ]
+      },
+      "hot_records": {
+        "action": "hot-records",
+        "expected": "logs-row-opencode:range-fixture:59:23:15",
+        "click": 2879,
+        "trusted": true,
+        "feedback_ms": 6,
+        "row_ready_ms": 17,
+        "subtotal_ready_ms": 17,
+        "ready_ms": 17,
+        "observed": "logs-row-opencode:range-fixture:59:23:15",
+        "visible": "528,240",
+        "ipc_calls": 1,
+        "request_bytes": 2,
+        "response_bytes": 352,
+        "commands": {
+          "runtime_info": 1
+        },
+        "ipc": [
+          {
+            "name": "runtime_info",
+            "request_bytes": 2,
+            "response_bytes": 352,
+            "start_ms": 2885,
+            "end_ms": 2888,
+            "duration_ms": 3,
+            "status": "ok",
+            "error": null,
+            "rel_start_ms": 6,
+            "rel_end_ms": 9
+          }
+        ]
+      }
+    }
+  ]
+}

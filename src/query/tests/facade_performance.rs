@@ -584,3 +584,118 @@ fn record_page_reads_twenty_rows_with_one_statement_without_opening_the_archive(
     }
     Ok(())
 }
+
+fn dashboard_read_statements(
+    dashboard: &Dashboard,
+    read: impl FnOnce() -> Result<()>,
+) -> Result<Vec<String>> {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use std::cell::RefCell;
+    thread_local! { static SQL: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; }
+    fn capture(event: TraceEvent<'_>) {
+        if let TraceEvent::Stmt(_, sql) = event {
+            let sql = sql.trim();
+            if sql.starts_with("SELECT") || sql.starts_with("WITH") {
+                SQL.with_borrow_mut(|rows| rows.push(sql.to_owned()));
+            }
+        }
+    }
+    dashboard
+        .conn
+        .trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(capture));
+    let result = read();
+    dashboard
+        .conn
+        .trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, None);
+    let statements = SQL.with_borrow_mut(std::mem::take);
+    result?;
+    Ok(statements)
+}
+
+#[test]
+fn summary_without_certification_avoids_per_event_metadata_lookup() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_dashboard(12)?;
+    fixture.store().open_connection()?.execute(
+        "DELETE FROM meta WHERE key GLOB 'token_accounting_version.*'",
+        [],
+    )?;
+    let dashboard = Dashboard::open(fixture.store())?;
+    let statements = dashboard_read_statements(&dashboard, || {
+        assert_eq!(
+            dashboard
+                .statistics_summary(&Default::default())?
+                .separate_reasoning_tokens,
+            0
+        );
+        Ok(())
+    })?;
+    let aggregate = statements
+        .iter()
+        .find(|s| s.contains("SUM(total_tokens)"))
+        .unwrap();
+    assert!(
+        !aggregate.contains("FROM meta"),
+        "unexpected metadata subquery"
+    );
+    Ok(())
+}
+
+#[test]
+fn record_distribution_groups_events_once_per_request() -> Result<()> {
+    use super::{StatisticsMetric, StatisticsSplit, StatisticsWindow};
+    let fixture = Fixture::new()?;
+    fixture.seed_dashboard(24)?;
+    for (range, limit) in [("7d", 1), ("all", 2)] {
+        let window = StatisticsWindow::parse(Some(range), Some("2026-04-03T12:00:00Z")).unwrap();
+        let mut filter = QueryFilter {
+            timezone: ReportTimezone::Utc,
+            ..Default::default()
+        };
+        filter.apply_statistics_range(range, window.as_of().unwrap(), false);
+        let dashboard = Dashboard::open(fixture.store())?.with_statistics_window(window);
+        let queries = dashboard_read_statements(&dashboard, || {
+            dashboard.record_distribution(
+                &filter,
+                StatisticsMetric::Tokens,
+                Some(StatisticsSplit::Model),
+                &Default::default(),
+            )?;
+            Ok(())
+        })?;
+        assert_eq!(queries.len(), limit, "{range}");
+        assert!(
+            queries
+                .iter()
+                .all(|s| s.contains("usage_event") && !s.contains("usage_bucket_30m"))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn source_options_preserve_breakdown_order_with_one_bucket_read() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_dashboard(48)?;
+    let dashboard = Dashboard::open(fixture.store())?;
+    for filter in [
+        QueryFilter::default(),
+        QueryFilter {
+            source: Some(SourceKind::Codex),
+            ..Default::default()
+        },
+    ] {
+        let expected: Vec<_> = dashboard
+            .source_breakdown(&filter)?
+            .into_iter()
+            .map(|row| row.source)
+            .collect();
+        let sql = dashboard_read_statements(&dashboard, || {
+            assert_eq!(dashboard.source_options(&filter)?, expected);
+            Ok(())
+        })?;
+        assert_eq!(sql.len(), 1);
+        assert!(sql[0].contains("usage_bucket_30m") && !sql[0].contains("usage_event"));
+    }
+    Ok(())
+}

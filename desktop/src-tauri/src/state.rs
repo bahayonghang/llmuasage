@@ -122,8 +122,10 @@ pub async fn startup(app: AppContext) -> Result<AppState, DesktopError> {
 }
 
 impl AppState {
-    pub(crate) fn statistics_revision(&self) -> llmusage::error::Result<String> {
-        self.statistics_observer.observe(&self.store)
+    pub(crate) fn observe_runtime(
+        &self,
+    ) -> llmusage::error::Result<llmusage::store::UsageRuntimeObservation> {
+        self.statistics_observer.observe_runtime(&self.store)
     }
 
     pub async fn load_diagnostics_cached(&self) -> Result<DiagnosticsPayload, DesktopError> {

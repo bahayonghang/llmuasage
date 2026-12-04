@@ -101,43 +101,8 @@ impl SessionAccumulator {
     }
 }
 
-/// Mirrors SQLite's compensated floating-point `SUM()` implementation.
-///
-/// Top Sessions historically accumulated costs inside SQLite. Keeping the
-/// same Kahan-Babuska-Neumaier step preserves serialized `cost_usd` bytes when
-/// the reducer moves into Rust, including cancellation-heavy value sequences.
 #[cfg(test)]
-#[derive(Default)]
-struct SqliteFloatSum {
-    sum: f64,
-    error: f64,
-    count: usize,
-}
-
-#[cfg(test)]
-impl SqliteFloatSum {
-    fn add(&mut self, value: f64) {
-        let sum = self.sum;
-        let next = sum + value;
-        if sum.abs() > value.abs() {
-            self.error += (sum - next) + value;
-        } else {
-            self.error += (value - next) + sum;
-        }
-        self.sum = next;
-        self.count += 1;
-    }
-
-    fn finish(&self) -> f64 {
-        if self.count == 0 {
-            0.0
-        } else if self.error.is_finite() {
-            self.sum + self.error
-        } else {
-            self.sum
-        }
-    }
-}
+use super::statistics::SqliteFloatSum;
 
 pub(crate) fn load(
     dashboard: &Dashboard,
@@ -578,13 +543,13 @@ pub(super) fn session_identity_sql(alias: &str) -> String {
 
 /// The session report uses Rust str::trim, which includes Unicode White_Space.
 pub(super) fn report_session_identity_sql(alias: &str) -> String {
-    identity_sql(
-        alias,
-        ", char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)",
-    )
+    // SQLite trim accepts the full Unicode whitespace set as one literal.
+    // A visible ASCII character at both ends means trim would return the original ID.
+    const SPACE: &str = "\t\n\x0b\x0c\r \u{0085}\u{00a0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}";
+    identity_sql(alias, SPACE)
 }
 
-fn identity_sql(alias: &str, trim_characters: &str) -> String {
+fn identity_sql(alias: &str, report_whitespace: &str) -> String {
     let column = |name: &str| {
         if alias.is_empty() {
             name.to_string()
@@ -600,15 +565,24 @@ fn identity_sql(alias: &str, trim_characters: &str) -> String {
     let second = format!("instr({tail}, ':')");
     let after_second = format!("substr({tail}, {second} + 1)");
     let third = format!("instr({after_second}, ':')");
-    format!(
-        "CASE \
-         WHEN trim(COALESCE({session_id}, ''){trim_characters}) <> '' \
-           THEN {source} || ':' || trim({session_id}{trim_characters}) \
-         WHEN {source_path_hash} IS NOT NULL \
+    let fallback = format!(
+        "WHEN {source_path_hash} IS NOT NULL \
            THEN {source} || ':' || {source_path_hash} \
          WHEN {source} IN ('codex', 'claude') AND {second} > 0 AND {third} > 0 \
            THEN {source} || ':' || substr({tail}, 1, {second} + {third} - 1) \
          ELSE {event_key} END"
+    );
+    if report_whitespace.is_empty() {
+        return format!(
+            "CASE WHEN trim(COALESCE({session_id}, '')) <> '' \
+           THEN {source} || ':' || trim({session_id}) {fallback}"
+        );
+    }
+    format!(
+        "COALESCE({source} || ':' || NULLIF(CASE
+        WHEN unicode(substr({session_id},1,1)) BETWEEN 33 AND 126
+         AND unicode(substr({session_id},-1)) BETWEEN 33 AND 126 THEN {session_id}
+        ELSE trim({session_id},'{report_whitespace}') END,''), CASE {fallback})"
     )
 }
 

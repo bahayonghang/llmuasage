@@ -1,0 +1,2313 @@
+{
+  "legacy": {
+    "mode": "legacy",
+    "python_sqlite": "3.50.4",
+    "ranges": {
+      "7d": {
+        "path": "/api/dashboard?scope=interactive&range=7d&window=week&timezone=UTC",
+        "response_fields": [
+          "costs",
+          "diagnostics",
+          "health",
+          "hosts",
+          "models",
+          "overview",
+          "projects",
+          "resolved_range",
+          "source_summary",
+          "sources",
+          "sync_command_center",
+          "trends"
+        ],
+        "metric_fields": [
+          "bucket_count",
+          "cache_efficiency",
+          "generated_at",
+          "last_24h",
+          "last_24h_events",
+          "last_export_at",
+          "last_sync_at",
+          "source_count",
+          "total",
+          "total_cost_usd",
+          "total_events"
+        ],
+        "checked": {
+          "cache_creation_tokens": 4032,
+          "cache_read_tokens": 2688,
+          "input_tokens": 34880,
+          "output_tokens": 18784,
+          "reasoning_output_tokens": 1344,
+          "total_tokens": 61728,
+          "event_count": 2688
+        },
+        "cost_usd": 0.2909808,
+        "bytes": 5013,
+        "trace_http_ms": 26.0393,
+        "read_body_ms": 0.2023,
+        "python_json_reencode_ms": [
+          0.0383,
+          0.0301,
+          0.0265,
+          0.0258,
+          0.0256
+        ],
+        "statements": [
+          {
+            "bound_sql": "\n            PRAGMA journal_mode = WAL;",
+            "sql": "\n            PRAGMA journal_mode = WAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA foreign_keys = ON;",
+            "sql": "\n            PRAGMA foreign_keys = ON;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "BEGIN DEFERRED",
+            "sql": "BEGIN DEFERRED",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n        SELECT\n            COALESCE(SUM(input_tokens), 0),\n            COALESCE(SUM(cache_creation_tokens), 0),\n            COALESCE(SUM(cache_read_tokens), 0),\n            COALESCE(SUM(output_tokens), 0),\n            COALESCE(SUM(reasoning_output_tokens), 0),\n            COALESCE(SUM(total_tokens), 0),\n            COALESCE(SUM(event_count), 0),\n            COALESCE(SUM(cost_with_cache_usd), 0.0),\n            COUNT(DISTINCT source),\n            COUNT(*)\n        FROM usage_bucket_30m\n         WHERE hour_start >= '2026-11-28T00:00:00' AND hour_start < '2026-12-05T00:00:00'\n        ",
+            "sql": "\n        SELECT\n            COALESCE(SUM(input_tokens), 0),\n            COALESCE(SUM(cache_creation_tokens), 0),\n            COALESCE(SUM(cache_read_tokens), 0),\n            COALESCE(SUM(output_tokens), 0),\n            COALESCE(SUM(reasoning_output_tokens), 0),\n            COALESCE(SUM(total_tokens), 0),\n            COALESCE(SUM(event_count), 0),\n            COALESCE(SUM(cost_with_cache_usd), 0.0),\n            COUNT(DISTINCT source),\n            COUNT(*)\n        FROM usage_bucket_30m\n         WHERE hour_start >= ? AND hour_start < ?\n        ",
+            "sqlite_profile_ms": 1,
+            "plan": [
+              [
+                3,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                6,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n        SELECT\n            COALESCE(SUM(input_tokens), 0),\n            COALESCE(SUM(cache_creation_tokens), 0),\n            COALESCE(SUM(cache_read_tokens), 0),\n            COALESCE(SUM(output_tokens), 0),\n            COALESCE(SUM(reasoning_output_tokens), 0),\n            COALESCE(SUM(total_tokens), 0),\n            COALESCE(SUM(event_count), 0)\n        FROM usage_bucket_30m\n         WHERE hour_start >= '2026-11-28T00:00:00' AND hour_start < '2026-12-05T00:00:00' AND hour_start >= '2026-12-03T06:42:06Z'\n        ",
+            "sql": "\n        SELECT\n            COALESCE(SUM(input_tokens), 0),\n            COALESCE(SUM(cache_creation_tokens), 0),\n            COALESCE(SUM(cache_read_tokens), 0),\n            COALESCE(SUM(output_tokens), 0),\n            COALESCE(SUM(reasoning_output_tokens), 0),\n            COALESCE(SUM(total_tokens), 0),\n            COALESCE(SUM(event_count), 0)\n        FROM usage_bucket_30m\n         WHERE hour_start >= ? AND hour_start < ? AND hour_start >= ?\n        ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                4,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "SELECT MAX(finished_at) FROM run_log WHERE command IN ('sync', 'sync --rebuild', 'hook-run') AND status = 'success'",
+            "sql": "SELECT MAX(finished_at) FROM run_log WHERE command IN (?1, ?2, ?3) AND status = 'success'",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                3,
+                0,
+                216,
+                "SEARCH run_log"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "SELECT MAX(finished_at) FROM run_log WHERE command = 'export html' AND status = 'success'",
+            "sql": "SELECT MAX(finished_at) FROM run_log WHERE command = 'export html' AND status = 'success'",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                3,
+                0,
+                216,
+                "SEARCH run_log"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n        SELECT source, files_processed, changed_files, events_seen, events_inserted,\n               stored_events, updated_at, parse_issues_json\n        FROM source_sync_status\n        WHERE (NULL IS NULL OR source = NULL)\n        ORDER BY stored_events DESC, source ASC\n        ",
+            "sql": "\n        SELECT source, files_processed, changed_files, events_seen, events_inserted,\n               stored_events, updated_at, parse_issues_json\n        FROM source_sync_status\n        WHERE (?1 IS NULL OR source = ?1)\n        ORDER BY stored_events DESC, source ASC\n        ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                3,
+                0,
+                216,
+                "SCAN source_sync_status"
+              ],
+              [
+                19,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT id, command, status, summary, error, started_at, finished_at\n            FROM run_log\n            WHERE command IN ('sync', 'sync --rebuild', 'hook-run')\n            ORDER BY id DESC\n            LIMIT 10\n            ",
+            "sql": "\n            SELECT id, command, status, summary, error, started_at, finished_at\n            FROM run_log\n            WHERE command IN (?2, ?3, ?4)\n            ORDER BY id DESC\n            LIMIT ?1\n            ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                4,
+                0,
+                216,
+                "SCAN run_log"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n                SELECT holder_pid, holder_kind, acquired_at, lease_expires_at, updated_at\n                FROM worker_lock\n                WHERE lock_name = 'sync-worker'\n                ",
+            "sql": "\n                SELECT holder_pid, holder_kind, acquired_at, lease_expires_at, updated_at\n                FROM worker_lock\n                WHERE lock_name = ?1\n                ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                3,
+                0,
+                39,
+                "SEARCH worker_lock USING INDEX sqlite_autoindex_worker_lock_1 (lock_name=?)"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT date(hour_start, '+0 seconds') AS label,\n                   COALESCE(SUM(total_tokens), 0) AS total_tokens\n            FROM usage_bucket_30m\n             WHERE hour_start >= '2026-11-28T00:00:00' AND hour_start < '2026-12-05T00:00:00' AND hour_start >= '2026-11-27T06:42:06Z'\n            GROUP BY label\n            ORDER BY label ASC\n            ",
+            "sql": "\n            SELECT date(hour_start, '+0 seconds') AS label,\n                   COALESCE(SUM(total_tokens), 0) AS total_tokens\n            FROM usage_bucket_30m\n             WHERE hour_start >= ? AND hour_start < ? AND hour_start >= ?\n            GROUP BY label\n            ORDER BY label ASC\n            ",
+            "sqlite_profile_ms": 1,
+            "plan": [
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ],
+              [
+                16,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                model,\n                SUM(input_tokens),\n                SUM(cache_creation_tokens),\n                SUM(cache_read_tokens),\n                SUM(output_tokens),\n                SUM(reasoning_output_tokens),\n                SUM(total_tokens),\n                SUM(event_count),\n                SUM(cost_with_cache_usd),\n                SUM(cost_without_cache_usd),\n                CASE\n                    WHEN COUNT(DISTINCT pricing_status) = 1 THEN MAX(pricing_status)\n                    ELSE 'mixed'\n                END,\n                CASE\n                    WHEN COUNT(DISTINCT COALESCE(pricing_source, '__llmusage_null__')) = 1 THEN MAX(pricing_source)\n                    ELSE 'mixed'\n                END,\n                CASE\n                    WHEN COUNT(DISTINCT COALESCE(pricing_rate, '__llmusage_null__')) = 1 THEN MAX(pricing_rate)\n                    ELSE 'mixed'\n                END,\n                GROUP_CONCAT(DISTINCT source)\n            FROM usage_bucket_30m\n             WHERE hour_start >= '2026-11-28T00:00:00' AND hour_start < '2026-12-05T00:00:00'\n            GROUP BY model\n            ORDER BY\n                SUM(total_tokens) DESC,\n                model ASC\n            ",
+            "sql": "\n            SELECT\n                model,\n                SUM(input_tokens),\n                SUM(cache_creation_tokens),\n                SUM(cache_read_tokens),\n                SUM(output_tokens),\n                SUM(reasoning_output_tokens),\n                SUM(total_tokens),\n                SUM(event_count),\n                SUM(cost_with_cache_usd),\n                SUM(cost_without_cache_usd),\n                CASE\n                    WHEN COUNT(DISTINCT pricing_status) = 1 THEN MAX(pricing_status)\n                    ELSE 'mixed'\n                END,\n                CASE\n                    WHEN COUNT(DISTINCT COALESCE(pricing_source, '__llmusage_null__')) = 1 THEN MAX(pricing_source)\n                    ELSE 'mixed'\n                END,\n                CASE\n                    WHEN COUNT(DISTINCT COALESCE(pricing_rate, '__llmusage_null__')) = 1 THEN MAX(pricing_rate)\n                    ELSE 'mixed'\n                END,\n                GROUP_CONCAT(DISTINCT source)\n            FROM usage_bucket_30m\n             WHERE hour_start >= ? AND hour_start < ?\n            GROUP BY model\n            ORDER BY\n                SUM(total_tokens) DESC,\n                model ASC\n            ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ],
+              [
+                14,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                145,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                147,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                149,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                151,
+                0,
+                0,
+                "USE TEMP B-TREE FOR group_concat(DISTINCT)"
+              ],
+              [
+                154,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                source,\n                SUM(total_tokens) AS total_tokens,\n                SUM(event_count) AS event_count\n            FROM usage_bucket_30m\n             WHERE hour_start >= '2026-11-28T00:00:00' AND hour_start < '2026-12-05T00:00:00'\n            GROUP BY source\n            ORDER BY total_tokens DESC, source ASC\n            ",
+            "sql": "\n            SELECT\n                source,\n                SUM(total_tokens) AS total_tokens,\n                SUM(event_count) AS event_count\n            FROM usage_bucket_30m\n             WHERE hour_start >= ? AND hour_start < ?\n            GROUP BY source\n            ORDER BY total_tokens DESC, source ASC\n            ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ],
+              [
+                14,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                56,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n        /* last_event_at_grouped */\n        -- SQLite's single MAX selects the original event_at from the winning row.\n        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.\n        SELECT source, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))\n        FROM usage_event\n         WHERE event_at >= '2026-11-28T00:00:00' AND event_at < '2026-12-05T00:00:00'\n        GROUP BY source\n        ",
+            "sql": "\n        /* last_event_at_grouped */\n        -- SQLite's single MAX selects the original event_at from the winning row.\n        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.\n        SELECT source, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))\n        FROM usage_event\n         WHERE event_at >= ? AND event_at < ?\n        GROUP BY source\n        ",
+            "sqlite_profile_ms": 2,
+            "plan": [
+              [
+                6,
+                0,
+                152,
+                "SEARCH usage_event USING COVERING INDEX idx_usage_event_home_compact_cover (event_at>? AND event_at<?)"
+              ],
+              [
+                11,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                b.host_id,\n                COALESCE(NULLIF(h.label, ''), b.host_id) AS label,\n                SUM(b.total_tokens) AS total_tokens,\n                SUM(b.event_count) AS event_count\n            FROM usage_bucket_30m b\n            LEFT JOIN host h ON h.host_id = b.host_id\n             WHERE b.hour_start >= '2026-11-28T00:00:00' AND b.hour_start < '2026-12-05T00:00:00'\n            GROUP BY b.host_id\n            ORDER BY total_tokens DESC, label ASC, b.host_id ASC\n            ",
+            "sql": "\n            SELECT\n                b.host_id,\n                COALESCE(NULLIF(h.label, ''), b.host_id) AS label,\n                SUM(b.total_tokens) AS total_tokens,\n                SUM(b.event_count) AS event_count\n            FROM usage_bucket_30m b\n            LEFT JOIN host h ON h.host_id = b.host_id\n             WHERE b.hour_start >= ? AND b.hour_start < ?\n            GROUP BY b.host_id\n            ORDER BY total_tokens DESC, label ASC, b.host_id ASC\n            ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                10,
+                0,
+                163,
+                "SEARCH b USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ],
+              [
+                16,
+                0,
+                46,
+                "SEARCH h USING INDEX sqlite_autoindex_host_1 (host_id=?) LEFT-JOIN"
+              ],
+              [
+                23,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                76,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n        /* last_event_at_grouped */\n        -- SQLite's single MAX selects the original event_at from the winning row.\n        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.\n        SELECT host_id, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))\n        FROM usage_event\n         WHERE event_at >= '2026-11-28T00:00:00' AND event_at < '2026-12-05T00:00:00'\n        GROUP BY host_id\n        ",
+            "sql": "\n        /* last_event_at_grouped */\n        -- SQLite's single MAX selects the original event_at from the winning row.\n        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.\n        SELECT host_id, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))\n        FROM usage_event\n         WHERE event_at >= ? AND event_at < ?\n        GROUP BY host_id\n        ",
+            "sqlite_profile_ms": 4,
+            "plan": [
+              [
+                7,
+                0,
+                163,
+                "SEARCH usage_event USING INDEX idx_usage_event_event_at (event_at>? AND event_at<?)"
+              ],
+              [
+                13,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                project_hash,\n                MAX(project_label),\n                MAX(project_ref),\n                SUM(total_tokens),\n                SUM(event_count),\n                SUM(cost_with_cache_usd)\n            FROM usage_bucket_30m\n             WHERE hour_start >= '2026-11-28T00:00:00' AND hour_start < '2026-12-05T00:00:00' AND project_hash <> ''\n            GROUP BY project_hash\n            ORDER BY\n                SUM(total_tokens) DESC,\n                MAX(project_label) ASC\n            ",
+            "sql": "\n            SELECT\n                project_hash,\n                MAX(project_label),\n                MAX(project_ref),\n                SUM(total_tokens),\n                SUM(event_count),\n                SUM(cost_with_cache_usd)\n            FROM usage_bucket_30m\n             WHERE hour_start >= ? AND hour_start < ? AND project_hash <> ''\n            GROUP BY project_hash\n            ORDER BY\n                SUM(total_tokens) DESC,\n                MAX(project_label) ASC\n            ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ],
+              [
+                16,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                76,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                source,\n                model,\n                SUM(input_tokens),\n                SUM(cache_creation_tokens),\n                SUM(cache_read_tokens),\n                SUM(output_tokens),\n                SUM(reasoning_output_tokens),\n                SUM(total_tokens),\n                SUM(cost_with_cache_usd),\n                SUM(event_count)\n            FROM usage_bucket_30m\n             WHERE hour_start >= '2026-11-28T00:00:00' AND hour_start < '2026-12-05T00:00:00'\n            GROUP BY source, model\n            ORDER BY\n                SUM(total_tokens) DESC,\n                source ASC,\n                model ASC\n            ",
+            "sql": "\n            SELECT\n                source,\n                model,\n                SUM(input_tokens),\n                SUM(cache_creation_tokens),\n                SUM(cache_read_tokens),\n                SUM(output_tokens),\n                SUM(reasoning_output_tokens),\n                SUM(total_tokens),\n                SUM(cost_with_cache_usd),\n                SUM(event_count)\n            FROM usage_bucket_30m\n             WHERE hour_start >= ? AND hour_start < ?\n            GROUP BY source, model\n            ORDER BY\n                SUM(total_tokens) DESC,\n                source ASC,\n                model ASC\n            ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ],
+              [
+                14,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                86,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT id, command, status, summary, error, started_at, finished_at\n            FROM run_log\n            ORDER BY id DESC\n            LIMIT 10\n            ",
+            "sql": "\n            SELECT id, command, status, summary, error, started_at, finished_at\n            FROM run_log\n            ORDER BY id DESC\n            LIMIT ?1\n            ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                4,
+                0,
+                216,
+                "SCAN run_log"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "SELECT COUNT(*) FROM source_cursor",
+            "sql": "SELECT COUNT(*) FROM source_cursor",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                4,
+                0,
+                0,
+                "SCAN source_cursor USING COVERING INDEX sqlite_autoindex_source_cursor_1"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "ROLLBACK",
+            "sql": "ROLLBACK",
+            "sqlite_profile_ms": 0
+          }
+        ]
+      },
+      "30d": {
+        "path": "/api/dashboard?scope=interactive&range=30d&window=month&timezone=UTC",
+        "response_fields": [
+          "costs",
+          "diagnostics",
+          "health",
+          "hosts",
+          "models",
+          "overview",
+          "projects",
+          "resolved_range",
+          "source_summary",
+          "sources",
+          "sync_command_center",
+          "trends"
+        ],
+        "metric_fields": [
+          "bucket_count",
+          "cache_efficiency",
+          "generated_at",
+          "last_24h",
+          "last_24h_events",
+          "last_export_at",
+          "last_sync_at",
+          "source_count",
+          "total",
+          "total_cost_usd",
+          "total_events"
+        ],
+        "checked": {
+          "cache_creation_tokens": 17280,
+          "cache_read_tokens": 11520,
+          "input_tokens": 149168,
+          "output_tokens": 80432,
+          "reasoning_output_tokens": 5760,
+          "total_tokens": 264160,
+          "event_count": 11520
+        },
+        "cost_usd": 1.246184,
+        "bytes": 6039,
+        "trace_http_ms": 51.9337,
+        "read_body_ms": 0.2004,
+        "python_json_reencode_ms": [
+          0.0433,
+          0.0391,
+          0.0366,
+          0.0363,
+          0.0343
+        ],
+        "statements": [
+          {
+            "bound_sql": "\n            PRAGMA journal_mode = WAL;",
+            "sql": "\n            PRAGMA journal_mode = WAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA foreign_keys = ON;",
+            "sql": "\n            PRAGMA foreign_keys = ON;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "BEGIN DEFERRED",
+            "sql": "BEGIN DEFERRED",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n        SELECT\n            COALESCE(SUM(input_tokens), 0),\n            COALESCE(SUM(cache_creation_tokens), 0),\n            COALESCE(SUM(cache_read_tokens), 0),\n            COALESCE(SUM(output_tokens), 0),\n            COALESCE(SUM(reasoning_output_tokens), 0),\n            COALESCE(SUM(total_tokens), 0),\n            COALESCE(SUM(event_count), 0),\n            COALESCE(SUM(cost_with_cache_usd), 0.0),\n            COUNT(DISTINCT source),\n            COUNT(*)\n        FROM usage_bucket_30m\n         WHERE hour_start >= '2026-11-05T00:00:00' AND hour_start < '2026-12-05T00:00:00'\n        ",
+            "sql": "\n        SELECT\n            COALESCE(SUM(input_tokens), 0),\n            COALESCE(SUM(cache_creation_tokens), 0),\n            COALESCE(SUM(cache_read_tokens), 0),\n            COALESCE(SUM(output_tokens), 0),\n            COALESCE(SUM(reasoning_output_tokens), 0),\n            COALESCE(SUM(total_tokens), 0),\n            COALESCE(SUM(event_count), 0),\n            COALESCE(SUM(cost_with_cache_usd), 0.0),\n            COUNT(DISTINCT source),\n            COUNT(*)\n        FROM usage_bucket_30m\n         WHERE hour_start >= ? AND hour_start < ?\n        ",
+            "sqlite_profile_ms": 1,
+            "plan": [
+              [
+                3,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                6,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n        SELECT\n            COALESCE(SUM(input_tokens), 0),\n            COALESCE(SUM(cache_creation_tokens), 0),\n            COALESCE(SUM(cache_read_tokens), 0),\n            COALESCE(SUM(output_tokens), 0),\n            COALESCE(SUM(reasoning_output_tokens), 0),\n            COALESCE(SUM(total_tokens), 0),\n            COALESCE(SUM(event_count), 0)\n        FROM usage_bucket_30m\n         WHERE hour_start >= '2026-11-05T00:00:00' AND hour_start < '2026-12-05T00:00:00' AND hour_start >= '2026-12-03T06:42:06Z'\n        ",
+            "sql": "\n        SELECT\n            COALESCE(SUM(input_tokens), 0),\n            COALESCE(SUM(cache_creation_tokens), 0),\n            COALESCE(SUM(cache_read_tokens), 0),\n            COALESCE(SUM(output_tokens), 0),\n            COALESCE(SUM(reasoning_output_tokens), 0),\n            COALESCE(SUM(total_tokens), 0),\n            COALESCE(SUM(event_count), 0)\n        FROM usage_bucket_30m\n         WHERE hour_start >= ? AND hour_start < ? AND hour_start >= ?\n        ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                4,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "SELECT MAX(finished_at) FROM run_log WHERE command IN ('sync', 'sync --rebuild', 'hook-run') AND status = 'success'",
+            "sql": "SELECT MAX(finished_at) FROM run_log WHERE command IN (?1, ?2, ?3) AND status = 'success'",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                3,
+                0,
+                216,
+                "SEARCH run_log"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "SELECT MAX(finished_at) FROM run_log WHERE command = 'export html' AND status = 'success'",
+            "sql": "SELECT MAX(finished_at) FROM run_log WHERE command = 'export html' AND status = 'success'",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                3,
+                0,
+                216,
+                "SEARCH run_log"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n        SELECT source, files_processed, changed_files, events_seen, events_inserted,\n               stored_events, updated_at, parse_issues_json\n        FROM source_sync_status\n        WHERE (NULL IS NULL OR source = NULL)\n        ORDER BY stored_events DESC, source ASC\n        ",
+            "sql": "\n        SELECT source, files_processed, changed_files, events_seen, events_inserted,\n               stored_events, updated_at, parse_issues_json\n        FROM source_sync_status\n        WHERE (?1 IS NULL OR source = ?1)\n        ORDER BY stored_events DESC, source ASC\n        ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                3,
+                0,
+                216,
+                "SCAN source_sync_status"
+              ],
+              [
+                19,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT id, command, status, summary, error, started_at, finished_at\n            FROM run_log\n            WHERE command IN ('sync', 'sync --rebuild', 'hook-run')\n            ORDER BY id DESC\n            LIMIT 10\n            ",
+            "sql": "\n            SELECT id, command, status, summary, error, started_at, finished_at\n            FROM run_log\n            WHERE command IN (?2, ?3, ?4)\n            ORDER BY id DESC\n            LIMIT ?1\n            ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                4,
+                0,
+                216,
+                "SCAN run_log"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n                SELECT holder_pid, holder_kind, acquired_at, lease_expires_at, updated_at\n                FROM worker_lock\n                WHERE lock_name = 'sync-worker'\n                ",
+            "sql": "\n                SELECT holder_pid, holder_kind, acquired_at, lease_expires_at, updated_at\n                FROM worker_lock\n                WHERE lock_name = ?1\n                ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                3,
+                0,
+                39,
+                "SEARCH worker_lock USING INDEX sqlite_autoindex_worker_lock_1 (lock_name=?)"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT date(hour_start, '+0 seconds') AS label,\n                   COALESCE(SUM(total_tokens), 0) AS total_tokens\n            FROM usage_bucket_30m\n             WHERE hour_start >= '2026-11-05T00:00:00' AND hour_start < '2026-12-05T00:00:00' AND hour_start >= '2026-11-04T06:42:06Z'\n            GROUP BY label\n            ORDER BY label ASC\n            ",
+            "sql": "\n            SELECT date(hour_start, '+0 seconds') AS label,\n                   COALESCE(SUM(total_tokens), 0) AS total_tokens\n            FROM usage_bucket_30m\n             WHERE hour_start >= ? AND hour_start < ? AND hour_start >= ?\n            GROUP BY label\n            ORDER BY label ASC\n            ",
+            "sqlite_profile_ms": 1,
+            "plan": [
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ],
+              [
+                16,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                model,\n                SUM(input_tokens),\n                SUM(cache_creation_tokens),\n                SUM(cache_read_tokens),\n                SUM(output_tokens),\n                SUM(reasoning_output_tokens),\n                SUM(total_tokens),\n                SUM(event_count),\n                SUM(cost_with_cache_usd),\n                SUM(cost_without_cache_usd),\n                CASE\n                    WHEN COUNT(DISTINCT pricing_status) = 1 THEN MAX(pricing_status)\n                    ELSE 'mixed'\n                END,\n                CASE\n                    WHEN COUNT(DISTINCT COALESCE(pricing_source, '__llmusage_null__')) = 1 THEN MAX(pricing_source)\n                    ELSE 'mixed'\n                END,\n                CASE\n                    WHEN COUNT(DISTINCT COALESCE(pricing_rate, '__llmusage_null__')) = 1 THEN MAX(pricing_rate)\n                    ELSE 'mixed'\n                END,\n                GROUP_CONCAT(DISTINCT source)\n            FROM usage_bucket_30m\n             WHERE hour_start >= '2026-11-05T00:00:00' AND hour_start < '2026-12-05T00:00:00'\n            GROUP BY model\n            ORDER BY\n                SUM(total_tokens) DESC,\n                model ASC\n            ",
+            "sql": "\n            SELECT\n                model,\n                SUM(input_tokens),\n                SUM(cache_creation_tokens),\n                SUM(cache_read_tokens),\n                SUM(output_tokens),\n                SUM(reasoning_output_tokens),\n                SUM(total_tokens),\n                SUM(event_count),\n                SUM(cost_with_cache_usd),\n                SUM(cost_without_cache_usd),\n                CASE\n                    WHEN COUNT(DISTINCT pricing_status) = 1 THEN MAX(pricing_status)\n                    ELSE 'mixed'\n                END,\n                CASE\n                    WHEN COUNT(DISTINCT COALESCE(pricing_source, '__llmusage_null__')) = 1 THEN MAX(pricing_source)\n                    ELSE 'mixed'\n                END,\n                CASE\n                    WHEN COUNT(DISTINCT COALESCE(pricing_rate, '__llmusage_null__')) = 1 THEN MAX(pricing_rate)\n                    ELSE 'mixed'\n                END,\n                GROUP_CONCAT(DISTINCT source)\n            FROM usage_bucket_30m\n             WHERE hour_start >= ? AND hour_start < ?\n            GROUP BY model\n            ORDER BY\n                SUM(total_tokens) DESC,\n                model ASC\n            ",
+            "sqlite_profile_ms": 1,
+            "plan": [
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ],
+              [
+                14,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                145,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                147,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                149,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                151,
+                0,
+                0,
+                "USE TEMP B-TREE FOR group_concat(DISTINCT)"
+              ],
+              [
+                154,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                source,\n                SUM(total_tokens) AS total_tokens,\n                SUM(event_count) AS event_count\n            FROM usage_bucket_30m\n             WHERE hour_start >= '2026-11-05T00:00:00' AND hour_start < '2026-12-05T00:00:00'\n            GROUP BY source\n            ORDER BY total_tokens DESC, source ASC\n            ",
+            "sql": "\n            SELECT\n                source,\n                SUM(total_tokens) AS total_tokens,\n                SUM(event_count) AS event_count\n            FROM usage_bucket_30m\n             WHERE hour_start >= ? AND hour_start < ?\n            GROUP BY source\n            ORDER BY total_tokens DESC, source ASC\n            ",
+            "sqlite_profile_ms": 1,
+            "plan": [
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ],
+              [
+                14,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                56,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n        /* last_event_at_grouped */\n        -- SQLite's single MAX selects the original event_at from the winning row.\n        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.\n        SELECT source, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))\n        FROM usage_event\n         WHERE event_at >= '2026-11-05T00:00:00' AND event_at < '2026-12-05T00:00:00'\n        GROUP BY source\n        ",
+            "sql": "\n        /* last_event_at_grouped */\n        -- SQLite's single MAX selects the original event_at from the winning row.\n        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.\n        SELECT source, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))\n        FROM usage_event\n         WHERE event_at >= ? AND event_at < ?\n        GROUP BY source\n        ",
+            "sqlite_profile_ms": 11,
+            "plan": [
+              [
+                6,
+                0,
+                152,
+                "SEARCH usage_event USING COVERING INDEX idx_usage_event_home_compact_cover (event_at>? AND event_at<?)"
+              ],
+              [
+                11,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                b.host_id,\n                COALESCE(NULLIF(h.label, ''), b.host_id) AS label,\n                SUM(b.total_tokens) AS total_tokens,\n                SUM(b.event_count) AS event_count\n            FROM usage_bucket_30m b\n            LEFT JOIN host h ON h.host_id = b.host_id\n             WHERE b.hour_start >= '2026-11-05T00:00:00' AND b.hour_start < '2026-12-05T00:00:00'\n            GROUP BY b.host_id\n            ORDER BY total_tokens DESC, label ASC, b.host_id ASC\n            ",
+            "sql": "\n            SELECT\n                b.host_id,\n                COALESCE(NULLIF(h.label, ''), b.host_id) AS label,\n                SUM(b.total_tokens) AS total_tokens,\n                SUM(b.event_count) AS event_count\n            FROM usage_bucket_30m b\n            LEFT JOIN host h ON h.host_id = b.host_id\n             WHERE b.hour_start >= ? AND b.hour_start < ?\n            GROUP BY b.host_id\n            ORDER BY total_tokens DESC, label ASC, b.host_id ASC\n            ",
+            "sqlite_profile_ms": 2,
+            "plan": [
+              [
+                10,
+                0,
+                163,
+                "SEARCH b USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ],
+              [
+                16,
+                0,
+                46,
+                "SEARCH h USING INDEX sqlite_autoindex_host_1 (host_id=?) LEFT-JOIN"
+              ],
+              [
+                23,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                76,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n        /* last_event_at_grouped */\n        -- SQLite's single MAX selects the original event_at from the winning row.\n        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.\n        SELECT host_id, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))\n        FROM usage_event\n         WHERE event_at >= '2026-11-05T00:00:00' AND event_at < '2026-12-05T00:00:00'\n        GROUP BY host_id\n        ",
+            "sql": "\n        /* last_event_at_grouped */\n        -- SQLite's single MAX selects the original event_at from the winning row.\n        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.\n        SELECT host_id, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))\n        FROM usage_event\n         WHERE event_at >= ? AND event_at < ?\n        GROUP BY host_id\n        ",
+            "sqlite_profile_ms": 15,
+            "plan": [
+              [
+                7,
+                0,
+                163,
+                "SEARCH usage_event USING INDEX idx_usage_event_event_at (event_at>? AND event_at<?)"
+              ],
+              [
+                13,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                project_hash,\n                MAX(project_label),\n                MAX(project_ref),\n                SUM(total_tokens),\n                SUM(event_count),\n                SUM(cost_with_cache_usd)\n            FROM usage_bucket_30m\n             WHERE hour_start >= '2026-11-05T00:00:00' AND hour_start < '2026-12-05T00:00:00' AND project_hash <> ''\n            GROUP BY project_hash\n            ORDER BY\n                SUM(total_tokens) DESC,\n                MAX(project_label) ASC\n            ",
+            "sql": "\n            SELECT\n                project_hash,\n                MAX(project_label),\n                MAX(project_ref),\n                SUM(total_tokens),\n                SUM(event_count),\n                SUM(cost_with_cache_usd)\n            FROM usage_bucket_30m\n             WHERE hour_start >= ? AND hour_start < ? AND project_hash <> ''\n            GROUP BY project_hash\n            ORDER BY\n                SUM(total_tokens) DESC,\n                MAX(project_label) ASC\n            ",
+            "sqlite_profile_ms": 1,
+            "plan": [
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ],
+              [
+                16,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                76,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                source,\n                model,\n                SUM(input_tokens),\n                SUM(cache_creation_tokens),\n                SUM(cache_read_tokens),\n                SUM(output_tokens),\n                SUM(reasoning_output_tokens),\n                SUM(total_tokens),\n                SUM(cost_with_cache_usd),\n                SUM(event_count)\n            FROM usage_bucket_30m\n             WHERE hour_start >= '2026-11-05T00:00:00' AND hour_start < '2026-12-05T00:00:00'\n            GROUP BY source, model\n            ORDER BY\n                SUM(total_tokens) DESC,\n                source ASC,\n                model ASC\n            ",
+            "sql": "\n            SELECT\n                source,\n                model,\n                SUM(input_tokens),\n                SUM(cache_creation_tokens),\n                SUM(cache_read_tokens),\n                SUM(output_tokens),\n                SUM(reasoning_output_tokens),\n                SUM(total_tokens),\n                SUM(cost_with_cache_usd),\n                SUM(event_count)\n            FROM usage_bucket_30m\n             WHERE hour_start >= ? AND hour_start < ?\n            GROUP BY source, model\n            ORDER BY\n                SUM(total_tokens) DESC,\n                source ASC,\n                model ASC\n            ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>? AND hour_start<?)"
+              ],
+              [
+                14,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                86,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT id, command, status, summary, error, started_at, finished_at\n            FROM run_log\n            ORDER BY id DESC\n            LIMIT 10\n            ",
+            "sql": "\n            SELECT id, command, status, summary, error, started_at, finished_at\n            FROM run_log\n            ORDER BY id DESC\n            LIMIT ?1\n            ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                4,
+                0,
+                216,
+                "SCAN run_log"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "SELECT COUNT(*) FROM source_cursor",
+            "sql": "SELECT COUNT(*) FROM source_cursor",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                4,
+                0,
+                0,
+                "SCAN source_cursor USING COVERING INDEX sqlite_autoindex_source_cursor_1"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "ROLLBACK",
+            "sql": "ROLLBACK",
+            "sqlite_profile_ms": 0
+          }
+        ]
+      },
+      "all": {
+        "path": "/api/dashboard?scope=interactive&range=all&window=all&timezone=UTC",
+        "response_fields": [
+          "costs",
+          "diagnostics",
+          "health",
+          "hosts",
+          "models",
+          "overview",
+          "projects",
+          "resolved_range",
+          "source_summary",
+          "sources",
+          "sync_command_center",
+          "trends"
+        ],
+        "metric_fields": [
+          "bucket_count",
+          "cache_efficiency",
+          "generated_at",
+          "last_24h",
+          "last_24h_events",
+          "last_export_at",
+          "last_sync_at",
+          "source_count",
+          "total",
+          "total_cost_usd",
+          "total_events"
+        ],
+        "checked": {
+          "cache_creation_tokens": 34560,
+          "cache_read_tokens": 23040,
+          "input_tokens": 298320,
+          "output_tokens": 160800,
+          "reasoning_output_tokens": 11520,
+          "total_tokens": 528240,
+          "event_count": 23040
+        },
+        "cost_usd": 2.491524,
+        "bytes": 4843,
+        "trace_http_ms": 49.83,
+        "read_body_ms": 0.2802,
+        "python_json_reencode_ms": [
+          0.0315,
+          0.0268,
+          0.0246,
+          0.0238,
+          0.0236
+        ],
+        "statements": [
+          {
+            "bound_sql": "\n            PRAGMA journal_mode = WAL;",
+            "sql": "\n            PRAGMA journal_mode = WAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA foreign_keys = ON;",
+            "sql": "\n            PRAGMA foreign_keys = ON;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "BEGIN DEFERRED",
+            "sql": "BEGIN DEFERRED",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n        SELECT\n            COALESCE(SUM(input_tokens), 0),\n            COALESCE(SUM(cache_creation_tokens), 0),\n            COALESCE(SUM(cache_read_tokens), 0),\n            COALESCE(SUM(output_tokens), 0),\n            COALESCE(SUM(reasoning_output_tokens), 0),\n            COALESCE(SUM(total_tokens), 0),\n            COALESCE(SUM(event_count), 0),\n            COALESCE(SUM(cost_with_cache_usd), 0.0),\n            COUNT(DISTINCT source),\n            COUNT(*)\n        FROM usage_bucket_30m\n        \n        ",
+            "sql": "\n        SELECT\n            COALESCE(SUM(input_tokens), 0),\n            COALESCE(SUM(cache_creation_tokens), 0),\n            COALESCE(SUM(cache_read_tokens), 0),\n            COALESCE(SUM(output_tokens), 0),\n            COALESCE(SUM(reasoning_output_tokens), 0),\n            COALESCE(SUM(total_tokens), 0),\n            COALESCE(SUM(event_count), 0),\n            COALESCE(SUM(cost_with_cache_usd), 0.0),\n            COUNT(DISTINCT source),\n            COUNT(*)\n        FROM usage_bucket_30m\n        \n        ",
+            "sqlite_profile_ms": 3,
+            "plan": [
+              [
+                3,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                5,
+                0,
+                216,
+                "SCAN usage_bucket_30m"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n        SELECT\n            COALESCE(SUM(input_tokens), 0),\n            COALESCE(SUM(cache_creation_tokens), 0),\n            COALESCE(SUM(cache_read_tokens), 0),\n            COALESCE(SUM(output_tokens), 0),\n            COALESCE(SUM(reasoning_output_tokens), 0),\n            COALESCE(SUM(total_tokens), 0),\n            COALESCE(SUM(event_count), 0)\n        FROM usage_bucket_30m\n         WHERE hour_start >= '2026-12-03T06:42:06Z'\n        ",
+            "sql": "\n        SELECT\n            COALESCE(SUM(input_tokens), 0),\n            COALESCE(SUM(cache_creation_tokens), 0),\n            COALESCE(SUM(cache_read_tokens), 0),\n            COALESCE(SUM(output_tokens), 0),\n            COALESCE(SUM(reasoning_output_tokens), 0),\n            COALESCE(SUM(total_tokens), 0),\n            COALESCE(SUM(event_count), 0)\n        FROM usage_bucket_30m\n         WHERE hour_start >= ?\n        ",
+            "sqlite_profile_ms": 1,
+            "plan": [
+              [
+                4,
+                0,
+                203,
+                "SEARCH usage_bucket_30m USING INDEX idx_usage_bucket_30m_hour_start (hour_start>?)"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "SELECT MAX(finished_at) FROM run_log WHERE command IN ('sync', 'sync --rebuild', 'hook-run') AND status = 'success'",
+            "sql": "SELECT MAX(finished_at) FROM run_log WHERE command IN (?1, ?2, ?3) AND status = 'success'",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                3,
+                0,
+                216,
+                "SEARCH run_log"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "SELECT MAX(finished_at) FROM run_log WHERE command = 'export html' AND status = 'success'",
+            "sql": "SELECT MAX(finished_at) FROM run_log WHERE command = 'export html' AND status = 'success'",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                3,
+                0,
+                216,
+                "SEARCH run_log"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n        SELECT source, files_processed, changed_files, events_seen, events_inserted,\n               stored_events, updated_at, parse_issues_json\n        FROM source_sync_status\n        WHERE (NULL IS NULL OR source = NULL)\n        ORDER BY stored_events DESC, source ASC\n        ",
+            "sql": "\n        SELECT source, files_processed, changed_files, events_seen, events_inserted,\n               stored_events, updated_at, parse_issues_json\n        FROM source_sync_status\n        WHERE (?1 IS NULL OR source = ?1)\n        ORDER BY stored_events DESC, source ASC\n        ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                3,
+                0,
+                216,
+                "SCAN source_sync_status"
+              ],
+              [
+                19,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT id, command, status, summary, error, started_at, finished_at\n            FROM run_log\n            WHERE command IN ('sync', 'sync --rebuild', 'hook-run')\n            ORDER BY id DESC\n            LIMIT 10\n            ",
+            "sql": "\n            SELECT id, command, status, summary, error, started_at, finished_at\n            FROM run_log\n            WHERE command IN (?2, ?3, ?4)\n            ORDER BY id DESC\n            LIMIT ?1\n            ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                4,
+                0,
+                216,
+                "SCAN run_log"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n                SELECT holder_pid, holder_kind, acquired_at, lease_expires_at, updated_at\n                FROM worker_lock\n                WHERE lock_name = 'sync-worker'\n                ",
+            "sql": "\n                SELECT holder_pid, holder_kind, acquired_at, lease_expires_at, updated_at\n                FROM worker_lock\n                WHERE lock_name = ?1\n                ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                3,
+                0,
+                39,
+                "SEARCH worker_lock USING INDEX sqlite_autoindex_worker_lock_1 (lock_name=?)"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT strftime('%Y-%m', hour_start, '+0 seconds') AS label,\n                   COALESCE(SUM(total_tokens), 0) AS total_tokens\n            FROM usage_bucket_30m\n            \n            GROUP BY label\n            ORDER BY label ASC\n            ",
+            "sql": "\n            SELECT strftime('%Y-%m', hour_start, '+0 seconds') AS label,\n                   COALESCE(SUM(total_tokens), 0) AS total_tokens\n            FROM usage_bucket_30m\n            \n            GROUP BY label\n            ORDER BY label ASC\n            ",
+            "sqlite_profile_ms": 2,
+            "plan": [
+              [
+                7,
+                0,
+                216,
+                "SCAN usage_bucket_30m"
+              ],
+              [
+                9,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                model,\n                SUM(input_tokens),\n                SUM(cache_creation_tokens),\n                SUM(cache_read_tokens),\n                SUM(output_tokens),\n                SUM(reasoning_output_tokens),\n                SUM(total_tokens),\n                SUM(event_count),\n                SUM(cost_with_cache_usd),\n                SUM(cost_without_cache_usd),\n                CASE\n                    WHEN COUNT(DISTINCT pricing_status) = 1 THEN MAX(pricing_status)\n                    ELSE 'mixed'\n                END,\n                CASE\n                    WHEN COUNT(DISTINCT COALESCE(pricing_source, '__llmusage_null__')) = 1 THEN MAX(pricing_source)\n                    ELSE 'mixed'\n                END,\n                CASE\n                    WHEN COUNT(DISTINCT COALESCE(pricing_rate, '__llmusage_null__')) = 1 THEN MAX(pricing_rate)\n                    ELSE 'mixed'\n                END,\n                GROUP_CONCAT(DISTINCT source)\n            FROM usage_bucket_30m\n            \n            GROUP BY model\n            ORDER BY\n                SUM(total_tokens) DESC,\n                model ASC\n            ",
+            "sql": "\n            SELECT\n                model,\n                SUM(input_tokens),\n                SUM(cache_creation_tokens),\n                SUM(cache_read_tokens),\n                SUM(output_tokens),\n                SUM(reasoning_output_tokens),\n                SUM(total_tokens),\n                SUM(event_count),\n                SUM(cost_with_cache_usd),\n                SUM(cost_without_cache_usd),\n                CASE\n                    WHEN COUNT(DISTINCT pricing_status) = 1 THEN MAX(pricing_status)\n                    ELSE 'mixed'\n                END,\n                CASE\n                    WHEN COUNT(DISTINCT COALESCE(pricing_source, '__llmusage_null__')) = 1 THEN MAX(pricing_source)\n                    ELSE 'mixed'\n                END,\n                CASE\n                    WHEN COUNT(DISTINCT COALESCE(pricing_rate, '__llmusage_null__')) = 1 THEN MAX(pricing_rate)\n                    ELSE 'mixed'\n                END,\n                GROUP_CONCAT(DISTINCT source)\n            FROM usage_bucket_30m\n            \n            GROUP BY model\n            ORDER BY\n                SUM(total_tokens) DESC,\n                model ASC\n            ",
+            "sqlite_profile_ms": 3,
+            "plan": [
+              [
+                7,
+                0,
+                216,
+                "SCAN usage_bucket_30m"
+              ],
+              [
+                9,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                140,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                142,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                144,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                146,
+                0,
+                0,
+                "USE TEMP B-TREE FOR group_concat(DISTINCT)"
+              ],
+              [
+                149,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                source,\n                SUM(total_tokens) AS total_tokens,\n                SUM(event_count) AS event_count\n            FROM usage_bucket_30m\n            \n            GROUP BY source\n            ORDER BY total_tokens DESC, source ASC\n            ",
+            "sql": "\n            SELECT\n                source,\n                SUM(total_tokens) AS total_tokens,\n                SUM(event_count) AS event_count\n            FROM usage_bucket_30m\n            \n            GROUP BY source\n            ORDER BY total_tokens DESC, source ASC\n            ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                7,
+                0,
+                216,
+                "SCAN usage_bucket_30m"
+              ],
+              [
+                9,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                51,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n        /* last_event_at_grouped */\n        -- SQLite's single MAX selects the original event_at from the winning row.\n        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.\n        SELECT source, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))\n        FROM usage_event\n        \n        GROUP BY source\n        ",
+            "sql": "\n        /* last_event_at_grouped */\n        -- SQLite's single MAX selects the original event_at from the winning row.\n        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.\n        SELECT source, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))\n        FROM usage_event\n        \n        GROUP BY source\n        ",
+            "sqlite_profile_ms": 12,
+            "plan": [
+              [
+                6,
+                0,
+                210,
+                "SCAN usage_event USING COVERING INDEX idx_usage_event_source_event_at"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                b.host_id,\n                COALESCE(NULLIF(h.label, ''), b.host_id) AS label,\n                SUM(b.total_tokens) AS total_tokens,\n                SUM(b.event_count) AS event_count\n            FROM usage_bucket_30m b\n            LEFT JOIN host h ON h.host_id = b.host_id\n            \n            GROUP BY b.host_id\n            ORDER BY total_tokens DESC, label ASC, b.host_id ASC\n            ",
+            "sql": "\n            SELECT\n                b.host_id,\n                COALESCE(NULLIF(h.label, ''), b.host_id) AS label,\n                SUM(b.total_tokens) AS total_tokens,\n                SUM(b.event_count) AS event_count\n            FROM usage_bucket_30m b\n            LEFT JOIN host h ON h.host_id = b.host_id\n            \n            GROUP BY b.host_id\n            ORDER BY total_tokens DESC, label ASC, b.host_id ASC\n            ",
+            "sqlite_profile_ms": 1,
+            "plan": [
+              [
+                10,
+                0,
+                214,
+                "SCAN b USING INDEX sqlite_autoindex_usage_bucket_30m_1"
+              ],
+              [
+                13,
+                0,
+                46,
+                "SEARCH h USING INDEX sqlite_autoindex_host_1 (host_id=?) LEFT-JOIN"
+              ],
+              [
+                62,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n        /* last_event_at_grouped */\n        -- SQLite's single MAX selects the original event_at from the winning row.\n        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.\n        SELECT host_id, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))\n        FROM usage_event\n        \n        GROUP BY host_id\n        ",
+            "sql": "\n        /* last_event_at_grouped */\n        -- SQLite's single MAX selects the original event_at from the winning row.\n        -- Strip only the UTC suffix from its sort key, so .329Z sorts after 00Z.\n        SELECT host_id, event_at, MAX(REPLACE(REPLACE(event_at, '+00:00', ''), 'Z', ''))\n        FROM usage_event\n        \n        GROUP BY host_id\n        ",
+            "sqlite_profile_ms": 11,
+            "plan": [
+              [
+                6,
+                0,
+                211,
+                "SCAN usage_event USING COVERING INDEX idx_usage_event_host_source_event_at"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                project_hash,\n                MAX(project_label),\n                MAX(project_ref),\n                SUM(total_tokens),\n                SUM(event_count),\n                SUM(cost_with_cache_usd)\n            FROM usage_bucket_30m\n             WHERE project_hash <> ''\n            GROUP BY project_hash\n            ORDER BY\n                SUM(total_tokens) DESC,\n                MAX(project_label) ASC\n            ",
+            "sql": "\n            SELECT\n                project_hash,\n                MAX(project_label),\n                MAX(project_ref),\n                SUM(total_tokens),\n                SUM(event_count),\n                SUM(cost_with_cache_usd)\n            FROM usage_bucket_30m\n             WHERE project_hash <> ''\n            GROUP BY project_hash\n            ORDER BY\n                SUM(total_tokens) DESC,\n                MAX(project_label) ASC\n            ",
+            "sqlite_profile_ms": 1,
+            "plan": [
+              [
+                7,
+                0,
+                216,
+                "SCAN usage_bucket_30m"
+              ],
+              [
+                11,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                71,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT\n                source,\n                model,\n                SUM(input_tokens),\n                SUM(cache_creation_tokens),\n                SUM(cache_read_tokens),\n                SUM(output_tokens),\n                SUM(reasoning_output_tokens),\n                SUM(total_tokens),\n                SUM(cost_with_cache_usd),\n                SUM(event_count)\n            FROM usage_bucket_30m\n            \n            GROUP BY source, model\n            ORDER BY\n                SUM(total_tokens) DESC,\n                source ASC,\n                model ASC\n            ",
+            "sql": "\n            SELECT\n                source,\n                model,\n                SUM(input_tokens),\n                SUM(cache_creation_tokens),\n                SUM(cache_read_tokens),\n                SUM(output_tokens),\n                SUM(reasoning_output_tokens),\n                SUM(total_tokens),\n                SUM(cost_with_cache_usd),\n                SUM(event_count)\n            FROM usage_bucket_30m\n            \n            GROUP BY source, model\n            ORDER BY\n                SUM(total_tokens) DESC,\n                source ASC,\n                model ASC\n            ",
+            "sqlite_profile_ms": 1,
+            "plan": [
+              [
+                7,
+                0,
+                216,
+                "SCAN usage_bucket_30m"
+              ],
+              [
+                9,
+                0,
+                0,
+                "USE TEMP B-TREE FOR GROUP BY"
+              ],
+              [
+                81,
+                0,
+                0,
+                "USE TEMP B-TREE FOR ORDER BY"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "\n            SELECT id, command, status, summary, error, started_at, finished_at\n            FROM run_log\n            ORDER BY id DESC\n            LIMIT 10\n            ",
+            "sql": "\n            SELECT id, command, status, summary, error, started_at, finished_at\n            FROM run_log\n            ORDER BY id DESC\n            LIMIT ?1\n            ",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                4,
+                0,
+                216,
+                "SCAN run_log"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "SELECT COUNT(*) FROM source_cursor",
+            "sql": "SELECT COUNT(*) FROM source_cursor",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                4,
+                0,
+                0,
+                "SCAN source_cursor USING COVERING INDEX sqlite_autoindex_source_cursor_1"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "ROLLBACK",
+            "sql": "ROLLBACK",
+            "sqlite_profile_ms": 0
+          }
+        ]
+      }
+    },
+    "python_open_schema_close_ms": [
+      1.9522,
+      1.681,
+      1.2155,
+      1.1083,
+      1.4889
+    ]
+  },
+  "dev": {
+    "mode": "dev",
+    "python_sqlite": "3.50.4",
+    "ranges": {
+      "7d": {
+        "path": "/api/dashboard?scope=statistics&range=7d&window=week&timezone=UTC&as_of=2026-12-04T12%3A00%3A00Z",
+        "response_fields": [
+          "resolved_range",
+          "statistics"
+        ],
+        "metric_fields": [
+          "active_days",
+          "cache_creation_tokens",
+          "cache_read_share",
+          "cache_read_tokens",
+          "cost_usd",
+          "event_count",
+          "excess_tokens",
+          "input_tokens",
+          "output_tokens",
+          "priced_records",
+          "reasoning_output_tokens",
+          "session_count",
+          "source_reported_records",
+          "total_tokens",
+          "unclassified_tokens"
+        ],
+        "checked": {
+          "event_count": 2688,
+          "total_tokens": 61728,
+          "input_tokens": 34880,
+          "cache_read_tokens": 2688,
+          "cache_creation_tokens": 4032,
+          "output_tokens": 18784,
+          "reasoning_output_tokens": 1344,
+          "session_count": 168,
+          "active_days": 7,
+          "priced_records": 0,
+          "cost_usd": null
+        },
+        "cost_usd": null,
+        "bytes": 474,
+        "trace_http_ms": 22.0587,
+        "read_body_ms": 0.2336,
+        "python_json_reencode_ms": [
+          0.0111,
+          0.0071,
+          0.0052,
+          0.0048,
+          0.0045
+        ],
+        "statements": [
+          {
+            "bound_sql": "\n            PRAGMA journal_mode = WAL;",
+            "sql": "\n            PRAGMA journal_mode = WAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA foreign_keys = ON;",
+            "sql": "\n            PRAGMA foreign_keys = ON;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event  WHERE event_at >= '2026-11-26T23:59:59' AND (event_at >= '2026-11-29T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-28T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00'))\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), COUNT(DISTINCT CASE WHEN trim(COALESCE(session_id, ''), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> '' THEN source || ':' || trim(session_id, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END), COUNT(DISTINCT date((CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END), '+0 seconds')),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event  WHERE event_at >= ? AND (event_at >= ? OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= ?) AND event_at < ? AND (event_at < ? OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < ?))\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), COUNT(DISTINCT CASE WHEN trim(COALESCE(session_id, ''), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> '' THEN source || ':' || trim(session_id, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END), COUNT(DISTINCT date((CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END), '+0 seconds')),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "sqlite_profile_ms": 11,
+            "plan": [
+              [
+                3,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                5,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_event USING INDEX idx_usage_event_event_at (event_at>? AND event_at<?)"
+              ],
+              [
+                98,
+                0,
+                0,
+                "CORRELATED SCALAR SUBQUERY 1"
+              ],
+              [
+                103,
+                98,
+                39,
+                "SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)"
+              ],
+              [
+                165,
+                0,
+                0,
+                "CORRELATED SCALAR SUBQUERY 1"
+              ],
+              [
+                170,
+                165,
+                39,
+                "SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)"
+              ],
+              [
+                423,
+                0,
+                0,
+                "CORRELATED SCALAR SUBQUERY 1"
+              ],
+              [
+                428,
+                423,
+                39,
+                "SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)"
+              ]
+            ]
+          }
+        ],
+        "ablations": {
+          "full": {
+            "sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event  WHERE event_at >= '2026-11-26T23:59:59' AND (event_at >= '2026-11-29T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-28T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00'))\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), COUNT(DISTINCT CASE WHEN trim(COALESCE(session_id, ''), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> '' THEN source || ':' || trim(session_id, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END), COUNT(DISTINCT date((CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END), '+0 seconds')),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "python_sqlite_ms": [
+              4.2185,
+              4.1389,
+              4.1859,
+              4.0335,
+              3.9059
+            ]
+          },
+          "without_identity": {
+            "sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event  WHERE event_at >= '2026-11-26T23:59:59' AND (event_at >= '2026-11-29T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-28T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00'))\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), 0, COUNT(DISTINCT date((CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END), '+0 seconds')),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "python_sqlite_ms": [
+              2.0205,
+              1.9287,
+              1.9383,
+              2.0224,
+              1.9967
+            ]
+          },
+          "without_identity_and_day": {
+            "sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event  WHERE event_at >= '2026-11-26T23:59:59' AND (event_at >= '2026-11-29T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-28T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00'))\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), 0, 0, COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "python_sqlite_ms": [
+              1.4252,
+              1.3935,
+              1.4252,
+              1.4199,
+              1.4216
+            ]
+          }
+        }
+      },
+      "30d": {
+        "path": "/api/dashboard?scope=statistics&range=30d&window=month&timezone=UTC&as_of=2026-12-04T12%3A00%3A00Z",
+        "response_fields": [
+          "resolved_range",
+          "statistics"
+        ],
+        "metric_fields": [
+          "active_days",
+          "cache_creation_tokens",
+          "cache_read_share",
+          "cache_read_tokens",
+          "cost_usd",
+          "event_count",
+          "excess_tokens",
+          "input_tokens",
+          "output_tokens",
+          "priced_records",
+          "reasoning_output_tokens",
+          "session_count",
+          "source_reported_records",
+          "total_tokens",
+          "unclassified_tokens"
+        ],
+        "checked": {
+          "event_count": 11520,
+          "total_tokens": 264160,
+          "input_tokens": 149168,
+          "cache_read_tokens": 11520,
+          "cache_creation_tokens": 17280,
+          "output_tokens": 80432,
+          "reasoning_output_tokens": 5760,
+          "session_count": 720,
+          "active_days": 30,
+          "priced_records": 0,
+          "cost_usd": null
+        },
+        "cost_usd": null,
+        "bytes": 480,
+        "trace_http_ms": 53.6561,
+        "read_body_ms": 0.1981,
+        "python_json_reencode_ms": [
+          0.0078,
+          0.0057,
+          0.0047,
+          0.0044,
+          0.0049
+        ],
+        "statements": [
+          {
+            "bound_sql": "\n            PRAGMA journal_mode = WAL;",
+            "sql": "\n            PRAGMA journal_mode = WAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA foreign_keys = ON;",
+            "sql": "\n            PRAGMA foreign_keys = ON;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event  WHERE event_at >= '2026-11-03T23:59:59' AND (event_at >= '2026-11-06T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-05T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00'))\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), COUNT(DISTINCT CASE WHEN trim(COALESCE(session_id, ''), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> '' THEN source || ':' || trim(session_id, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END), COUNT(DISTINCT date((CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END), '+0 seconds')),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event  WHERE event_at >= ? AND (event_at >= ? OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= ?) AND event_at < ? AND (event_at < ? OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < ?))\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), COUNT(DISTINCT CASE WHEN trim(COALESCE(session_id, ''), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> '' THEN source || ':' || trim(session_id, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END), COUNT(DISTINCT date((CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END), '+0 seconds')),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "sqlite_profile_ms": 45,
+            "plan": [
+              [
+                3,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                5,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_event USING INDEX idx_usage_event_event_at (event_at>? AND event_at<?)"
+              ],
+              [
+                98,
+                0,
+                0,
+                "CORRELATED SCALAR SUBQUERY 1"
+              ],
+              [
+                103,
+                98,
+                39,
+                "SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)"
+              ],
+              [
+                165,
+                0,
+                0,
+                "CORRELATED SCALAR SUBQUERY 1"
+              ],
+              [
+                170,
+                165,
+                39,
+                "SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)"
+              ],
+              [
+                423,
+                0,
+                0,
+                "CORRELATED SCALAR SUBQUERY 1"
+              ],
+              [
+                428,
+                423,
+                39,
+                "SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)"
+              ]
+            ]
+          }
+        ],
+        "ablations": {
+          "full": {
+            "sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event  WHERE event_at >= '2026-11-03T23:59:59' AND (event_at >= '2026-11-06T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-05T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00'))\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), COUNT(DISTINCT CASE WHEN trim(COALESCE(session_id, ''), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> '' THEN source || ':' || trim(session_id, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END), COUNT(DISTINCT date((CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END), '+0 seconds')),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "python_sqlite_ms": [
+              27.163,
+              28.0882,
+              27.4962,
+              27.4115,
+              26.67
+            ]
+          },
+          "without_identity": {
+            "sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event  WHERE event_at >= '2026-11-03T23:59:59' AND (event_at >= '2026-11-06T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-05T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00'))\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), 0, COUNT(DISTINCT date((CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END), '+0 seconds')),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "python_sqlite_ms": [
+              14.3117,
+              14.4317,
+              16.5871,
+              15.4705,
+              14.7982
+            ]
+          },
+          "without_identity_and_day": {
+            "sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event  WHERE event_at >= '2026-11-03T23:59:59' AND (event_at >= '2026-11-06T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-05T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00'))\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), 0, 0, COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "python_sqlite_ms": [
+              13.1353,
+              14.1298,
+              14.2503,
+              13.5921,
+              12.619
+            ]
+          }
+        }
+      },
+      "all": {
+        "path": "/api/dashboard?scope=statistics&range=all&window=all&timezone=UTC&as_of=2026-12-04T12%3A00%3A00Z",
+        "response_fields": [
+          "resolved_range",
+          "statistics"
+        ],
+        "metric_fields": [
+          "active_days",
+          "cache_creation_tokens",
+          "cache_read_share",
+          "cache_read_tokens",
+          "cost_usd",
+          "event_count",
+          "excess_tokens",
+          "input_tokens",
+          "output_tokens",
+          "priced_records",
+          "reasoning_output_tokens",
+          "session_count",
+          "source_reported_records",
+          "total_tokens",
+          "unclassified_tokens"
+        ],
+        "checked": {
+          "event_count": 23040,
+          "total_tokens": 528240,
+          "input_tokens": 298320,
+          "cache_read_tokens": 23040,
+          "cache_creation_tokens": 34560,
+          "output_tokens": 160800,
+          "reasoning_output_tokens": 11520,
+          "session_count": 1440,
+          "active_days": 60,
+          "priced_records": 0,
+          "cost_usd": null
+        },
+        "cost_usd": null,
+        "bytes": 468,
+        "trace_http_ms": 85.0434,
+        "read_body_ms": 0.2099,
+        "python_json_reencode_ms": [
+          0.0076,
+          0.0057,
+          0.0047,
+          0.0046,
+          0.0045
+        ],
+        "statements": [
+          {
+            "bound_sql": "\n            PRAGMA journal_mode = WAL;",
+            "sql": "\n            PRAGMA journal_mode = WAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA foreign_keys = ON;",
+            "sql": "\n            PRAGMA foreign_keys = ON;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event )\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), COUNT(DISTINCT CASE WHEN trim(COALESCE(session_id, ''), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> '' THEN source || ':' || trim(session_id, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END), COUNT(DISTINCT date((CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END), '+0 seconds')),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event )\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), COUNT(DISTINCT CASE WHEN trim(COALESCE(session_id, ''), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> '' THEN source || ':' || trim(session_id, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END), COUNT(DISTINCT date((CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END), '+0 seconds')),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "sqlite_profile_ms": 76,
+            "plan": [
+              [
+                3,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                5,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                7,
+                0,
+                216,
+                "SCAN usage_event"
+              ],
+              [
+                55,
+                0,
+                0,
+                "CORRELATED SCALAR SUBQUERY 1"
+              ],
+              [
+                60,
+                55,
+                39,
+                "SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)"
+              ],
+              [
+                122,
+                0,
+                0,
+                "CORRELATED SCALAR SUBQUERY 1"
+              ],
+              [
+                127,
+                122,
+                39,
+                "SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)"
+              ],
+              [
+                380,
+                0,
+                0,
+                "CORRELATED SCALAR SUBQUERY 1"
+              ],
+              [
+                385,
+                380,
+                39,
+                "SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)"
+              ]
+            ]
+          }
+        ],
+        "ablations": {
+          "full": {
+            "sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event )\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), COUNT(DISTINCT CASE WHEN trim(COALESCE(session_id, ''), char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> '' THEN source || ':' || trim(session_id, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END), COUNT(DISTINCT date((CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END), '+0 seconds')),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "python_sqlite_ms": [
+              53.7436,
+              50.9713,
+              51.4767,
+              56.0483,
+              53.5568
+            ]
+          },
+          "without_identity": {
+            "sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event )\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), 0, COUNT(DISTINCT date((CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END), '+0 seconds')),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "python_sqlite_ms": [
+              29.9935,
+              32.0902,
+              32.277,
+              28.0184,
+              27.4185
+            ]
+          },
+          "without_identity_and_day": {
+            "sql": "WITH scoped AS (\n            SELECT usage_event.*, CASE WHEN reasoning_output_tokens > 0\n    AND source IN ('antigravity','antigravity_ide','antigravity_app')\n    AND NULLIF(source_path_hash,'') IS NOT NULL\n    AND EXISTS (SELECT 1 FROM meta WHERE key='token_accounting_version.'\n        || CASE WHEN host_id='local' THEN '' ELSE host_id || '.' END || source\n        AND value='3')\n    THEN reasoning_output_tokens ELSE 0 END AS separate_reasoning\n            FROM usage_event )\n            SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning),0)),0),\n            COUNT(*), 0, 0, COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(separate_reasoning),0)\n            FROM scoped",
+            "python_sqlite_ms": [
+              27.4248,
+              26.4015,
+              26.7456,
+              30.2992,
+              30.5514
+            ]
+          }
+        }
+      }
+    },
+    "python_open_schema_close_ms": [
+      1.6664,
+      1.5876,
+      1.7209,
+      1.6624,
+      2.0169
+    ],
+    "all_range_constant_whitespace_bytecode": [
+      {
+        "once": [
+          153,
+          "Once",
+          0,
+          180,
+          0,
+          null,
+          0,
+          null
+        ],
+        "char_function": [
+          179,
+          "Function",
+          33554431,
+          78,
+          77,
+          "char(-1)",
+          0,
+          null
+        ]
+      },
+      {
+        "once": [
+          185,
+          "Once",
+          0,
+          212,
+          0,
+          null,
+          0,
+          null
+        ],
+        "char_function": [
+          211,
+          "Function",
+          33554431,
+          107,
+          106,
+          "char(-1)",
+          0,
+          null
+        ]
+      }
+    ]
+  },
+  "candidate": {
+    "mode": "candidate",
+    "python_sqlite": "3.50.4",
+    "ranges": {
+      "7d": {
+        "path": "/api/dashboard?scope=statistics&range=7d&window=week&timezone=UTC&as_of=2026-12-04T12%3A00%3A00Z",
+        "response_fields": [
+          "resolved_range",
+          "statistics"
+        ],
+        "metric_fields": [
+          "active_days",
+          "cache_creation_tokens",
+          "cache_read_share",
+          "cache_read_tokens",
+          "cost_usd",
+          "event_count",
+          "excess_tokens",
+          "input_tokens",
+          "output_tokens",
+          "priced_records",
+          "reasoning_output_tokens",
+          "session_count",
+          "source_reported_records",
+          "total_tokens",
+          "unclassified_tokens"
+        ],
+        "checked": {
+          "event_count": 2688,
+          "total_tokens": 61728,
+          "input_tokens": 34880,
+          "cache_read_tokens": 2688,
+          "cache_creation_tokens": 4032,
+          "output_tokens": 18784,
+          "reasoning_output_tokens": 1344,
+          "session_count": 168,
+          "active_days": 7,
+          "priced_records": 0,
+          "cost_usd": null
+        },
+        "cost_usd": null,
+        "bytes": 474,
+        "trace_http_ms": 18.3449,
+        "read_body_ms": 0.2208,
+        "python_json_reencode_ms": [
+          0.0117,
+          0.0074,
+          0.0049,
+          0.0049,
+          0.0047
+        ],
+        "statements": [
+          {
+            "bound_sql": "\n            PRAGMA journal_mode = WAL;",
+            "sql": "\n            PRAGMA journal_mode = WAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA foreign_keys = ON;",
+            "sql": "\n            PRAGMA foreign_keys = ON;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "BEGIN DEFERRED",
+            "sql": "BEGIN DEFERRED",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "SELECT EXISTS(SELECT 1 FROM meta\n            WHERE key GLOB 'token_accounting_version.*' AND value='3'\n            AND (key GLOB '*.antigravity' OR key GLOB '*.antigravity_ide' OR key GLOB '*.antigravity_app'))",
+            "sql": "SELECT EXISTS(SELECT 1 FROM meta\n            WHERE key GLOB 'token_accounting_version.*' AND value='3'\n            AND (key GLOB '*.antigravity' OR key GLOB '*.antigravity_ide' OR key GLOB '*.antigravity_app'))",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                1,
+                0,
+                0,
+                "SCAN CONSTANT ROW"
+              ],
+              [
+                4,
+                0,
+                0,
+                "SCALAR SUBQUERY 1"
+              ],
+              [
+                9,
+                4,
+                165,
+                "SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key>? AND key<?)"
+              ]
+            ]
+          },
+          {
+            "bound_sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), COUNT(DISTINCT COALESCE(source || ':' || NULLIF(CASE\n        WHEN unicode(substr(session_id,1,1)) BETWEEN 33 AND 126\n         AND unicode(substr(session_id,-1)) BETWEEN 33 AND 126 THEN session_id\n        ELSE trim(session_id,'\t\n\u000b\f\r                  　') END,''), CASE WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END)), COUNT(DISTINCT CASE WHEN length(event_at)>=20 AND substr(event_at,11,1) IN ('T',' ')\n        AND (substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00')\n        THEN substr(event_at,1,10) ELSE strftime('%Y-%m-%d', (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END)) END),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event  WHERE event_at >= '2026-11-26T23:59:59' AND (event_at >= '2026-11-29T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-28T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00')",
+            "sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), COUNT(DISTINCT COALESCE(source || ':' || NULLIF(CASE\n        WHEN unicode(substr(session_id,1,1)) BETWEEN 33 AND 126\n         AND unicode(substr(session_id,-1)) BETWEEN 33 AND 126 THEN session_id\n        ELSE trim(session_id,'\t\n\u000b\f\r                  　') END,''), CASE WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END)), COUNT(DISTINCT CASE WHEN length(event_at)>=20 AND substr(event_at,11,1) IN ('T',' ')\n        AND (substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00')\n        THEN substr(event_at,1,10) ELSE strftime('%Y-%m-%d', (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END)) END),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event  WHERE event_at >= ? AND (event_at >= ? OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= ?) AND event_at < ? AND (event_at < ? OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < ?)",
+            "sqlite_profile_ms": 7,
+            "plan": [
+              [
+                3,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                5,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_event USING INDEX idx_usage_event_event_at (event_at>? AND event_at<?)"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "ROLLBACK",
+            "sql": "ROLLBACK",
+            "sqlite_profile_ms": 0
+          }
+        ],
+        "ablations": {
+          "full": {
+            "sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), COUNT(DISTINCT COALESCE(source || ':' || NULLIF(CASE\n        WHEN unicode(substr(session_id,1,1)) BETWEEN 33 AND 126\n         AND unicode(substr(session_id,-1)) BETWEEN 33 AND 126 THEN session_id\n        ELSE trim(session_id,'\t\n\u000b\f\r                  　') END,''), CASE WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END)), COUNT(DISTINCT CASE WHEN length(event_at)>=20 AND substr(event_at,11,1) IN ('T',' ')\n        AND (substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00')\n        THEN substr(event_at,1,10) ELSE strftime('%Y-%m-%d', (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END)) END),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event  WHERE event_at >= '2026-11-26T23:59:59' AND (event_at >= '2026-11-29T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-28T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00')",
+            "python_sqlite_ms": [
+              2.5779,
+              2.3549,
+              2.5202,
+              2.7423,
+              2.3269
+            ]
+          },
+          "without_identity": {
+            "sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), 0, COUNT(DISTINCT CASE WHEN length(event_at)>=20 AND substr(event_at,11,1) IN ('T',' ')\n        AND (substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00')\n        THEN substr(event_at,1,10) ELSE strftime('%Y-%m-%d', (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END)) END),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event  WHERE event_at >= '2026-11-26T23:59:59' AND (event_at >= '2026-11-29T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-28T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00')",
+            "python_sqlite_ms": [
+              1.787,
+              1.5951,
+              1.5668,
+              1.559,
+              1.5782
+            ]
+          },
+          "without_identity_and_day": {
+            "sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), 0, 0, COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event  WHERE event_at >= '2026-11-26T23:59:59' AND (event_at >= '2026-11-29T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-28T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00')",
+            "python_sqlite_ms": [
+              1.1436,
+              1.1226,
+              1.1823,
+              1.1858,
+              1.1857
+            ]
+          }
+        }
+      },
+      "30d": {
+        "path": "/api/dashboard?scope=statistics&range=30d&window=month&timezone=UTC&as_of=2026-12-04T12%3A00%3A00Z",
+        "response_fields": [
+          "resolved_range",
+          "statistics"
+        ],
+        "metric_fields": [
+          "active_days",
+          "cache_creation_tokens",
+          "cache_read_share",
+          "cache_read_tokens",
+          "cost_usd",
+          "event_count",
+          "excess_tokens",
+          "input_tokens",
+          "output_tokens",
+          "priced_records",
+          "reasoning_output_tokens",
+          "session_count",
+          "source_reported_records",
+          "total_tokens",
+          "unclassified_tokens"
+        ],
+        "checked": {
+          "event_count": 11520,
+          "total_tokens": 264160,
+          "input_tokens": 149168,
+          "cache_read_tokens": 11520,
+          "cache_creation_tokens": 17280,
+          "output_tokens": 80432,
+          "reasoning_output_tokens": 5760,
+          "session_count": 720,
+          "active_days": 30,
+          "priced_records": 0,
+          "cost_usd": null
+        },
+        "cost_usd": null,
+        "bytes": 480,
+        "trace_http_ms": 38.2386,
+        "read_body_ms": 0.2223,
+        "python_json_reencode_ms": [
+          0.0078,
+          0.0056,
+          0.0046,
+          0.0042,
+          0.0048
+        ],
+        "statements": [
+          {
+            "bound_sql": "\n            PRAGMA journal_mode = WAL;",
+            "sql": "\n            PRAGMA journal_mode = WAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA foreign_keys = ON;",
+            "sql": "\n            PRAGMA foreign_keys = ON;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "BEGIN DEFERRED",
+            "sql": "BEGIN DEFERRED",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "SELECT EXISTS(SELECT 1 FROM meta\n            WHERE key GLOB 'token_accounting_version.*' AND value='3'\n            AND (key GLOB '*.antigravity' OR key GLOB '*.antigravity_ide' OR key GLOB '*.antigravity_app'))",
+            "sql": "SELECT EXISTS(SELECT 1 FROM meta\n            WHERE key GLOB 'token_accounting_version.*' AND value='3'\n            AND (key GLOB '*.antigravity' OR key GLOB '*.antigravity_ide' OR key GLOB '*.antigravity_app'))",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                1,
+                0,
+                0,
+                "SCAN CONSTANT ROW"
+              ],
+              [
+                4,
+                0,
+                0,
+                "SCALAR SUBQUERY 1"
+              ],
+              [
+                9,
+                4,
+                165,
+                "SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key>? AND key<?)"
+              ]
+            ]
+          },
+          {
+            "bound_sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), COUNT(DISTINCT COALESCE(source || ':' || NULLIF(CASE\n        WHEN unicode(substr(session_id,1,1)) BETWEEN 33 AND 126\n         AND unicode(substr(session_id,-1)) BETWEEN 33 AND 126 THEN session_id\n        ELSE trim(session_id,'\t\n\u000b\f\r                  　') END,''), CASE WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END)), COUNT(DISTINCT CASE WHEN length(event_at)>=20 AND substr(event_at,11,1) IN ('T',' ')\n        AND (substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00')\n        THEN substr(event_at,1,10) ELSE strftime('%Y-%m-%d', (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END)) END),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event  WHERE event_at >= '2026-11-03T23:59:59' AND (event_at >= '2026-11-06T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-05T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00')",
+            "sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), COUNT(DISTINCT COALESCE(source || ':' || NULLIF(CASE\n        WHEN unicode(substr(session_id,1,1)) BETWEEN 33 AND 126\n         AND unicode(substr(session_id,-1)) BETWEEN 33 AND 126 THEN session_id\n        ELSE trim(session_id,'\t\n\u000b\f\r                  　') END,''), CASE WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END)), COUNT(DISTINCT CASE WHEN length(event_at)>=20 AND substr(event_at,11,1) IN ('T',' ')\n        AND (substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00')\n        THEN substr(event_at,1,10) ELSE strftime('%Y-%m-%d', (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END)) END),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event  WHERE event_at >= ? AND (event_at >= ? OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= ?) AND event_at < ? AND (event_at < ? OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < ?)",
+            "sqlite_profile_ms": 28,
+            "plan": [
+              [
+                3,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                5,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                8,
+                0,
+                163,
+                "SEARCH usage_event USING INDEX idx_usage_event_event_at (event_at>? AND event_at<?)"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "ROLLBACK",
+            "sql": "ROLLBACK",
+            "sqlite_profile_ms": 0
+          }
+        ],
+        "ablations": {
+          "full": {
+            "sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), COUNT(DISTINCT COALESCE(source || ':' || NULLIF(CASE\n        WHEN unicode(substr(session_id,1,1)) BETWEEN 33 AND 126\n         AND unicode(substr(session_id,-1)) BETWEEN 33 AND 126 THEN session_id\n        ELSE trim(session_id,'\t\n\u000b\f\r                  　') END,''), CASE WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END)), COUNT(DISTINCT CASE WHEN length(event_at)>=20 AND substr(event_at,11,1) IN ('T',' ')\n        AND (substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00')\n        THEN substr(event_at,1,10) ELSE strftime('%Y-%m-%d', (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END)) END),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event  WHERE event_at >= '2026-11-03T23:59:59' AND (event_at >= '2026-11-06T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-05T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00')",
+            "python_sqlite_ms": [
+              18.9414,
+              20.2843,
+              19.2816,
+              17.285,
+              21.7702
+            ]
+          },
+          "without_identity": {
+            "sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), 0, COUNT(DISTINCT CASE WHEN length(event_at)>=20 AND substr(event_at,11,1) IN ('T',' ')\n        AND (substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00')\n        THEN substr(event_at,1,10) ELSE strftime('%Y-%m-%d', (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END)) END),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event  WHERE event_at >= '2026-11-03T23:59:59' AND (event_at >= '2026-11-06T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-05T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00')",
+            "python_sqlite_ms": [
+              11.0386,
+              13.3836,
+              12.7229,
+              12.6969,
+              13.1094
+            ]
+          },
+          "without_identity_and_day": {
+            "sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), 0, 0, COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event  WHERE event_at >= '2026-11-03T23:59:59' AND (event_at >= '2026-11-06T00:00:01' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) >= '2026-11-05T00:00:00') AND event_at < '2026-12-06T00:00:01' AND (event_at < '2026-12-03T23:59:59' OR (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END) < '2026-12-05T00:00:00')",
+            "python_sqlite_ms": [
+              11.1287,
+              11.7244,
+              11.5109,
+              11.6662,
+              10.7584
+            ]
+          }
+        }
+      },
+      "all": {
+        "path": "/api/dashboard?scope=statistics&range=all&window=all&timezone=UTC&as_of=2026-12-04T12%3A00%3A00Z",
+        "response_fields": [
+          "resolved_range",
+          "statistics"
+        ],
+        "metric_fields": [
+          "active_days",
+          "cache_creation_tokens",
+          "cache_read_share",
+          "cache_read_tokens",
+          "cost_usd",
+          "event_count",
+          "excess_tokens",
+          "input_tokens",
+          "output_tokens",
+          "priced_records",
+          "reasoning_output_tokens",
+          "session_count",
+          "source_reported_records",
+          "total_tokens",
+          "unclassified_tokens"
+        ],
+        "checked": {
+          "event_count": 23040,
+          "total_tokens": 528240,
+          "input_tokens": 298320,
+          "cache_read_tokens": 23040,
+          "cache_creation_tokens": 34560,
+          "output_tokens": 160800,
+          "reasoning_output_tokens": 11520,
+          "session_count": 1440,
+          "active_days": 60,
+          "priced_records": 0,
+          "cost_usd": null
+        },
+        "cost_usd": null,
+        "bytes": 468,
+        "trace_http_ms": 51.7927,
+        "read_body_ms": 0.1714,
+        "python_json_reencode_ms": [
+          0.0059,
+          0.0045,
+          0.0032,
+          0.0033,
+          0.0029
+        ],
+        "statements": [
+          {
+            "bound_sql": "\n            PRAGMA journal_mode = WAL;",
+            "sql": "\n            PRAGMA journal_mode = WAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sql": "\n            PRAGMA synchronous = NORMAL;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA foreign_keys = ON;",
+            "sql": "\n            PRAGMA foreign_keys = ON;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sql": "\n            PRAGMA temp_store = MEMORY;",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "BEGIN DEFERRED",
+            "sql": "BEGIN DEFERRED",
+            "sqlite_profile_ms": 0
+          },
+          {
+            "bound_sql": "SELECT EXISTS(SELECT 1 FROM meta\n            WHERE key GLOB 'token_accounting_version.*' AND value='3'\n            AND (key GLOB '*.antigravity' OR key GLOB '*.antigravity_ide' OR key GLOB '*.antigravity_app'))",
+            "sql": "SELECT EXISTS(SELECT 1 FROM meta\n            WHERE key GLOB 'token_accounting_version.*' AND value='3'\n            AND (key GLOB '*.antigravity' OR key GLOB '*.antigravity_ide' OR key GLOB '*.antigravity_app'))",
+            "sqlite_profile_ms": 0,
+            "plan": [
+              [
+                1,
+                0,
+                0,
+                "SCAN CONSTANT ROW"
+              ],
+              [
+                4,
+                0,
+                0,
+                "SCALAR SUBQUERY 1"
+              ],
+              [
+                9,
+                4,
+                165,
+                "SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key>? AND key<?)"
+              ]
+            ]
+          },
+          {
+            "bound_sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), COUNT(DISTINCT COALESCE(source || ':' || NULLIF(CASE\n        WHEN unicode(substr(session_id,1,1)) BETWEEN 33 AND 126\n         AND unicode(substr(session_id,-1)) BETWEEN 33 AND 126 THEN session_id\n        ELSE trim(session_id,'\t\n\u000b\f\r                  　') END,''), CASE WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END)), COUNT(DISTINCT CASE WHEN length(event_at)>=20 AND substr(event_at,11,1) IN ('T',' ')\n        AND (substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00')\n        THEN substr(event_at,1,10) ELSE strftime('%Y-%m-%d', (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END)) END),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event ",
+            "sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), COUNT(DISTINCT COALESCE(source || ':' || NULLIF(CASE\n        WHEN unicode(substr(session_id,1,1)) BETWEEN 33 AND 126\n         AND unicode(substr(session_id,-1)) BETWEEN 33 AND 126 THEN session_id\n        ELSE trim(session_id,'\t\n\u000b\f\r                  　') END,''), CASE WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END)), COUNT(DISTINCT CASE WHEN length(event_at)>=20 AND substr(event_at,11,1) IN ('T',' ')\n        AND (substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00')\n        THEN substr(event_at,1,10) ELSE strftime('%Y-%m-%d', (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END)) END),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event ",
+            "sqlite_profile_ms": 43,
+            "plan": [
+              [
+                3,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                5,
+                0,
+                0,
+                "USE TEMP B-TREE FOR count(DISTINCT)"
+              ],
+              [
+                7,
+                0,
+                216,
+                "SCAN usage_event"
+              ]
+            ]
+          },
+          {
+            "bound_sql": "ROLLBACK",
+            "sql": "ROLLBACK",
+            "sqlite_profile_ms": 0
+          }
+        ],
+        "ablations": {
+          "full": {
+            "sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), COUNT(DISTINCT COALESCE(source || ':' || NULLIF(CASE\n        WHEN unicode(substr(session_id,1,1)) BETWEEN 33 AND 126\n         AND unicode(substr(session_id,-1)) BETWEEN 33 AND 126 THEN session_id\n        ELSE trim(session_id,'\t\n\u000b\f\r                  　') END,''), CASE WHEN source_path_hash IS NOT NULL THEN source || ':' || source_path_hash WHEN source IN ('codex', 'claude') AND instr(substr(event_key, instr(event_key, ':') + 1), ':') > 0 AND instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') > 0 THEN source || ':' || substr(substr(event_key, instr(event_key, ':') + 1), 1, instr(substr(event_key, instr(event_key, ':') + 1), ':') + instr(substr(substr(event_key, instr(event_key, ':') + 1), instr(substr(event_key, instr(event_key, ':') + 1), ':') + 1), ':') - 1) ELSE event_key END)), COUNT(DISTINCT CASE WHEN length(event_at)>=20 AND substr(event_at,11,1) IN ('T',' ')\n        AND (substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00')\n        THEN substr(event_at,1,10) ELSE strftime('%Y-%m-%d', (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END)) END),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event ",
+            "python_sqlite_ms": [
+              36.9612,
+              39.9725,
+              33.6101,
+              41.74,
+              46.9387
+            ]
+          },
+          "without_identity": {
+            "sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), 0, COUNT(DISTINCT CASE WHEN length(event_at)>=20 AND substr(event_at,11,1) IN ('T',' ')\n        AND (substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00')\n        THEN substr(event_at,1,10) ELSE strftime('%Y-%m-%d', (CASE WHEN substr(event_at,-1)='Z' OR substr(event_at,-6)='+00:00'\n        THEN substr(event_at,1,19)\n        ELSE strftime('%Y-%m-%dT%H:%M:%S',substr(event_at,1,19) ||\n             ltrim(substr(event_at,20),'.0123456789')) END)) END),\n            COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event ",
+            "python_sqlite_ms": [
+              22.6673,
+              22.6092,
+              21.3118,
+              20.9577,
+              26.0265
+            ]
+          },
+          "without_identity_and_day": {
+            "sql": " SELECT\n            COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),\n            COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),\n            COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),\n            COALESCE(SUM(MAX(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0,0)),0), COALESCE(SUM(MAX(-(total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - 0),0)),0),\n            COUNT(*), 0, 0, COUNT(*) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COUNT(*) FILTER (WHERE pricing_status='source_reported'),\n            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status IN ('static', 'snapshot', 'source_reported')), COALESCE(SUM(0),0)\n            FROM usage_event ",
+            "python_sqlite_ms": [
+              18.8216,
+              18.3435,
+              18.4955,
+              16.8209,
+              18.5257
+            ]
+          }
+        }
+      }
+    },
+    "python_open_schema_close_ms": [
+      2.0104,
+      1.4835,
+      1.5815,
+      1.6689,
+      1.7286
+    ]
+  }
+}

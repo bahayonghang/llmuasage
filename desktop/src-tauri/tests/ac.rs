@@ -311,6 +311,17 @@ async fn ac3_lock_busy_and_runtime_info() -> anyhow::Result<()> {
         info.lock.is_some(),
         "runtime_info must include lock summary"
     );
+    assert_eq!(
+        info.schema_version,
+        llmusage::store::latest_schema_version()
+    );
+    assert!(info.statistics_revision.is_some());
+    other.open_connection()?.execute(
+        "UPDATE worker_lock SET lease_expires_at='2000-01-01T00:00:00Z'",
+        [],
+    )?;
+    let expired = llmusage_desktop_lib::commands::runtime::runtime_info(&state)?;
+    assert!(expired.lock.is_none());
     drop(lock);
     Ok(())
 }

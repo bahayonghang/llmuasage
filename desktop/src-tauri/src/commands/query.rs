@@ -118,13 +118,7 @@ pub async fn source_options(
         request.request_id,
         request.filter.statistics_window()?,
         SECONDARY_TIMEOUT,
-        move |dashboard| {
-            Ok(dashboard
-                .source_breakdown(&filter)?
-                .into_iter()
-                .map(|row| row.source)
-                .collect())
-        },
+        move |dashboard| dashboard.source_options(&filter),
     )
     .await
 }

@@ -840,7 +840,7 @@ describe("Shell", () => {
     installInvoke();
     window.history.replaceState(null, "", "#explorer");
     render(<Shell />);
-    await waitFor(() => expect(screen.getByTestId("explorer-metric")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("explorer-panel")).toHaveAttribute("data-state", "ready"));
     const before = invokeMock.mock.calls.length;
     await user.selectOptions(screen.getByTestId("explorer-metric"), "calls");
     await waitFor(() => {
@@ -877,7 +877,8 @@ describe("Shell", () => {
     installInvoke();
     window.history.replaceState(null, "", "#explorer");
     render(<Shell />);
-    await waitFor(() => expect(screen.getByTestId("explorer-include-non-tool")).toBeChecked());
+    await waitFor(() => expect(screen.getByTestId("explorer-panel")).toHaveAttribute("data-state", "ready"));
+    expect(screen.getByTestId("explorer-include-non-tool")).toBeChecked();
     const before = invokeMock.mock.calls.length;
     await user.click(screen.getByTestId("explorer-include-non-tool"));
     await waitFor(() => {

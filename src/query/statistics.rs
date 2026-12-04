@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, HashMap};
+
 use super::{Dashboard, QueryFilter, top_sessions::report_session_identity_sql};
 use crate::error::Result;
 use rusqlite::{OptionalExtension, params_from_iter};
@@ -44,23 +46,42 @@ fn is_zero(value: &i64) -> bool {
 impl Dashboard {
     /// Reads normalized events once. Resolve gaps on each event so surplus and deficit cannot cancel.
     pub fn statistics_summary(&self, filter: &QueryFilter) -> Result<StatisticsSummary> {
+        self.with_read_snapshot(|| self.read_statistics_summary(filter))
+    }
+
+    fn read_statistics_summary(&self, filter: &QueryFilter) -> Result<StatisticsSummary> {
         let window = self.window.bind(filter);
         let scope = window.event_filter(None);
         let day = window.local_date_expr("event_at");
         let identity = report_session_identity_sql("");
-        let gap = "total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - separate_reasoning";
-        let sql = format!("WITH scoped AS (
-            SELECT usage_event.*, {SEPARATE_REASONING} AS separate_reasoning
-            FROM usage_event {})
-            SELECT
+        // One marker probe in the same snapshot can rule out the correlated
+        // lookup for every event. Remote keys include the host before the source.
+        let certified: bool = self.conn.query_row("SELECT EXISTS(SELECT 1 FROM meta
+            WHERE key GLOB 'token_accounting_version.*' AND value='3'
+            AND (key GLOB '*.antigravity' OR key GLOB '*.antigravity_ide' OR key GLOB '*.antigravity_app'))",
+            [], |row| row.get(0))?;
+        let (prefix, from, reasoning) = if certified {
+            (format!("WITH scoped AS (SELECT usage_event.*, {SEPARATE_REASONING} AS separate_reasoning
+                FROM usage_event {})", scope.where_sql()), "scoped".to_owned(), "separate_reasoning")
+        } else {
+            (
+                String::new(),
+                format!("usage_event {}", scope.where_sql()),
+                "0",
+            )
+        };
+        let gap = format!(
+            "total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - {reasoning}"
+        );
+        let sql = format!("{prefix} SELECT
             COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),
             COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),
             COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),
             COALESCE(SUM(MAX({gap},0)),0), COALESCE(SUM(MAX(-({gap}),0)),0),
             COUNT(*), COUNT(DISTINCT {identity}), COUNT(DISTINCT {day}),
             COUNT(*) FILTER (WHERE {PRICED}), COUNT(*) FILTER (WHERE pricing_status='source_reported'),
-            SUM(cost_with_cache_usd) FILTER (WHERE {PRICED}), COALESCE(SUM(separate_reasoning),0)
-            FROM scoped", scope.where_sql());
+            SUM(cost_with_cache_usd) FILTER (WHERE {PRICED}), COALESCE(SUM({reasoning}),0)
+            FROM {from}");
         let mut summary =
             self.conn
                 .query_row(&sql, params_from_iter(scope.params().iter()), |row| {
@@ -123,16 +144,6 @@ pub enum StatisticsMetric {
     Tokens,
     Records,
     Cost,
-}
-
-impl StatisticsMetric {
-    fn column(self) -> &'static str {
-        match self {
-            Self::Tokens => "total_tokens",
-            Self::Records => "event_count",
-            Self::Cost => "cost_usd",
-        }
-    }
 }
 
 /// Aggregates have the same units and pricing basis for every period and dimension.
@@ -208,21 +219,124 @@ fn calendar_bounds(label: &str) -> Option<(&'static str, chrono::NaiveDate, chro
     ))
 }
 
-fn metric_columns() -> String {
-    format!(
-        "SUM(total_tokens) AS total_tokens, COUNT(*) AS event_count,
-        COUNT(*) FILTER (WHERE {PRICED}) AS priced_records,
-        SUM(cost_with_cache_usd) FILTER (WHERE {PRICED}) AS cost_usd"
-    )
+/// Mirrors SQLite's compensated floating-point `SUM()` implementation.
+///
+/// Top Sessions historically accumulated costs inside SQLite. Keeping the
+/// same Kahan-Babuska-Neumaier step preserves serialized `cost_usd` bytes when
+/// the reducer moves into Rust, including cancellation-heavy value sequences.
+#[derive(Default)]
+pub(super) struct SqliteFloatSum {
+    sum: f64,
+    error: f64,
+    count: usize,
 }
 
-fn read_metrics(row: &rusqlite::Row<'_>) -> rusqlite::Result<StatisticsMetrics> {
-    Ok(StatisticsMetrics {
-        total_tokens: row.get("total_tokens")?,
-        event_count: row.get("event_count")?,
-        priced_records: row.get("priced_records")?,
-        cost_usd: row.get("cost_usd")?,
-    })
+impl SqliteFloatSum {
+    pub(super) fn add(&mut self, value: f64) {
+        let sum = self.sum;
+        let next = sum + value;
+        if sum.abs() > value.abs() {
+            self.error += (sum - next) + value;
+        } else {
+            self.error += (value - next) + sum;
+        }
+        self.sum = next;
+        self.count += 1;
+    }
+
+    pub(super) fn finish(&self) -> f64 {
+        if self.count == 0 {
+            0.0
+        } else if self.error.is_finite() {
+            self.sum + self.error
+        } else {
+            self.sum
+        }
+    }
+}
+
+#[derive(Default)]
+struct Totals {
+    tokens: i64,
+    records: i64,
+    priced: i64,
+    cost: SqliteFloatSum,
+}
+
+// Preserve SQLite SUM's integer overflow error across partial groups.
+fn add_integer(total: &mut i64, value: i64) -> rusqlite::Result<()> {
+    *total = total.checked_add(value).ok_or_else(|| {
+        rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
+            Some("integer overflow".into()),
+        )
+    })?;
+    Ok(())
+}
+
+impl Totals {
+    fn add(&mut self, metrics: &StatisticsMetrics) -> rusqlite::Result<()> {
+        add_integer(&mut self.tokens, metrics.total_tokens)?;
+        add_integer(&mut self.records, metrics.event_count)?;
+        add_integer(&mut self.priced, metrics.priced_records)?;
+        if let Some(cost) = metrics.cost_usd {
+            self.cost.add(cost);
+        }
+        Ok(())
+    }
+
+    fn metrics(&self) -> StatisticsMetrics {
+        StatisticsMetrics {
+            total_tokens: self.tokens,
+            event_count: self.records,
+            priced_records: self.priced,
+            cost_usd: (self.cost.count > 0).then(|| self.cost.finish()),
+        }
+    }
+}
+
+fn ranked(
+    totals: HashMap<String, Totals>,
+    metric: StatisticsMetric,
+) -> Result<Vec<StatisticsRank>> {
+    let mut rows: Vec<_> = totals
+        .into_iter()
+        .map(|(name, t)| StatisticsRank {
+            name: Some(name),
+            metrics: t.metrics(),
+        })
+        .collect();
+    rows.sort_unstable_by(|a, b| {
+        let (a_metrics, b_metrics) = (&a.metrics, &b.metrics);
+        match metric {
+            StatisticsMetric::Tokens => b_metrics.total_tokens.cmp(&a_metrics.total_tokens),
+            StatisticsMetric::Records => b_metrics.event_count.cmp(&a_metrics.event_count),
+            StatisticsMetric::Cost => b_metrics
+                .cost_usd
+                .partial_cmp(&a_metrics.cost_usd)
+                .unwrap_or(std::cmp::Ordering::Equal),
+        }
+        .then_with(|| a.name.cmp(&b.name))
+    });
+    if rows.len() > 5 {
+        let mut other = Totals::default();
+        for row in rows.drain(5..) {
+            other.add(&row.metrics)?;
+        }
+        rows.push(StatisticsRank {
+            name: None,
+            metrics: other.metrics(),
+        });
+    }
+    Ok(rows)
+}
+
+#[derive(Default)]
+struct PeriodTotals {
+    input: i64,
+    output: i64,
+    totals: Totals,
+    split: BTreeMap<String, Totals>,
 }
 
 impl Dashboard {
@@ -246,80 +360,138 @@ impl Dashboard {
         let window = self.window.bind(filter);
         let scope = drill.event_filter(&window, None);
         let where_sql = scope.where_sql();
-        let columns = metric_columns();
         self.with_read_snapshot(|| {
             let key = self.statistics_bucket_expr(filter, "all", "event_at")?;
-            let sql = format!("SELECT {key} AS label,
-                SUM(input_tokens), SUM(output_tokens), {columns}
-                FROM usage_event {where_sql} GROUP BY label");
-            let zone = filter.timezone.resolved();
-            let mut periods: Vec<StatisticsPeriod> = self.conn.prepare(&sql)?.query_map(params_from_iter(scope.params().iter()), |row| {
-                use chrono::{DateTime, Duration};
-                let label: String = row.get(0)?;
-                let (unit, mut start_at, mut end_at) = if let Ok(hour) = DateTime::parse_from_rfc3339(&label) {
-                    let (start, end) = zone.hour_bounds(hour);
-                    ("hour", start, end)
-                } else {
-                    let (unit, since, until) = calendar_bounds(&label).ok_or(rusqlite::Error::InvalidQuery)?;
-                    let end = until.succ_opt().ok_or(rusqlite::Error::InvalidQuery)?;
-                    (unit, zone.local_date_start_utc(since), zone.local_date_start_utc(end))
+            let sql = format!(
+                "SELECT {key} AS label, model, source, SUM(input_tokens),
+                SUM(output_tokens), SUM(total_tokens), COUNT(*), COUNT(*) FILTER (WHERE {PRICED}),
+                SUM(cost_with_cache_usd) FILTER (WHERE {PRICED})
+                FROM usage_event {where_sql} GROUP BY label, model, source"
+            );
+            let mut stmt = self.conn.prepare(&sql)?;
+            let mut rows = stmt.query(params_from_iter(scope.params()))?;
+            let mut buckets = BTreeMap::<String, PeriodTotals>::new();
+            let mut models = HashMap::<String, Totals>::new();
+            let mut sources = HashMap::<String, Totals>::new();
+            while let Some(row) = rows.next()? {
+                let bucket = buckets.entry(row.get(0)?).or_default();
+                let model: String = row.get(1)?;
+                let source: String = row.get(2)?;
+                add_integer(&mut bucket.input, row.get(3)?)?;
+                add_integer(&mut bucket.output, row.get(4)?)?;
+                let metrics = StatisticsMetrics {
+                    total_tokens: row.get(5)?,
+                    event_count: row.get(6)?,
+                    priced_records: row.get(7)?,
+                    cost_usd: row.get(8)?,
                 };
-                if let Some(since) = filter.since {
-                    start_at = start_at.max(zone.local_date_start_utc(since));
+                bucket.totals.add(&metrics)?;
+                if let Some(split) = split {
+                    let name = match split {
+                        StatisticsSplit::Model => &model,
+                        StatisticsSplit::Source => &source,
+                    };
+                    bucket
+                        .split
+                        .entry(name.clone())
+                        .or_default()
+                        .add(&metrics)?;
                 }
-                if let Some(end) = filter.until.and_then(|day| day.succ_opt()) {
-                    end_at = end_at.min(zone.local_date_start_utc(end));
-                }
-                if let Some((start,end)) = self.window.rolling_bounds() {
-                    start_at = start_at.max(start);
-                    end_at = end_at.min(end);
-                }
-                if let Some((start, end)) = drill.period() {
-                    start_at = start_at.max(start);
-                    end_at = end_at.min(end);
-                }
-                let since = zone.date_at(start_at);
-                let until = zone.date_at(end_at - Duration::nanoseconds(1));
-                Ok(StatisticsPeriod { label, unit, since:since.to_string(), until:until.to_string(), start_at, end_at,
-                    input_tokens: row.get(1)?, output_tokens: row.get(2)?, metrics: read_metrics(row)? })
-            })?.collect::<rusqlite::Result<_>>()?;
-            periods.sort_by_key(|period| period.start_at);
-            let ranking = |dimension: &str| -> Result<Vec<StatisticsRank>> {
-                let order = metric.column();
-                let sql = format!("WITH grouped AS (
-                    SELECT {dimension} AS name, {columns} FROM usage_event {where_sql} GROUP BY {dimension}),
-                    ranked AS (SELECT *, ROW_NUMBER() OVER (ORDER BY {order} DESC, name) AS pos FROM grouped)
-                    SELECT CASE WHEN pos<=5 THEN name END AS label,
-                        SUM(total_tokens) AS total_tokens, SUM(event_count) AS event_count,
-                        SUM(priced_records) AS priced_records, SUM(cost_usd) AS cost_usd
-                    FROM ranked GROUP BY label ORDER BY MIN(pos)");
-                Ok(self.conn.prepare(&sql)?.query_map(params_from_iter(scope.params().iter()), |row| {
-                    Ok(StatisticsRank { name: row.get(0)?, metrics: read_metrics(row)? })
-                })?.collect::<rusqlite::Result<_>>()?)
-            };
-            let models = ranking("model")?;
-            let sources = ranking("source")?;
-            let mut series = Vec::new();
-            if let Some(split) = split && !periods.is_empty() {
-                let (dimension,ranks) = match split { StatisticsSplit::Model => ("model",&models), StatisticsSplit::Source => ("source",&sources) };
-                let mut params = scope.params().to_vec();
-                let mut cases = String::new();
-                for (index,rank) in ranks.iter().enumerate() {
-                    if let Some(name) = &rank.name {
-                        params.push(rusqlite::types::Value::Text(name.clone()));
-                        cases.push_str(&format!(" WHEN ?{} THEN {index}", params.len()));
-                    }
-                }
-                let sql = format!("WITH matching AS NOT MATERIALIZED (SELECT * FROM usage_event {where_sql})
-                    SELECT {key} AS label, CASE {dimension}{cases} ELSE 5 END AS rank, {columns}
-                    FROM matching GROUP BY label, rank ORDER BY label, rank");
-                let indices: std::collections::HashMap<_,_> = periods.iter().enumerate().map(|(i,p)| (p.label.as_str(),i)).collect();
-                series = self.conn.prepare(&sql)?.query_map(params_from_iter(params.iter()), |row| {
-                    let label: String = row.get(0)?;
-                    Ok(StatisticsSeriesPoint { period: indices[label.as_str()], rank: row.get(1)?, metrics: read_metrics(row)? })
-                })?.collect::<rusqlite::Result<_>>()?;
+                models.entry(model).or_default().add(&metrics)?;
+                sources.entry(source).or_default().add(&metrics)?;
             }
-            Ok(StatisticsDistribution { periods, sources, models, series })
+            let models = ranked(models, metric)?;
+            let sources = ranked(sources, metric)?;
+            let ranks = match split {
+                Some(StatisticsSplit::Source) => &sources,
+                _ => &models,
+            };
+            let mut periods = Vec::with_capacity(buckets.len());
+            for (label, bucket) in &buckets {
+                periods.push(self.record_period(filter, drill, label, bucket)?);
+            }
+            periods.sort_by_key(|period| period.start_at);
+            let indices: HashMap<_, _> = periods
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (p.label.as_str(), i))
+                .collect();
+            let mut series = Vec::new();
+            for (label, bucket) in buckets {
+                let mut points = BTreeMap::<u32, Totals>::new();
+                for (name, total) in bucket.split {
+                    let rank = ranks
+                        .iter()
+                        .position(|r| r.name.as_ref() == Some(&name))
+                        .unwrap_or(5) as u32;
+                    points.entry(rank).or_default().add(&total.metrics())?;
+                }
+                for (rank, total) in points {
+                    series.push(StatisticsSeriesPoint {
+                        period: indices[label.as_str()],
+                        rank,
+                        metrics: total.metrics(),
+                    });
+                }
+            }
+            Ok(StatisticsDistribution {
+                periods,
+                sources,
+                models,
+                series,
+            })
+        })
+    }
+
+    fn record_period(
+        &self,
+        filter: &QueryFilter,
+        drill: &super::RecordScope,
+        label: &str,
+        totals: &PeriodTotals,
+    ) -> Result<StatisticsPeriod> {
+        use chrono::{DateTime, Duration};
+        let zone = filter.timezone.resolved();
+        let (unit, mut start_at, mut end_at) = if let Ok(hour) = DateTime::parse_from_rfc3339(label)
+        {
+            let (start, end) = zone.hour_bounds(hour);
+            ("hour", start, end)
+        } else {
+            let (unit, since, until) =
+                calendar_bounds(label).ok_or(rusqlite::Error::InvalidQuery)?;
+            let end = until.succ_opt().ok_or(rusqlite::Error::InvalidQuery)?;
+            (
+                unit,
+                zone.local_date_start_utc(since),
+                zone.local_date_start_utc(end),
+            )
+        };
+        if let Some(since) = filter.since {
+            start_at = start_at.max(zone.local_date_start_utc(since));
+        }
+        if let Some(end) = filter.until.and_then(|day| day.succ_opt()) {
+            end_at = end_at.min(zone.local_date_start_utc(end));
+        }
+        if let Some((start, end)) = self.window.rolling_bounds() {
+            start_at = start_at.max(start);
+            end_at = end_at.min(end);
+        }
+        if let Some((start, end)) = drill.period() {
+            start_at = start_at.max(start);
+            end_at = end_at.min(end);
+        }
+        let since = zone.date_at(start_at);
+        let until = zone.date_at(end_at - Duration::nanoseconds(1));
+        Ok(StatisticsPeriod {
+            label: label.to_owned(),
+            unit,
+            since: since.to_string(),
+            until: until.to_string(),
+            start_at,
+            end_at,
+            input_tokens: totals.input,
+            output_tokens: totals.output,
+            metrics: totals.totals.metrics(),
         })
     }
 }

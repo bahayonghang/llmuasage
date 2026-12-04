@@ -401,7 +401,9 @@ pub(super) fn utc_second_sql(column: &str) -> String {
 
 pub(super) fn utc_instant_sql(column: &str) -> String {
     let second = utc_second_sql(column);
-    format!("({second} || printf('.%09dZ',llmusage_fraction_ns({column})))")
+    format!(
+        "({second} || CASE WHEN instr({column},'.')=0 THEN '.000000000Z' ELSE printf('.%09dZ',llmusage_fraction_ns({column})) END)"
+    )
 }
 
 impl SqlFilter {

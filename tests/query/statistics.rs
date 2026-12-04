@@ -410,3 +410,112 @@ fn recent_sessions_bounds_pages_and_applies_the_exact_record_scope() -> Result<(
     ));
     Ok(())
 }
+
+#[test]
+fn summary_and_session_drills_share_trim_and_fallback_identities() -> Result<()> {
+    use llmusage::query::RecordScope;
+    let temp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+    store.bootstrap()?;
+    let db = store.open_connection()?;
+    let examples = [
+        ("a", "codex", Some("A"), None, "codex:A"),
+        ("b", "codex", Some("\u{3000}A\t"), None, "codex:A"),
+        ("c", "codex", Some(" é "), None, "codex:é"),
+        ("d", "codex", Some("\u{205f}\u{85}"), Some("p"), "codex:p"),
+        ("local:codex:s:1", "codex", Some(""), None, "codex:codex:s"),
+        ("local:claude:s:1", "claude", None, None, "claude:claude:s"),
+        ("standalone", "pi", None, None, "standalone"),
+        ("e", "pi", Some("A 中 B"), Some("ignored"), "pi:A 中 B"),
+    ];
+    for (key, source, id, path, _) in examples {
+        db.execute("INSERT INTO usage_event(event_key,source,model,session_id,source_path_hash,event_at,hour_start,input_tokens,cache_read_tokens,cache_creation_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at)
+            VALUES(?1,?2,'m',?3,?4,'2026-12-04T23:59:59.999999999+00:00','',1,0,0,0,0,1,'')", rusqlite::params![key,source,id,path])?;
+    }
+    let dash = Dashboard::open(&store)?;
+    let filter = QueryFilter {
+        timezone: llmusage::ReportTimezone::Utc,
+        ..Default::default()
+    };
+    let summary = dash.statistics_summary(&filter)?;
+    assert_eq!((summary.session_count, summary.active_days), (7, 1));
+    for (key, _, _, _, identity) in examples {
+        let scope = RecordScope::parse(None, None, Some(identity)).unwrap();
+        assert!(
+            dash.record_logs(&Default::default(), &scope)?
+                .records
+                .iter()
+                .any(|r| r.event_key == key),
+            "{identity} should contain {key}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn record_series_match_top_five_and_priced_remainders_for_each_metric() -> Result<()> {
+    use llmusage::query::{RecordScope, StatisticsMetric, StatisticsSplit};
+    let tmp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(tmp.path().to_owned())?)?;
+    store.bootstrap()?;
+    store.open_connection()?.execute_batch("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<7)
+        INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at,pricing_status,cost_with_cache_usd)
+        SELECT 'e'||i,'s'||i,'m'||i,'2026-04-01T00:00:00Z','',i,0,0,0,0,i,'',CASE WHEN i<7 THEN 'static' ELSE 'unpriced' END, CASE WHEN i<3 THEN 1 WHEN i=7 THEN 999 ELSE 0 END FROM n")?;
+    let dash = Dashboard::open(&store)?;
+    for metric in [
+        StatisticsMetric::Tokens,
+        StatisticsMetric::Records,
+        StatisticsMetric::Cost,
+    ] {
+        for split in [
+            None,
+            Some(StatisticsSplit::Model),
+            Some(StatisticsSplit::Source),
+        ] {
+            let scope = RecordScope::parse(
+                Some("2026-04-01T00:00:00Z"),
+                Some("2026-04-02T00:00:00Z"),
+                None,
+            )
+            .unwrap();
+            let d = dash.record_distribution(&Default::default(), metric, split, &scope)?;
+            let p = &d.periods[0];
+            assert_eq!(
+                (p.input_tokens, p.metrics.priced_records, p.metrics.cost_usd),
+                (28, 6, Some(2.0))
+            );
+            for (ranks, prefix) in [(&d.models, "m"), (&d.sources, "s")] {
+                let expected = match metric {
+                    StatisticsMetric::Tokens => [7, 6, 5, 4, 3],
+                    _ => [1, 2, 3, 4, 5],
+                };
+                for (rank, n) in ranks.iter().zip(expected) {
+                    assert_eq!(rank.name, Some(format!("{prefix}{n}")));
+                    if n == 7 {
+                        assert_eq!(rank.metrics.cost_usd, None);
+                    }
+                }
+                assert_eq!(ranks.len(), 6);
+                assert_eq!(ranks[5].name, None);
+                assert_eq!(ranks[5].metrics.event_count, 2);
+            }
+            if let Some(split) = split {
+                let ranks = match split {
+                    StatisticsSplit::Model => d.models,
+                    StatisticsSplit::Source => d.sources,
+                };
+                assert_eq!(d.series.len(), 6);
+                for (i, point) in d.series.iter().enumerate() {
+                    assert_eq!((point.period, point.rank), (0, i as u32));
+                    assert_eq!(
+                        serde_json::to_value(&point.metrics)?,
+                        serde_json::to_value(&ranks[i].metrics)?
+                    );
+                }
+            } else {
+                assert!(d.series.is_empty());
+            }
+        }
+    }
+    Ok(())
+}

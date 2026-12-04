@@ -387,6 +387,18 @@ impl Dashboard {
                 timezone::ResolvedZone::Iana(zone) => {
                     format!("llmusage_hour_with_offset({column}, '{}')", zone.name())
                 }
+                timezone::ResolvedZone::Fixed(offset) if offset.local_minus_utc() == 0 => {
+                    timezone::utc_calendar_expr(
+                        column,
+                        format!(
+                            "substr({column},1,10) || 'T' || substr({column},12,2) || ':00:00+00:00'"
+                        ),
+                        format!(
+                            "strftime('%Y-%m-%dT%H:00:00+00:00', {})",
+                            super::filter::utc_second_sql(column)
+                        ),
+                    )
+                }
                 timezone::ResolvedZone::Fixed(offset) => format!(
                     "strftime('%Y-%m-%dT%H:00:00', {}, '{} seconds') || '{}'",
                     super::filter::utc_second_sql(column),

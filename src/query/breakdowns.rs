@@ -288,6 +288,22 @@ impl Dashboard {
         )
     }
 
+    /// Lists selectable sources in the same order as the source breakdown.
+    pub fn source_options(&self, filter: &QueryFilter) -> Result<Vec<String>> {
+        let scope = self.window.bind(filter).bucket_filter(None);
+        let sql = format!(
+            "SELECT source FROM {} {} GROUP BY source
+            ORDER BY SUM(total_tokens) DESC, source ASC",
+            scope.bucket_rows(),
+            scope.where_sql()
+        );
+        Ok(self
+            .conn
+            .prepare(&sql)?
+            .query_map(params_from_iter(scope.params()), |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Loads total token usage grouped by source plus each source's freshest event time.
     pub fn source_breakdown(&self, filter: &QueryFilter) -> Result<Vec<SourceBreakdown>> {
         let bucket_filter = self.window.bind(filter).bucket_filter(None);

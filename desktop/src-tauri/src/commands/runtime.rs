@@ -20,22 +20,14 @@ pub struct QuotaInject {
 }
 
 pub fn runtime_info(state: &AppState) -> Result<RuntimeInfoDto, DesktopError> {
-    let schema_version = state
-        .store
-        .meta_value("schema_version")
-        .map_err(map_llmusage_error)?
-        .and_then(|value| value.parse().ok())
-        .unwrap_or_else(llmusage::store::latest_schema_version);
+    let observed = state.observe_runtime().map_err(map_llmusage_error)?;
     Ok(RuntimeInfoDto {
         version: env!("CARGO_PKG_VERSION").to_string(),
         root_dir: state.paths.root_dir.clone(),
         db_path: state.paths.db_path.clone(),
-        schema_version,
-        statistics_revision: state.statistics_revision().ok(),
-        lock: state
-            .store
-            .current_worker_lock()
-            .map_err(map_llmusage_error)?,
+        schema_version: observed.schema_version,
+        statistics_revision: observed.statistics_revision,
+        lock: observed.worker_lock,
     })
 }
 
