@@ -4,8 +4,8 @@
 
 | 画面 | 浅色 | 深色 | 窄屏 |
 | --- | --- | --- | --- |
-| 网页 | [1440×900，中文](./screens/web-after-1440-light-zh.png) | [1440×900，英文](./screens/web-after-1440-dark-en.png) | [390×844](./screens/web-after-390-dark-en.png) · [720×900](./screens/web-after-720-dark-en.png) |
-| Windows 原生窗口 | [1280×800，英文](./screens/native-after-light.png) | [1280×800，中文](./screens/native-after-dark.png) | [720×800](./screens/native-after-narrow.png) · [Windows 窗框](./screens/native-after-frame.png) |
+| 网页 | [1440×900，中文](./screens/web-after-1440-light-zh.png) | [1440×900，英文（归档）](https://github.com/bahayonghang/llmuasage/blob/d98e96b5065c77144d344f44d0e3caf198a0cb16/docs/reports/spec-61/screens/web-after-1440-dark-en.png) | [390×844](./screens/web-after-390-dark-en.png) · [720×900（归档）](https://github.com/bahayonghang/llmuasage/blob/d98e96b5065c77144d344f44d0e3caf198a0cb16/docs/reports/spec-61/screens/web-after-720-dark-en.png) |
+| Windows 原生窗口 | [1280×800，英文（归档）](https://github.com/bahayonghang/llmuasage/blob/d98e96b5065c77144d344f44d0e3caf198a0cb16/docs/reports/spec-61/screens/native-after-light.png) | [1280×800，中文（归档）](https://github.com/bahayonghang/llmuasage/blob/d98e96b5065c77144d344f44d0e3caf198a0cb16/docs/reports/spec-61/screens/native-after-dark.png) | [720×800](./screens/native-after-narrow.png) · [Windows 窗框](./screens/native-after-frame.png) |
 
 ## 主题和对比度
 

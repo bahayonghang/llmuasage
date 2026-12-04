@@ -20,4 +20,4 @@ python tests/fixtures/spec-69-accounting.py RANGE/llmusage.db NEW_DIRECTORY
 
 复验时令总览接口返回 HTTP 503，从窄屏旧地址仍可打开会话排行。首次加载只调用会话排行和时段分布各一次。解除拦截后，从当前会话页点击导出，实际下载的 CSV 为 647 字节，包含筛选后的 2,860 Token、项目、模型、来源与会话。
 
-候选 CLI 的 SHA-256 为 `2e8b88955caf359528fe876b15bcec36ef53b469dafdb00c2e28661bfb2aa329`。请求参数、结果、筛选及页面错误见 [HTTP 轨迹](http-navigation.json)。[1440px 总览](overview.png) · [390px 会话](narrow-session.png)
+候选 CLI 的 SHA-256 为 `2e8b88955caf359528fe876b15bcec36ef53b469dafdb00c2e28661bfb2aa329`。请求参数、结果、筛选及页面错误见 [HTTP 轨迹](http-navigation.json)。[1440px 总览（归档）](https://github.com/bahayonghang/llmuasage/blob/d98e96b5065c77144d344f44d0e3caf198a0cb16/docs/reports/spec-69/70-web/overview.png) · [390px 会话](narrow-session.png)

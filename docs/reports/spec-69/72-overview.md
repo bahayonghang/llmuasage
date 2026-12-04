@@ -12,7 +12,7 @@
 | 交互与恢复 | 原生用 Enter 选择并清除来源与模型，用方向键移动时段读数。在仅 Codex 的空日期范围显示纽约时间 2026-11-02 01:07:13 的最近匹配记录。键盘选择 **View all time** 保留来源并恢复 3,016 Token。Web 实测覆盖新范围摘要失败、分布失败与各自重试。 |
 | CSV | Web 的总览、用量记录下载与原生 Save As 均得到 955 字节。逐字节对照原金样，唯一变化是汇总会话从 66 更正为 63。SHA-256 为 `58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5`。 |
 
-1440×900 的浅色 Web 与 1280×800 CSS 像素的深色原生窗口，首屏均能读到范围、摘要、费用覆盖及趋势。390×844 的中文 Web 将趋势与排行按顺序堆叠。原生截图在 120 DPI 下为 1600×1000 像素。合入 #73 后，从全范围记录页的 20 条首批中按 OMP 来源下钻，结果为 1 条记录、9 Token。返回总览恢复全局 3,028 Token。[原生首屏](72-native-dark.png) · [Web 宽屏](72-web/overview-1440.png) · [Web 窄屏](72-web/overview-390.png)
+1440×900 的浅色 Web 与 1280×800 CSS 像素的深色原生窗口，首屏均能读到范围、摘要、费用覆盖及趋势。390×844 的中文 Web 将趋势与排行按顺序堆叠。原生截图在 120 DPI 下为 1600×1000 像素。合入 #73 后，从全范围记录页的 20 条首批中按 OMP 来源下钻，结果为 1 条记录、9 Token。返回总览恢复全局 3,028 Token。[原生首屏（归档）](https://github.com/bahayonghang/llmuasage/blob/d98e96b5065c77144d344f44d0e3caf198a0cb16/docs/reports/spec-69/72-native-dark.png) · [Web 宽屏（归档）](https://github.com/bahayonghang/llmuasage/blob/d98e96b5065c77144d344f44d0e3caf198a0cb16/docs/reports/spec-69/72-web/overview-1440.png) · [Web 窄屏（归档）](https://github.com/bahayonghang/llmuasage/blob/d98e96b5065c77144d344f44d0e3caf198a0cb16/docs/reports/spec-69/72-web/overview-390.png)
 
 ## 复现原生对账
 

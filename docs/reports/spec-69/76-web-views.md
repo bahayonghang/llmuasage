@@ -5,10 +5,10 @@ Edge 158.0.4370.45 上，宽屏和窄屏都能从本地总览按模型进入准�
 | 实屏状态 | 1440 × 900，英文浅色 | 390 × 844，中文深色 |
 | --- | --- | --- |
 | 总览首屏，全部范围 | [首屏](76-web/1440-overview.webp) | [首屏](76-web/390-overview.webp) |
-| 从 gpt-5 的十月图柱进入记录 | [十月记录](76-web/1440-chart-record.webp) | [十月记录](76-web/390-chart-record.webp) |
-| 撤销后返回原图表 | [原图表](76-web/1440-chart-return.webp) | [原图表](76-web/390-chart-return.webp) |
-| 从最近活动第二页进入记录 | [会话成员](76-web/1440-session-record.webp) | [会话成员](76-web/390-session-record.webp) |
-| 返回第二页，原行有键盘焦点 | [返回行](76-web/1440-session-return.webp) | [返回行](76-web/390-session-return.webp) |
+| 从 gpt-5 的十月图柱进入记录 | [十月记录（归档）](https://github.com/bahayonghang/llmuasage/blob/d98e96b5065c77144d344f44d0e3caf198a0cb16/docs/reports/spec-69/76-web/1440-chart-record.webp) | [十月记录](76-web/390-chart-record.webp) |
+| 撤销后返回原图表 | [原图表（归档）](https://github.com/bahayonghang/llmuasage/blob/d98e96b5065c77144d344f44d0e3caf198a0cb16/docs/reports/spec-69/76-web/1440-chart-return.webp) | [原图表](76-web/390-chart-return.webp) |
+| 从最近活动第二页进入记录 | [会话成员（归档）](https://github.com/bahayonghang/llmuasage/blob/d98e96b5065c77144d344f44d0e3caf198a0cb16/docs/reports/spec-69/76-web/1440-session-record.webp) | [会话成员](76-web/390-session-record.webp) |
+| 返回第二页，原行有键盘焦点 | [返回行（归档）](https://github.com/bahayonghang/llmuasage/blob/d98e96b5065c77144d344f44d0e3caf198a0cb16/docs/reports/spec-69/76-web/1440-session-return.webp) | [返回行](76-web/390-session-return.webp) |
 
 ## 实屏读数与键盘操作
 
