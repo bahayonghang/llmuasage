@@ -44,3 +44,26 @@ if ($LASTEXITCODE) { throw 'Core acceptance failed' }
 | 20、21 | [核心库](./rust-dependencies.md)、[原生依赖](./native-window.md)、[文档工具及审计例外](./js-dependencies.md)，共享库真实 SQLite、业务与架构测试；桌面争锁、取消和跨版本读写按最终数据核对。 |
 
 **未验证：** Windows 10、真实安装/升级/降级/卸载及注册、全部缩放与系统辅助设置组合、前台焦点、Mica、空闲 60 秒呈现、启动与稳定内存的完整同机配对。不以解包运行或旧端结果替代这些检查。
+
+## #96 默认入口复核 {#default-build}
+
+`just desktop-build` 调用锁定的原生 Release 构建和 `scripts/spec-77/package.py`。`just tinstall` 另加 `--install`，等待本次实际产物返回退出码；只用 `just --dry-run tinstall` 核对，未运行安装程序。两条路径均不从输出目录挑选历史文件。保留原产品身份，版本来自根清单，并与原生清单核对。未签名包的确认提示和文件描述不再标为候选。
+
+| 默认构建 2.2.0 | SHA-256 |
+| --- | --- |
+| 原生 Release 程序 | `477fbd4fe1196966f49f2780a6963aec50d4eab0b46e9fa3f84181b5c84fcaa7` |
+| `llmusage_2.2.0_x64-native.exe`（8,221,378 字节） | `76893afcbda16772f8d49fbe31ceda5482272186ba6457b1a1f316bbbe2f78f0` |
+| 包内 `llmusage-desktop.exe` | `0439fbb92b667937b74c70acb2ab03751ebb30838cab81bbac990916ed9cdd07` |
+| `desktop/native/packaging/icon.ico` | `5bc676ffc271317b14fcc092964753cdde70645b52b2125a57ebdb6ea4df5738` |
+
+`package_test.py` 独立打包得到相同结果。解包核对六幅图标、版本、发布者、GUI 子系统和程序段，安装包内只有主程序、卸载器及 NSIS 临时插件。把上方重放命令的候选文件和两个摘要换成本节值，保留原旧包和旧 CLI。最终程序哈希不同，重跑全部 13 个窗口场景：251 步、42 张截图，18 次系统另存为，四份 CSV 摘要不变。持续写入时 20 次反馈 p95 37.798 ms，正确内容 p95 118.68 ms，后者不计作反馈。Design Atlas 严格检查 6 对颜色通过；另从实际窗口截图检查语义色。未把 Mica 属性当作前台合成证据。
+
+旧客户端第一次已显示新增后的 954,224 Token、英文和深色，但关窗后旧进程树未在时限内退出，判为失败。停止并发窗口操作，保持相同摘要和退出断言完整重跑，13 步、5 次库检查均通过，包括重开和唤回、回读偏好、较新库及损坏偏好不写入。不能据此确定首次超时原因。
+
+`native/final.zip`（SHA-256 `83a43a8e87b94b1b7e53c09e462205a442a59ae865a0e7657de4f7204256918f`）保留最终原始记录：`96-core1` 为完整单次 13 场景，`96-payload1`、`96-payload2` 为失败与通过的两次往返，`96-terminal.json` 为 `dash`，`96-browser2` 为双语文档和三种浏览器模式。后两项用这次 `just ci` 生成的 CLI，仅核功能。第一次预览指向非默认构建目录，服务没有启动，连接被拒；改为预览正常构建的默认目录后，双语路由无错误，本地三页导出与上述摘要一致，公开模式拒绝 25 个私有入口，离线三页通过。
+
+### 截止快照与覆盖移交
+
+依赖截止 `2026-12-27T08:26:09Z`，基准 `1f0dfe753a006e40626b34a974e43c29b3b10538`。`final-dependencies.json` 记录按 LF 计算的锁摘要、实际 Windows 图中的不同包名数和最终直接依赖。与 #81 相比，原生端增加已由核心使用的 Tokio 1.55.0。两份 Rust 锁的所有 423 / 801 个注册表包分别核对稀疏索引中的发布时间、未撤回、无预发布及校验和；两套直接依赖 35 / 13 个均为截止上限。两个工具链 `cargo update --offline --dry-run` 均报告 0 个包更新。`cargo metadata --locked --all-features --format-version 1 --filter-platform x86_64-pc-windows-msvc` 确认根库不带 GPUI，原生 Windows 图有 GPUI、D3D11 与 AccessKit，无 Tauri、Wry 或 WebView2。锁内跨平台 `notify-rust` 的 `tauri-winrt-notification` 不在该 Windows 图中。保留的 npm 包为文档锁中的 173 项，在本机安装 126 项；只接受 [#80 限定的开发服务器风险](./js-dependencies.md)。打包用 Python 标准库和外部 NSIS 3.11，7-Zip 仅用于检查，无新增 Rust 或 npm 打包库。
+
+迁移时在原生业务测试中保留春季夏令时跳变、回滚不污染记录页、Antigravity 三来源分离、额度提供商全部失败及缓存读回。其余可观察行为由上表窗口和共享库验证，不保留只检查旧桥接或 React 组件的断言。`just desktop-check` 格式、Clippy、90 项测试通过。隔离副本执行 `just version-sync`：拒绝非法版本，空注册表失败后还原，2.2.0 → 2.2.1 → 2.2.0 后十个文件逐字节一致。此显式操作不升级注册表依赖。

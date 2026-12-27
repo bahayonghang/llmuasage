@@ -2,6 +2,8 @@
 
 **按[维护者调整后的范围](./native-window.md)，#94 的 Windows 核心功能已通过。未运行安装器或卸载器。** 私有桌面和独立用户目录不能隔离注册表、快捷方式和已安装应用的修改。下文区分真实包内客户端的读写结果和未执行的系统安装演练。#94 验收时 `desktop-build` 和 `tinstall` 仍走 Tauri。
 
+> 历史重放使用 `e6cec78f34aeca5bd6f943308df83bb674fccd6b` 及下文的包摘要。#96 后用 `just desktop-build` 代替 `just native-package`，原生检查为 `just desktop-check`。下述仅供授权隔离客户机的单独试装命令对应 `python -B scripts/spec-77/package_guest.py isolated-guest $setup $sha`，与面向用户的 `just tinstall` 不同。新版包及重测结果见[默认入口复核](./candidate.md#default-build)。
+
 ## 实测文件
 
 七页候选源码 `4e90d8843262ca2f4a9955039cc921896528587f`，桌面与根包均为 2.2.0。`just native-build` 锁定构建 Release；`just native-check` 格式、Clippy 和 88 项测试通过。工具为 Python 3.14.7、SQLite 3.50.4、NSIS 3.11（#78 外部重建所用的编译器目录）、7-Zip 26.06 x64、just 1.60.0。
