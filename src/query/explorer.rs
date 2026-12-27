@@ -1736,7 +1736,7 @@ fn collapse_series(
         };
 
         let (entry, counts) = by_bucket_and_key
-            .entry((point.bucket.clone(), key.clone()))
+            .entry((point.bucket.clone(), key.clone(), is_other))
             .or_insert_with(|| {
                 (
                     ExplorerSeriesPoint {
@@ -1932,6 +1932,38 @@ mod tests {
             };
             assert_eq!(sanitize_query(&query).limit, expected);
         }
+    }
+
+    #[test]
+    fn real_other_key_keeps_its_own_price_coverage_in_the_same_bucket() -> Result<()> {
+        let fixture = Fixture::new()?;
+        for (model, price, status) in [("__other__", 2., "static"), ("unknown", 0., "unpriced")] {
+            fixture.seed_event(SeedEvent {
+                event_key: model,
+                model,
+                event_at: "2026-05-01T01:00:00Z",
+                pricing_status: status,
+                cost_with_cache_usd: price,
+                ..Default::default()
+            })?;
+        }
+        let report = Dashboard::open(fixture.store())?.explorer_with_coverage(&ExplorerQuery {
+            group_by: ExplorerDimension::Model,
+            limit: 1,
+            ..Default::default()
+        })?;
+        let pricing = report.pricing.unwrap();
+        let data = report.payload;
+        assert_eq!(data.series.len(), 2);
+        assert_eq!(pricing.series.len(), 2);
+        for (point, coverage) in data.series.iter().zip(&pricing.series) {
+            assert_eq!(point.key, "__other__");
+            assert_eq!(coverage.samples, 1);
+            assert_eq!(coverage.priced, i64::from(!point.is_other));
+            assert_eq!(point.value, if point.is_other { 0. } else { 2. });
+        }
+        assert_ne!(data.series[0].is_other, data.series[1].is_other);
+        Ok(())
     }
 
     #[test]
