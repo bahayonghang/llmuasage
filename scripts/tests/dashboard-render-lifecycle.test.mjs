@@ -556,6 +556,28 @@ test('a pending Explorer query never presents a zero cost or empty result as its
   assert.equal(getElement('explorer-rows').innerHTML, '');
 });
 
+test('Explorer plots a model named __other__ separately from the remainder', () => {
+  const rows = [
+    { key: '__other__', label: '__other__', value: 2 },
+    { key: '__other__', label: 'Other', value: 1, is_other: true },
+  ];
+  explorer.renderExplorer({ panels: { explorer: {
+    support: { level: 'normalized', supported: true },
+    metric: 'attributed_cost_usd',
+    group_by: 'model',
+    granularity: 'day',
+    totals: { value: 3 },
+    rows,
+    series: rows.map((row) => ({ ...row, bucket: '2026-04-01' })),
+  } } });
+
+  const html = getElement('explorer-series-chart').innerHTML;
+  const plots = html.split('class="explorer-series-row"').slice(1);
+  assert.equal(plots.length, 2);
+  assert.match(plots[0], /title="__other__"[\s\S]*<strong>\$2\.00<\/strong>/);
+  assert.match(plots[1], /title="Other"[\s\S]*<strong>\$1\.00<\/strong>/);
+});
+
 test('Explorer compares sub-cent costs to the leading row and distinguishes them from zero', () => {
   const rows = [
     { key: 'claude', value: 0.004 },

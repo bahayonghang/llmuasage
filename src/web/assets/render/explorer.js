@@ -244,12 +244,15 @@ function compactBucketLabel(bucket) {
   return raw.length > 12 ? raw.slice(0, 12) : raw;
 }
 
+function chartIdentity(item) {
+  return `${item?.is_other ? 1 : 0}:${item?.key ?? ''}`;
+}
+
 function buildChartSeries(rows, series, buckets) {
   const candidates = new Map();
   for (const point of series) {
-    const key = String(point?.key ?? '');
+    const key = chartIdentity(point);
     const current = candidates.get(key) || {
-      key,
       label: point?.label || point?.key || '--',
       total: 0,
       valuesByBucket: new Map(),
@@ -261,20 +264,20 @@ function buildChartSeries(rows, series, buckets) {
   }
 
   for (const row of rows) {
-    const key = String(row?.key ?? '');
-    const candidate = candidates.get(key);
+    const candidate = candidates.get(chartIdentity(row));
     if (!candidate) continue;
     candidate.label = row?.label || row?.key || candidate.label;
     candidate.total = finiteNumber(row?.value);
   }
 
-  return [...candidates.values()]
+  const chartSeries = [...candidates.values()]
     .sort((left, right) => right.total - left.total || left.label.localeCompare(right.label))
     .slice(0, MAX_CHART_SERIES)
     .map((candidate) => ({
       ...candidate,
       values: buckets.map((bucket) => candidate.valuesByBucket.get(bucket) || 0),
     }));
+  return { chartSeries, availableSeriesCount: candidates.size };
 }
 
 function miniChartGeometry(values) {
@@ -322,8 +325,7 @@ function renderSeriesChart(rows, series, explorer) {
   const metric = explorer?.metric || 'attributed_cost_usd';
   const buckets = seriesBuckets(series);
   const range = formatBucketRange(buckets);
-  const chartSeries = buildChartSeries(rows, series, buckets);
-  const availableSeriesCount = new Set(series.map((point) => String(point?.key ?? ''))).size;
+  const { chartSeries, availableSeriesCount } = buildChartSeries(rows, series, buckets);
   if (!buckets.length || !chartSeries.length) {
     return emptyState(localizedReason(explorer?.support?.reason, getShellCopy('shell.explorer.seriesEmpty')));
   }
