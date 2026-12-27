@@ -302,7 +302,7 @@ impl State {
                     .pl(px(40.))
                     .children(["00", "06", "12", "18"].map(|hour| div().flex_1().child(hour))),
             );
-        for (d, row) in cells.chunks_exact(24).enumerate() {
+        for (d, row) in cells.as_chunks::<24>().0.iter().enumerate() {
             let mut line = div()
                 .flex()
                 .h(px(24.))

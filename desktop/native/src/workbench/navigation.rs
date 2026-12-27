@@ -6,6 +6,7 @@ use super::{Control, Preferences, Sky, Workbench};
 pub(super) enum Page {
     Overview,
     Records,
+    Sessions,
     Behavior,
     Usage,
     Status,
@@ -13,9 +14,10 @@ pub(super) enum Page {
 }
 
 impl Page {
-    pub(super) const ALL: [Self; 6] = [
+    pub(super) const ALL: [Self; 7] = [
         Self::Overview,
         Self::Records,
+        Self::Sessions,
         Self::Behavior,
         Self::Usage,
         Self::Status,
@@ -26,6 +28,7 @@ impl Page {
         match self {
             Self::Overview => p.tr("总览", "Overview"),
             Self::Records => p.tr("用量记录", "Usage records"),
+            Self::Sessions => p.tr("会话", "Sessions"),
             Self::Behavior => p.tr("行为分析", "Behavior analysis"),
             Self::Usage => p.tr("用量分析", "Usage analysis"),
             Self::Status => p.tr("运行状态", "Status"),
@@ -48,6 +51,7 @@ impl Workbench {
                 self.stale = None;
             }
             Page::Records => self.leave_records(),
+            Page::Sessions => self.leave_sessions(),
             Page::Behavior => self.leave_behavior(),
             Page::Usage => self.leave_usage(),
             Page::Status => self.leave_status(),
@@ -71,6 +75,7 @@ impl Workbench {
         match self.page {
             Page::Overview => self.load_summary(cx),
             Page::Records => self.load_records(manual, cx),
+            Page::Sessions => self.load_sessions(manual, cx),
             Page::Behavior => self.load_behavior(manual, cx),
             Page::Usage => self.load_usage(manual, cx),
             Page::Status => self.load_status(manual, cx),
@@ -130,7 +135,7 @@ impl Workbench {
         for page in Page::ALL {
             let group = match page {
                 Page::Overview => Some(p.tr("工作区", "Workspace")),
-                Page::Records | Page::Usage | Page::Quota => None,
+                Page::Records | Page::Sessions | Page::Usage | Page::Quota => None,
                 Page::Behavior => Some(p.tr("分析", "Analysis")),
                 Page::Status => Some(p.tr("运行", "Operations")),
             };

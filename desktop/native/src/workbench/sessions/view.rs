@@ -25,7 +25,7 @@ pub(super) fn title(label: &'static str) -> Div {
     div()
         .text_size(px(16.))
         .font_weight(FontWeight::SEMIBOLD)
-        .child(label)
+        .child(text!(id = label, label))
 }
 
 pub(super) fn section() -> Div {

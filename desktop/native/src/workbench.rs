@@ -5,6 +5,7 @@ mod insights;
 mod navigation;
 mod quota;
 mod records;
+mod sessions;
 pub(crate) mod status;
 mod usage;
 
@@ -96,6 +97,7 @@ pub struct Workbench {
     summary: Option<Result<Summary, LoadError>>,
     insights: insights::State,
     records: records::State,
+    sessions: sessions::State,
     behavior: behavior::State,
     usage: usage::State,
     status: status::State,
@@ -122,7 +124,9 @@ impl Workbench {
             std::array::from_fn(|n| cx.focus_handle().tab_index(n as isize + 1).tab_stop(true));
         let focus = std::array::from_fn(|n| {
             cx.focus_handle()
-                .tab_index((Page::ALL.len() + n + 1) as isize)
+                .tab_index(
+                    (Page::ALL.len() + n + 1 + usize::from(n != Control::Rail as usize)) as isize,
+                )
                 .tab_stop(true)
         });
         window.focus(&tabs[0], cx);
@@ -142,6 +146,7 @@ impl Workbench {
             summary: None,
             insights: insights::State::default(),
             records: records::State::default(),
+            sessions: sessions::State::default(),
             behavior: behavior::State::default(),
             usage: usage::State::default(),
             status: status::State::new(sync),
@@ -456,6 +461,7 @@ impl Render for Workbench {
                 let panel = match self.page {
                     Page::Overview => None,
                     Page::Records => Some(self.render_records(sky, compact, window, cx)),
+                    Page::Sessions => Some(self.render_sessions(sky, compact, window, cx)),
                     Page::Behavior => Some(self.render_behavior(sky, compact, window, cx)),
                     Page::Usage => Some(self.render_usage(sky, compact, window, cx)),
                     Page::Status => Some(self.render_status(sky, compact, window, cx)),

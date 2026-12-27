@@ -133,7 +133,11 @@ impl Workbench {
         let (id, order, focus) = if center {
             ("sync-center-action", 40, &self.status.center_focus)
         } else {
-            ("toolbar-sync", 9, &self.status.toolbar_focus)
+            (
+                "toolbar-sync",
+                Page::ALL.len() as isize + 2,
+                &self.status.toolbar_focus,
+            )
         };
         // Reuse the same focus handle as the action changes from Start to
         // Cancel. Only the initiating click focuses it, never a worker update.
