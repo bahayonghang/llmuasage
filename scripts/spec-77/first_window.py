@@ -84,15 +84,28 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $element = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]__HWND__)
 if ($element.Current.ProcessId -ne __PID__) { throw 'UIA owner changed' }
-$nodes = $element.FindAll([System.Windows.Automation.TreeScope]::Subtree,
-                          [System.Windows.Automation.Condition]::TrueCondition)
+# A refresh can destroy an element between FindAll and reading Current.
+# Request properties with each element and reject any foreign owner.
+$cache = [System.Windows.Automation.CacheRequest]::new()
+foreach ($property in 'ProcessId','Name','ControlType','BoundingRectangle','IsKeyboardFocusable',
+                       'HasKeyboardFocus','IsEnabled','IsOffscreen') {
+    $key = $property + 'Property'
+    $cache.Add([System.Windows.Automation.AutomationElement]::$key)
+}
+$cache.Add([System.Windows.Automation.SelectionItemPattern]::IsSelectedProperty)
+$cache.Push()
+try {
+    $nodes = $element.FindAll([System.Windows.Automation.TreeScope]::Subtree,
+                              [System.Windows.Automation.Condition]::TrueCondition)
+} finally {
+    $cache.Pop()
+}
 $items = foreach ($node in $nodes) {
-    $c = $node.Current
+    $c = $node.Cached
     if ($c.ProcessId -ne __PID__) { throw 'Unexpected UIA process' }
     $selected = $null
     if ($c.ControlType -eq [System.Windows.Automation.ControlType]::TabItem) {
-        $pattern = $node.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
-        $selected = $pattern.Current.IsSelected
+        $selected = $node.GetCachedPropertyValue([System.Windows.Automation.SelectionItemPattern]::IsSelectedProperty)
     }
     [ordered]@{role=$c.ControlType.ProgrammaticName; name=$c.Name;
                focusable=$c.IsKeyboardFocusable; focused=$c.HasKeyboardFocus;
@@ -206,6 +219,11 @@ def windows(pid):
 
     def visit(hwnd, _):
         if win32process.GetWindowThreadProcessId(hwnd)[1] == pid and gui.IsWindowVisible(hwnd):
+            # Windows hosts two input indicators in the process on a private
+            # desktop. Neither is an app window, dialog or valid input target.
+            if gui.GetClassName(hwnd) in ('UAC_InputIndicatorOverlayWnd', 'UAC Input Indicator') \
+                    and not gui.GetWindowText(hwnd):
+                return True
             matches.append(hwnd)
         return True
 

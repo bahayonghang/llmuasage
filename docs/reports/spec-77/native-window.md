@@ -55,3 +55,12 @@ python scripts/spec-77/first_window.py --exe $exe --db $db --out "$out/foregroun
 ```
 
 加 `--scale 150` 选择已有的 144 DPI 显示器，移窗后核验实际 DPI；每次重放使用独立的输出目录。后台启动者没有前台权限时，可在最后一条命令加 `--cua-socket $pipe`，传入本次验收专用且已启动的 Cua Driver 管道。检查 `foreground_clear` 与 DWM 值后才可判定材质；`--structure-only` 不提供键盘或前台证据。100%、真实高对比度、透明关闭、减少动效和 Windows 10 实色尚无实机记录。未运行安装器或 `just tinstall`，不据此放行切换。
+
+## #82 筛选与刷新
+
+在上述边界库运行 `py -3.14 -B scripts/spec-77/scope_window.py --exe $exe --db $db --out "$out/scope"`。该命令只在新建的非输入桌面启动 Release 程序；读取目标进程的 UIA 子树，按控件位置投递窗口消息，不抢占当前桌面。`$out/scope` 必须不存在。以下为本机 120 DPI、720 × 800 逻辑像素的结果，不作为前台焦点或呈现频率的证据。
+
+- [改动前](./native/scope/before.json)：#81 恢复纽约 2026-11-01 的自定义日期后错误显示全部 96 条、3,028 Token。
+- [改动后](./native/scope/after.json)：`992266535280c6cc8edb80202bd3d172ab34af95` 的 [Release 窗口](./native/scope/dark-720x800.png) 显示该 25 小时日的 92 条、3,014 Token。清除后显式时区回到 `local`，在本机仍解析为纽约。快速切换五次范围后只显示最后选择的全部 96 条。修改副本的事件和桶后，30 秒自动刷新读到 3,029，撤回后手动刷新读到 3,028。
+- 重启前核对自定义扩展整数、完整筛选和刷新间隔，并先在副本持有 `BEGIN IMMEDIATE`。窗口显示忙锁而不是旧统计或零值；释放后点刷新恢复 3,028。两次启动均未加载 WebView2、监听 TCP 或留下子进程。
+- `just native-check` 覆盖非法日期、旧 `1d`、夏令时、精确边界、损坏和中断保存、外部提交、同身份在线恢复、文件替换和取消。最多四个并发读取，超时先返回，未退出的工作仍占名额。定时刷新、页面操作沿用原截止时刻，只有手动刷新推进它。
