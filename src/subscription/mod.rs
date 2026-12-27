@@ -99,7 +99,7 @@ pub(crate) async fn fetch_all_with_presentation(
     fetch(ctx, bypass_cache, None).await
 }
 
-/// Like [`fetch_all_with_presentation`], but bound each live provider's entire
+/// Like [`fetch_all`], but retain presentation hints and bound each live provider's
 /// credential and request sequence by `deadline`. Expiry contributes a timeout
 /// diagnostic for that provider without discarding completed results.
 pub async fn fetch_all_with_provider_deadline(
