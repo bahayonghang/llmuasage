@@ -289,6 +289,123 @@ fn ranking_and_members_intersect_the_same_filters_and_half_open_cutoff() -> anyh
     Ok(())
 }
 
+const DIRECTORY: &str = "WITH RECURSIVE ids(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM ids WHERE i<62)
+    INSERT INTO usage_event(event_key,source,model,session_id,event_at,hour_start,input_tokens,
+        cache_read_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at)
+    SELECT printf('e%02d',i),'codex','m',printf('s%02d',i),
+        CASE i WHEN 62 THEN '2026-11-01T11:00:00.000000002+01:00' ELSE '2026-11-01T10:00:00.000000001Z' END,
+        '',i,0,0,0,i,'' FROM ids;";
+
+#[test]
+fn recent_pages_cover_ties_once_and_recheck_the_same_position() -> anyhow::Result<()> {
+    let (_home, sessions) = fixture(utc(), DIRECTORY)?;
+    let cancel = Cancel::default();
+    let mut cursor = None;
+    let mut ids = Vec::new();
+    for count in [20, 20, 20, 3] {
+        let page = sessions.recent(cursor.clone(), &cancel).unwrap();
+        assert_eq!(page.rows.len(), count);
+        if ids.len() == 20 {
+            let repeated = sessions.recent(cursor, &cancel).unwrap();
+            assert_eq!(repeated.rows[0].session_id, "codex:s19");
+            let member = sessions
+                .members(repeated.rows[0].session_id.clone(), None, &cancel)
+                .unwrap();
+            assert_eq!(member.records[0].event_key, "e19");
+        }
+        cursor = page.next_cursor;
+        ids.extend(page.rows.into_iter().map(|row| row.session_id));
+    }
+    assert!(cursor.is_none());
+    assert_eq!(
+        ids,
+        std::iter::once(62)
+            .chain(0..62)
+            .map(|i| format!("codex:s{i:02}"))
+            .collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
+#[test]
+fn recent_long_history_keeps_the_rolling_cutoff_for_every_page() -> anyhow::Result<()> {
+    let (_home, sessions) = fixture(
+        Scope {
+            preset: "rolling24h".into(),
+            ..utc()
+        },
+        "WITH RECURSIVE ids(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM ids WHERE i<23039)
+         INSERT INTO usage_event(event_key,source,model,session_id,event_at,hour_start,input_tokens,
+           cache_read_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at)
+         SELECT printf('e%05d',i),'codex','m',printf('s%04d',i/16),
+           CASE WHEN i%16=0 THEN '2026-11-02T06:07:13Z' ELSE '2026-11-01T06:07:13Z' END,
+           '',1,0,0,0,1,'' FROM ids;",
+    )?;
+    let cancel = Cancel::default();
+    let first = sessions.recent(None, &cancel).unwrap();
+    assert_eq!(first.rows.len(), 20);
+    let cursor = first.next_cursor.unwrap();
+    for _ in 0..2 {
+        let page = sessions.recent(Some(cursor.clone()), &cancel).unwrap();
+        assert_eq!(page.rows.len(), 20);
+        assert_eq!(page.rows[0].session_id, "codex:s0020");
+        assert_eq!(page.rows[19].session_id, "codex:s0039");
+        assert!(page.rows.iter().all(|row| row.event_count == 15));
+        assert!(page.next_cursor.is_some());
+    }
+    let advanced = Sessions::new(
+        sessions.reader.clone(),
+        sessions.paths.clone(),
+        sessions.scope.clone(),
+        sessions.cutoff + chrono::Duration::seconds(1),
+    );
+    assert_eq!(
+        advanced.recent(Some(cursor), &cancel).unwrap_err(),
+        LoadError::Changed
+    );
+    Ok(())
+}
+
+#[test]
+fn recent_rejects_another_database_scope_or_reordered_generation() -> anyhow::Result<()> {
+    let (_one, a) = fixture(utc(), DIRECTORY)?;
+    let (_two, b) = fixture(utc(), DIRECTORY)?;
+    let cancel = Cancel::default();
+    let cursor = a.recent(None, &cancel).unwrap().next_cursor.unwrap();
+    assert_eq!(
+        b.recent(Some(cursor.clone()), &cancel).unwrap_err(),
+        LoadError::Changed
+    );
+    let other = Sessions::new(
+        a.reader.clone(),
+        a.paths.clone(),
+        Scope {
+            model: "absent".into(),
+            ..utc()
+        },
+        a.cutoff,
+    );
+    assert_eq!(
+        other.recent(Some(cursor.clone()), &cancel).unwrap_err(),
+        LoadError::Changed
+    );
+    let empty = other.recent(None, &cancel).unwrap();
+    assert!(empty.rows.is_empty() && empty.next_cursor.is_none());
+    Store::new(&a.paths)?.open_connection()?.execute_batch(
+        "UPDATE usage_event SET event_at='2026-11-01T12:00:00Z' WHERE event_key='e20'",
+    )?;
+    assert_eq!(
+        a.recent(Some(cursor), &cancel).unwrap_err(),
+        LoadError::Changed
+    );
+    let restarted = Sessions::new(a.reader.clone(), a.paths.clone(), utc(), a.cutoff);
+    assert_eq!(
+        restarted.recent(None, &cancel).unwrap().rows[0].session_id,
+        "codex:s20"
+    );
+    Ok(())
+}
+
 #[test]
 fn tied_member_pages_stay_exact_and_expire_after_external_commit() -> anyhow::Result<()> {
     let (_home, sessions) = fixture(

@@ -67,6 +67,9 @@ impl From<LlmusageError> for LoadError {
     fn from(error: LlmusageError) -> Self {
         match error {
             LlmusageError::SchemaTooNew { .. } => Self::TooNew,
+            LlmusageError::StaleSessionCursor | LlmusageError::InvalidSessionCursor => {
+                Self::Changed
+            }
             LlmusageError::LockBusy { .. } | LlmusageError::LockLost => Self::Locked,
             LlmusageError::Cancelled { .. } => Self::Cancelled,
             LlmusageError::Db(error) => error.into(),

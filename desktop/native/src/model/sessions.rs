@@ -4,8 +4,8 @@ use chrono::{DateTime, Utc};
 use llmusage::{
     AppPaths, Dashboard, QueryFilter,
     query::{
-        HourOfWeekCell, LogsPage, LogsQuery, RecordScope, SessionAnalysis, TopSessionRow,
-        TopSessionsQuery, TopSessionsSort,
+        HourOfWeekCell, LogsPage, LogsQuery, RecentSessionPage, RecordScope, SessionAnalysis,
+        TopSessionRow, TopSessionsQuery, TopSessionsSort,
     },
 };
 
@@ -82,6 +82,21 @@ impl Sessions {
 
     pub fn week(self: &Arc<Self>, cancel: &Cancel) -> Result<Vec<HourOfWeekCell>, LoadError> {
         self.query(cancel, |db, filter| Ok(db.hour_of_week(&filter)?))
+    }
+
+    pub fn recent(
+        self: &Arc<Self>,
+        cursor: Option<String>,
+        cancel: &Cancel,
+    ) -> Result<RecentSessionPage, LoadError> {
+        self.query(cancel, move |db, filter| {
+            Ok(db.recent_sessions(
+                &filter,
+                &RecordScope::default(),
+                PAGE_SIZE,
+                cursor.as_deref(),
+            )?)
+        })
     }
 
     pub fn members(
