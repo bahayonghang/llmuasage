@@ -19,6 +19,7 @@ use crate::scope::Scope;
 pub(crate) mod behavior;
 pub(crate) mod insights;
 pub(crate) mod records;
+pub(crate) mod usage;
 mod worker;
 pub use worker::Cancel;
 use worker::{Task, Workers};

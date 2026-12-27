@@ -4,6 +4,7 @@ mod filters;
 mod insights;
 mod navigation;
 mod records;
+mod usage;
 
 use std::{sync::Arc, time::Duration};
 
@@ -94,6 +95,7 @@ pub struct Workbench {
     insights: insights::State,
     records: records::State,
     behavior: behavior::State,
+    usage: usage::State,
     page: Page,
     tabs: [FocusHandle; Page::ALL.len()],
     folded: bool,
@@ -136,6 +138,7 @@ impl Workbench {
             insights: insights::State::default(),
             records: records::State::default(),
             behavior: behavior::State::default(),
+            usage: usage::State::default(),
             page: Page::Overview,
             tabs,
             folded: false,
@@ -432,6 +435,7 @@ impl Render for Workbench {
                     Page::Overview => None,
                     Page::Records => Some(self.render_records(sky, compact, window, cx)),
                     Page::Behavior => Some(self.render_behavior(sky, compact, window, cx)),
+                    Page::Usage => Some(self.render_usage(sky, compact, window, cx)),
                 };
                 if let Some(panel) = panel {
                     return body.child(self.applied_scope(sky)).child(panel);

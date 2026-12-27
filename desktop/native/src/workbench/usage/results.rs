@@ -330,36 +330,13 @@ impl Workbench {
         let report = &usage.report;
         let data = &report.payload;
         let mut body = div().flex().flex_col().gap(px(12.));
-        let scope = &self.scope;
-        let source = if scope.source.is_empty() {
-            p.tr("全部来源", "All sources")
-        } else {
-            &scope.source
-        };
-        body = body.child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(px(8.))
-                .text_color(rgb(sky.secondary))
-                .child(text!(format!(
-                    "{source} · {} · {}",
-                    scope.period_label(p),
-                    usage.timezone
-                )))
-                .children(
-                    [
-                        (p.tr("模型", "Model"), &scope.model),
-                        (p.tr("主机", "Host"), &scope.host_id),
-                        (p.tr("项目", "Project"), &scope.project_hash),
-                    ]
-                    .into_iter()
-                    .filter(|(_, value)| !value.is_empty())
-                    .map(|(label, value)| {
-                        div().child(text!(format!("{label} · {}", folded(value))))
-                    }),
-                ),
-        );
+        if self.scope.timezone == "local" {
+            body = body.child(
+                div()
+                    .text_color(rgb(sky.secondary))
+                    .child(text!(usage.timezone.clone())),
+            );
+        }
         if let Some(message) = reason(data, p) {
             body = body.child(status(message));
         }

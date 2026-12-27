@@ -440,7 +440,10 @@ impl Workbench {
                         .flex_col()
                         .flex_1()
                         .min_w_0()
-                        .child(text!(setting.label(p)))
+                        .child(text!(
+                            id = ("usage-label", setting as usize),
+                            setting.label(p)
+                        ))
                         .child(
                             action(
                                 ("usage-control", setting as usize),
