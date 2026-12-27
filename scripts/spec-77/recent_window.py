@@ -8,11 +8,10 @@ import win32gui as gui
 
 from first_window import change_one_token, launch, require
 from scope_window import ScopeWindow, main
-from sessions_window import reveal
 
 
 def recent(args, env, db, receipt):
-    (db.parent / 'desktop.json').write_text(json.dumps({'range_preset': 'all', 'auto_refresh_ms': 0,
+    (db.parent / 'desktop.json').write_text(json.dumps({'range_preset': 'all', 'auto_refresh_ms': 30_000,
                                                        'filter': {'timezone': 'UTC'}}), encoding='utf8')
     with closing(sqlite3.connect(db.as_uri() + '?mode=ro', uri=True)) as con:
         # The middle pages are independent, tied Codex sessions with one known event each.
@@ -73,6 +72,11 @@ def recent(args, env, db, receipt):
         page(1, 20, 'Safe restart')
         win.click('下一页')
         page(2, 20, 'New generation')
+        change_one_token(db, -1)
+        win.see('Automatic check on the second page rejects stale data', '从第一页重新读取',
+                absent=[*second, '第 1 页 · 20 个会话'], timeout=42)
+        win.click('从第一页重新读取')
+        page(1, 20, 'User accepts automatic invalidation')
         win.click('今天')
         win.see('Empty date clears old rows', '当前范围内没有会话。', absent=[*second, '下一页', '上一页'])
         win.click('全部')
