@@ -1,17 +1,19 @@
 # #94 Windows 原生候选包与回退验证
 
-**只通过了打包、解包和输入核对。没有执行安装器、卸载器或包内程序。** 未在隔离系统验证安装、升级、单实例唤回、回退或卸载，不能据此放行 #95。按[已调整的验收范围](./native-window.md)，只验证当前 Windows 11 Pro x64 10.0.26300，不把其他系统或前台焦点记为通过。默认入口 `desktop-build` 和 `tinstall` 仍走 Tauri。
+**两个包内的客户端已完成数据往返验证。安装与卸载尚未验证，#94 仍开放。** 私有桌面和独立用户目录不能隔离安装器对注册表、快捷方式和已安装应用的修改。当前设备没有可用的 Windows Sandbox，也无权访问 Hyper-V 客户机，未运行安装器和卸载器，不能放行 #95。按[已调整的验收范围](./native-window.md)，只验证当前 Windows 11 Pro x64 10.0.26300，不把其他系统或前台焦点记为通过。默认入口 `desktop-build` 和 `tinstall` 仍走 Tauri。
 
 ## 实测文件
 
-在基准 `99b47afc0b170160a8b608393cc73dda169acf74` 的独立检出上，用 [#82 的锁定 Release](./native/scope/after.json) 测试打包，不是七页完整候选。桌面与根包均为 2.2.0。工具为 Python 3.14.7、SQLite 3.50.4、NSIS 3.11（#78 外部重建所用的编译器目录）、7-Zip 26.06 x64、just 1.60.0。没有更新锁文件或下载工具。
+七页候选源码 `4e90d8843262ca2f4a9955039cc921896528587f`，桌面与根包均为 2.2.0。`just native-build` 锁定构建 Release；`just native-check` 格式、Clippy 和 88 项测试通过。工具为 Python 3.14.7、SQLite 3.50.4、NSIS 3.11（#78 外部重建所用的编译器目录）、7-Zip 26.06 x64、just 1.60.0。
 
 | 输入或产物 | SHA-256 |
 | --- | --- |
-| `llmusage-native.exe`，打包前后相同 | `55f657f15303e029a496d5ec0ab8563115bb2596d217f0353082f43537a551b5` |
+| `Cargo.lock` | `658532755609dcc9544df3442d200c617e8d827397e03cecf15057bc8d6d9911` |
+| `desktop/native/Cargo.lock` | `623bf7aa9637aa6cda3373243b3946af3b81895249a91b209ed30dafa28315af` |
+| `llmusage-native.exe`，打包前后相同 | `650f75affaf71ff205f977d2e537bb27788fd9df9e75560043f1130fb00dafd5` |
 | `desktop/src-tauri/icons/icon.ico` | `5bc676ffc271317b14fcc092964753cdde70645b52b2125a57ebdb6ea4df5738` |
-| `llmusage_2.2.0_x64-native.exe`，5,554,293 字节 | `08068efbc6d66e99bc47ba9ee3451f086e799dfcb2439d347aa0c5f4a6ffa928` |
-| 候选包内 `llmusage-desktop.exe` | `29093c4864f062f69ceb58f1a885528b1af59a4b85c7883442ea5b4f62759deb` |
+| `llmusage_2.2.0_x64-native.exe`，8,219,726 字节 | `62a7aba2659500f7cb08a5f848913436356ef2578bbdf9a216745c9077dc1922` |
+| 候选包内 `llmusage-desktop.exe` | `afffdcd1b6a73562091a2dc55189c44461d61b6e24ef7a88b043b98837b7528b` |
 | [#78 留存的旧安装包](./baseline/README.md) `llmusage_2.2.0_x64-setup.exe` | `9ff6beb3ce33fc43ad087e8765f8267859b9f878541614e8d4c95824d8daceab` |
 | **旧安装包内** `llmusage-desktop.exe` | `2368cefab85dd5b407f4b13cb2d4a96ac91c7e9fbd35ad1993fd7a384bcaca44` |
 | #78 旧版 Release 目录中单独的 `llmusage-desktop.exe` | `9059234540ad10d5909065497af4434dabf4cd54c9e5f67668898af74260a6b1` |
@@ -23,17 +25,17 @@
 
 ## 不安装的重放
 
-从仓库根目录运行 PowerShell。`$lab` 指向外部实验材料根目录，子路径沿用本次留存布局。`$env:MAKENSIS` 可改为现有 Unicode NSIS 的绝对路径。普通构建用 `just native-package`，它先执行 `native-build`，再把唯一的未签名安装包写入原生 Release 目录下的 `bundle/nsis`。本次没有重编 Rust，直接用固定输入执行下列检查。`$out` 和 `$extract` 必须是不同的新目录。
+从仓库根目录运行 PowerShell。`$lab` 指向外部实验材料根目录，子路径沿用本次留存布局。`$env:MAKENSIS` 可改为现有 Unicode NSIS 的绝对路径。普通构建用 `just native-package`，它先执行 `native-build`，再把唯一的未签名安装包写入原生 Release 目录下的 `bundle/nsis`。以下检查复用上表锁定构建的输入。`$out` 和 `$extract` 必须是不同的新目录。`94-sealed` 是按 #78 清单复制的 70 个文件和原清单。首次使用原实验目录时，审计拒绝了压力库旁额外的空 WAL 和共享内存文件。保留原件，另建副本，未改清单或放宽校验。
 
 ```powershell
 $env:MAKENSIS = "$lab/gates/release-ui78/user/AppData/Local/tauri/NSIS/makensis.exe"
-$source = "$lab/82-release/llmusage-native.exe"
+$source = "$lab/release-native/release/llmusage-native.exe"
 $oldRoot = "$lab/release-ui78/release"
 $old = "$oldRoot/bundle/nsis/llmusage_2.2.0_x64-setup.exe"
 $cli = "$lab/release-cli78/release/llmusage.exe"
-$workload = "$lab/78/workload"
-$out = "$lab/94-verified"
-$extract = "$lab/94-old-extract"
+$workload = "$lab/94-sealed"
+$out = "$lab/94-package-replay"
+$extract = "$lab/94-old-replay"
 python -B scripts/spec-77/package_test.py --exe $source --makensis $env:MAKENSIS --out $out
 if ($LASTEXITCODE) { throw 'Candidate package check failed' }
 New-Item -ItemType Directory -Path $extract -ErrorAction Stop | Out-Null
@@ -46,15 +48,33 @@ Get-FileHash -Algorithm SHA256 -Path $old,"$extract/llmusage-desktop.exe","$oldR
 
 ```powershell
 $setup = "$out/llmusage_2.2.0_x64-native.exe"
-$sha = '08068efbc6d66e99bc47ba9ee3451f086e799dfcb2439d347aa0c5f4a6ffa928'
-$payload = '29093c4864f062f69ceb58f1a885528b1af59a4b85c7883442ea5b4f62759deb'
+$sha = '62a7aba2659500f7cb08a5f848913436356ef2578bbdf9a216745c9077dc1922'
+$payload = 'afffdcd1b6a73562091a2dc55189c44461d61b6e24ef7a88b043b98837b7528b'
 $inputs = @('--setup', $setup, '--sha256', $sha, '--payload-sha256', $payload,
             '--old', $old, '--workload', $workload)
 python -B scripts/spec-77/package_replay.py @inputs --cli $cli --audit-only
 if ($LASTEXITCODE) { throw 'Input audit failed' }
+python -B scripts/spec-77/package_replay.py @inputs --cli $cli --desktop-sync --audit-only
+if ($LASTEXITCODE) { throw 'Desktop input audit failed' }
 ```
 
 本次 `--audit-only` 的 CLI 和 `--desktop-sync` 两种输入检查均通过。传错候选摘要时拒绝继续。合成主库 SHA-256 为 `b8b722ff8adf7e46ad7f2bd8bb40391bfa0d1b5c32b9d153c49bd4005360a023`，版本 25，修订 23,232，数据库身份 `02DAB1179805959098BC0C1CB480678F`。23,040 条历史事件共 528,240 Token。独立 SQL 核对 11 月 27 日至 12 月 3 日（含）为 2,688 条、168 个会话、61,728 Token。这里只读了封存库，没有执行同步。
+
+## 只解包，不安装：客户端往返
+
+仅对上表已核验且获准运行的本地构建执行。旧端需要 WebView2；进程仅在独立桌面访问合成运行根和临时凭据目录。CLI 在**另一份**主库副本上生成计价对照，不向客户端测试库写入。驱动使用 7-Zip 提取并核验两个客户端，不执行安装包。
+
+```powershell
+python -B scripts/spec-77/payload_window.py @inputs --cli $cli --out "$lab/94-payload-replay"
+if ($LASTEXITCODE) { throw 'Payload compatibility failed' }
+```
+
+[13 步窗口记录、5 次数据库检查和摘要](./native/payload/receipt.json)：
+
+- 旧端和 GPUI 都读出 [UTC 自定义范围、中文浅色、61,728 Token](./native/payload/original-light-1280x800.png)。在总览选中 `claude`，确认同步中心显示“claude · 不限天数”，实际从桌面同步 64 个合成文件，新增 32,768 条、425,984 Token。清空筛选并改为 30 秒、英文、深色。GPUI 重开及旧端直接读回均为 [954,224 Token](./native/payload/imported-dark-1280x800.png)。全库 55,808 条，文件身份和数据库 ID 未变；未还原备份或重建。
+- 首轮错误地要求补价前后所有字段逐字节一致。独立用旧、新 CLI 各同步一份 512 条的分片，均只改变历史事件的五个计价字段。现在同步前核对原行，之后把所有字段与旧 CLI 独立补价的结果比较，仅规范费率 JSON 的键序，拒绝重复键。历史非计价字段始终不变。补价后到重开和旧端读回之间，历史和增量各自的原始逐行摘要均未变。篡改费率、费用、历史或新增事件的反例均被拒绝。
+- 较新数据库和损坏偏好均明确提示，切换主题也未覆盖原件。对照 SQLite `mode=ro` 和程序均只产生了 0 字节 WAL 与 32 KiB 共享索引。拒绝非空 WAL、数据库或原偏好字节变化。
+- 之前原窗口已恢复，启动器却因未获前台权限弹出错误。修正后，最小化再启动恢复同一进程和窗口，第二进程退出码为 0；未改变系统焦点策略。这里不验证前台焦点、安装注册或卸载。
 
 ## 隔离系统演练（未运行）
 
@@ -81,4 +101,4 @@ if ($LASTEXITCODE) { throw 'Upgrade or rollback failed' }
 
 若中止在确认页或文件锁检查，先核对旧文件和注册项，再关闭占用程序后重试。若替换文件期间中断，不假设两个文件和注册表能一起原子回滚。在同一隔离账户中，确认没有运行实例、旧包摘要正确、安装路径仍可信，再以旧包的“添加或重新安装”选项修复，保留用户数据。核对包内旧客户端摘要、应用列表、历史、增量和偏好后才可判定恢复。未知安装位置或身份不符时停止，不手删目录或注册表。
 
-完整候选还需从干净快照另跑一轮，更新候选摘要后把 `--cli $cli` 换成 `--desktop-sync`，输出改为新目录。到 `changed` 先在运行状态中选择 Claude，执行非重建同步并等待完成，再回总览改偏好。CLI 演练不能代替桌面同步证据。
+完整候选还需从干净快照另跑一轮。保留 `--cli $cli` 供独立计价对照，增加 `--desktop-sync`，输出改为新目录。到 `changed` 先在总览的来源排行选择 `claude`，到运行状态确认“claude · 不限天数”，执行非重建同步并等待完成，再回总览改偏好。CLI 演练不能代替桌面同步证据。
