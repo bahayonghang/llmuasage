@@ -46,12 +46,26 @@ fn is_zero(value: &i64) -> bool {
 impl Dashboard {
     /// Reads normalized events once. Resolve gaps on each event so surplus and deficit cannot cancel.
     pub fn statistics_summary(&self, filter: &QueryFilter) -> Result<StatisticsSummary> {
-        self.with_read_snapshot(|| self.read_statistics_summary(filter))
+        self.record_summary(filter, &super::RecordScope::default())
     }
 
-    fn read_statistics_summary(&self, filter: &QueryFilter) -> Result<StatisticsSummary> {
+    /// Same accounting as `statistics_summary`, restricted to the exact events in a
+    /// records drill. A drill with no members does not suggest an unrelated event.
+    pub fn record_summary(
+        &self,
+        filter: &QueryFilter,
+        drill: &super::RecordScope,
+    ) -> Result<StatisticsSummary> {
+        self.with_read_snapshot(|| self.read_statistics_summary(filter, drill))
+    }
+
+    fn read_statistics_summary(
+        &self,
+        filter: &QueryFilter,
+        drill: &super::RecordScope,
+    ) -> Result<StatisticsSummary> {
         let window = self.window.bind(filter);
-        let scope = window.event_filter(None);
+        let scope = drill.event_filter(&window, None);
         let day = window.local_date_expr("event_at");
         let identity = report_session_identity_sql("");
         // One marker probe in the same snapshot can rule out the correlated
@@ -111,6 +125,7 @@ impl Dashboard {
                     })
                 })?;
         if summary.event_count == 0
+            && drill.is_empty()
             && (filter.since.is_some()
                 || filter.until.is_some()
                 || self.window.rolling_bounds().is_some())
