@@ -35,6 +35,12 @@ def packed_client(setup):
         return result
 
 
+def unique_object(pairs):
+    result = dict(pairs)
+    require(len(pairs) == len(result), 'Duplicate key in stored pricing data')
+    return result
+
+
 def database(path, appended=False, *, sealed=False):
     mode = '?mode=ro&immutable=1' if sealed else '?mode=ro'
     with closing(sqlite3.connect(path.as_uri() + mode, uri=True)) as db:
@@ -48,11 +54,26 @@ def database(path, appended=False, *, sealed=False):
                               (MODEL,)).fetchone()
         require(imported == ((32768, 425984) if appended else (0, 0)), ('increment', imported))
         history, new = hashlib.sha256(), hashlib.sha256()
-        for added, *row in db.execute('SELECT model = ?, * FROM usage_event ORDER BY event_key', (MODEL,)):
+        usage, priced = hashlib.sha256(), hashlib.sha256()
+        rows = db.execute('SELECT model = ?, * FROM usage_event ORDER BY event_key', (MODEL,))
+        rate = [column[0] for column in rows.description[1:]].index('pricing_rate')
+        pricing = {'cost_with_cache_usd', 'cost_without_cache_usd', 'pricing_status',
+                   'pricing_source', 'pricing_rate'}
+        facts = [i for i, column in enumerate(rows.description[1:]) if column[0] not in pricing]
+        for added, *row in rows:
             target = new if added else history
             target.update(json.dumps(row, separators=(',', ':')).encode() + b'\n')
+            if not added:
+                usage.update(json.dumps([row[i] for i in facts], separators=(',', ':')).encode() + b'\n')
+                if appended:
+                    # CLI and GPUI serialize the same JSON keys in different orders.
+                    # Compare typed rates across writers; retain raw bytes across restarts.
+                    row[rate] = json.loads(row[rate], object_pairs_hook=unique_object)
+                    priced.update(json.dumps(row, sort_keys=True, separators=(',', ':')).encode() + b'\n')
         return dict(database_id=identity, schema=schema, revision=revision, history_sha256=history.hexdigest(),
-                    events=totals[0], tokens=totals[1], imported=imported, new_sha256=new.hexdigest())
+                    usage_sha256=usage.hexdigest(), priced_sha256=priced.hexdigest() if appended else None,
+                    events=totals[0], tokens=totals[1],
+                    imported=imported, new_sha256=new.hexdigest())
 
 
 def audit(args):
@@ -60,14 +81,13 @@ def audit(args):
     require(digest(args.old) == OLD_SETUP, 'Not the retained #78 installer')
     require(packed_client(args.old) == OLD_APP, 'Wrong legacy payload')
     require(packed_client(args.setup) == args.payload_sha256, 'Wrong native payload')
-    if args.cli:
-        require(digest(args.cli) == OLD_CLI, 'Not the retained #78 CLI')
+    require(digest(args.cli) == OLD_CLI, 'Not the retained #78 CLI')
     seal = json.loads((ROOT / 'docs/reports/spec-77/baseline/workload.json').read_bytes())['sha256']
     require(json.loads((args.workload / 'manifest.json').read_bytes())['sha256'] == seal
             and fingerprint(args.workload) == seal, 'Not the sealed #78 synthetic workload')
     return dict(version=version(), old_version='2.2.0', old_sha256=OLD_SETUP, old_client_sha256=OLD_APP,
                 candidate_sha256=args.sha256, payload_sha256=args.payload_sha256,
-                writer='cli' if args.cli else 'desktop', cli_sha256=OLD_CLI if args.cli else None,
+                writer='desktop' if args.desktop_sync else 'cli', cli_sha256=OLD_CLI,
                 input_sha256=seal['main/' + DB], original=database(args.workload / 'main' / DB, sealed=True))
 
 
@@ -181,6 +201,52 @@ def profile(workload, folder, sync):
     return env
 
 
+def sync_cli(cli, env, work):
+    require(digest(cli) == OLD_CLI, 'CLI changed')
+    subprocess.run([cli, 'sync', '--source', 'claude'], cwd=work, env=env,
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True, timeout=180)
+
+
+def reference(args, proof, work):
+    # The first sync prices previously unpriced rows. Establish the expected
+    # full rows using the old CLI on a different copy, never the candidate.
+    folder = work / 'reference'
+    env = profile(args.workload, folder, True)
+    sync_cli(args.cli, env, folder)
+    priced = database(Path(env['LLMUSAGE_HOME']) / DB, True)
+    require(priced['usage_sha256'] == proof['original']['usage_sha256'],
+            'Reference sync altered historical usage')
+    proof['reference_sha256'] = priced['priced_sha256']
+
+
+def check_store(db, file_id, proof, appended):
+    data = database(db, appended)
+    original = proof['original']
+    require(db.stat().st_ino == file_id and all(data[k] == original[k]
+            for k in ('database_id', 'schema', 'usage_sha256')), 'Usage history or database replaced')
+    if not appended:
+        require(data['history_sha256'] == original['history_sha256'], 'Original rows changed before sync')
+    else:
+        require(data['priced_sha256'] == proof['reference_sha256'], 'Rates differ from old client pricing')
+        require(data['history_sha256'] == proof.setdefault('priced_history_sha256', data['history_sha256']),
+                'Repriced history changed on reopen or rollback')
+        require(data['revision'] > original['revision'] and
+                data['new_sha256'] == proof.setdefault('post_sync_sha256', data['new_sha256']),
+                'Added events were not committed or changed on rollback')
+    return data
+
+
+def check_unsupported(db, original, prefs):
+    # Even mode=ro creates a shared-memory index and an empty WAL when
+    # opening this WAL-mode database. A single frame must still fail.
+    wal = Path(str(db) + '-wal')
+    wal_bytes = wal.stat().st_size if wal.exists() else 0
+    require(digest(db) == original and not wal_bytes and not Path(str(db) + '-journal').exists(),
+            'Incompatible database or journal modified')
+    require(prefs.read_bytes() == b'{"theme":', 'Damaged preferences overwritten')
+    return dict(database_sha256=original, wal_bytes=wal_bytes, preferences_sha256=digest(prefs))
+
+
 def exercise(args, receipt, work):
     import win32con as wc
     import win32file
@@ -193,6 +259,7 @@ def exercise(args, receipt, work):
     app = Path(os.environ['LOCALAPPDATA']) / 'llmusage' / CLIENT
     receipt.update(windows=[], launches=[], steps=[], windows_build=sys.getwindowsversion().build)
     require(not inventory(app)['location'] and not app.parent.exists(), 'Start from an empty guest snapshot')
+    reference(args, receipt, work)
     env = profile(args.workload, work / 'roundtrip', True)
     root = Path(env['LLMUSAGE_HOME'])
     db, prefs = root / DB, root / 'desktop.json'
@@ -200,13 +267,7 @@ def exercise(args, receipt, work):
     receipt['runtime'] = str(root.relative_to(work))
 
     def check(step, want, appended=False):
-        data = database(db, appended)
-        require(db.stat().st_ino == file_id and all(data[k] == receipt['original'][k]
-                for k in ('database_id', 'schema', 'history_sha256')), 'History or database replaced')
-        if appended:
-            require(data['revision'] > receipt['original']['revision'] and
-                    data['new_sha256'] == receipt.setdefault('post_sync_sha256', data['new_sha256']),
-                    'Added events were not committed or changed on rollback')
+        data = check_store(db, file_id, receipt, appended)
         if want:
             saved = json.loads(prefs.read_bytes())
             saved['filter'] = {k: v for k, v in saved['filter'].items() if v is not None}
@@ -249,8 +310,7 @@ def exercise(args, receipt, work):
         conn.execute("UPDATE meta SET value='999999' WHERE key='schema_version'")
     original = digest(unsupported)
     observe(app, bad, args.out, receipt, 'unsupported', labels=('未写入数据', '原文件已保留'))
-    require(digest(unsupported) == original and broken.read_bytes() == b'{"theme":'
-            and not Path(str(unsupported) + '-wal').exists(), 'Damaged inputs modified')
+    receipt['unsupported'] = check_unsupported(unsupported, original, broken)
     uninstall(fresh)
     check('after-clean-uninstall', None)
     save(prefs, BEFORE)
@@ -269,12 +329,11 @@ def exercise(args, receipt, work):
     check('before-first-native-launch', BEFORE)
     view('upgraded', '61,728', '总览', 'UTC', '深色模式', wake=True)
     check('after-first-native-launch', BEFORE)
-    if args.cli:
-        require(digest(args.cli) == OLD_CLI, 'CLI changed')
-        subprocess.run([args.cli, 'sync', '--source', 'claude'], cwd=work, env=env,
-                       stdin=subprocess.DEVNULL, check=True, timeout=180)
+    if not args.desktop_sync:
+        sync_cli(args.cli, env, work)
     else:
-        print('In Status, sync Claude, wait for completion, then return to Overview.', flush=True)
+        print('Select claude in the Overview source ranking. In Status, check claude / all dates,'
+              ' sync, wait for completion, then return to Overview.', flush=True)
     print('Clear filters, set 30 s, apply, choose English and dark mode. Verify 954,224 Tokens.', flush=True)
     view('changed', '954,224', 'Overview', 'All time', 'Light mode')
     check('after-sync', AFTER, True)
@@ -294,13 +353,11 @@ if __name__ == '__main__':
     mode.add_argument('--audit-only', action='store_true', help='verify inputs only; never run a test binary')
     mode.add_argument('--isolated-guest', action='store_true', help='attest disposable offline OS, empty credentials')
     parser.add_argument('--out', type=Path, help='new guest evidence directory')
-    for key in ('setup', 'old', 'workload'):
+    for key in ('setup', 'old', 'workload', 'cli'):
         parser.add_argument('--' + key, required=True, type=lambda s: Path(s).resolve(strict=True))
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--payload-sha256', required=True)
-    writer = parser.add_mutually_exclusive_group(required=True)
-    writer.add_argument('--cli', type=lambda s: Path(s).resolve(strict=True))
-    writer.add_argument('--desktop-sync', action='store_true', help='requires a complete candidate')
+    parser.add_argument('--desktop-sync', action='store_true', help='use CLI for the separate reference only')
     args = parser.parse_args()
     proof = audit(args)
     if args.audit_only:

@@ -181,7 +181,7 @@ def change_one_token(db, delta):
 
 
 @contextmanager
-def launch(exe, env):
+def launch(exe, env, *, legacy_webview=False):
     # Start suspended to contain even a short-lived WebView/console subprocess.
     # Closing this run's private job reaps its processes if any assertion fails.
     with closing(win32job.CreateJobObject(None, rf'Local\llmusage-81-{uuid4().hex}')) as job:
@@ -213,8 +213,14 @@ def launch(exe, env):
             code = win32process.GetExitCodeProcess(process)
             require(code == 0, f'PID {pid} exited with {code}')
             counts = win32job.QueryInformationJobObject(job, win32job.JobObjectBasicAccountingInformation)
-            require(counts['TotalProcesses'] == 1 and counts['ActiveProcesses'] == 0,
-                    'Unexpected child or resident process')
+            if legacy_webview:
+                # Only the old Tauri payload should start WebView2 processes.
+                require(counts['TotalProcesses'] > 1, 'Missing legacy renderer')
+                until('Resident legacy process', lambda: not win32job.QueryInformationJobObject(
+                    job, win32job.JobObjectBasicAccountingInformation)['ActiveProcesses'])
+            else:
+                require(counts['TotalProcesses'] == 1 and counts['ActiveProcesses'] == 0,
+                        'Unexpected child or resident process')
 
 
 def windows(pid):
