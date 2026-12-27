@@ -118,17 +118,28 @@ async fn fetch_one(
     let mut metrics = Vec::new();
     let mut hints = Vec::new();
 
-    if let Ok(value) = get_json(http, creds, task_usage_url, "Grok").await {
-        collect_task_usage_metrics(&value, &mut metrics, &mut hints);
+    let mut failure = DiagnosticHint::NoUsage;
+    let mut record_timeout = |error: anyhow::Error| {
+        if matches!(
+            presentation::diagnostic_hint(&error),
+            Some(DiagnosticHint::Timeout)
+        ) {
+            failure = DiagnosticHint::Timeout;
+        }
+    };
+    match get_json(http, creds, task_usage_url, "Grok").await {
+        Ok(value) => collect_task_usage_metrics(&value, &mut metrics, &mut hints),
+        Err(error) => record_timeout(error),
     }
-    if let Ok(value) = get_json(http, creds, subscriptions_url, "Grok").await {
-        plan = parse_subscription_plan(&value);
+    match get_json(http, creds, subscriptions_url, "Grok").await {
+        Ok(value) => plan = parse_subscription_plan(&value),
+        Err(error) => record_timeout(error),
     }
 
     if metrics.is_empty() && plan.is_none() {
         return Err(presentation::error(
             "Grok usage unavailable: no usage or active subscription data returned",
-            DiagnosticHint::NoUsage,
+            failure,
         ));
     }
 
@@ -220,15 +231,20 @@ fn push_limit_metric(
     let Some(limit) = limit.filter(|limit| *limit > 0.0) else {
         return;
     };
+    let missing = used.is_none();
     let used = used.unwrap_or(0.0).clamp(0.0, limit);
     let used_percent = (used / limit * 100.0).clamp(0.0, 100.0);
     let remaining_label = format!("{:.0}/{:.0} left", limit - used, limit);
     hints.push(MetricHint {
         window,
         prefix: None,
-        remaining: Some(RemainingHint::Rounded {
-            remaining: limit - used,
-            limit,
+        remaining: Some(if missing {
+            RemainingHint::Unknown
+        } else {
+            RemainingHint::Rounded {
+                remaining: limit - used,
+                limit,
+            }
         }),
     });
     metrics.push(UsageMetric {
