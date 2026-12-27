@@ -3,7 +3,7 @@ use std::sync::Arc;
 use gpui::{AppContext, Context, FocusHandle, ScrollAnchor, ScrollHandle, Subscription, Window};
 use llmusage::query::{HourOfWeekCell, LogsPage, SessionAnalysis, TopSessionRow, TopSessionsSort};
 
-use super::{Page, Workbench};
+use super::{Load, Page, Workbench};
 use crate::model::{Cancel, LoadError, sessions::Sessions};
 
 #[path = "sessions/charts.rs"]
@@ -39,13 +39,18 @@ impl<T> Drop for Panel<T> {
     }
 }
 
+enum Expired {
+    Activity,
+    Cursor,
+}
+
 #[derive(Default)]
 pub(super) struct State {
     selection: Option<Arc<Sessions>>,
     analysis: Panel<SessionAnalysis>,
     ranking: Panel<Vec<TopSessionRow>>,
     directory: recent::Directory,
-    expired: bool,
+    expired: Option<Expired>,
     week: Panel<Vec<HourOfWeekCell>>,
     validation: Panel<()>,
     pub(super) sort: TopSessionsSort,
@@ -73,6 +78,38 @@ struct Target {
 }
 
 impl State {
+    fn activity(&self) -> bool {
+        self.members.is_none()
+            && !self.directory.active
+            && !matches!(self.expired, Some(Expired::Cursor))
+    }
+
+    pub(super) fn restart_for(&self, cause: Load) -> bool {
+        match cause {
+            Load::Manual => true,
+            // Supersede even in-flight activity reads when the writer finishes.
+            Load::Sync => self.activity(),
+            Load::Automatic => matches!(self.expired, Some(Expired::Activity)),
+            Load::Select => false,
+        }
+    }
+
+    fn expire(&mut self) {
+        *self = State {
+            selection: self.selection.take(),
+            // Remember the cursor boundary even after dropping the member panel.
+            expired: Some(if self.activity() {
+                Expired::Activity
+            } else {
+                Expired::Cursor
+            }),
+            directory: recent::Directory::new(self.directory.active),
+            sort: self.sort,
+            metric: self.metric,
+            ..State::default()
+        };
+    }
+
     fn prepare_targets(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
         let count = if self.directory.active {
             crate::model::records::PAGE_SIZE as usize
@@ -111,15 +148,15 @@ impl Workbench {
         };
     }
 
-    pub(super) fn load_sessions(&mut self, manual: bool, cx: &mut Context<Self>) {
+    pub(super) fn load_sessions(&mut self, restart: bool, cx: &mut Context<Self>) {
         let state = &self.sessions;
-        if !manual
+        if !restart
             && state
                 .selection
                 .as_ref()
                 .is_some_and(|s| s.matches(&self.scope, self.cutoff))
         {
-            if state.expired {
+            if state.expired.is_some() {
                 return;
             }
             if state.directory.active && state.members.is_none() {
@@ -211,17 +248,10 @@ impl Workbench {
                 if matches!(result, Err(LoadError::Changed)) {
                     // Never restart an expired member cursor or append fresh
                     // rows to old totals. A timer may refresh an idle overview.
-                    if validating && state.members.is_none() && !state.directory.active {
+                    if validating && state.activity() {
                         view.load_sessions(true, cx);
                     } else {
-                        *state = State {
-                            selection: state.selection.take(),
-                            expired: true,
-                            directory: recent::Directory::new(state.directory.active),
-                            sort: state.sort,
-                            metric: state.metric,
-                            ..State::default()
-                        };
+                        state.expire();
                     }
                 } else {
                     target.result = Some(result);
@@ -242,5 +272,38 @@ impl Workbench {
         })
         .detach();
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_after_a_version_race_reloads_activity_but_never_restarts_a_cursor() {
+        let mut activity = State::default();
+        assert!(activity.restart_for(Load::Sync));
+        assert!(!activity.restart_for(Load::Automatic));
+        activity.expire();
+        assert!(activity.restart_for(Load::Sync));
+        assert!(activity.restart_for(Load::Automatic));
+
+        let mut recent = State {
+            directory: recent::Directory::new(true),
+            ..State::default()
+        };
+        recent.expire();
+        assert!(!recent.restart_for(Load::Sync));
+        assert!(!recent.restart_for(Load::Automatic));
+        assert!(recent.restart_for(Load::Manual));
+
+        // An expired ranking drill no longer has a member panel or directory.
+        let drill = State {
+            expired: Some(Expired::Cursor),
+            ..State::default()
+        };
+        assert!(!drill.restart_for(Load::Sync));
+        assert!(!drill.restart_for(Load::Automatic));
+        assert!(drill.restart_for(Load::Manual));
     }
 }

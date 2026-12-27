@@ -191,7 +191,7 @@ impl Workbench {
     ) -> AnyElement {
         let p = self.prefs;
         let state = &mut self.sessions;
-        if state.expired {
+        if state.expired.is_some() {
             return div()
                 .flex()
                 .items_center()

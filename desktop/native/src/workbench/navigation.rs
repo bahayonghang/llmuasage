@@ -100,7 +100,7 @@ impl Workbench {
         match self.page {
             Page::Overview => self.load_summary(cx),
             Page::Records => self.load_records(cause, cx),
-            Page::Sessions => self.load_sessions(manual, cx),
+            Page::Sessions => self.load_sessions(self.sessions.restart_for(cause), cx),
             Page::Behavior => self.load_behavior(manual, cx),
             Page::Usage => self.load_usage(manual, cx),
             Page::Status => self.load_status(manual, cx),

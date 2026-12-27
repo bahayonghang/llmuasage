@@ -170,8 +170,32 @@ def status(args, env, db, receipt):
         win = ScopeWindow(pid, env, args.out, receipt)
         win.see('Restart at committed prefix', '同步', f'{closed * 13:,}')
         win.click('同步')
-        win.see('Complete without duplicates', '再次同步', f'{count * 13:,}', f'{count:,}', timeout=100)
+        # The click can return before the restarted worker acquires its lock.
+        with closing(sqlite3.connect(db.as_uri() + '?mode=ro', uri=True)) as con:
+            until('No new commit after restart',
+                  lambda: con.execute('SELECT COUNT(*) FROM usage_event').fetchone()[0] > closed,
+                  timeout=60)
+        resuming = checkpoint(db, receipt, 'resuming', False)
+        require(closed < resuming < count, 'Need active writes before entering sessions')
+        win.click('会话')
+        # An expired activity snapshot temporarily replaces the inner tabs.
+        # The selected navigation tab still identifies the page in that state.
+        def selected_during_import():
+            nodes = win.snapshot()
+            selected = any(n['role'] == 'ControlType.TabItem' and n['name'] == '会话'
+                           and n['selected'] and not n['offscreen'] for n in nodes)
+            if selected and any(n['name'] == '取消' and not n['offscreen'] for n in nodes):
+                return nodes
+
+        nodes = until('Sessions not selected during writes', selected_during_import)
+        receipt['steps'].append({'step': 'Open activity during writes', 'uia': nodes})
+        win.see('Sync completion refreshes activity without manual reload', '再次同步', '活动与排行',
+                f'1 个会话 · {count * 13:,} Token', contains=[f'已计价 0/{count:,}'],
+                absent=['重新读取会话'], timeout=100)
+        win.capture(1280, 'dark', 'sessions-after-sync')
         require(checkpoint(db, receipt, 'resumed') == count, 'Missing events after restart')
+        win.click('总览')
+        win.see('Complete without duplicates', '再次同步', f'{count * 13:,}', f'{count:,}')
         win.click('运行状态')
         win.see('Final status', '工作锁可用', contains=['同步完成', f'已存 {count}'])
         win.capture(1280, 'dark', 'completed')
