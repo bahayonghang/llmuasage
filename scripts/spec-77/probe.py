@@ -6,6 +6,7 @@ import socket
 import subprocess
 from contextlib import closing, contextmanager
 from http.client import HTTPConnection
+from pathlib import Path
 from time import perf_counter, sleep
 from urllib.parse import urlencode
 
@@ -182,6 +183,44 @@ def verify_import(conn, scale):
     match(whole, {'total_tokens': 528240 * scale + 13 * count, 'event_count': 23040 * scale + count,
                   'session_count': 1440 * scale + FILES})
     return data
+
+
+def cli_sync(exe, work, env, scale, row):
+    """Measure one single-source CLI import, never the unscoped job endpoint."""
+    home = work / 'user'
+    require(all(Path(env[k]) == home for k in ('HOME', 'USERPROFILE'))
+            and Path(env['LLMUSAGE_HOME']) == home / '.llmusage'
+            and env['LLMUSAGE_PRICING_REFRESH'] == 'off', 'unexpected runtime')
+    source = home / '.claude'
+    require((source / 'projects').is_dir() and source.resolve().is_relative_to(work.resolve()),
+            'missing sealed input')
+    env['CLAUDE_CONFIG_DIR'] = str(source)
+    cmd = [exe, 'sync', '--source', 'claude', '--parallelism', '2', '--json-events']
+    start = perf_counter()
+    with subprocess.Popen(cmd, env=env, cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as proc:
+        try:
+            child = psutil.Process(proc.pid)
+            samples = row['tree'] = []
+            while proc.poll() is None:
+                require(elapsed(start) < 120000, 'import deadline exceeded')
+                try:
+                    private = child.memory_info().private
+                except psutil.NoSuchProcess:
+                    break
+                samples.append({'ms': elapsed(start), 'private': {str(proc.pid): private}})
+                try:
+                    proc.wait(.1)
+                except subprocess.TimeoutExpired:
+                    continue
+            require(proc.wait(timeout=5) == 0, 'single-source import failed')
+            row['ms']['cli-sync'] = elapsed(start)
+            row['peak_bytes'] = max(sum(s['private'].values()) for s in samples)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+    with server(exe, work, env) as (_, conn):
+        row['import'] = verify_import(conn, scale)
 
 
 def sync(conn, scale, row, during=None):
