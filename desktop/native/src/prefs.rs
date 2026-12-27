@@ -303,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn first_save_and_older_profiles_produce_complete_tauri_preferences() -> anyhow::Result<()> {
+    fn first_save_and_older_profiles_keep_the_shared_format() -> anyhow::Result<()> {
         let home = tempdir()?;
         let paths = AppPaths::with_root(home.path().join("profile"))?;
         let file = paths.root_dir.join("desktop.json");

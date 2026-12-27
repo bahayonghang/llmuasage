@@ -314,7 +314,16 @@ fn live_partial_failure_expiry_corruption_and_timeout_leave_credentials_intact()
         let failed = read(&ctx, true);
         assert!(!failed.outcome.cache_hit);
         assert!(failed.outcome.report.outputs.is_empty());
-        assert_eq!(failed.outcome.report.diagnostics.len(), 4);
+        assert_eq!(
+            failed
+                .outcome
+                .report
+                .diagnostics
+                .iter()
+                .map(|d| d.provider.as_str())
+                .collect::<Vec<_>>(),
+            ["Claude", "Kimi", "Grok Build", "Codex"]
+        );
         assert_eq!(failed.diagnostic(0), Some(&DiagnosticHint::Timeout));
         assert_eq!(
             failed.diagnostic(3),
@@ -322,6 +331,7 @@ fn live_partial_failure_expiry_corruption_and_timeout_leave_credentials_intact()
         );
         let cached = read(&ctx, false);
         assert!(cached.outcome.cache_hit);
+        assert_eq!(cached.outcome.report, failed.outcome.report);
         assert_eq!(cached.diagnostic(0), Some(&DiagnosticHint::Timeout));
         assert_eq!(hits.load(Ordering::SeqCst), 15);
         let retry = read(&working, true);

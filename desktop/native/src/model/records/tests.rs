@@ -225,6 +225,71 @@ fn precise_rolling_cutoff_and_all_dimensions_apply_to_rows_and_totals() -> anyho
 }
 
 #[test]
+fn spring_forward_chart_and_calendar_drill_share_the_rolling_cutoff() -> anyhow::Result<()> {
+    let fixture = llmusage::Fixture::new()?;
+    for (event_key, event_at, tokens) in [
+        ("early", "2026-03-07T07:17:22Z", 1),
+        ("start", "2026-03-07T07:17:23Z", 2),
+        ("before-jump", "2026-03-08T06:59:59Z", 4),
+        ("after-jump", "2026-03-08T07:00:01Z", 8),
+        ("cutoff", "2026-03-08T07:17:23Z", 16),
+    ] {
+        fixture.seed_event(llmusage::SeedEvent {
+            event_key,
+            event_at,
+            input_tokens: tokens,
+            total_tokens: tokens,
+            ..Default::default()
+        })?;
+    }
+    let scope = Scope {
+        preset: "rolling24h".into(),
+        timezone: "America/New_York".into(),
+        ..Scope::default()
+    };
+    let cutoff = "2026-03-08T07:17:23Z".parse()?;
+    let reader = Reader::default();
+    let paths = fixture.paths();
+    let cancel = Cancel::default();
+    let summary = reader.summary(paths, &scope, cutoff, &cancel).unwrap();
+    assert_eq!(summary.tokens, 14);
+    let first = Request::First(scope, cutoff, Drill::default());
+    let page = reader.records(paths, first, &cancel).unwrap();
+    let parent = page.position.selection;
+    assert_eq!(parent.totals.total_tokens, 14);
+    let chart = reader
+        .record_chart(paths, parent.clone(), Chart::default(), &cancel)
+        .unwrap();
+    assert_eq!(
+        chart
+            .periods
+            .iter()
+            .map(|p| (p.label.as_str(), p.metrics.total_tokens))
+            .collect::<Vec<_>>(),
+        [
+            ("2026-03-07T02:00:00-05:00", 2),
+            ("2026-03-08T01:00:00-05:00", 4),
+            ("2026-03-08T03:00:00-04:00", 8),
+        ]
+    );
+    let calendar = reader
+        .record_calendar(paths, parent.clone(), &cancel)
+        .unwrap();
+    assert_eq!(calendar.days[1].date, "2026-03-08");
+    assert_eq!(calendar.days[1].total_tokens, 12);
+    let drill = Request::Drill(parent, calendar.day(1).unwrap());
+    let day = reader.records(paths, drill, &cancel).unwrap();
+    assert_eq!(
+        day.rows
+            .iter()
+            .map(|row| row.event_key.as_str())
+            .collect::<Vec<_>>(),
+        ["after-jump", "before-jump"]
+    );
+    Ok(())
+}
+
+#[test]
 fn repeated_hour_keeps_its_exact_members_after_a_named_drill() -> anyhow::Result<()> {
     let (_home, paths) = edge()?;
     let scope = Scope {
@@ -369,6 +434,8 @@ fn history_and_archive_reject_a_moved_revision_until_restart() -> anyhow::Result
         Ok(())
     );
     assert_eq!(second.rows[0].event_key, "codex:tied:38:00");
+    let db = llmusage::Store::new(&paths)?.open_connection()?;
+    db.execute_batch("BEGIN; UPDATE usage_bucket_30m SET total_tokens=0; ROLLBACK;")?;
     let refreshed = reader
         .records(&paths, Request::At(historical.clone()), &cancel)
         .unwrap();
@@ -377,7 +444,6 @@ fn history_and_archive_reject_a_moved_revision_until_restart() -> anyhow::Result
         refreshed.position.selection.cutoff,
         "2026-11-02T06:07:13Z".parse::<DateTime<Utc>>()?
     );
-    let db = llmusage::Store::new(&paths)?.open_connection()?;
     db.execute(
         "UPDATE usage_event SET total_tokens=10 WHERE event_key='codex:boundary:3'",
         [],

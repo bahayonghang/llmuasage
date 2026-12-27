@@ -144,6 +144,47 @@ fn retries_observe_external_commits_and_reject_newer_schema_even_when_warm() -> 
 }
 
 #[test]
+fn antigravity_product_filters_show_only_the_selected_history() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    for (source, tokens) in [
+        ("antigravity", 2),
+        ("antigravity_ide", 4),
+        ("antigravity_app", 8),
+    ] {
+        fixture.seed_event(SeedEvent {
+            event_key: source,
+            source,
+            input_tokens: tokens,
+            total_tokens: tokens,
+            ..Default::default()
+        })?;
+    }
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let options = reader.options(fixture.paths(), &cancel).unwrap();
+    for (label, tokens) in [
+        ("Antigravity CLI", 2),
+        ("Antigravity IDE", 4),
+        ("Antigravity App", 8),
+    ] {
+        let (source, _) = options
+            .sources
+            .iter()
+            .find(|(_, name)| name == label)
+            .unwrap();
+        let scope = Scope {
+            source: source.clone(),
+            ..Scope::default()
+        };
+        let summary = reader
+            .summary(fixture.paths(), &scope, cutoff(), &cancel)
+            .unwrap();
+        assert_eq!((summary.events, summary.tokens), (1, tokens), "{label}");
+    }
+    Ok(())
+}
+
+#[test]
 fn options_follow_buckets_without_changing_authoritative_event_totals() -> anyhow::Result<()> {
     let fixture = Fixture::new()?;
     fixture.seed_event(SeedEvent::default())?;
