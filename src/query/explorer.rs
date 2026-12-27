@@ -239,6 +239,8 @@ pub struct ExplorerReport {
     pub payload: ExplorerPayload,
     pub samples: i64,
     pub pricing: Option<ExplorerPricing>,
+    /// Sources without the required normalized facts, for localized explanations.
+    pub omitted_sources: Vec<String>,
 }
 
 impl Dashboard {
@@ -273,6 +275,7 @@ struct CapabilityScope {
     support: ExplorerSupport,
     events: i64,
     allowed_sources: Option<Vec<String>>,
+    omitted_sources: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -310,18 +313,22 @@ fn load_report(
         filter: dashboard.window.bind(&sanitized.filter),
         query: &sanitized,
     };
-    let empty = |support: ExplorerSupport| ExplorerReport {
+    let empty = |support: ExplorerSupport, omitted_sources| ExplorerReport {
         payload: empty_payload(&query, support.clone(), support.reason),
         samples: 0,
         pricing: None,
+        omitted_sources,
     };
     if let Some(reason) = unsupported_reason(&query) {
-        return Ok(empty(ExplorerSupport {
-            supported: false,
-            level: "unsupported".to_string(),
-            reason: Some(reason),
-            strategy: "none".to_string(),
-        }));
+        return Ok(empty(
+            ExplorerSupport {
+                supported: false,
+                level: "unsupported".to_string(),
+                reason: Some(reason),
+                strategy: "none".to_string(),
+            },
+            Vec::new(),
+        ));
     }
 
     let priced = coverage && query.metric == ExplorerMetric::AttributedCostUsd;
@@ -331,7 +338,7 @@ fn load_report(
     };
     let scope = capability_scope(&dashboard.conn, &query, strategy)?;
     if !scope.support.supported {
-        return Ok(empty(scope.support));
+        return Ok(empty(scope.support, scope.omitted_sources));
     }
     if priced {
         return cost_report(&dashboard.conn, &query, scope, strategy);
@@ -387,6 +394,7 @@ fn load_report(
         payload,
         samples,
         pricing: None,
+        omitted_sources: scope.omitted_sources,
     })
 }
 
@@ -479,6 +487,7 @@ fn capability_scope(
                 support,
                 events: count,
                 allowed_sources: None,
+                omitted_sources: Vec::new(),
             })
         }
         ExplorerStrategy::Event => {
@@ -502,6 +511,7 @@ fn capability_scope(
                 support,
                 events: count,
                 allowed_sources: None,
+                omitted_sources: Vec::new(),
             })
         }
         ExplorerStrategy::Turn => behavior_scope(conn, query, strategy, "usage_turn", "turn"),
@@ -543,6 +553,7 @@ fn behavior_scope(
             },
             events: 0,
             allowed_sources: Some(Vec::new()),
+            omitted_sources: Vec::new(),
         });
     }
 
@@ -592,6 +603,7 @@ fn behavior_scope(
         support,
         events: event_count,
         allowed_sources: Some(allowed),
+        omitted_sources: omitted,
     })
 }
 
@@ -646,12 +658,12 @@ fn load_event_rows(
         r#"
         SELECT
             {key_expr} AS group_key,
-            {label_expr} AS group_label,
+            MIN({label_expr}) AS group_label,
             {value_expr} AS metric_value
         FROM usage_event e
         {where_sql}
-        GROUP BY group_key, group_label
-        ORDER BY metric_value DESC, group_label ASC
+        GROUP BY group_key
+        ORDER BY metric_value DESC, group_label ASC, group_key ASC
         "#,
         key_expr = spec.key_expr,
         label_expr = spec.label_expr,
@@ -676,12 +688,12 @@ fn load_bucket_rows(
         r#"
         SELECT
             {key_expr} AS group_key,
-            {label_expr} AS group_label,
+            MIN({label_expr}) AS group_label,
             {value_expr} AS metric_value
         FROM {bucket_rows} b
         {where_sql}
-        GROUP BY group_key, group_label
-        ORDER BY metric_value DESC, group_label ASC
+        GROUP BY group_key
+        ORDER BY metric_value DESC, group_label ASC, group_key ASC
         "#,
         key_expr = spec.key_expr,
         label_expr = spec.label_expr,
@@ -705,12 +717,12 @@ fn load_bucket_series(conn: &Connection, query: &WindowExplorerQuery) -> Result<
         SELECT
             {bucket} AS bucket_key,
             {key_expr} AS group_key,
-            {label_expr} AS group_label,
+            MIN({label_expr}) AS group_label,
             {value_expr} AS metric_value
         FROM {bucket_rows} b
         {where_sql}
-        GROUP BY bucket_key, group_key, group_label
-        ORDER BY bucket_key ASC, metric_value DESC, group_label ASC
+        GROUP BY bucket_key, group_key
+        ORDER BY bucket_key ASC, metric_value DESC, group_label ASC, group_key ASC
         "#,
         bucket = bucket,
         key_expr = spec.key_expr,
@@ -736,12 +748,12 @@ fn load_event_series(conn: &Connection, query: &WindowExplorerQuery) -> Result<V
         SELECT
             {bucket_expr} AS bucket_key,
             {key_expr} AS group_key,
-            {label_expr} AS group_label,
+            MIN({label_expr}) AS group_label,
             {value_expr} AS metric_value
         FROM usage_event e
         {where_sql}
-        GROUP BY bucket_key, group_key, group_label
-        ORDER BY bucket_key ASC, metric_value DESC, group_label ASC
+        GROUP BY bucket_key, group_key
+        ORDER BY bucket_key ASC, metric_value DESC, group_label ASC, group_key ASC
         "#,
         bucket_expr = bucket_expr,
         key_expr = spec.key_expr,
@@ -767,13 +779,13 @@ fn load_turn_rows(
         r#"
         SELECT
             {key_expr} AS group_key,
-            {label_expr} AS group_label,
+            MIN({label_expr}) AS group_label,
             {value_expr} AS metric_value
         FROM usage_turn t
         LEFT JOIN usage_event e ON e.event_key = substr(t.turn_key, 6)
         {where_sql}
-        GROUP BY group_key, group_label
-        ORDER BY metric_value DESC, group_label ASC
+        GROUP BY group_key
+        ORDER BY metric_value DESC, group_label ASC, group_key ASC
         "#,
         key_expr = spec.key_expr,
         label_expr = spec.label_expr,
@@ -802,13 +814,13 @@ fn load_turn_series(
         SELECT
             {bucket_expr} AS bucket_key,
             {key_expr} AS group_key,
-            {label_expr} AS group_label,
+            MIN({label_expr}) AS group_label,
             {value_expr} AS metric_value
         FROM usage_turn t
         LEFT JOIN usage_event e ON e.event_key = substr(t.turn_key, 6)
         {where_sql}
-        GROUP BY bucket_key, group_key, group_label
-        ORDER BY bucket_key ASC, metric_value DESC, group_label ASC
+        GROUP BY bucket_key, group_key
+        ORDER BY bucket_key ASC, metric_value DESC, group_label ASC, group_key ASC
         "#,
         bucket_expr = bucket_expr,
         key_expr = spec.key_expr,
@@ -840,11 +852,11 @@ fn load_attribution_rows(
             r#"
             SELECT
                 {key_expr} AS group_key,
-                {label_expr} AS group_label,
+                MIN({label_expr}) AS group_label,
                 {value_expr} AS metric_value
             FROM attributed_rows a
-            GROUP BY group_key, group_label
-            ORDER BY metric_value DESC, group_label ASC
+            GROUP BY group_key
+            ORDER BY metric_value DESC, group_label ASC, group_key ASC
             "#,
             key_expr = spec.key_expr,
             label_expr = spec.label_expr,
@@ -881,11 +893,11 @@ fn load_attribution_series(
             SELECT
                 {bucket_expr} AS bucket_key,
                 {key_expr} AS group_key,
-                {label_expr} AS group_label,
+                MIN({label_expr}) AS group_label,
                 {value_expr} AS metric_value
             FROM attributed_rows a
-            GROUP BY bucket_key, group_key, group_label
-            ORDER BY bucket_key ASC, metric_value DESC, group_label ASC
+            GROUP BY bucket_key, group_key
+            ORDER BY bucket_key ASC, metric_value DESC, group_label ASC, group_key ASC
             "#,
             bucket_expr = bucket_expr,
             key_expr = spec.key_expr,
@@ -1250,13 +1262,13 @@ fn cost_report(
         };
         let aggregate = |source: &str, predicate: &str| {
             format!(
-                "SELECT {bucket}group_key, group_label, COALESCE(SUM(cost), 0) AS metric_value,
+                "SELECT {bucket}group_key, MIN(label) AS group_label, COALESCE(SUM(cost), 0) AS metric_value,
                     COUNT(*), COUNT(cost) {totals}
-             FROM (SELECT {} AS group_key, {} AS group_label, {time},
+             FROM (SELECT {} AS group_key, {} AS label, {time},
                           CASE WHEN {PRICED} THEN {amount} END AS cost
                    FROM {source} {predicate}) AS {}
-             GROUP BY {by}group_key, group_label
-             ORDER BY {by}metric_value DESC, group_label ASC {limit}",
+             GROUP BY {by}group_key
+             ORDER BY {by}metric_value DESC, group_label ASC, group_key ASC {limit}",
                 spec.key_expr,
                 spec.label_expr,
                 if attributed { "a" } else { "e" }
@@ -1344,6 +1356,7 @@ fn cost_report(
         payload,
         samples: pricing.total.samples,
         pricing: Some(pricing),
+        omitted_sources: scope.omitted_sources,
     })
 }
 
@@ -1662,9 +1675,9 @@ fn select_rows(
         return Vec::new();
     }
 
-    let head = all_rows.iter().take(limit).collect::<Vec<_>>();
-    let mut rows = head
+    let mut rows = all_rows
         .iter()
+        .take(limit)
         .map(|row| ExplorerRow {
             key: row.key.clone(),
             label: row.label.clone(),
@@ -1677,7 +1690,7 @@ fn select_rows(
     // `all_rows` is already limited to `limit` rows by the SQL layer (PERF-001).
     // Use the pre-computed grand total to derive "Other" = total - sum(top_N).
     if include_other {
-        let top_sum: f64 = head.iter().map(|row| row.value).sum();
+        let top_sum: f64 = rows.iter().map(|row| row.value).sum();
         let other_value = (total - top_sum).max(0.0);
         if other_value > 0.0 {
             rows.push(ExplorerRow {
@@ -1698,18 +1711,24 @@ fn collapse_series(
     selected: &[ExplorerRow],
     mut pricing: Option<&mut ExplorerPricing>,
 ) -> Result<Vec<ExplorerSeriesPoint>> {
-    let selected_keys = selected
+    // A project can change remotes and a session can be renamed between
+    // buckets. Use the ranking's range-wide label for the same stable key.
+    let selected_labels = selected
         .iter()
         .filter(|row| !row.is_other)
-        .map(|row| row.key.as_str())
-        .collect::<BTreeSet<_>>();
+        .map(|row| (row.key.as_str(), row.label.as_str()))
+        .collect::<BTreeMap<_, _>>();
     let include_other = selected.iter().any(|row| row.is_other);
     let mut by_bucket_and_key = BTreeMap::new();
 
     for item in all_series {
         let (point, coverage) = item?;
-        let (key, label, is_other) = if selected_keys.contains(point.key.as_str()) {
-            (point.key, point.label, false)
+        let (key, label, is_other) = if let Some(&label) = selected_labels.get(point.key.as_str()) {
+            let mut name = point.label;
+            if name != label {
+                label.clone_into(&mut name);
+            }
+            (point.key, name, false)
         } else if include_other {
             (OTHER_KEY.to_string(), OTHER_LABEL.to_string(), true)
         } else {
@@ -1913,6 +1932,54 @@ mod tests {
             };
             assert_eq!(sanitize_query(&query).limit, expected);
         }
+    }
+
+    #[test]
+    fn renamed_project_keeps_one_rank_and_matching_series_across_clients() -> Result<()> {
+        let fixture = Fixture::new()?;
+        for (id, at, project, name, price) in [
+            ("before", "2026-05-01T01:00:00Z", "local", "old", 2.0),
+            ("after", "2026-05-02T01:00:00Z", "local", "new", 1.0),
+            ("other", "2026-05-02T02:00:00Z", "fork", "new", 0.5),
+        ] {
+            fixture.seed_event(SeedEvent {
+                event_key: id,
+                event_at: at,
+                hour_start: Some(at),
+                project_hash: project,
+                project_ref: Some(name),
+                pricing_status: "static",
+                cost_with_cache_usd: price,
+                ..Default::default()
+            })?;
+        }
+        let dashboard = Dashboard::open(fixture.store())?;
+        let query = ExplorerQuery {
+            group_by: ExplorerDimension::Project,
+            limit: 1,
+            ..Default::default()
+        };
+        let report = dashboard.explorer_with_coverage(&query)?;
+        let pricing = report.pricing.unwrap();
+        assert_eq!(pricing.rows[0].priced, 2);
+        assert_eq!(pricing.rows[1].priced, 1);
+        for payload in [report.payload, dashboard.explorer(&query)?] {
+            assert_eq!(payload.totals.value, 3.5);
+            assert_eq!(payload.rows.len(), 2);
+            assert_eq!(payload.rows[0].key, "local");
+            assert_eq!(payload.rows[0].value, 3.0);
+            assert!(payload.rows[1].is_other);
+            assert_eq!(payload.rows[1].value, 0.5);
+            for row in &payload.rows {
+                let mut sum = 0.0;
+                for point in payload.series.iter().filter(|p| p.key == row.key) {
+                    assert_eq!(point.label, row.label);
+                    sum += point.value;
+                }
+                assert_eq!(sum, row.value);
+            }
+        }
+        Ok(())
     }
 
     #[test]
@@ -2409,6 +2476,7 @@ mod tests {
                 strategy: "attribution".to_string(),
             },
             allowed_sources: None,
+            omitted_sources: Vec::new(),
         };
         let query = super::WindowExplorerQuery {
             query: &query,

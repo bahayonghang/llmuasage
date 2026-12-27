@@ -1,7 +1,7 @@
 use gpui::{FontWeight, relative};
 use llmusage::query::{
     ExplorerCoverage, ExplorerDimension as Group, ExplorerGranularity as Period,
-    ExplorerMetric as Metric, ExplorerPayload, ExplorerReport, ExplorerTokenType as Token,
+    ExplorerMetric as Metric, ExplorerReport, ExplorerTokenType as Token,
 };
 
 use super::{controls::Choice, *};
@@ -26,7 +26,8 @@ fn number(value: f64, price: Option<ExplorerCoverage>, p: Preferences) -> String
     }
 }
 
-fn reason(payload: &ExplorerPayload, p: Preferences) -> Option<String> {
+fn reason(report: &ExplorerReport, token_filter: bool, p: Preferences) -> Option<String> {
+    let payload = &report.payload;
     let support = &payload.support;
     let message = support.reason.as_deref().or(payload.warning.as_deref())?;
     if p.english {
@@ -40,16 +41,11 @@ fn reason(payload: &ExplorerPayload, p: Preferences) -> Option<String> {
         return Some(format!("{state} · {message}"));
     }
     match support.level.as_str() {
-        "unsupported" if message.starts_with("token_type filters") => {
-            Some("按 Token 类型筛选仅支持“Token 总量”指标。".into())
-        }
+        "unsupported" if token_filter => Some("按 Token 类型筛选仅支持“Token 总量”指标。".into()),
         "unsupported" => Some("按 Token 类型分组仅支持“Token 总量”指标。".into()),
         "no_data" => Some("没有符合这些条件的用量记录。".into()),
         "degraded" => {
-            let names = message
-                .rsplit_once(": ")
-                .map(|(_, names)| names.trim_end_matches('.'))
-                .unwrap_or(message);
+            let names = report.omitted_sources.join(", ");
             let fact = if support.strategy == "turn" {
                 "轮次"
             } else {
@@ -337,7 +333,7 @@ impl Workbench {
                     .child(text!(usage.timezone.clone())),
             );
         }
-        if let Some(message) = reason(data, p) {
+        if let Some(message) = reason(report, self.usage.query.filters.token_type.is_some(), p) {
             body = body.child(status(message));
         }
         if !data.support.supported {
