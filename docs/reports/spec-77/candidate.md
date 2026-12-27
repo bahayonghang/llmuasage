@@ -82,9 +82,9 @@ if ($LASTEXITCODE) { throw 'Core acceptance failed' }
 - `96-terminal-r.json` 和 `96-browser3`：当前 CLI 用 `cargo build --locked --all-features --bin llmusage` 构建，仅核对功能。新旧 `dash` 实际显示一致并正常退出；双语文档、三页导出、25 个私有入口拒绝访问和离线三页通过。
 - 另以真实 SQLite 核对项目更名后的排行及趋势。原实现将同键两条已计价记录拆成两名；修复后 2 和 1 合计为 3，同名异键的 0.5 进入其他。回环端点覆盖多凭据重试超时与其他服务商成功结果并存。未将这些功能用例外推到未测环境或前台性能。
 
-### 评审修复后的交付包 {#reviewed-build}
+### 第二轮修复包（非交付包）
 
-最终源码 `d579bc0739f2703ff3fafa341be0f90c9acb01ef`，同一 Windows 11 x64、125% 隔离环境。`just desktop-check` 通过格式、Clippy 和 104 项原生测试。`just desktop-build` 与独立 `package_test.py` 的 Release 2.2.0 产物一致。沿用上述图标和未签名 NSIS 3.11。重放时，使用本表的安装包及两个对应摘要，旧包不变。
+本轮源码 `d579bc0739f2703ff3fafa341be0f90c9acb01ef`，同一 Windows 11 x64、125% 隔离环境。`just desktop-check` 通过格式、Clippy 和 104 项原生测试。`just desktop-build` 与独立 `package_test.py` 的 Release 2.2.0 产物一致。沿用上述图标和未签名 NSIS 3.11。重放时，使用本表的安装包及两个对应摘要，旧包不变。
 
 | 交付文件 | SHA-256 |
 | --- | --- |
@@ -97,6 +97,22 @@ if ($LASTEXITCODE) { throw 'Core acceptance failed' }
 - `96-payload4`：切回旧客户端时 UIA 拒绝不在进程名单中的元素，原因未确定，未采信此次回读。相同程序和所有权断言下，`96-payload5` 完整重跑 13 步、5 次库检查通过。仍为新增 32,768 条、425,984 Token，旧端直接读出 55,808 条、954,224 Token 和偏好。两次均保留，不执行安装。
 - `96-terminal-c.json`、`96-browser4`：用本轮 CLI 复核新旧终端显示和正常退出、双语页面、本地导出、公开限制与离线读取。此处仍只比较功能。
 - 真实 SQLite 回归覆盖同名模型 `__other__` 与合成其他项的独立价格覆盖、首次会话读取的版本竞争及失败后的恢复。两个后台查询占满时，前台仍能取数。双色调色板测试覆盖图形与选中标记，并非实机切换系统主题的证据。
+
+### 评审修复后的交付包 {#reviewed-build}
+
+源码 `fae1670118032ff1a788c727adca1c13cd699dda`。Windows 11 Pro x64 10.0.26300、125% 隔离桌面。`just desktop-check` 通过格式、Clippy 和 104 项测试；`node scripts/ci-js.mjs` 通过 95 项。`just desktop-build` 与独立 `package_test.py` 得到相同的未签名 NSIS 3.11 包。重放时替换上文命令中的安装包及摘要，旧包和图标不变。
+
+| 交付文件 | SHA-256 |
+| --- | --- |
+| Release 程序 | `c1cf1309d5b74ff8ec1cecb5474729b29a9f6c36cc112c03422e809c35a679d1` |
+| `llmusage_2.2.0_x64-native.exe`（8,259,630 字节） | `1213da5f96b6ee1209ea7dd2349f9c2db175b5dc7563437a7212d8683beb31e4` |
+| 包内 `llmusage-desktop.exe` | `7b137ea747e060b450227303c2c1435b2a50272bc908f94f0e6b2b130ca3b2e2` |
+| `native/verified.zip`（81 个脱敏文件） | `bae2cd09bc1269f2533c0a80f65b8a66fc6881d3fd51dd9f8147d0f6d5289317` |
+
+- `96-core4`：七页 13 个场景、256 步、42 张截图、18 次系统另存为，四份 CSV 与前次一致。同步中 20 次操作反馈和内容 p95 分别为 38.970、52.615 ms。切换时已提交数从 846 增至 1,426，取消时 1,937，关窗时 1,965，恢复到 5,600 条、72,800 Token。另用真实 SQLite 验证会话首次读取失败后刷新会重读，成功后才校验版本。
+- `96-payload6`：13 步、5 次库检查通过。新端新增 32,768 条、425,984 Token 后，旧端直接读到 55,808 条、954,224 Token 和原偏好，没有恢复备份。只运行包内程序，未验证系统安装、卸载、前台激活或其他系统。
+- `96-terminal-d.json`、`96-browser5`：新旧终端显示和退出码一致。双语文档、本地三页 CSV、公开模式拒绝 25 个私有请求、离线三页通过。
+- `96-chart`：复制边界库，把 `usage_event`、`usage_bucket_30m` 中的 `ties` 模型改名为 `__other__`。Edge 选择全部时间、UTC、模型、调用数、按日、前 1 项并合并其他项。真实模型和合成项分别显示两条曲线；逐日峰值 79 和 13，与按 UTC 日期独立汇总的结果一致。其他项跨两天共 17 次，不是单日峰值。
 
 ### 截止快照与覆盖移交
 
