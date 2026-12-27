@@ -1,4 +1,4 @@
-"""Build an unsigned x64 NSIS candidate. Never install or launch it."""
+"""Build an unsigned Windows x64 NSIS package. Install only on explicit request."""
 import argparse
 import ctypes
 import json
@@ -15,20 +15,15 @@ from tempfile import TemporaryDirectory
 from workload import ROOT, digest, require
 
 NATIVE = ROOT / 'desktop/native'
-LEGACY = ROOT / 'desktop/src-tauri'
 CLIENT = 'llmusage-desktop.exe'
 
 
 def version():
-    config = json.loads((LEGACY / 'tauri.conf.json').read_bytes())
-    require(config['productName'] == 'llmusage' and config['identifier'] == 'com.bahayonghang.llmusage',
-            'Review installer identity before changing product or AppUserModelID')
-    value = config['version']
+    value = tomllib.loads((ROOT / 'Cargo.toml').read_text(encoding='utf8'))['package']['version']
     require(re.fullmatch(r'\d+\.\d+\.\d+', value) and all(int(v) <= 65535 for v in value.split('.')),
             'Expected a stable Windows-compatible product version')
-    for folder in (ROOT, NATIVE, LEGACY):
-        package = tomllib.loads((folder / 'Cargo.toml').read_text(encoding='utf8'))['package']
-        require(package['version'] == value, f'Version mismatch: {folder.name}')
+    native = tomllib.loads((NATIVE / 'Cargo.toml').read_text(encoding='utf8'))['package']
+    require(native['version'] == value, 'Desktop version differs from Cargo.toml; run just version-sync')
     return value
 
 
@@ -114,7 +109,7 @@ def build(exe, compiler, out):
         app = stage / CLIENT
         shutil.copyfile(exe, app)
         original = digest(app)
-        icon = LEGACY / 'icons/icon.ico'
+        icon = NATIVE / 'packaging/icon.ico'
         shutil.copyfile(icon, stage / 'icon.ico')
         stamp(app, icon.read_bytes(), value)
         script = NATIVE / 'packaging/installer.nsi'
@@ -130,9 +125,16 @@ def build(exe, compiler, out):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--exe', type=Path, help='prebuilt Release file (default: native-build output)')
+    parser.add_argument('--exe', type=Path, help='prebuilt Release file (default: native Cargo output)')
+    parser.add_argument('--install', action='store_true', help='run the resulting installer and wait for it')
     parser.add_argument('--out', type=Path, help='default: bundle/nsis alongside Release executable')
     parser.add_argument('--makensis', default=os.getenv('MAKENSIS', 'makensis'))
     args = parser.parse_args()
     source = (args.exe or release()).resolve(strict=True)
-    print(json.dumps(build(source, args.makensis, args.out or source.parent / 'bundle/nsis')))
+    out = (args.out or source.parent / 'bundle/nsis').resolve()
+    result = build(source, args.makensis, out)
+    print(json.dumps(result), flush=True)
+    if args.install:
+        setup = out / result['setup']
+        require(digest(setup) == result['setup_sha256'], 'Installer changed after build')
+        sys.exit(subprocess.run([setup]).returncode)

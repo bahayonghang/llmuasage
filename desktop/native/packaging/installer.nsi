@@ -20,7 +20,7 @@ UninstallIcon "icon.ico"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "llmusage"
 VIAddVersionKey "CompanyName" "bahayonghang"
-VIAddVersionKey "FileDescription" "llmusage native x64 candidate"
+VIAddVersionKey "FileDescription" "llmusage native x64"
 VIAddVersionKey "LegalCopyright" "bahayonghang"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
@@ -74,7 +74,7 @@ Function .onInit
     ${If} $0 != ""
       Abort "Incomplete registration. Repair with the original installer first."
     ${EndIf}
-    ; A prior Tauri uninstall can retain the chosen install directory.
+    ; Earlier uninstallers can retain the chosen install directory.
     StrCpy $INSTDIR "$LOCALAPPDATA\llmusage"
     ${If} $Previous != ""
       StrCpy $INSTDIR $Previous
@@ -86,7 +86,7 @@ Function .onInit
       Abort
     ${EndIf}
   ${EndIf}
-  MessageBox MB_OKCANCEL|MB_DEFBUTTON2 "Install the unsigned llmusage ${VERSION} native candidate in $INSTDIR? Close llmusage first." /SD IDOK IDOK ready
+  MessageBox MB_OKCANCEL|MB_DEFBUTTON2 "Install unsigned llmusage ${VERSION} in $INSTDIR? Close llmusage first." /SD IDOK IDOK ready
   SetErrorLevel 1
   Quit
   ready:
@@ -110,7 +110,7 @@ FunctionEnd
   ${EndIf}
 !macroend
 
-; New shortcuts get the same explicit AppUserModelID as the Tauri client.
+; Keep the original AppUserModelID on new shortcuts.
 Function Shortcut
   Exch $9
   ${IfNot} ${FileExists} "$9"

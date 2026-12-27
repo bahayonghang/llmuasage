@@ -1,4 +1,4 @@
-"""Build and unpack the candidate, never run it. Requires Windows and 7-Zip."""
+"""Check the unsigned Windows desktop package without installing it. Requires 7-Zip."""
 import argparse
 import hashlib
 import json
@@ -6,6 +6,7 @@ import os
 import struct
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -40,10 +41,15 @@ def inspect(setup, source, expected):
             require(b'ProductName: llmusage' in info and
                     ('ProductVersion: ' + expected['version']).encode() in info, 'product metadata')
             require(b'ICON' in info, 'missing icon')
+            require(b'CompanyName: bahayonghang' in info, 'unexpected publisher')
+            if image == setup:
+                require(b'FileDescription: llmusage native x64' in info.splitlines(), 'incorrect installer description')
         require(b'CPU = x64' in archive('l', '-tPE', app), 'expected x64 client')
         for section in ('.text', '.rdata', r'.rsrc\MANIFEST\1'):
             require(section_hash(source, section) == section_hash(app, section), section)
-        icon = (ROOT / 'desktop/src-tauri/icons/icon.ico').read_bytes()
+        icon = (ROOT / 'desktop/native/packaging/icon.ico').read_bytes()
+        require(hashlib.sha256(icon).hexdigest() == '5bc676ffc271317b14fcc092964753cdde70645b52b2125a57ebdb6ea4df5738',
+                'Icon differs from the original product')
         count, = struct.unpack_from('<H', icon, 4)
         require(count > 0, 'empty product icon')
         for i in range(count):
@@ -65,8 +71,8 @@ if __name__ == '__main__':
              '--makensis', args.makensis, '--out', args.out]
     result = json.loads(subprocess.check_output(build))
     setup, = args.out.iterdir()
-    version = json.loads((ROOT / 'desktop/src-tauri/tauri.conf.json').read_bytes())['version']
-    require(setup.name == f'llmusage_{version}_x64-native.exe', 'not a candidate-only package')
+    version = tomllib.loads((ROOT / 'Cargo.toml').read_text(encoding='utf8'))['package']['version']
+    require(setup.name == f'llmusage_{version}_x64-native.exe', 'unexpected package name')
     require(result['version'] == version and result['setup_sha256'] == digest(setup), 'installer identity')
     require(digest(args.exe) == result['source_sha256'] == original, 'source was modified')
     result['archive'] = inspect(setup, args.exe, result)
