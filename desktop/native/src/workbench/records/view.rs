@@ -139,11 +139,18 @@ impl Workbench {
                 },
             ));
         }
+        if !state.trail.is_empty() {
+            content = content.child(state.breadcrumbs(p, sky, cx));
+        }
         let Some(page) = &state.page else {
+            if !state.explorer.show_rows() {
+                // Keep the focused mode control mounted during an asynchronous undo.
+                content = content.child(state.explorer.controls(p, sky, cx));
+            }
             return content.into_any_element();
         };
         if page.rows.is_empty() {
-            let message = if self.scope.has_constraints() {
+            let message = if self.scope.has_constraints() || !state.trail.is_empty() {
                 p.tr(
                     "没有符合筛选条件的记录。",
                     "No records match these filters.",
@@ -156,6 +163,18 @@ impl Workbench {
             };
             return content
                 .child(status("records-empty", message))
+                .into_any_element();
+        }
+        content = content
+            .child(subtotal(page, p, sky))
+            .child(state.explorer.controls(p, sky, cx));
+        if !state.explorer.show_rows() {
+            return content
+                .child(
+                    state
+                        .explorer
+                        .render(&page.position.selection, p, sky, compact, window, cx),
+                )
                 .into_any_element();
         }
         // Keep the same handles across refreshes. Tab brings the entire row into
@@ -206,11 +225,7 @@ impl Workbench {
             }
             table = table.child(entry);
         }
-        content
-            .child(subtotal(page, p, sky))
-            .child(pager)
-            .child(table)
-            .into_any_element()
+        content.child(pager).child(table).into_any_element()
     }
 }
 

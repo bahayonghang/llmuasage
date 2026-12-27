@@ -271,6 +271,14 @@ fn half_hour_dst_change_has_disjoint_drill_bounds() -> Result<()> {
         let log = dashboard.record_logs(&Default::default(), &scope)?;
         assert_eq!(log.records.len(), 1);
         assert_eq!(log.records[0].event_key, key);
+        let subtotal = dashboard.record_summary(&filter, &scope)?;
+        assert_eq!((subtotal.event_count, subtotal.session_count), (1, 1));
+        assert_eq!(subtotal.total_tokens, if key == "before" { 1 } else { 2 });
+        let other = QueryFilter {
+            model: Some("missing".into()),
+            ..filter.clone()
+        };
+        assert_eq!(dashboard.record_summary(&other, &scope)?.event_count, 0);
     }
     Ok(())
 }

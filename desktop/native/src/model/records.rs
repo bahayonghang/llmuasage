@@ -1,15 +1,80 @@
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use llmusage::{
-    AppPaths, ReportTimezone,
-    query::{LogRecord, LogsQuery, RecordScope, StatisticsSummary},
+    AppPaths, QueryFilter, ReportTimezone, SourceKind,
+    query::{
+        HeatmapPoint, LogRecord, LogsQuery, RecordScope, StatisticsDistribution, StatisticsMetric,
+        StatisticsPeriod, StatisticsSplit, StatisticsSummary,
+    },
 };
 
 use super::{Cancel, LoadError, Reader};
 use crate::scope::{Resolved, Scope};
 
 pub(crate) const PAGE_SIZE: u32 = 20;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Chart {
+    pub metric: StatisticsMetric,
+    pub split: StatisticsSplit,
+}
+
+impl Default for Chart {
+    fn default() -> Self {
+        Self {
+            metric: StatisticsMetric::Tokens,
+            split: StatisticsSplit::Model,
+        }
+    }
+}
+
+// Never write a temporary constraint into the report Scope. Dates narrow
+// calendar coverage and bucket granularity, while the UTC bounds retain both
+// partial hours and distinguish the two occurrences of a repeated hour.
+#[derive(Clone, Default)]
+pub(crate) struct Drill {
+    source: Option<SourceKind>,
+    model: Option<String>,
+    dates: Option<(NaiveDate, NaiveDate)>,
+    period: Option<(DateTime<Utc>, DateTime<Utc>)>,
+    exact: RecordScope,
+}
+
+impl Drill {
+    fn apply(&self, filter: &mut QueryFilter) {
+        if let Some((start, end)) = self.dates {
+            filter.since = Some(filter.since.map_or(start, |date| date.max(start)));
+            filter.until = Some(filter.until.map_or(end, |date| date.min(end)));
+        }
+        if let Some(source) = self.source {
+            filter.source = Some(source);
+        }
+        if let Some(model) = &self.model {
+            filter.model = Some(model.clone());
+        }
+    }
+}
+
+pub(crate) struct Calendar {
+    pub days: Vec<HeatmapPoint>,
+    selection: Arc<Selection>,
+}
+
+impl Calendar {
+    pub fn day(&self, index: usize) -> Option<Drill> {
+        let cell = self.days.get(index)?;
+        let date = cell.date.parse().ok()?;
+        let parent = &self.selection.drill;
+        if cell.event_count == 0 || parent.dates == Some((date, date)) {
+            return None;
+        }
+        Some(Drill {
+            dates: Some((date, date)),
+            ..parent.clone()
+        })
+    }
+}
 
 // An opaque logs cursor alone cannot identify the selection or the database
 // that produced it. Keep both with the cursor, including for the way back.
@@ -19,7 +84,7 @@ pub(crate) struct Selection {
     pub timezone: ReportTimezone,
     pub totals: StatisticsSummary,
     revision: String,
-    drill: RecordScope,
+    drill: Drill,
 }
 
 impl Selection {
@@ -27,14 +92,68 @@ impl Selection {
         if self.revision != revision {
             return Err(LoadError::Changed);
         }
-        let resolved = self
+        let mut resolved = self
             .scope
             .resolve(self.cutoff)
             .map_err(|_| LoadError::Failed)?;
         if self.timezone != resolved.filter.timezone {
             return Err(LoadError::Changed);
         }
+        self.drill.apply(&mut resolved.filter);
         Ok(resolved)
+    }
+
+    pub fn period(&self, period: &StatisticsPeriod) -> Option<Drill> {
+        let bounds = (period.start_at, period.end_at);
+        if self.drill.period.is_some_and(|(start, end)| {
+            bounds == (start, end) || bounds.0 < start || bounds.1 > end
+        }) {
+            return None;
+        }
+        let dates = (period.since.parse().ok()?, period.until.parse().ok()?);
+        if self
+            .drill
+            .dates
+            .is_some_and(|(a, b)| dates.0 < a || dates.1 > b)
+        {
+            return None;
+        }
+        let exact = RecordScope::parse(
+            Some(&period.start_at.to_rfc3339()),
+            Some(&period.end_at.to_rfc3339()),
+            None,
+        )
+        .ok()?;
+        Some(Drill {
+            dates: Some(dates),
+            period: Some(bounds),
+            exact,
+            ..self.drill.clone()
+        })
+    }
+
+    pub fn named(&self, split: StatisticsSplit, name: &str) -> Option<Drill> {
+        if name.is_empty() || name.trim() != name {
+            return None;
+        }
+        match split {
+            StatisticsSplit::Model if self.scope.model.is_empty() && self.drill.model.is_none() => {
+                Some(Drill {
+                    model: Some(name.to_owned()),
+                    ..self.drill.clone()
+                })
+            }
+            StatisticsSplit::Source
+                if self.scope.source.is_empty() && self.drill.source.is_none() =>
+            {
+                let source = SourceKind::parse_id(name)?;
+                (source.as_str() == name).then(|| Drill {
+                    source: Some(source),
+                    ..self.drill.clone()
+                })
+            }
+            _ => None,
+        }
     }
 }
 
@@ -45,7 +164,8 @@ pub(crate) struct Position {
 }
 
 pub(crate) enum Request {
-    First(Scope, DateTime<Utc>),
+    First(Scope, DateTime<Utc>, Drill),
+    Drill(Arc<Selection>, Drill),
     At(Position),
 }
 
@@ -76,42 +196,87 @@ impl Reader {
         cancel: &Cancel,
     ) -> Result<Page, LoadError> {
         self.read(paths, cancel, move |read| {
-            let resolved = match &request {
-                Request::First(scope, cutoff) => {
-                    scope.resolve(*cutoff).map_err(|_| LoadError::Failed)?
-                }
-                Request::At(at) => at.selection.resolve(read.revision)?,
-            };
-            let dashboard = read.dashboard(resolved.window)?;
-            let position = match request {
-                Request::First(scope, cutoff) => Position {
-                    selection: Arc::new(Selection {
-                        scope,
-                        cutoff,
-                        timezone: resolved.filter.timezone.clone(),
-                        totals: dashboard.statistics_summary(&resolved.filter)?,
-                        revision: read.revision.to_owned(),
-                        drill: RecordScope::default(),
-                    }),
+            let first = |scope: Scope, cutoff, drill: Drill, mut resolved: Resolved| {
+                drill.apply(&mut resolved.filter);
+                let dashboard = read.dashboard(resolved.window)?;
+                let selection = Arc::new(Selection {
+                    scope,
+                    cutoff,
+                    timezone: resolved.filter.timezone.clone(),
+                    totals: dashboard.record_summary(&resolved.filter, &drill.exact)?,
+                    revision: read.revision.to_owned(),
+                    drill,
+                });
+                let position = Position {
+                    selection,
                     cursor: None,
-                },
-                Request::At(at) => at,
+                };
+                Ok::<_, LoadError>((dashboard, resolved.filter, position))
+            };
+            let (dashboard, filter, position) = match request {
+                Request::First(scope, cutoff, drill) => {
+                    let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
+                    first(scope, cutoff, drill, resolved)?
+                }
+                Request::Drill(parent, drill) => {
+                    let resolved = parent.resolve(read.revision)?;
+                    first(parent.scope.clone(), parent.cutoff, drill, resolved)?
+                }
+                Request::At(at) => {
+                    let resolved = at.selection.resolve(read.revision)?;
+                    (read.dashboard(resolved.window)?, resolved.filter, at)
+                }
             };
             read.task.check()?;
             let logs = dashboard.record_logs(
                 &LogsQuery {
-                    filter: resolved.filter,
+                    filter,
                     page_size: PAGE_SIZE,
                     cursor: position.cursor.clone(),
                     ..LogsQuery::default()
                 },
-                &position.selection.drill,
+                &position.selection.drill.exact,
             )?;
             Ok(Page {
                 position,
                 rows: logs.records,
                 next_cursor: logs.next_cursor,
             })
+        })
+    }
+
+    pub(crate) fn record_chart(
+        &self,
+        paths: &AppPaths,
+        selection: Arc<Selection>,
+        chart: Chart,
+        cancel: &Cancel,
+    ) -> Result<StatisticsDistribution, LoadError> {
+        self.read(paths, cancel, move |read| {
+            let resolved = selection.resolve(read.revision)?;
+            Ok(read.dashboard(resolved.window)?.record_distribution(
+                &resolved.filter,
+                chart.metric,
+                Some(chart.split),
+                &selection.drill.exact,
+            )?)
+        })
+    }
+
+    pub(crate) fn record_calendar(
+        &self,
+        paths: &AppPaths,
+        selection: Arc<Selection>,
+        cancel: &Cancel,
+    ) -> Result<Calendar, LoadError> {
+        self.read(paths, cancel, move |read| {
+            let resolved = selection.resolve(read.revision)?;
+            let days = read.dashboard(resolved.window)?.record_heatmap(
+                &resolved.filter,
+                365,
+                &selection.drill.exact,
+            )?;
+            Ok(Calendar { days, selection })
         })
     }
 
@@ -144,7 +309,7 @@ impl Reader {
                     event_key: Some(key.clone()),
                     ..LogsQuery::default()
                 },
-                &selection.drill,
+                &selection.drill.exact,
             )?;
             let row = logs.records.pop().filter(|row| row.event_key == key);
             Ok(row.ok_or(LoadError::Changed)?.raw_json)

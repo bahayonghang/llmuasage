@@ -5,9 +5,12 @@ use gpui::{AppContext, Context, FocusHandle, ScrollHandle, SharedString, Subscri
 use super::{Page, Workbench};
 use crate::model::{
     Cancel, LoadError,
-    records::{Page as RecordPage, Position, Request},
+    records::{Drill, Page as RecordPage, Position, Request, Selection},
 };
 
+#[path = "records/explore.rs"]
+mod explore;
+use explore::{Explorer, Panel};
 #[path = "records/view.rs"]
 mod view;
 
@@ -42,6 +45,21 @@ struct Detail {
     scroll: ScrollHandle,
 }
 
+// Returning via a cursor is legal only while its selection is still pinned.
+// A refresh discards cursor history but keeps the local drill and presentation.
+struct Return {
+    panel: Panel,
+    label: String,
+    position: Option<Position>,
+    history: Vec<Position>,
+    scroll: ScrollHandle,
+}
+
+enum Origin {
+    Child(Arc<Selection>),
+    Parent(Position),
+}
+
 #[derive(Default)]
 pub(super) struct State {
     page: Option<RecordPage>,
@@ -51,14 +69,29 @@ pub(super) struct State {
     detail: Option<Detail>,
     scroll: ScrollHandle,
     focus: Vec<(FocusHandle, Subscription)>,
+    scope: Option<crate::scope::Scope>,
+    explorer: Explorer,
+    trail: Vec<Return>,
+    origin: Option<Origin>,
 }
 
 impl State {
-    fn invalidate(&mut self) {
+    fn refresh(&mut self) {
         self.loading = None;
         self.detail = None;
         self.history.clear();
         self.page = None;
+        self.explorer.clear_data();
+        self.origin = None;
+        for entry in &mut self.trail {
+            entry.position = None;
+            entry.history.clear();
+            entry.scroll = ScrollHandle::default();
+        }
+    }
+
+    fn invalidate(&mut self) {
+        self.refresh();
         self.error = Some((Step::First, LoadError::Changed));
     }
 
@@ -75,26 +108,67 @@ impl Workbench {
     }
 
     pub(super) fn load_records(&mut self, manual: bool, cx: &mut Context<Self>) {
-        let state = &self.records;
-        if manual
-            || state.page.as_ref().is_none_or(|page| {
-                let selection = &page.position.selection;
-                selection.scope != self.scope || selection.cutoff != self.cutoff
-            })
-        {
+        let state = &mut self.records;
+        if state.scope.as_ref() != Some(&self.scope) {
+            *state = State {
+                scope: Some(self.scope.clone()),
+                ..State::default()
+            };
             self.browse(Step::First, cx);
-        } else if state.loading.is_none() && state.error.is_none() {
+        } else if manual {
+            state.refresh();
+            self.browse(Step::First, cx);
+        } else if state.page.is_some() && state.loading.is_none() && state.error.is_none() {
             self.browse(Step::Check, cx);
         }
+    }
+
+    fn enter_drill(
+        &mut self,
+        drill: Drill,
+        label: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = &mut self.records;
+        let Some(page) = state.page.take() else {
+            return;
+        };
+        state.origin = Some(Origin::Child(page.position.selection.clone()));
+        let panel = state.explorer.enter(drill, window, cx);
+        state.trail.push(Return {
+            panel,
+            label,
+            position: Some(page.position),
+            history: std::mem::take(&mut state.history),
+            scroll: std::mem::take(&mut state.scroll),
+        });
+        self.browse(Step::First, cx);
+    }
+
+    fn undo_drill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.records;
+        let Some(entry) = state.trail.pop() else {
+            return;
+        };
+        state.origin = entry.position.map(Origin::Parent);
+        state.history = entry.history;
+        state.scroll = entry.scroll;
+        state.explorer.restore(entry.panel, window, cx);
+        self.browse(Step::First, cx);
     }
 
     fn browse(&mut self, step: Step, cx: &mut Context<Self>) {
         let state = &mut self.records;
         let request = match step {
             Step::First => {
-                state.history.clear();
                 state.page = None;
-                Some(Request::First(self.scope.clone(), self.cutoff))
+                let drill = &state.explorer.panel.drill;
+                Some(match &state.origin {
+                    Some(Origin::Child(parent)) => Request::Drill(parent.clone(), drill.clone()),
+                    Some(Origin::Parent(at)) => Request::At(at.clone()),
+                    None => Request::First(self.scope.clone(), self.cutoff, drill.clone()),
+                })
             }
             Step::Next => {
                 let Some(at) = state.page.as_ref().and_then(RecordPage::next) else {
@@ -152,14 +226,20 @@ impl Workbench {
                         } else if step == Step::Previous {
                             state.history.pop();
                         }
+                        if !matches!(state.origin.take(), Some(Origin::Parent(_))) {
+                            state.scroll.set_offset(Default::default());
+                        }
                         state.page = Some(page);
-                        state.scroll.set_offset(Default::default());
+                        if step == Step::First {
+                            view.load_explorer(cx);
+                        }
                     }
                     Err(LoadError::Changed)
                         if step == Step::Check
                             && state.history.is_empty()
                             && state.detail.is_none() =>
                     {
+                        state.refresh();
                         view.browse(Step::First, cx)
                     }
                     Err(LoadError::Changed) => state.invalidate(),
