@@ -84,20 +84,27 @@ $cache.Push()''').replace('name=$c.Name;', '''name=$c.Name; description=$c.HelpT
 def exercise(args, env, db, receipt):
     cache = db.parent / 'cache' / 'subscription-usage.json'
     (db.parent / 'desktop.json').write_text(json.dumps({
-        'range_preset': 'all', 'window': 'all', 'auto_refresh_ms': 30_000, 'filter': {},
+        'range_preset': 'all', 'window': 'all', 'auto_refresh_ms': 30_000, 'filter': {'source': 'codex'},
     }), encoding='utf-8')
     with launch(args.exe, env) as pid:
         win = QuotaWindow(pid, env, args.out, receipt)
         win.resize(720)
-        win.inspect('overview', '3,028', '额度')
+        win.inspect('overview', '3,016', '额度')
         change_one_token(db, 1)
-        win.inspect('automatic statistics refresh', '3,029', timeout=42)
+        win.inspect('automatic statistics refresh', '3,017', timeout=42)
         change_one_token(db, -1)
         win.click('刷新')
-        win.inspect('statistics refresh', '3,028')
+        win.inspect('statistics refresh', '3,016')
         require(not cache.exists(), 'Quota cache created before visiting Quota')
         original = seed(cache)
         win.click('额度')
+        win.inspect('first cache hit', '已读取缓存', '显示邮箱 · Codex', '67%')
+        # A wrongly scheduled re-read would replace this panel or repair this file.
+        cache.write_bytes(b'{')
+        win.click('同步')
+        win.inspect('sync does not query quota', '再次同步', '已读取缓存', '67%')
+        require(cache.read_bytes() == b'{', 'Sync started a quota request')
+        cache.write_bytes(original)
         for english, mode in [(False, 'dark'), (True, 'light')]:
             if english:
                 win.click('English')
@@ -124,9 +131,9 @@ def exercise(args, env, db, receipt):
         win.click(show)
         win.inspect('before leaving', hide, revealed=True)
         win.click('Overview')
-        win.inspect('away', '3,028')
+        win.inspect('away', '3,016')
         change_one_token(db, 1)
-        win.inspect('automatic refresh resumed', '3,029', timeout=42)
+        win.inspect('automatic refresh resumed', '3,017', timeout=42)
         win.click('Quota')
         win.inspect('return masked', show)
         require(cache.read_bytes() == original, 'Fresh cache rewritten')
