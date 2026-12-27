@@ -1,0 +1,42 @@
+[
+  {
+    "path": "desktop/src-tauri/target/release/bundle/nsis/llmusage_2.2.0_x64-setup.exe",
+    "sha256": "fd9e63f93f878e5d023654d7e3ee4398bbf0ac5b39cd7b3c05f15a20e0d597cd"
+  },
+  {
+    "path": "desktop/src-tauri/target/release/llmusage-desktop.exe",
+    "sha256": "d947d88f6c505008da3b8222c1d66c12866331521c6ba3a43a4a2551437cab2a"
+  },
+  {
+    "path": "target/release/llmusage.exe",
+    "sha256": "d8eaa90fc4a85cc78dde14590f7feb33d1204ff742d302d4d66291734e061cc9"
+  },
+  {
+    "path": "desktop/dist/index.html",
+    "sha256": "744d329935a2e14c2a869d5310eb1739fd8532a5a106e46b9dbb73bd320c6908"
+  },
+  {
+    "path": "desktop/dist/assets/icon-BJY3i5SS.png",
+    "sha256": "bfd84147eb81564ee03d6ac8e6f8923848574152ecb780c0ee4bce917f88cafc"
+  },
+  {
+    "path": "desktop/dist/assets/index-By8muPmC.css",
+    "sha256": "1a250842b0eba5debd268b0710be583f541e88c8a89a86e2ce9e7f58265c39cc"
+  },
+  {
+    "path": "desktop/dist/assets/index-JAGrr8zW.js",
+    "sha256": "7df8a61fe4ed11caf40a78f4053d4a832e0f68604cf5941827f7922edecbcb26"
+  },
+  {
+    "path": "Cargo.lock",
+    "sha256": "016211213095c41128fd8023b3a0fa37245dd63d463808132caae892025421b3"
+  },
+  {
+    "path": "desktop/src-tauri/Cargo.lock",
+    "sha256": "d4306d833d3092589516ed8c7987b38a06f304d891014d3a948560eea3266552"
+  },
+  {
+    "path": "desktop/package-lock.json",
+    "sha256": "c3cf59694c48a0b0841345ef8f892158b89f093322b32ccb7572b01a009c1bc7"
+  }
+]

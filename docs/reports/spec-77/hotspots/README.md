@@ -1,0 +1,24 @@
+# 共享 Rust 入口对照（#78）
+
+这里记录候选路径和核对方法，**尚未选定热点**。旧版固定为 `1f0dfe753a006e40626b34a974e43c29b3b10538`。把同一份 `examples/spec77_hotspots.rs` 放在两个检出的 `examples/` 下，不改库源码或依赖。各在自己的根目录运行 `cargo build --release --locked --example spec77_hotspots`，给两份二进制保留独立路径。不要把另一版的 `target` 当作本版输出。
+
+使用[封存的主负载](../baseline/README.md)，不从其他账户导入数据库。两套系统分别记录环境、参考时刻、输入和程序摘要。下面的 `$old`、`$new` 是各自的可执行文件路径，`$machine` 标识本机配置，`$lab` 为实验目录。每次输出使用新的文件名。
+
+```powershell
+$r = 'docs/reports/spec-77/hotspots/replay.py'
+$db = "$lab/workload/main/llmusage.db"
+python -B $r --database $db --old $old --system $machine --rounds 20 --out "$lab/rust-old.jsonl"
+python -B $r --database $db --old $old --candidate $new --system $machine --rounds 20 --out "$lab/rust-pair.jsonl"
+```
+
+每轮顺序为旧版、候选。每个进程用一份新的 SQLite 在线备份，保留文件系统缓存。固定 UTC、全部日期、参考时刻 `2026-12-03T12:00:00Z`。先完整预热一次，再按相同顺序采样。每个入口各开一个 Dashboard，锁等待上限 1,500 ms。`total_ns` 从打开连接前开始，到公开操作物化返回为止，包含 `open_ns`，不含进程启动、Store 初始化、序列化和驱动对账。`total_ns - open_ns` 包括业务处理，不等于纯 SQL 耗时。不能用返回时间之后的延迟加载或复用缓存实现提速。
+
+| 标识 | 公开操作与独立期望 |
+| --- | --- |
+| `summary.all` | `statistics_summary`。与合成输入的事件、规范会话、总量及五个通道逐项比较。 |
+| `duration` | `ranked_sessions` 按活跃分钟取前十。每会话 16 个不同分钟、跨度 900 秒，同分按键排序。核对会话键、Token、15 分钟。 |
+| `recent.2` | 每次先从 `recent_sessions` 第一页取真实游标，再单独对第二页 20 行计时。按各组最后时刻倒序独立选第 21–40 项，核对键、Token 和纳秒精度的 UTC 时间。 |
+
+每轮写入开始标记、预热值、实测值和耗时。异常保留记录并终止，不能混合不同文件凑样本。p95 为第 `ceil(0.95 × n)` 个顺序统计量。先在两台机器分别核对正确性，再结合连接占比和各路径 p95 选择同一实测热点，记录归因、冻结入口及其他保护路径后才可进入 #93。最终在两机分别比较配对数据，热点各降至少 15%，其他受保护操作各自的容许增量为旧 p95 的 5% 和 5 ms 中较大者。
+
+Windows 11 单轮仅验证驱动。首次失败（`win11-oracle-mismatch.jsonl`）是独立期望按整秒输出，而公开分页用九位小数。改为精确核对九位后，三条路径均通过（`win11-smoke.jsonl`）。传入边界库会在采样前拒绝。不能以这次单轮选热点、推断收益或代替两台机器上的配对。
