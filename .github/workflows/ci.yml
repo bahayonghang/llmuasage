@@ -128,37 +128,41 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
+      - name: Check CLI and desktop release versions
+        shell: python {0}
+        run: |
+          import tomllib
+          from pathlib import Path
+
+          def version(manifest):
+              return tomllib.loads(Path(manifest).read_text(encoding="utf-8"))["package"]["version"]
+
+          cli = version("Cargo.toml")
+          desktop = version("desktop/native/Cargo.toml")
+          if cli != desktop:
+              raise SystemExit(f"CLI {cli} and desktop {desktop} differ; run just version-sync")
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772
         with:
-          toolchain: "1.97.0"
+          toolchain: "1.100.1"
+          components: rustfmt, clippy
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        env:
+          RUSTUP_TOOLCHAIN: "1.100.1"
         with:
-          workspaces: desktop/src-tauri
+          workspaces: desktop/native
 
-      - name: Install desktop dependencies
-        run: npm ci --prefix desktop
+      - name: Desktop formatting
+        run: cargo +1.100.1 fmt --manifest-path desktop/native/Cargo.toml -- --check
 
-      - name: Desktop frontend tests
-        run: npm --prefix desktop test
-
-      - name: Typecheck desktop frontend
-        run: cmd.exe /c 'desktop\node_modules\.bin\tsc.cmd --noEmit -p desktop\tsconfig.json'
-
-      - name: Production Vite build
-        run: npm --prefix desktop run build
+      - name: Desktop Clippy
+        run: cargo +1.100.1 clippy --locked --all-targets --manifest-path desktop/native/Cargo.toml -- -D warnings
 
       - name: Desktop Rust tests
-        run: cargo test --locked --manifest-path desktop/src-tauri/Cargo.toml -- --test-threads=1
+        run: cargo +1.100.1 test --locked --manifest-path desktop/native/Cargo.toml -- --test-threads=1
 
   arch-gate:
     name: Architecture checks
