@@ -94,29 +94,58 @@ fn first(scope: Scope) -> Request {
 }
 
 #[test]
-fn five_pages_replace_rows_in_stable_order_and_reconcile_to_the_full_selection() -> anyhow::Result<()> {
+fn five_pages_replace_rows_in_stable_order_and_reconcile_to_the_full_selection()
+-> anyhow::Result<()> {
     let (_home, paths) = edge()?;
     let reader = Reader::default();
     let cancel = Cancel::default();
-    let mut expected = ["codex:boundary:3", "codex:boundary:2", "codex:cross:3", "codex:cross:2"]
-        .map(String::from)
-        .to_vec();
+    let mut expected = [
+        "codex:boundary:3",
+        "codex:boundary:2",
+        "codex:cross:3",
+        "codex:cross:2",
+    ]
+    .map(String::from)
+    .to_vec();
     expected.extend((1..55).rev().map(|i| format!("codex:tied:{i:02}:00")));
     expected.extend((0..25).rev().map(|j| format!("codex:tied:00:{j:02}")));
-    expected.extend([
-        "single-event-fallback", "codex:archive:run:2", "claude:archive:run:2",
-        "codex:archive:run:1", "claude:archive:run:1", "omp:with-path", "codex:second-hour",
-        "claude:same-id", "codex:boundary:1", "codex:boundary:0", "codex:exact",
-        "codex:cross:1", "codex:cross:0",
-    ].map(String::from));
-    let mut page = reader.records(&paths, first(Scope::default()), &cancel).unwrap();
+    expected.extend(
+        [
+            "single-event-fallback",
+            "codex:archive:run:2",
+            "claude:archive:run:2",
+            "codex:archive:run:1",
+            "claude:archive:run:1",
+            "omp:with-path",
+            "codex:second-hour",
+            "claude:same-id",
+            "codex:boundary:1",
+            "codex:boundary:0",
+            "codex:exact",
+            "codex:cross:1",
+            "codex:cross:0",
+        ]
+        .map(String::from),
+    );
+    let mut page = reader
+        .records(&paths, first(Scope::default()), &cancel)
+        .unwrap();
     let mut tokens = 0;
     for (i, keys) in expected.chunks(20).enumerate() {
         if i > 0 {
-            page = reader.records(&paths, Request::At(page.next().unwrap()), &cancel).unwrap();
+            page = reader
+                .records(&paths, Request::At(page.next().unwrap()), &cancel)
+                .unwrap();
         }
         let totals = &page.position.selection.totals;
-        assert_eq!((totals.event_count, totals.session_count, totals.total_tokens), (96, 63, 3028));
+        assert_eq!(
+            (
+                totals.event_count,
+                totals.session_count,
+                totals.total_tokens
+            ),
+            (96, 63, 3028)
+        );
         assert_eq!((totals.priced_records, totals.cost_usd), (3, Some(0.375)));
         assert_eq!(page.rows.len(), [20, 20, 20, 20, 16][i]);
         for (row, key) in page.rows.iter().zip(keys) {
@@ -150,11 +179,16 @@ fn precise_rolling_cutoff_and_all_dimensions_apply_to_rows_and_totals() -> anyho
     };
     let reader = Reader::default();
     let cancel = Cancel::default();
-    let page = reader.records(&paths, first(scope.clone()), &cancel).unwrap();
+    let page = reader
+        .records(&paths, first(scope.clone()), &cancel)
+        .unwrap();
     let totals = &page.position.selection.totals;
     assert_eq!((totals.event_count, totals.total_tokens), (3, 7));
     assert_eq!(
-        page.rows.iter().map(|r| r.event_key.as_str()).collect::<Vec<_>>(),
+        page.rows
+            .iter()
+            .map(|r| r.event_key.as_str())
+            .collect::<Vec<_>>(),
         ["codex:boundary:2", "codex:boundary:0", "codex:boundary:1"]
     );
     for field in ["host", "project", "source", "model"] {
@@ -177,22 +211,53 @@ fn history_and_archive_reject_a_moved_revision_until_restart() -> anyhow::Result
     let (_home, paths) = edge()?;
     let reader = Reader::default();
     let cancel = Cancel::default();
-    let newest = reader.records(&paths, first(Scope::default()), &cancel).unwrap();
+    let newest = reader
+        .records(&paths, first(Scope::default()), &cancel)
+        .unwrap();
     let historical = newest.next().unwrap();
-    let second = reader.records(&paths, Request::At(historical.clone()), &cancel).unwrap();
-    assert_eq!(reader.check_records(&paths, historical.selection.clone(), &cancel), Ok(()));
+    let second = reader
+        .records(&paths, Request::At(historical.clone()), &cancel)
+        .unwrap();
+    assert_eq!(
+        reader.check_records(&paths, historical.selection.clone(), &cancel),
+        Ok(())
+    );
     assert_eq!(second.rows[0].event_key, "codex:tied:38:00");
-    let refreshed = reader.records(&paths, Request::At(historical.clone()), &cancel).unwrap();
+    let refreshed = reader
+        .records(&paths, Request::At(historical.clone()), &cancel)
+        .unwrap();
     assert_eq!(refreshed.rows[0].event_key, "codex:tied:38:00");
-    assert_eq!(refreshed.position.selection.cutoff, "2026-11-02T06:07:13Z".parse::<DateTime<Utc>>()?);
+    assert_eq!(
+        refreshed.position.selection.cutoff,
+        "2026-11-02T06:07:13Z".parse::<DateTime<Utc>>()?
+    );
     let db = llmusage::Store::new(&paths)?.open_connection()?;
-    db.execute("UPDATE usage_event SET total_tokens=10 WHERE event_key='codex:boundary:3'", [])?;
-    assert_eq!(reader.check_records(&paths, historical.selection.clone(), &cancel), Err(LoadError::Changed));
+    db.execute(
+        "UPDATE usage_event SET total_tokens=10 WHERE event_key='codex:boundary:3'",
+        [],
+    )?;
+    assert_eq!(
+        reader.check_records(&paths, historical.selection.clone(), &cancel),
+        Err(LoadError::Changed)
+    );
     for at in [newest.position, historical, second.next().unwrap()] {
-        assert!(matches!(reader.records(&paths, Request::At(at), &cancel), Err(LoadError::Changed)));
+        assert!(matches!(
+            reader.records(&paths, Request::At(at), &cancel),
+            Err(LoadError::Changed)
+        ));
     }
-    assert!(matches!(reader.record_archive(&paths, second.position.selection, second.rows[0].event_key.clone(), &cancel), Err(LoadError::Changed)));
-    let fresh = reader.records(&paths, first(Scope::default()), &cancel).unwrap();
+    assert!(matches!(
+        reader.record_archive(
+            &paths,
+            second.position.selection,
+            second.rows[0].event_key.clone(),
+            &cancel
+        ),
+        Err(LoadError::Changed)
+    ));
+    let fresh = reader
+        .records(&paths, first(Scope::default()), &cancel)
+        .unwrap();
     assert_eq!(fresh.rows[0].total_tokens, 10);
     assert_eq!(fresh.position.selection.totals.total_tokens, 3030);
     Ok(())
@@ -223,18 +288,49 @@ fn archive_is_opt_in_and_missing_differs_from_unreadable() -> anyhow::Result<()>
         page = reader.records(&paths, Request::At(at), &cancel).unwrap();
     }
     assert!(page.rows.iter().all(|row| row.raw_json.is_none()));
-    let archive = |key: &str| reader.record_archive(&paths, page.position.selection.clone(), key.to_owned(), &cancel);
+    let archive = |key: &str| {
+        reader.record_archive(
+            &paths,
+            page.position.selection.clone(),
+            key.to_owned(),
+            &cancel,
+        )
+    };
     assert_eq!(archive("codex:exact"), Err(LoadError::Failed));
     assert_eq!(archive("codex:second-hour"), Ok(None));
-    assert_eq!(archive("claude:same-id"), Ok(Some(r#"{"event":"free"}"#.into())));
+    assert_eq!(
+        archive("claude:same-id"),
+        Ok(Some(r#"{"event":"free"}"#.into()))
+    );
     // The event exists but is outside this report day.
     assert_eq!(archive("codex:cross:3"), Err(LoadError::Changed));
     let closed = Cancel::default();
     closed.cancel();
-    assert_eq!(reader.record_archive(&paths, page.position.selection.clone(), "claude:same-id".into(), &closed), Err(LoadError::Cancelled));
-    db.execute("UPDATE usage_event_raw SET raw_json='{}' WHERE event_key='codex:exact'", [])?;
+    assert_eq!(
+        reader.record_archive(
+            &paths,
+            page.position.selection.clone(),
+            "claude:same-id".into(),
+            &closed
+        ),
+        Err(LoadError::Cancelled)
+    );
+    db.execute(
+        "UPDATE usage_event_raw SET raw_json='{}' WHERE event_key='codex:exact'",
+        [],
+    )?;
     assert_eq!(archive("codex:exact"), Err(LoadError::Changed));
-    let reloaded = reader.records(&paths, first(Scope::default()), &cancel).unwrap();
-    assert_eq!(reader.record_archive(&paths, reloaded.position.selection, "codex:exact".into(), &cancel), Ok(Some("{}".into())));
+    let reloaded = reader
+        .records(&paths, first(Scope::default()), &cancel)
+        .unwrap();
+    assert_eq!(
+        reader.record_archive(
+            &paths,
+            reloaded.position.selection,
+            "codex:exact".into(),
+            &cancel
+        ),
+        Ok(Some("{}".into()))
+    );
     Ok(())
 }

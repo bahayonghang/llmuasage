@@ -63,7 +63,9 @@ impl State {
     }
 
     fn navigating(&self) -> bool {
-        self.loading.as_ref().is_some_and(|(step, _)| *step != Step::Check)
+        self.loading
+            .as_ref()
+            .is_some_and(|(step, _)| *step != Step::Check)
     }
 }
 
@@ -74,10 +76,12 @@ impl Workbench {
 
     pub(super) fn load_records(&mut self, manual: bool, cx: &mut Context<Self>) {
         let state = &self.records;
-        if manual || state.page.as_ref().is_none_or(|page| {
-            let selection = &page.position.selection;
-            selection.scope != self.scope || selection.cutoff != self.cutoff
-        }) {
+        if manual
+            || state.page.as_ref().is_none_or(|page| {
+                let selection = &page.position.selection;
+                selection.scope != self.scope || selection.cutoff != self.cutoff
+            })
+        {
             self.browse(Step::First, cx);
         } else if state.loading.is_none() && state.error.is_none() {
             self.browse(Step::Check, cx);
@@ -120,7 +124,9 @@ impl Workbench {
         } else {
             let selection = state.page.as_ref().unwrap().position.selection.clone();
             cx.background_spawn(async move {
-                reader.check_records(&paths, selection, &cancel).map(|()| None)
+                reader
+                    .check_records(&paths, selection, &cancel)
+                    .map(|()| None)
             })
         };
         cx.spawn(async move |this, cx| {
@@ -128,7 +134,10 @@ impl Workbench {
             let _ = this.update(cx, |view, cx| {
                 let state = &mut view.records;
                 if view.page != Page::Records
-                    || !state.loading.as_ref().is_some_and(|(_, flight)| flight.matches(&token))
+                    || !state
+                        .loading
+                        .as_ref()
+                        .is_some_and(|(_, flight)| flight.matches(&token))
                 {
                     return;
                 }
@@ -146,8 +155,13 @@ impl Workbench {
                         state.page = Some(page);
                         state.scroll.set_offset(Default::default());
                     }
-                    Err(LoadError::Changed) if step == Step::Check && state.history.is_empty()
-                        && state.detail.is_none() => view.browse(Step::First, cx),
+                    Err(LoadError::Changed)
+                        if step == Step::Check
+                            && state.history.is_empty()
+                            && state.detail.is_none() =>
+                    {
+                        view.browse(Step::First, cx)
+                    }
                     Err(LoadError::Changed) => state.invalidate(),
                     Err(error) => state.error = Some((step, error)),
                 }
@@ -164,9 +178,15 @@ impl Workbench {
             return;
         }
         let Some(page) = &state.page else { return };
-        let Some(row) = page.rows.get(index) else { return };
+        let Some(row) = page.rows.get(index) else {
+            return;
+        };
         window.focus(&state.focus[index].0, cx);
-        if state.detail.take().is_some_and(|detail| detail.index == index) {
+        if state
+            .detail
+            .take()
+            .is_some_and(|detail| detail.index == index)
+        {
             state.scroll.scroll_to_item(index + 1);
             cx.notify();
             return;
@@ -185,9 +205,10 @@ impl Workbench {
         let selection = page.position.selection.clone();
         let key = row.event_key.clone();
         let cancel = token.clone();
-        let read = cx.background_spawn(async move {
-            reader.record_archive(&paths, selection, key, &cancel)
-        });
+        let read =
+            cx.background_spawn(
+                async move { reader.record_archive(&paths, selection, key, &cancel) },
+            );
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |view, cx| {
@@ -195,7 +216,8 @@ impl Workbench {
                 if view.page != Page::Records {
                     return;
                 }
-                let Some(detail) = state.detail.as_mut().filter(|d| d.flight.matches(&token)) else {
+                let Some(detail) = state.detail.as_mut().filter(|d| d.flight.matches(&token))
+                else {
                     return;
                 };
                 match result {

@@ -27,7 +27,10 @@ impl Selection {
         if self.revision != revision {
             return Err(LoadError::Changed);
         }
-        let resolved = self.scope.resolve(self.cutoff).map_err(|_| LoadError::Failed)?;
+        let resolved = self
+            .scope
+            .resolve(self.cutoff)
+            .map_err(|_| LoadError::Failed)?;
         if self.timezone != resolved.filter.timezone {
             return Err(LoadError::Changed);
         }
@@ -74,7 +77,9 @@ impl Reader {
     ) -> Result<Page, LoadError> {
         self.read(paths, cancel, move |read| {
             let resolved = match &request {
-                Request::First(scope, cutoff) => scope.resolve(*cutoff).map_err(|_| LoadError::Failed)?,
+                Request::First(scope, cutoff) => {
+                    scope.resolve(*cutoff).map_err(|_| LoadError::Failed)?
+                }
                 Request::At(at) => at.selection.resolve(read.revision)?,
             };
             let dashboard = read.dashboard(resolved.window)?;

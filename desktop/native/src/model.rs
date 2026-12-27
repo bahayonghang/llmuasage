@@ -17,6 +17,7 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
 use crate::scope::Scope;
 
 pub(crate) mod insights;
+pub(crate) mod records;
 mod worker;
 pub use worker::Cancel;
 use worker::{Task, Workers};

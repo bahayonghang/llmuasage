@@ -81,7 +81,13 @@ impl Workbench {
                 el.font_weight(FontWeight::SEMIBOLD)
                     .bg(rgb(sky.input_wash))
                     .text_color(rgb(sky.input))
-                    .child(div().w(px(4.)).h(px(20.)).rounded(px(2.)).bg(rgb(sky.input)))
+                    .child(
+                        div()
+                            .w(px(4.))
+                            .h(px(20.))
+                            .rounded(px(2.))
+                            .bg(rgb(sky.input)),
+                    )
             })
             .hover(move |style| style.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
             .focus(move |style| style.border_color(rgb(sky.focus)))
@@ -105,13 +111,21 @@ impl Workbench {
             };
             if let Some(group) = group {
                 tabs = tabs.child(
-                    div().mt(px(24.)).mb(px(8.)).px(px(12.))
-                        .text_color(rgb(sky.secondary)).child(text!(group)),
+                    div()
+                        .mt(px(24.))
+                        .mb(px(8.))
+                        .px(px(12.))
+                        .text_color(rgb(sky.secondary))
+                        .child(text!(group)),
                 );
             }
             tabs = tabs.child(self.tab(page, sky, cx));
         }
-        div().flex().flex_col().flex_shrink_0().h_full()
+        div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .h_full()
             .w(px(if compact { 168. } else { 216. }))
             .px(px(if compact { 12. } else { 20. }))
             .py(px(24.))
@@ -124,19 +138,41 @@ impl Workbench {
         use std::fmt::Write;
         let p = self.prefs;
         let s = &self.scope;
-        let source = if s.source.is_empty() { p.tr("全部来源", "All sources") } else { &s.source };
-        let zone = if s.timezone == "local" { p.tr("本地时区", "Local time") } else { &s.timezone };
+        let source = if s.source.is_empty() {
+            p.tr("全部来源", "All sources")
+        } else {
+            &s.source
+        };
+        let zone = if s.timezone == "local" {
+            p.tr("本地时区", "Local time")
+        } else {
+            &s.timezone
+        };
         let mut label = format!("{source}  ·  {}  ·  {zone}", s.period_label(p));
-        for (title, value) in [(p.tr("模型", "Model"), &s.model), (p.tr("主机", "Host"), &s.host_id),
-                               (p.tr("项目", "Project"), &s.project_hash)] {
+        for (title, value) in [
+            (p.tr("模型", "Model"), &s.model),
+            (p.tr("主机", "Host"), &s.host_id),
+            (p.tr("项目", "Project"), &s.project_hash),
+        ] {
             if !value.is_empty() {
                 let _ = write!(label, "  ·  {title}: {value}");
             }
         }
         if s.preset == "rolling24h" {
-            let _ = write!(label, "  ·  {} {}", p.tr("截止", "Through"), self.cutoff.format("%F %T UTC"));
+            let _ = write!(
+                label,
+                "  ·  {} {}",
+                p.tr("截止", "Through"),
+                self.cutoff.format("%F %T UTC")
+            );
         }
-        div().id("applied-scope").flex_shrink_0().min_w_0().overflow_x_scroll()
-            .whitespace_nowrap().text_color(rgb(sky.secondary)).child(text!(label))
+        div()
+            .id("applied-scope")
+            .flex_shrink_0()
+            .min_w_0()
+            .overflow_x_scroll()
+            .whitespace_nowrap()
+            .text_color(rgb(sky.secondary))
+            .child(text!(label))
     }
 }
