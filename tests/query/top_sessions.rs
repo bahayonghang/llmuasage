@@ -281,6 +281,87 @@ fn duration_sort_does_not_drop_active_sessions_outside_a_span_prefilter() -> Res
 }
 
 #[test]
+fn ranked_duration_orders_exact_instants_and_preserves_scoped_metrics() -> Result<()> {
+    use llmusage::query::StatisticsWindow;
+
+    let (_temp, store) = fixture()?;
+    let conn = store.open_connection()?;
+    // Deliberately neither insertion nor text order. The first two and last two
+    // instants of alpha have distinct spellings for the same UTC timestamp.
+    for (id, at, status, cost) in [
+        ("alpha", "2026-05-01T01:03:00Z", "unpriced", 99.0),
+        ("beta", "2026-05-01T00:10:00Z", "static", 0.0),
+        (
+            "alpha",
+            "2026-05-01T02:00:00.000000002+02:00",
+            "static",
+            0.0,
+        ),
+        ("beta", "2026-05-01T00:40:00Z", "static", 0.0),
+        ("alpha", "2026-05-01T00:00:00.000000002Z", "snapshot", 0.25),
+        ("alpha", "2026-05-01T00:01:00.000000001Z", "unpriced", 99.0),
+        ("alpha", "2026-05-01T00:32:00Z", "source_reported", 0.5),
+        ("beta", "2026-05-01T00:41:00Z", "static", 0.0),
+        (
+            "alpha",
+            "2026-04-30T21:04:00.000000001-04:00",
+            "static",
+            0.0,
+        ),
+        (
+            "\talpha\u{3000}",
+            "2026-05-01T01:04:00.000000001Z",
+            "static",
+            0.0,
+        ),
+        ("alpha", "2026-05-01T00:00:00.000000001Z", "static", 99.0),
+        ("alpha", "2026-05-02T00:00:00.000000002Z", "static", 99.0),
+    ] {
+        conn.execute(
+            "INSERT INTO usage_event(event_key, source, model, session_id, event_at, hour_start,
+                input_tokens, cache_read_tokens, cache_creation_tokens, output_tokens,
+                reasoning_output_tokens, total_tokens, created_at, pricing_status, cost_with_cache_usd)
+             VALUES (?1, 'codex', 'm', ?2, ?1, ?1, 1, 0, 0, 2, 1, 3, ?1, ?3, ?4)",
+            rusqlite::params![at, id, status, cost],
+        )?;
+    }
+
+    let window =
+        StatisticsWindow::parse(Some("rolling24h"), Some("2026-05-02T00:00:00.000000002Z"))
+            .unwrap();
+    let dashboard = Dashboard::open(&store)?.with_statistics_window(window);
+    let query = TopSessionsQuery {
+        sort: TopSessionsSort::Duration,
+        limit: 1,
+        ..Default::default()
+    };
+    let rows = dashboard.ranked_sessions(&query)?;
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    // Whole-minute gaps: 0, 0 (one ns short), 30, 31 (idle), 1, 0.
+    // Both sessions have 31 active minutes; canonical id breaks the tie.
+    assert_eq!(row.session_id, "codex:alpha");
+    assert_eq!((row.active_minutes, row.span_minutes), (31, 63));
+    assert_eq!(row.first_event_at, "2026-05-01T00:00:00.000000002Z");
+    assert_eq!(row.last_event_at, "2026-05-01T01:04:00.000000001Z");
+    assert_eq!(
+        (row.event_count, row.total_tokens, row.output_tokens),
+        (7, 21, 14)
+    );
+    assert_eq!((row.priced_records, row.cost_usd), (Some(5), 0.75));
+
+    // Removing the middle event joins the 30- and 31-minute gaps into one idle gap.
+    conn.execute(
+        "DELETE FROM usage_event WHERE event_at='2026-05-01T00:32:00Z'",
+        [],
+    )?;
+    let updated = dashboard.ranked_sessions(&query)?;
+    assert_eq!(updated[0].session_id, "codex:beta");
+    assert_eq!(updated[0].active_minutes, 31);
+    Ok(())
+}
+
+#[test]
 fn top_sessions_keeps_complete_serialized_row_and_identity_fallbacks() -> Result<()> {
     let (_temp, store) = fixture()?;
     for event in [

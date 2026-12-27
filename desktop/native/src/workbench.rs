@@ -1,10 +1,15 @@
+mod behavior;
 mod field;
 mod filters;
+mod insights;
+mod navigation;
+mod records;
 
 use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
 use filters::Editor;
+use navigation::Page;
 
 use async_channel::{Receiver, Sender};
 use gpui::{
@@ -15,7 +20,7 @@ use llmusage::AppPaths;
 
 use crate::{
     model::{Cancel, LoadError, Reader, Summary},
-    overview, platform,
+    platform,
     prefs::{Preferences, Profile},
     scope::Scope,
     theme::{self, Sky},
@@ -45,7 +50,7 @@ pub fn bind_keys(cx: &mut App) {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Control {
-    Overview,
+    Rail,
     Refresh,
     Language,
     Theme,
@@ -53,9 +58,10 @@ enum Control {
 }
 
 impl Control {
-    fn label(self, prefs: Preferences) -> &'static str {
+    fn label(self, prefs: Preferences, folded: bool) -> &'static str {
         match self {
-            Self::Overview => prefs.tr("总览", "Overview"),
+            Self::Rail if folded => prefs.tr("展开导航", "Show navigation"),
+            Self::Rail => prefs.tr("收起导航", "Hide navigation"),
             Self::Refresh => prefs.tr("刷新", "Refresh"),
             Self::Filters => prefs.tr("筛选", "Filters"),
             Self::Language => prefs.tr("English", "中文"),
@@ -85,6 +91,12 @@ pub struct Workbench {
     generation: u64,
     pending: Option<Cancel>,
     summary: Option<Result<Summary, LoadError>>,
+    insights: insights::State,
+    records: records::State,
+    behavior: behavior::State,
+    page: Page,
+    tabs: [FocusHandle; Page::ALL.len()],
+    folded: bool,
     stale: Option<LoadError>,
     focus: [FocusHandle; 5],
     font: Font,
@@ -99,9 +111,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let focus =
+        let tabs =
             std::array::from_fn(|n| cx.focus_handle().tab_index(n as isize + 1).tab_stop(true));
-        window.focus(&focus[0], cx);
+        let focus = std::array::from_fn(|n| {
+            cx.focus_handle()
+                .tab_index((Page::ALL.len() + n + 1) as isize)
+                .tab_stop(true)
+        });
+        window.focus(&tabs[0], cx);
         let mut view = Self {
             paths,
             prefs: initial.prefs,
@@ -116,6 +133,12 @@ impl Workbench {
             generation: 0,
             pending: None,
             summary: None,
+            insights: insights::State::default(),
+            records: records::State::default(),
+            behavior: behavior::State::default(),
+            page: Page::Overview,
+            tabs,
+            folded: false,
             stale: None,
             focus,
             font: theme::body_font(),
@@ -163,7 +186,11 @@ impl Workbench {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        self.timer = None;
+        self.reload(false, cx);
+    }
+
+    fn load_summary(&mut self, cx: &mut Context<Self>) {
+        self.leave_insights();
         if let Some(previous) = self.pending.take() {
             previous.cancel();
         }
@@ -194,6 +221,9 @@ impl Workbench {
                 }
                 view.schedule(cx);
                 cx.notify();
+                if view.stale.is_none() && matches!(view.summary, Some(Ok(_))) {
+                    view.load_insights(false, cx);
+                }
             });
         })
         .detach();
@@ -229,10 +259,9 @@ impl Workbench {
                 }
                 return;
             }
-            Control::Overview => {
-                if self.editor.is_some() {
-                    self.close_editor(window, cx);
-                }
+            Control::Rail => {
+                self.folded = !self.folded;
+                cx.notify();
                 return;
             }
             Control::Refresh => {
@@ -241,7 +270,7 @@ impl Workbench {
                     self.summary = None;
                     self.stale = None;
                 }
-                self.load(cx);
+                self.reload(true, cx);
                 return;
             }
             Control::Language => self.prefs.english = !self.prefs.english,
@@ -252,10 +281,9 @@ impl Workbench {
     }
 
     fn button(&self, control: Control, sky: Sky, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let label = control.label(self.prefs);
-        let selected = control == Control::Overview;
+        let label = control.label(self.prefs, self.folded);
         let (id, shortcut) = match control {
-            Control::Overview => ("overview", None),
+            Control::Rail => ("toggle-navigation", None),
             Control::Refresh => ("refresh", Some("Control+R")),
             Control::Language => ("language", Some("Control+L")),
             Control::Theme => ("theme", Some("Control+T")),
@@ -264,7 +292,10 @@ impl Workbench {
         div()
             .id(id)
             .track_focus(&self.focus[control as usize])
-            .role(if selected { Role::Tab } else { Role::Button })
+            .role(Role::Button)
+            .when(control == Control::Rail, |button| {
+                button.aria_expanded(!self.folded)
+            })
             .aria_label(label)
             .when_some(shortcut, |button, key| button.aria_keyshortcuts(key))
             .when(control == Control::Filters, |button| {
@@ -280,21 +311,6 @@ impl Workbench {
             .cursor_pointer()
             .border_2()
             .border_color(gpui::transparent_black())
-            .when(selected, |button| {
-                button
-                    .w_full()
-                    .aria_selected(true)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .bg(rgb(sky.input_wash))
-                    .text_color(rgb(sky.input))
-                    .child(
-                        div()
-                            .w(px(4.))
-                            .h(px(20.))
-                            .rounded(px(2.))
-                            .bg(rgb(sky.input)),
-                    )
-            })
             .hover(move |style| style.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
             .focus(move |style| style.border_color(rgb(sky.focus)))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -338,9 +354,7 @@ impl Workbench {
 
 impl Drop for Workbench {
     fn drop(&mut self) {
-        if let Some(cancel) = self.pending.take() {
-            cancel.cancel();
-        }
+        self.leave_page();
     }
 }
 
@@ -361,45 +375,31 @@ impl Render for Workbench {
         } else {
             None
         };
-        let rail = div()
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .h_full()
-            .w(px(if compact { 156. } else { 216. }))
-            .px(px(if compact { 12. } else { 20. }))
-            .py(px(24.))
-            .child(self.identity(sky))
-            .child(
-                div()
-                    .mt(px(32.))
-                    .mb(px(8.))
-                    .px(px(12.))
-                    .text_color(rgb(sky.secondary))
-                    .child(text!(prefs.tr("工作区", "Workspace"))),
-            )
-            .child(
-                div()
-                    .id("navigation")
-                    .role(Role::TabList)
-                    .aria_label(prefs.tr("工作区", "Workspace"))
-                    .child(self.button(Control::Overview, sky, cx)),
-            );
         let header = div()
             .flex()
             .items_center()
             .justify_between()
+            .when(compact, |row| row.flex_col().items_start())
             .gap(px(8.))
             .child(
                 div()
-                    .id("page")
-                    .role(Role::Heading)
-                    .aria_level(1)
-                    .aria_label(Control::Overview.label(prefs))
-                    .text_size(px(24.))
-                    .line_height(px(32.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(Control::Overview.label(prefs)),
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .when(self.folded, |row| {
+                        row.child(self.button(Control::Rail, sky, cx))
+                    })
+                    .child(
+                        div()
+                            .id("page")
+                            .role(Role::Heading)
+                            .aria_level(1)
+                            .aria_label(self.page.label(prefs))
+                            .text_size(px(24.))
+                            .line_height(px(32.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(self.page.label(prefs)),
+                    ),
             )
             .child(
                 div()
@@ -427,6 +427,15 @@ impl Render for Workbench {
                 body.child(self.filter_editor(sky, cx))
             })
             .when(self.editor.is_none(), |body| {
+                let body = body.child(self.quick_ranges(sky, cx));
+                let panel = match self.page {
+                    Page::Overview => None,
+                    Page::Records => Some(self.render_records(sky, compact, window, cx)),
+                    Page::Behavior => Some(self.render_behavior(sky, compact, window, cx)),
+                };
+                if let Some(panel) = panel {
+                    return body.child(self.applied_scope(sky)).child(panel);
+                }
                 let notice = if self.pending.is_some() && self.summary.is_some() {
                     Some(prefs.tr("正在更新…", "Updating…").to_owned())
                 } else {
@@ -438,23 +447,16 @@ impl Render for Workbench {
                         )
                     })
                 };
-                body.child(self.quick_ranges(sky, cx))
-                    .when_some(notice, |body, msg| {
-                        body.child(
-                            div()
-                                .id("refresh-status")
-                                .role(Role::Status)
-                                .aria_label(msg.clone())
-                                .child(text!(msg)),
-                        )
-                    })
-                    .child(overview::render(
-                        self.summary.as_ref(),
-                        &self.scope,
-                        prefs,
-                        sky,
-                        compact,
-                    ))
+                body.when_some(notice, |body, msg| {
+                    body.child(
+                        div()
+                            .id("refresh-status")
+                            .role(Role::Status)
+                            .aria_label(msg.clone())
+                            .child(text!(msg)),
+                    )
+                })
+                .child(self.render_insights(sky, compact, window, cx))
             });
         div()
             .id("workbench")
@@ -486,7 +488,7 @@ impl Render for Workbench {
             .bg(rgb(sky.rail).opacity(if appearance.mica { Sky::MICA_TINT } else { 1.0 }))
             .pr(px(12.))
             .py(px(12.))
-            .child(rail)
+            .when(!self.folded, |body| body.child(self.rail(compact, sky, cx)))
             .child(content)
     }
 }
