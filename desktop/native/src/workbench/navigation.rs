@@ -3,6 +3,14 @@ use gpui::{Context, Div, FontWeight, Role, Window, div, prelude::*, px, rgb, tex
 use super::{Control, Preferences, Sky, Workbench};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Load {
+    Select,
+    Manual,
+    Automatic,
+    Sync,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Page {
     Overview,
     Records,
@@ -72,10 +80,28 @@ impl Workbench {
     }
 
     pub(super) fn reload(&mut self, manual: bool, cx: &mut Context<Self>) {
+        self.show_page(
+            if manual {
+                Load::Manual
+            } else {
+                Load::Automatic
+            },
+            cx,
+        );
+    }
+
+    pub(super) fn show_page(&mut self, cause: Load, cx: &mut Context<Self>) {
         self.timer = None;
+        if cause != Load::Select {
+            self.reader.invalidate_summaries();
+            if self.page == Page::Quota {
+                return;
+            }
+        }
+        let manual = cause == Load::Manual;
         match self.page {
             Page::Overview => self.load_summary(cx),
-            Page::Records => self.load_records(manual, cx),
+            Page::Records => self.load_records(cause, cx),
             Page::Sessions => self.load_sessions(manual, cx),
             Page::Behavior => self.load_behavior(manual, cx),
             Page::Usage => self.load_usage(manual, cx),

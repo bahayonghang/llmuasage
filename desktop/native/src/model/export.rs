@@ -1,4 +1,4 @@
-use std::fmt::Write;
+use std::{fmt::Write, time::Instant};
 
 use chrono::{DateTime, Utc};
 use llmusage::{
@@ -20,7 +20,7 @@ impl Reader {
         cancel: &Cancel,
     ) -> Result<Vec<u8>, LoadError> {
         let scope = scope.clone();
-        self.read(paths, cancel, move |read| {
+        self.read_projection(paths, cancel, move |read| {
             let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
             let db = read.dashboard(resolved.window)?;
             let totals = Totals::load(read, &db, &scope, cutoff, &resolved)?;
@@ -113,14 +113,14 @@ impl Totals {
         cutoff: DateTime<Utc>,
         resolved: &Resolved,
     ) -> Result<Self, LoadError> {
-        let cache = read.state.summaries.lock().map_err(|_| LoadError::Failed)?;
-        if let Some(entry) = cache.iter().rev().find(|entry| {
-            entry.revision == read.revision
-                && entry.scope == *scope
-                && entry.cutoff == cutoff
-                && entry.value.timezone == resolved.timezone
-        }) {
-            let s = &entry.value;
+        let mut cache = read.state.summaries.lock().map_err(|_| LoadError::Failed)?;
+        if let (Some(s), _) = cache.lookup(
+            read.revision,
+            scope,
+            cutoff,
+            &resolved.timezone,
+            Instant::now(),
+        ) {
             return Ok(Self {
                 sessions: s.sessions as f64,
                 requests: s.events as f64,

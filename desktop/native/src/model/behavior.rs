@@ -38,7 +38,7 @@ impl Reader {
         cancel: &Cancel,
     ) -> Result<Snapshot, LoadError> {
         let scope = scope.clone();
-        self.read(paths, cancel, move |read| {
+        self.read_projection(paths, cancel, move |read| {
             let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
             let dashboard = read.dashboard(resolved.window)?;
             let filter = &resolved.filter;

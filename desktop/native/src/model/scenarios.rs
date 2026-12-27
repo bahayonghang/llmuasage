@@ -108,6 +108,56 @@ fn changing_scope_or_clock_never_relabels_a_previous_summary() -> anyhow::Result
 }
 
 #[test]
+fn summary_reuse_expires_without_sliding_and_rejects_late_publication() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_event(SeedEvent::default())?;
+    let reader = Reader::default();
+    let scope = Scope::default();
+    let summary = reader
+        .summary(fixture.paths(), &scope, cutoff(), &Cancel::default())
+        .unwrap();
+    let revision = summary.revision.as_deref().unwrap();
+    let mut cache = reader.state.summaries.lock().unwrap();
+    let saved = cache.entries[0].saved;
+    let generation = cache.generation;
+    let mut cached_at = |now| {
+        cache
+            .lookup(revision, &scope, cutoff(), &summary.timezone, now)
+            .0
+            .map(|s| s.tokens)
+    };
+    assert_eq!(cached_at(saved + Duration::from_millis(9_999)), Some(1));
+    assert_eq!(cached_at(saved + Duration::from_secs(10)), None);
+
+    let at = |n| cutoff() + chrono::Duration::seconds(n);
+    for n in 0..=32 {
+        cache.publish(generation, &scope, at(n), &summary);
+    }
+    let now = Instant::now();
+    let mut retained = |n| {
+        cache
+            .lookup(revision, &scope, at(n), &summary.timezone, now)
+            .0
+            .is_some()
+    };
+    assert!(!retained(0));
+    assert!(retained(1));
+    assert!(retained(32));
+    drop(cache);
+
+    reader.invalidate_summaries();
+    let mut cache = reader.state.summaries.lock().unwrap();
+    cache.publish(generation, &scope, cutoff(), &summary);
+    for instant in [cutoff(), at(32)] {
+        assert!(matches!(
+            cache.lookup(revision, &scope, instant, &summary.timezone, Instant::now()),
+            (None, None)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn retries_observe_external_commits_and_reject_newer_schema_even_when_warm() -> anyhow::Result<()> {
     let fixture = Fixture::new()?;
     fixture.seed_event(SeedEvent::default())?;
@@ -181,6 +231,37 @@ fn antigravity_product_filters_show_only_the_selected_history() -> anyhow::Resul
             .unwrap();
         assert_eq!((summary.events, summary.tokens), (1, tokens), "{label}");
     }
+    Ok(())
+}
+
+#[test]
+fn active_projection_rereads_a_raced_snapshot_but_never_chases_a_writer() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_event(SeedEvent::default())?;
+    let reader = Reader::default();
+    let read = |writes: usize, supersede| {
+        let writer = fixture.store().open_connection().unwrap();
+        let cancel = Cancel::default();
+        let token = cancel.clone();
+        let mut attempts = 0;
+        reader.read_projection(fixture.paths(), &cancel, move |request| {
+            let dashboard = request.dashboard(Default::default())?;
+            let totals = dashboard.statistics_summary(&QueryFilter::default())?;
+            attempts += 1;
+            if attempts <= writes {
+                writer.execute_batch("UPDATE usage_event SET total_tokens=total_tokens+1")?;
+                if supersede {
+                    token.cancel();
+                }
+            }
+            Ok(totals.total_tokens)
+        })
+    };
+
+    assert_eq!(read(1, false), Ok(2));
+    assert_eq!(read(1, true), Err(LoadError::Cancelled));
+    assert_eq!(read(2, false), Err(LoadError::Changed));
+    assert_eq!(read(0, false), Ok(5));
     Ok(())
 }
 

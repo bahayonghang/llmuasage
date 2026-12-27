@@ -176,7 +176,7 @@ impl Reader {
         cancel: &Cancel,
     ) -> Result<Report, LoadError> {
         let scope = scope.clone();
-        let result = self.read(paths, cancel, move |read| {
+        let result = self.read_projection(paths, cancel, move |read| {
             let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
             let db = read.dashboard(resolved.window)?;
             let filter = &resolved.filter;

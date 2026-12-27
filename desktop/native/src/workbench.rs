@@ -14,7 +14,7 @@ use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
 use filters::Editor;
-use navigation::Page;
+use navigation::{Load, Page};
 
 use async_channel::{Receiver, Sender};
 use gpui::{
@@ -117,6 +117,22 @@ pub struct Workbench {
     font: Font,
 }
 
+fn apply_scope(
+    current: &mut Scope,
+    next: Scope,
+    cutoff: &mut DateTime<Utc>,
+    now: impl FnOnce() -> DateTime<Utc>,
+) -> bool {
+    if *current == next {
+        return false;
+    }
+    if current.preset != next.preset {
+        *cutoff = now();
+    }
+    *current = next;
+    true
+}
+
 impl Workbench {
     pub fn new(
         paths: Arc<AppPaths>,
@@ -204,12 +220,12 @@ impl Workbench {
             .timer(Duration::from_millis(self.auto_refresh_ms));
         self.timer = Some(cx.spawn(async move |this, cx| {
             pause.await;
-            let _ = this.update(cx, |view, cx| view.load(cx));
+            let _ = this.update(cx, |view, cx| view.reload(false, cx));
         }));
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        self.reload(false, cx);
+        self.show_page(Load::Select, cx);
     }
 
     fn load_summary(&mut self, cx: &mut Context<Self>) {
@@ -260,8 +276,7 @@ impl Workbench {
     }
 
     fn apply(&mut self, scope: Scope, cadence: u64, cx: &mut Context<Self>) {
-        let changed = self.scope != scope;
-        self.scope = scope;
+        let changed = apply_scope(&mut self.scope, scope, &mut self.cutoff, Utc::now);
         self.auto_refresh_ms = cadence;
         self.save(Save::Profile(Box::new(Profile {
             prefs: self.prefs,
@@ -546,5 +561,49 @@ impl Render for Workbench {
             .py(px(12.))
             .when(!self.folded, |body| body.child(self.rail(compact, sky, cx)))
             .child(content)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_presets_start_now_but_filtering_keeps_the_rolling_boundary() -> anyhow::Result<()> {
+        let mut scope = Scope {
+            timezone: "America/New_York".into(),
+            ..Scope::default()
+        };
+        let mut cutoff = "2026-05-08T03:59:00Z".parse()?;
+        let today = Scope {
+            preset: "today".into(),
+            ..scope.clone()
+        };
+        let midnight = "2026-05-08T04:00:00Z".parse()?;
+        assert!(apply_scope(&mut scope, today, &mut cutoff, || midnight));
+        let selected = scope.resolve(cutoff)?;
+        assert_eq!(selected.filter.since, Some("2026-05-08".parse()?));
+        assert_eq!(selected.filter.until, Some("2026-05-08".parse()?));
+
+        let rolling = Scope {
+            preset: "rolling24h".into(),
+            ..scope.clone()
+        };
+        let now = "2026-05-08T05:10:00Z".parse()?;
+        assert!(apply_scope(&mut scope, rolling, &mut cutoff, || now));
+        let filtered = Scope {
+            model: "gpt-5".into(),
+            ..scope.clone()
+        };
+        assert!(apply_scope(&mut scope, filtered, &mut cutoff, || {
+            now + chrono::Duration::hours(1)
+        }));
+        let selected = scope.resolve(cutoff)?;
+        assert_eq!(selected.filter.model.as_deref(), Some("gpt-5"));
+        assert_eq!(
+            selected.window.rolling_bounds(),
+            Some(("2026-05-07T05:10:00Z".parse()?, now))
+        );
+        Ok(())
     }
 }

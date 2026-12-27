@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext, Context, FocusHandle, ScrollHandle, SharedString, Subscription, Window};
 
-use super::{Page, Workbench};
+use super::{Load, Page, Workbench};
 use crate::model::{
     Cancel, LoadError,
     records::{Drill, Page as RecordPage, Position, Request, Selection},
@@ -14,7 +14,7 @@ use explore::{Explorer, Panel};
 #[path = "records/view.rs"]
 mod view;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
     First,
     Next,
@@ -95,6 +95,34 @@ impl State {
         self.error = Some((Step::First, LoadError::Changed));
     }
 
+    fn next_read(&mut self, scope: &crate::scope::Scope, cause: Load) -> Option<Step> {
+        if self.scope.as_ref() != Some(scope) {
+            *self = Self {
+                scope: Some(scope.clone()),
+                ..Self::default()
+            };
+            return Some(Step::First);
+        }
+        if cause == Load::Manual {
+            self.refresh();
+            return Some(Step::First);
+        }
+        if cause == Load::Sync {
+            // A pre-sync reply can still be queued on the UI thread. Replace
+            // its flight without changing the requested cursor or drill.
+            if let Some((step, _)) = &self.loading {
+                return Some(*step);
+            }
+            return Some(if self.page.is_some() {
+                Step::Check
+            } else {
+                Step::First
+            });
+        }
+        (self.page.is_some() && self.loading.is_none() && self.error.is_none())
+            .then_some(Step::Check)
+    }
+
     fn navigating(&self) -> bool {
         self.loading
             .as_ref()
@@ -107,19 +135,9 @@ impl Workbench {
         self.records = State::default();
     }
 
-    pub(super) fn load_records(&mut self, manual: bool, cx: &mut Context<Self>) {
-        let state = &mut self.records;
-        if state.scope.as_ref() != Some(&self.scope) {
-            *state = State {
-                scope: Some(self.scope.clone()),
-                ..State::default()
-            };
-            self.browse(Step::First, cx);
-        } else if manual {
-            state.refresh();
-            self.browse(Step::First, cx);
-        } else if state.page.is_some() && state.loading.is_none() && state.error.is_none() {
-            self.browse(Step::Check, cx);
+    pub(super) fn load_records(&mut self, cause: Load, cx: &mut Context<Self>) {
+        if let Some(step) = self.records.next_read(&self.scope, cause) {
+            self.browse(step, cx);
         }
     }
 
@@ -309,5 +327,66 @@ impl Workbench {
         })
         .detach();
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{model::Reader, scope::Scope};
+    use llmusage::{Fixture, HolderKind, SeedEvent};
+
+    #[test]
+    fn sync_retries_a_failed_first_page_and_validates_visible_records() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        for n in 0..=crate::model::records::PAGE_SIZE {
+            fixture.seed_event(SeedEvent {
+                event_key: &format!("before-{n}"),
+                ..SeedEvent::default()
+            })?;
+        }
+        let reader = Reader::default();
+        let scope = Scope::default();
+        let mut state = State::default();
+        let cancel = Cancel::default();
+        let cutoff = "2026-05-08T01:00:00Z".parse()?;
+        let first = || {
+            reader.records(
+                fixture.paths(),
+                Request::First(scope.clone(), cutoff, Drill::default()),
+                &cancel,
+            )
+        };
+        assert_eq!(state.next_read(&scope, Load::Select), Some(Step::First));
+        let lock = fixture
+            .store()
+            .acquire_worker_lock_with(std::time::Duration::ZERO, HolderKind::Library)?;
+        let Err(error) = first() else {
+            panic!("first read must not bootstrap through a held worker lock");
+        };
+        assert_eq!(error, LoadError::Locked);
+        state.error = Some((Step::First, error));
+        drop(lock);
+        assert_eq!(state.next_read(&scope, Load::Sync), Some(Step::First));
+        let page = first().unwrap();
+        assert!(page.has_next());
+        let selection = page.position.selection.clone();
+        state.page = Some(page);
+        state.error = None;
+        state.loading = Some((Step::Next, Flight(Arc::default())));
+        assert_eq!(state.next_read(&scope, Load::Automatic), None);
+        assert_eq!(state.next_read(&scope, Load::Sync), Some(Step::Next));
+        state.loading = None;
+        state.error = Some((Step::Check, LoadError::Timeout));
+        fixture.seed_event(SeedEvent {
+            event_key: "imported",
+            ..SeedEvent::default()
+        })?;
+        assert_eq!(state.next_read(&scope, Load::Sync), Some(Step::Check));
+        assert_eq!(
+            reader.check_records(fixture.paths(), selection, &cancel),
+            Err(LoadError::Changed)
+        );
+        Ok(())
     }
 }

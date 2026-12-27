@@ -2,7 +2,7 @@ use std::{
     collections::VecDeque,
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use chrono::{DateTime, Utc};
@@ -30,7 +30,8 @@ use worker::{Task, Workers};
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(1_500);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(5);
-const SUMMARY_LIMIT: usize = 8;
+const SUMMARY_LIMIT: usize = 32;
+const SUMMARY_TTL: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
 pub struct Summary {
@@ -114,14 +115,67 @@ pub struct Reader {
 struct State {
     initialized: Mutex<Option<PathBuf>>,
     observer: UsageRevisionObserver,
-    summaries: Mutex<VecDeque<CachedSummary>>,
+    summaries: Mutex<SummaryCache>,
+}
+
+#[derive(Default)]
+struct SummaryCache {
+    generation: u64,
+    entries: VecDeque<CachedSummary>,
 }
 
 struct CachedSummary {
-    revision: String,
+    saved: Instant,
     scope: Scope,
     cutoff: DateTime<Utc>,
     value: Summary,
+}
+
+impl SummaryCache {
+    // Both overview and CSV can reuse a summary. The history flag applies
+    // across scopes, but only for the same live database revision.
+    fn lookup(
+        &mut self,
+        revision: &str,
+        scope: &Scope,
+        cutoff: DateTime<Utc>,
+        timezone: &str,
+        now: Instant,
+    ) -> (Option<&Summary>, Option<bool>) {
+        while self
+            .entries
+            .front()
+            .is_some_and(|entry| now.duration_since(entry.saved) >= SUMMARY_TTL)
+        {
+            self.entries.pop_front();
+        }
+        let mut legacy = None;
+        for entry in self.entries.iter().rev() {
+            if entry.value.revision.as_deref() != Some(revision) {
+                continue;
+            }
+            legacy = Some(entry.value.legacy);
+            if entry.scope == *scope && entry.cutoff == cutoff && entry.value.timezone == timezone {
+                return (Some(&entry.value), legacy);
+            }
+        }
+        (None, legacy)
+    }
+
+    fn publish(&mut self, generation: u64, scope: &Scope, cutoff: DateTime<Utc>, value: &Summary) {
+        if generation != self.generation {
+            return;
+        }
+        if self.entries.len() == SUMMARY_LIMIT {
+            self.entries.pop_front();
+        }
+        self.entries.push_back(CachedSummary {
+            saved: Instant::now(),
+            scope: scope.clone(),
+            cutoff,
+            value: value.clone(),
+        });
+    }
 }
 
 impl State {
@@ -180,6 +234,33 @@ impl State {
         }
         observed.statistics_revision.ok_or(LoadError::Failed)
     }
+
+    // None means the revision fence moved, not a stale cursor or a query error.
+    fn validated<T>(
+        &self,
+        paths: AppPaths,
+        task: &Task,
+        query: impl FnOnce(&Read<'_>) -> Result<T, LoadError>,
+    ) -> Result<Option<T>, LoadError> {
+        let mut store = Store::new(&paths)?;
+        self.prepare(&mut store, task)?;
+        task.check()?;
+        let revision = self.revision(&store)?;
+        task.check()?;
+        let result = query(&Read {
+            store: &store,
+            task,
+            revision: &revision,
+            state: self,
+        });
+        task.check()?;
+        // Re-observe the configured path, not just the pinned file.
+        store.paths.db_path = paths.db_path;
+        if self.revision(&store)? != revision {
+            return Ok(None);
+        }
+        result.map(Some)
+    }
 }
 
 struct Read<'a> {
@@ -200,8 +281,8 @@ impl Read<'_> {
 }
 
 impl Reader {
-    // Blocking entry points for the background executor only. Every panel
-    // shares the same permits, schema gate and before/after revision fence.
+    // Requests bound to a previous summary, selection or cursor cannot move
+    // to a newer revision. Report the change to their owner instead.
     fn read<T: Send + 'static>(
         &self,
         paths: &AppPaths,
@@ -211,25 +292,37 @@ impl Reader {
         let paths = paths.clone();
         let state = self.state.clone();
         self.workers.run(cancel, LOAD_TIMEOUT, move |task| {
-            let mut store = Store::new(&paths)?;
-            state.prepare(&mut store, task)?;
-            task.check()?;
-            let revision = state.revision(&store)?;
-            task.check()?;
-            let result = query(&Read {
-                store: &store,
-                task,
-                revision: &revision,
-                state: &state,
-            });
-            task.check()?;
-            // Re-observe the configured path, not just the pinned file.
-            store.paths.db_path = paths.db_path;
-            if state.revision(&store)? != revision {
-                return Err(LoadError::Changed);
-            }
-            result
+            state
+                .validated(paths, task, query)?
+                .ok_or(LoadError::Changed)
         })
+    }
+
+    // Independent projections can restart once on a concurrent commit. Use
+    // a fresh interrupt handle but keep the original deadline and cancel token.
+    fn read_projection<T: Send + 'static>(
+        &self,
+        paths: &AppPaths,
+        cancel: &Cancel,
+        mut query: impl FnMut(&Read<'_>) -> Result<T, LoadError> + Send + 'static,
+    ) -> Result<T, LoadError> {
+        let deadline = Instant::now() + LOAD_TIMEOUT;
+        for _ in 0..2 {
+            let paths = paths.clone();
+            let state = self.state.clone();
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .ok_or(LoadError::Timeout)?;
+            let (result, retry) = self.workers.run(cancel, remaining, move |task| {
+                let result = state.validated(paths, task, &mut query)?;
+                Ok((result, query))
+            })?;
+            if let Some(value) = result {
+                return Ok(value);
+            }
+            query = retry;
+        }
+        Err(LoadError::Changed)
     }
 
     /// During a local import the database revision can advance on every shard.
@@ -260,6 +353,12 @@ impl Reader {
         })
     }
 
+    pub(crate) fn invalidate_summaries(&self) {
+        let mut cache = self.state.summaries.lock().expect("summary cache poisoned");
+        cache.generation += 1;
+        cache.entries.clear();
+    }
+
     pub fn summary(
         &self,
         paths: &AppPaths,
@@ -267,20 +366,21 @@ impl Reader {
         cutoff: DateTime<Utc>,
         cancel: &Cancel,
     ) -> Result<Summary, LoadError> {
-        let scope = scope.clone();
-        let (summary, miss) = self.read(paths, cancel, move |read| {
-            let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
-            let cache = read.state.summaries.lock().map_err(|_| LoadError::Failed)?;
-            let mut legacy = None;
-            for entry in cache.iter().rev().filter(|e| e.revision == read.revision) {
-                if entry.scope == scope
-                    && entry.cutoff == cutoff
-                    && entry.value.timezone == resolved.timezone
-                {
-                    return Ok((entry.value.clone(), None));
-                }
-                legacy = Some(entry.value.legacy);
+        let requested = scope.clone();
+        let (summary, miss) = self.read_projection(paths, cancel, move |read| {
+            let resolved = requested.resolve(cutoff).map_err(|_| LoadError::Failed)?;
+            let mut cache = read.state.summaries.lock().map_err(|_| LoadError::Failed)?;
+            let (hit, legacy) = cache.lookup(
+                read.revision,
+                &requested,
+                cutoff,
+                &resolved.timezone,
+                Instant::now(),
+            );
+            if let Some(summary) = hit {
+                return Ok((summary.clone(), None));
             }
+            let generation = cache.generation;
             drop(cache);
             let dashboard = read.dashboard(resolved.window)?;
             let summary = summarize(
@@ -290,28 +390,20 @@ impl Reader {
                 legacy,
                 Some(read.revision),
             )?;
-            Ok((summary, Some((read.revision.to_owned(), scope))))
+            Ok((summary, Some(generation)))
         })?;
 
         // Publish only after the worker met its deadline, was not cancelled
         // and observed the same database revision at both ends of the read.
-        if let Some((revision, scope)) = miss {
+        if let Some(generation) = miss {
             let mut cache = self.state.summaries.lock().map_err(|_| LoadError::Failed)?;
-            if cache.len() == SUMMARY_LIMIT {
-                cache.pop_front();
-            }
-            cache.push_back(CachedSummary {
-                revision,
-                scope,
-                cutoff,
-                value: summary.clone(),
-            });
+            cache.publish(generation, scope, cutoff, &summary);
         }
         Ok(summary)
     }
 
     pub fn options(&self, paths: &AppPaths, cancel: &Cancel) -> Result<Options, LoadError> {
-        self.read(paths, cancel, |read| {
+        self.read_projection(paths, cancel, |read| {
             let dashboard = read.dashboard(StatisticsWindow::default())?;
             let filter = QueryFilter::default();
             let sources = dashboard

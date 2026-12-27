@@ -195,7 +195,7 @@ impl Reader {
         request: Request,
         cancel: &Cancel,
     ) -> Result<Page, LoadError> {
-        self.read(paths, cancel, move |read| {
+        let load = |read: &super::Read<'_>, request| {
             let first = |scope: Scope, cutoff, drill: Drill, mut resolved: Resolved| {
                 drill.apply(&mut resolved.filter);
                 let dashboard = read.dashboard(resolved.window)?;
@@ -242,7 +242,17 @@ impl Reader {
                 rows: logs.records,
                 next_cursor: logs.next_cursor,
             })
-        })
+        };
+        // Only a new selection can move to a newer snapshot. Drill and At
+        // must stay pinned to the selection the user actually saw.
+        match request {
+            Request::First(scope, cutoff, drill) => {
+                self.read_projection(paths, cancel, move |read| {
+                    load(read, Request::First(scope.clone(), cutoff, drill.clone()))
+                })
+            }
+            pinned => self.read(paths, cancel, move |read| load(read, pinned)),
+        }
     }
 
     pub(crate) fn record_chart(

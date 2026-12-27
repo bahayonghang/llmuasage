@@ -19,7 +19,7 @@ use crate::{
     theme::Sky,
 };
 
-use super::{Page, Workbench, filters::action};
+use super::{Load, Page, Workbench, filters::action};
 
 pub(super) struct State {
     sync: SyncLife,
@@ -176,6 +176,7 @@ impl Workbench {
             Ok(events) => events,
             Err(error) => {
                 self.status.phase = Phase::Failed(error);
+                self.show_page(Load::Sync, cx);
                 cx.notify();
                 return;
             }
@@ -196,8 +197,8 @@ impl Workbench {
                             return;
                         }
                         *current = phase;
-                        if terminal && view.page != Page::Quota {
-                            view.load(cx);
+                        if terminal {
+                            view.show_page(Load::Sync, cx);
                         }
                         cx.notify();
                     })

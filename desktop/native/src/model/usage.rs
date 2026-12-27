@@ -24,7 +24,7 @@ impl Reader {
         mut query: ExplorerQuery,
         cancel: &Cancel,
     ) -> Result<Usage, LoadError> {
-        self.read(paths, cancel, move |read| {
+        self.read_projection(paths, cancel, move |read| {
             let applied = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
             query.filter = applied.filter;
             let dashboard = read.dashboard(applied.window)?;
