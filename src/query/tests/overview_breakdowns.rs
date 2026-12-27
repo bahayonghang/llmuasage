@@ -263,18 +263,13 @@ fn source_and_host_last_event_at_use_one_grouped_query() -> Result<()> {
         fixture.seed_event(event)?;
     }
 
-    let dashboard = Dashboard::open(fixture.store())?;
+    let mut dashboard = Dashboard::open(fixture.store())?;
     GROUPED.store(0, Ordering::Relaxed);
     PER_GROUP_MAX.store(0, Ordering::Relaxed);
-    dashboard.conn.trace_v2(
-        rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
-        Some(capture),
-    );
+    crate::testing::trace_statements(&mut dashboard.conn, Some(capture));
     let sources = dashboard.source_breakdown(&QueryFilter::default())?;
     let hosts = dashboard.host_breakdown(&QueryFilter::default())?;
-    dashboard
-        .conn
-        .trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT, None);
+    crate::testing::trace_statements(&mut dashboard.conn, None);
 
     assert!(
         sources.len() >= 2,

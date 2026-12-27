@@ -3064,11 +3064,8 @@ mod tests {
         let mut filter = utc_report_filter();
         filter.project = Some("trace".to_string());
         filter.breakdown = true;
-        let conn = fixture.store.open_connection()?;
-        conn.trace_v2(
-            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
-            Some(count_period_statements),
-        );
+        let mut conn = fixture.store.open_connection()?;
+        crate::testing::trace_statements(&mut conn, Some(count_period_statements));
 
         for spec in [PeriodSpec::Daily, PeriodSpec::Weekly, PeriodSpec::Monthly] {
             reset_period_statement_trace();
@@ -3108,7 +3105,7 @@ mod tests {
         assert!(!traced_sql[0].contains("cost_with_cache_usd"));
         assert!(!traced_sql[0].contains(" model"));
         drop(traced_sql);
-        conn.trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT, None);
+        crate::testing::trace_statements(&mut conn, None);
         Ok(())
     }
 

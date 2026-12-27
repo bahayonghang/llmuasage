@@ -976,7 +976,7 @@ mod tests {
 
         let (_temp, store) = fixture()?;
         seed_oracle_fixture(&store)?;
-        let dashboard = Dashboard::open(&store)?;
+        let mut dashboard = Dashboard::open(&store)?;
         for sort in [TopSessionsSort::Tokens, TopSessionsSort::Cost] {
             for limit in [1, 50] {
                 let query = TopSessionsQuery {
@@ -985,14 +985,9 @@ mod tests {
                     ..TopSessionsQuery::default()
                 };
                 SQL.lock().expect("top sessions SQL lock").clear();
-                dashboard.conn.trace_v2(
-                    rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
-                    Some(capture),
-                );
+                crate::testing::trace_statements(&mut dashboard.conn, Some(capture));
                 let rows = dashboard.top_sessions(&query)?;
-                dashboard
-                    .conn
-                    .trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT, None);
+                crate::testing::trace_statements(&mut dashboard.conn, None);
                 let sqls = SQL.lock().expect("top sessions SQL lock");
                 let ranking = sqls
                     .iter()
@@ -1036,10 +1031,10 @@ mod tests {
                    ('c','codex','m','active','2026-01-01T07:32:00Z','',1,0,0,0,0,1,''),
                    ('d','codex','m','active','2026-01-01T08:03:00Z','',1,0,0,0,0,1,''),
                    ('e','codex','m','idle','2026-01-01T09:10:00Z','',1,0,0,0,0,1,'');")?;
-        let dashboard = Dashboard::open(&store)?;
+        let mut dashboard = Dashboard::open(&store)?;
         READS.store(0, Ordering::Relaxed);
-        dashboard.conn.trace_v2(
-            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+        crate::testing::trace_statements(
+            &mut dashboard.conn,
             Some(|event| {
                 if let rusqlite::trace::TraceEvent::Stmt(_, sql) = event {
                     READS.fetch_add(
