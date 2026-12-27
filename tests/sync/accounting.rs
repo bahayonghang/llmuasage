@@ -634,6 +634,83 @@ fn empty_and_preset_current_sources_are_not_skipped_as_legacy() -> Result<()> {
 }
 
 #[test]
+fn cancelled_first_import_resumes_without_certifying_unmarked_history() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_codex_copied_event()?;
+    // The copied-event fixture normally ends with an unflushed JSONL tail.
+    // Terminate both copies so the cursor covers the entire committed shard;
+    // otherwise the next scan intentionally replays the last physical line.
+    let first = fixture.codex_home.join("sessions/2026/07/15");
+    for name in ["rollout-a.jsonl", "rollout-copy.jsonl"] {
+        use std::io::Write;
+        fs::OpenOptions::new()
+            .append(true)
+            .open(first.join(name))?
+            .write_all(b"\n")?;
+    }
+    let next = fixture.codex_home.join("sessions/2026/07/16");
+    fs::create_dir_all(&next)?;
+    fs::write(
+        next.join("rollout-b.jsonl"),
+        concat!(
+            r#"{"timestamp":"2026-07-16T01:00:00Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":20,"output_tokens":5,"total_tokens":25}}}}"#,
+            "\n"
+        ),
+    )?;
+
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let app = AppContext::with_cli_home(Some(fixture.home.join(".llmusage")))?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        let source = SourceKind::Codex;
+        let options = llmusage::sync::SyncRunOptions {
+            source: Some(source),
+            parallelism: Some(1),
+            ..Default::default()
+        };
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone();
+        let guard = llmusage::store::set_after_commit_shard_hook(move |_, shard| {
+            if shard.source == SourceKind::Codex && !shard.events.is_empty() {
+                stop.cancel();
+            }
+        });
+        llmusage::sync::run_once_with_cancel(&app, &store, 0, &options, None, &cancel).await?;
+        drop(guard);
+        let snapshot = || -> Result<_> {
+            let totals = Dashboard::open(&store)?.statistics_summary(&QueryFilter::default())?;
+            let files = store.cursors().load_file_cursors(source, "local")?;
+            Ok((totals.event_count, totals.total_tokens, files.len()))
+        };
+        assert!(cancel.is_cancelled());
+        assert_eq!(snapshot()?, (1, 130, 2));
+        assert_eq!(store.token_accounting_version(source)?, None);
+        assert!(!store.has_legacy_token_accounting(source)?);
+
+        let resumed = llmusage::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+        assert_eq!(resumed.total_inserted, 1);
+        assert_eq!(snapshot()?, (2, 155, 3));
+        assert_eq!(store.token_accounting_version(source)?, Some(3));
+
+        // Removing the certificate now simulates genuine unmarked history.
+        // First-import provenance must not outlive a completed run.
+        store.clear_token_accounting_version(source)?;
+        fs::write(
+            next.join("rollout-new.jsonl"),
+            r#"{"timestamp":"2026-07-16T02:00:00Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":8,"total_tokens":8}}}}"#,
+        )?;
+        assert!(store.has_legacy_token_accounting(source)?);
+        let preserved = source_history_snapshot(&store, source)?;
+        let skipped = llmusage::sync::run_once_with_options(&app, &store, 0, &options, None).await?;
+        assert_eq!(skipped.total_inserted, 0);
+        assert_eq!(store.token_accounting_version(source)?, None);
+        assert_eq!(source_history_snapshot(&store, source)?, preserved);
+        assert_eq!(snapshot()?, (2, 155, 3));
+        Ok(())
+    })
+}
+
+#[test]
 fn cancel_after_legacy_detect_still_preserves_skipped_history() -> Result<()> {
     let fixture = Fixture::new()?;
     fixture.seed_codex_copied_event()?;

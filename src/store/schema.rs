@@ -45,8 +45,15 @@ fn fail_rebuild_reset_at(source: SourceKind) -> Result<()> {
     Ok(())
 }
 
-/// Provenance of current-format local rows inserted by a first windowed import.
-pub(super) const GROK_WINDOW_VERSION: &str = "token_accounting_window.grok";
+/// Current-format rows committed before the parser can certify a complete run.
+/// Keep the existing Grok window key readable in both directions.
+pub(super) fn partial_accounting_key(source: SourceKind) -> String {
+    if source == SourceKind::Grok {
+        "token_accounting_window.grok".into()
+    } else {
+        format!("token_accounting_partial.{}", source.as_str())
+    }
+}
 const META_RAW_ARCHIVE_KEY: &str = "raw_archive_enabled";
 
 /// Default parser-owned token normalization contract.
@@ -285,17 +292,18 @@ impl Store {
     /// True when persisted rows predate the current token-accounting contract.
     pub fn has_legacy_token_accounting(&self, source: SourceKind) -> Result<bool> {
         let current = expected_token_accounting_version(source);
-        let full = self.token_accounting_version(source)?;
-        if full == Some(current)
-            || (source == SourceKind::Grok
-                && self.meta_value(GROK_WINDOW_VERSION)?.as_deref() == Some(&current.to_string()))
+        let conn = self.open_connection()?;
+        let full = read_meta_value(&conn, &token_accounting_key(source))?;
+        if full.and_then(|value| value.parse().ok()) == Some(current)
+            || (!source.is_antigravity()
+                && read_meta_value(&conn, &partial_accounting_key(source))?.as_deref()
+                    == Some(&current.to_string()))
         {
             return Ok(false);
         }
         if source == SourceKind::Grok || source.is_antigravity() {
             return Ok(self.host_source_event_count(super::LOCAL_HOST_ID, source)? > 0);
         }
-        let conn = self.open_connection()?;
         let rows: i64 = conn.query_row(
             "SELECT COUNT(*) FROM usage_event WHERE source = ?1",
             [source.as_str()],
@@ -316,9 +324,10 @@ impl Store {
     /// Marks a source only after its parser/store sync completes successfully.
     pub fn mark_current_token_accounting(&self, source: SourceKind) -> Result<()> {
         self.write_transaction(|tx| {
-            if source == SourceKind::Grok {
-                tx.execute("DELETE FROM meta WHERE key=?1", [GROK_WINDOW_VERSION])?;
-            }
+            tx.execute(
+                "DELETE FROM meta WHERE key=?1",
+                [partial_accounting_key(source)],
+            )?;
             write_meta_value(
                 tx,
                 &token_accounting_key(source),
@@ -452,7 +461,8 @@ impl Store {
             DELETE FROM usage_event;
             DELETE FROM usage_bucket_30m;
             DELETE FROM project_dim;
-            DELETE FROM meta WHERE key='token_accounting_window.grok';
+            DELETE FROM meta WHERE key='token_accounting_window.grok'
+                OR key GLOB 'token_accounting_partial.*';
             DELETE FROM source_cursor;
             DELETE FROM source_sync_status;
             DELETE FROM usage_event_raw;
@@ -497,12 +507,9 @@ pub(crate) fn clear_token_accounting_version_tx(
     tx: &rusqlite::Transaction<'_>,
     source: SourceKind,
 ) -> Result<()> {
-    if source == SourceKind::Grok {
-        tx.execute("DELETE FROM meta WHERE key=?1", [GROK_WINDOW_VERSION])?;
-    }
     tx.execute(
-        "DELETE FROM meta WHERE key = ?1",
-        [token_accounting_key(source)],
+        "DELETE FROM meta WHERE key IN (?1, ?2)",
+        [token_accounting_key(source), partial_accounting_key(source)],
     )?;
     Ok(())
 }
@@ -512,8 +519,11 @@ pub(crate) fn reset_for_source_tx(
     source: crate::models::SourceKind,
     host_id: &str,
 ) -> Result<()> {
-    if source == SourceKind::Grok && host_id == super::LOCAL_HOST_ID {
-        tx.execute("DELETE FROM meta WHERE key=?1", [GROK_WINDOW_VERSION])?;
+    if host_id == super::LOCAL_HOST_ID {
+        tx.execute(
+            "DELETE FROM meta WHERE key=?1",
+            [partial_accounting_key(source)],
+        )?;
     }
     let source = source.as_str();
     tx.execute(
