@@ -64,7 +64,7 @@ if ($LASTEXITCODE) { throw 'Core acceptance failed' }
 
 `native/final.zip`（SHA-256 `83a43a8e87b94b1b7e53c09e462205a442a59ae865a0e7657de4f7204256918f`）保留最终原始记录：`96-core1` 为完整单次 13 场景，`96-payload1`、`96-payload2` 为失败与通过的两次往返，`96-terminal.json` 为 `dash`，`96-browser2` 为双语文档和三种浏览器模式。后两项用这次 `just ci` 生成的 CLI，仅核功能。第一次预览指向非默认构建目录，服务没有启动，连接被拒；改为预览正常构建的默认目录后，双语路由无错误，本地三页导出与上述摘要一致，公开模式拒绝 25 个私有入口，离线三页通过。
 
-### 评审修复后的交付包 {#reviewed-build}
+### 首轮修复包（非交付包）
 
 源码 `dbc90864ad85642e6bdbbda1fbb528da58e63ece`。在同一台 Windows 11 x64、125% 缩放、隔离桌面执行 `just desktop-check`（格式、Clippy、98 项测试）和 `just desktop-build`。NSIS 3.11 未签名。`package_test.py` 另行打包，逐字节摘要一致，图标未变。
 
@@ -81,6 +81,22 @@ if ($LASTEXITCODE) { throw 'Core acceptance failed' }
 - `96-payload3`：旧端与新端往返 13 步、5 次数据库核对通过。新增 32,768 条、425,984 Token 后，旧程序直接读到 55,808 条、954,224 Token。使用同一旧包 `9ff6beb3…`，未运行安装程序。
 - `96-terminal-r.json` 和 `96-browser3`：当前 CLI 用 `cargo build --locked --all-features --bin llmusage` 构建，仅核对功能。新旧 `dash` 实际显示一致并正常退出；双语文档、三页导出、25 个私有入口拒绝访问和离线三页通过。
 - 另以真实 SQLite 核对项目更名后的排行及趋势。原实现将同键两条已计价记录拆成两名；修复后 2 和 1 合计为 3，同名异键的 0.5 进入其他。回环端点覆盖多凭据重试超时与其他服务商成功结果并存。未将这些功能用例外推到未测环境或前台性能。
+
+### 评审修复后的交付包 {#reviewed-build}
+
+最终源码 `d579bc0739f2703ff3fafa341be0f90c9acb01ef`，同一 Windows 11 x64、125% 隔离环境。`just desktop-check` 通过格式、Clippy 和 104 项原生测试。`just desktop-build` 与独立 `package_test.py` 的 Release 2.2.0 产物一致。沿用上述图标和未签名 NSIS 3.11。重放时，使用本表的安装包及两个对应摘要，旧包不变。
+
+| 交付文件 | SHA-256 |
+| --- | --- |
+| Release 程序 | `46a5e8490ed8923a4e3b031848dbd7cbd8d5d01922498f817935fb03b1fe2bb5` |
+| `llmusage_2.2.0_x64-native.exe`（8,263,735 字节） | `31123c47b9035440f114aec44e31d19ba7fc0e41c811cfe7b8b2c24807887e52` |
+| 包内 `llmusage-desktop.exe` | `907d6fb215e3ffcdc22b319083a772ee9d81f42e967d525c5b72b1537d51464c` |
+| `native/delivery.zip`（82 个脱敏文件） | `8c6755e827bdd9a294b7b433d4ffb5b91a554048880fba1b407aa301cafd3e6f` |
+
+- `96-core3`：13 个场景、256 步、42 张截图、18 次系统另存为，四份导出校验不变。非空同步中 20 次交互反馈 p95 29.662 ms、内容 p95 29.877 ms。切换期间已提交 1,269 → 1,881 条，取消时 2,434 条，关窗时 2,513 条，重开最终 5,600 条、72,800 Token。
+- `96-payload4`：切回旧客户端时 UIA 拒绝不在进程名单中的元素，原因未确定，未采信此次回读。相同程序和所有权断言下，`96-payload5` 完整重跑 13 步、5 次库检查通过。仍为新增 32,768 条、425,984 Token，旧端直接读出 55,808 条、954,224 Token 和偏好。两次均保留，不执行安装。
+- `96-terminal-c.json`、`96-browser4`：用本轮 CLI 复核新旧终端显示和正常退出、双语页面、本地导出、公开限制与离线读取。此处仍只比较功能。
+- 真实 SQLite 回归覆盖同名模型 `__other__` 与合成其他项的独立价格覆盖、首次会话读取的版本竞争及失败后的恢复。两个后台查询占满时，前台仍能取数。双色调色板测试覆盖图形与选中标记，并非实机切换系统主题的证据。
 
 ### 截止快照与覆盖移交
 
