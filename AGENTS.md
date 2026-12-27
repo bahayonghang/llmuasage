@@ -16,14 +16,15 @@ Managed by mini-trellis. Edits outside this block are preserved.
 
 ## Project Structure & Module Organization
 
-`src/main.rs` is the CLI entrypoint and `src/lib.rs` wires shared modules. Keep subcommands in `src/commands/`, parsers in `src/parsers/`, tool adapters in `src/integrations/`, SQLite/storage code in `src/store/`, and reporting/query logic in `src/query/`. The sync engine and job registry live in `src/sync/`. SSH remote protocol and importer live in `src/remote/`. Terminal and browser UIs live in `src/tui/` and `src/web/`; static dashboard assets are under `src/web/assets/`. `desktop/` is an independent Tauri crate (`desktop/src-tauri/Cargo.toml`), not a root workspace member. Integration tests live under `tests/<domain>/` and are discovered only through eight explicit Cargo targets. VitePress docs live in `docs/` with Chinese pages in `docs/zh/`. Treat `ref/` as upstream/reference code.
+`src/main.rs` is the CLI entrypoint and `src/lib.rs` wires shared modules. Keep subcommands in `src/commands/`, parsers in `src/parsers/`, tool adapters in `src/integrations/`, SQLite/storage code in `src/store/`, and reporting/query logic in `src/query/`. The sync engine and job registry live in `src/sync/`. SSH remote protocol and importer live in `src/remote/`. Terminal and browser UIs live in `src/tui/` and `src/web/`; static dashboard assets are under `src/web/assets/`. The Windows GPUI client is a separate crate at `desktop/native/Cargo.toml`. Keep its toolchain and lock independent from the root; use the shared library directly. Integration tests live under `tests/<domain>/` and are discovered only through eight explicit Cargo targets. VitePress docs live in `docs/` with Chinese pages in `docs/zh/`. Treat `ref/` as upstream/reference code.
 
 ## Build, Test, and Development Commands
 
 - `cargo run -- <command>`: run the CLI locally, e.g. `cargo run -- sync` or `cargo run -- serve`.
 - Ordinary `llmusage sync` skips legacy token-accounting sources, keeps that source's history, and warns (repair is explicit `llmusage sync --rebuild --source <source>`), unless the user accepts loss for `antigravity` or `antigravity_ide` on a sync whose stdin, stdout, and stderr are all terminals and which passes neither `--json-events`, `--rebuild`, nor `--recent-days`.
 - `just serve`: start the local web dashboard.
-- `just tdev`: start the Tauri desktop development shell (`desktop-dev`).
+- `just tdev`: run the Windows GPUI client (`desktop-dev`, Rust 1.100.1).
+- `just desktop-build`: build the unsigned x64 NSIS package without installing it. Requires Python 3.11+ and Unicode `makensis` on PATH or in `MAKENSIS`.
 - `just tinstall`: build the unsigned Windows NSIS installer and run it.
 - `just docs`: run the VitePress docs dev server.
 - `just build`: build the release binary and production docs.
@@ -46,7 +47,7 @@ Pick the smallest gate that covers the files you changed:
 | --- | --- | --- |
 | Root Rust | `src/`, `tests/`, `Cargo.toml`, `Cargo.lock` | `python scripts/ci-rust.py`. For one domain: `cargo test --locked --all-features --test <target> -- --test-threads=1` |
 | Dashboard JS | `src/web/assets/`, `scripts/tests/`, `scripts/*.mjs` | `node scripts/ci-js.mjs` |
-| Desktop | `desktop/` | `just desktop-check` |
+| Desktop | `desktop/native/` | `just desktop-check` |
 | Docs | `docs/` | `npm --prefix docs run docs:build` |
 | Cross-surface | more than one row above | `just ci` |
 

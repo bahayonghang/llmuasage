@@ -21,8 +21,8 @@ features:
     details: Sync passively reads local artifacts. No hooks, plugins, login, sync service, or remote usage API. SSH remote import is a user-owned pull of normalized fields between machines you already control.
   - title: SQLite as the source of truth
     details: Cursors, usage events, 30-minute buckets, behavior facts, source-file diagnostics, and run logs live in one local database.
-  - title: One query model, four surfaces
-    details: The same query layer powers reports, llmusage dash, llmusage serve, and export html.
+  - title: One query model, five surfaces
+    details: Reports, llmusage dash, llmusage serve, the Windows GPUI app and offline HTML exports share the Rust query layer.
 ---
 
 ## Choose your task
@@ -34,6 +34,7 @@ features:
 | Read token and cost reports | [First report](./guide/first-report) |
 | Inspect Codex-only call details | [Codex Tracer](./guide/codex-tracer) |
 | Use the browser dashboard | [Dashboard](./dashboard/) |
+| Run the Windows desktop app | [Setup and rollback](./guide/install-and-init#windows-desktop) · [Desktop dashboard](./dashboard/#desktop-app) |
 | Export a static report | [Export HTML](./guide/export-html) |
 | Check destructive boundaries | [Safety](./safety/) |
 | Look up exact flags | [CLI reference](./reference/cli) |
@@ -58,6 +59,7 @@ features:
 
 ```powershell
 just install
+npm ci --prefix docs
 just build
 just docs
 just ci

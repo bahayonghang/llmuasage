@@ -15,12 +15,14 @@ Common files and directories:
 | Path | Purpose |
 | --- | --- |
 | `~/.llmusage/llmusage.db` | SQLite database for usage, buckets, cursors, diagnostics, jobs, run logs, and metadata |
+| `~/.llmusage/desktop.json` | Windows app language, theme, applied filters and refresh interval |
+| `~/.llmusage/cache/subscription-usage.json` | Local quota cache shared by the terminal and Windows app |
 | `~/.llmusage/backups/` | Historical integration backups plus database/pricing recovery material |
 | `~/.llmusage/exports/` | Static HTML exports |
 | `~/.llmusage/logs/llmusage.ndjson.*` | Local structured runtime diagnostics and command tracing |
 | `~/.llmusage/pricing/` | Content-addressed local base, overlay, and effective pricing catalogs |
 
-Runtime root precedence: `--home <PATH>` > `LLMUSAGE_HOME` > `~/.llmusage`.
+CLI runtime root precedence: `--home <PATH>` > `LLMUSAGE_HOME` > `~/.llmusage`. The [Windows app](../guide/install-and-init#windows-desktop) uses `LLMUSAGE_HOME` or the default. Keep this directory when changing desktop versions.
 
 Current releases do not install hooks or plugins. After upgrading a machine that used a hook-enabled release, run `llmusage uninstall` once to remove only llmusage-owned legacy configuration entries, wrappers, and atomic-write residue. Historical `*.bak` files and usage data remain; `uninstall --purge` is the explicit command that removes the runtime root.
 
@@ -28,7 +30,7 @@ Current releases do not install hooks or plugins. After upgrading a machine that
 
 `llmusage` does not create an account session, device token, or upload queue. It does not upload usage events. Report, dashboard, and export surfaces read local SQLite.
 
-TUI Usage (`llmusage dash`; the hidden `tui` command is a deprecated alias) may send a read-only quota request to Claude, Codex, Grok Build, or Kimi when a local credential file already exists. Fetchers do not refresh tokens or rewrite credential files. Quota display is not a usage-upload API.
+Opening **Usage** in `llmusage dash` or **Quota** on Windows checks the five-minute cache. On a cache miss, or when you manually refresh that page, llmusage can query Claude, Codex, Grok Build or Kimi using existing local credentials. These read-only requests do not refresh tokens, rewrite credential files or upload usage. Automatic statistics refresh never polls quota. Starting a sync can separately refresh public prices from LiteLLM and models.dev and pull from registered SSH hosts.
 
 Optional SSH remote import is a user-triggered pull from a host you register with `llmusage remote add`. The local process runs `ssh` and reads normalized shard fields from stdout. Prompt text and raw session JSON are not sent. The remote binary parses artifacts on that machine; the local database is the only write target.
 

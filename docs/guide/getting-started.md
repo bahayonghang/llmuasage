@@ -4,10 +4,7 @@ Use this guide when you want a local database, a first report, and a browser das
 
 ## Requirements
 
-- Rust stable toolchain
-- Node.js 20+
-- npm 10+
-- `just`
+For the CLI and browser dashboard, use `just` and Rust 1.97.0 via rustup. See [Windows desktop](./install-and-init#windows-desktop) for the separate native toolchain and installer.
 
 ## 1. Install from this checkout
 
@@ -15,7 +12,7 @@ Use this guide when you want a local database, a first report, and a browser das
 just install
 ```
 
-This installs docs dependencies under `docs/` and installs the CLI with `cargo install --path . --locked --force`.
+This installs the CLI with `cargo +1.97.0 install --path . --locked --force`.
 
 ## 2. Initialize the local runtime
 
@@ -91,6 +88,8 @@ llmusage serve
 ```
 
 `serve` binds to `127.0.0.1` by default, prints the local URL, and tries to open the default browser. For a remote server, use `serve --public --no-open --port 37421` only behind a firewall, SSH tunnel, or reverse proxy: the dashboard has no authentication or TLS.
+
+On Windows, open the [GPUI desktop app](../dashboard/#desktop-app) to read the same profile without running `serve`.
 
 Codex-only browser dashboard:
 

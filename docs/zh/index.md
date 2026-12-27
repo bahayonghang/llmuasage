@@ -21,8 +21,8 @@ features:
     details: sync 只被动读取本地产物；不安装 hook/plugin，也没有登录、同步服务或远端用量 API。SSH 远端导入是你已有主机之间的直连拉取，只传输规范化字段。
   - title: SQLite 单一真源
     details: cursor、usage event、30 分钟 bucket、行为事实、source-file 诊断和 run log 都放在本地数据库里。
-  - title: 一套查询层复用四种界面
-    details: 命令行报表、llmusage dash、llmusage serve 和 export html 共用同一套查询结果。
+  - title: 五种界面共用一套查询
+    details: 命令行报表、llmusage dash、llmusage serve、Windows GPUI 应用和离线 HTML 导出共用 Rust 查询层。
 ---
 
 ## 按任务选择入口
@@ -34,6 +34,7 @@ features:
 | 查看 token 与成本报表 | [第一次报表](./guide/first-report) |
 | 查看 Codex 专属调用明细 | [Codex Tracer](./guide/codex-tracer) |
 | 使用浏览器 Dashboard | [Dashboard](./dashboard/) |
+| 运行 Windows 桌面应用 | [安装与回退](./guide/install-and-init#windows-桌面应用) · [桌面看板](./dashboard/#桌面应用) |
 | 导出静态报告 | [导出 HTML](./guide/export-html) |
 | 检查破坏性边界 | [安全说明](./safety/) |
 | 查精确参数 | [CLI 参考](./reference/cli) |
@@ -58,6 +59,7 @@ features:
 
 ```powershell
 just install
+npm ci --prefix docs
 just build
 just docs
 just ci

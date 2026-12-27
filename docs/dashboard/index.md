@@ -25,19 +25,13 @@ llmusage serve --port 37421
 
 ## Desktop app
 
-The Windows desktop app reads the same local usage database as `llmusage serve`. The desktop app does not bind the dashboard HTTP listener.
+The Windows app opens **Overview** in a native GPUI window. It reads the CLI's `llmusage.db` directly through the shared Rust library. It needs no running CLI, background service, WebView2 or dashboard HTTP listener. Launching it again for the same profile requests the existing window. Windows controls foreground focus.
 
-```powershell
-just tdev
-just tinstall
-```
+Run `just desktop-dev` (or `just tdev`) from the repository root. `just desktop-build` creates an unsigned NSIS package without running it. `just tinstall` also launches the installer. Check the [Windows requirements, SmartScreen warning and rollback instructions](../guide/install-and-init#windows-desktop) first.
 
-`just tdev` starts the Tauri development shell from `desktop/` (same as `just desktop-dev`).
-The development server tries port `43173` first, skips occupied or denied ports, and passes the selected address to Tauri.
-`just tinstall` writes an unsigned NSIS installer and runs it.
-`just desktop-build` writes the installer to `desktop/src-tauri/target/release/bundle/nsis/` without running it.
-Windows SmartScreen may warn, because the installer is not code-signed.
-The documented installer target is Windows NSIS.
+- Use **Filters** (`Ctrl+F`) to set the reporting scope. Switch language with `Ctrl+L` and theme with `Ctrl+T`. The app saves these choices and the refresh interval in `desktop.json`, independently of the CLI language.
+- **Status** shows sync progress, diagnostics and breakdowns. **Sync now** can refresh public prices and pull from registered SSH hosts. Browsing statistics and automatic refresh do neither.
+- Only entering **Quota** or using **Refresh** (`Ctrl+R`) there starts a quota lookup. Entry checks the five-minute cache shared with `llmusage dash`. Refresh bypasses it. Live requests use existing credentials for Claude, Codex, Grok Build or Kimi. Missing accounts and provider failures are distinct from zero remaining allowance. Emails start hidden. Reset times with a known offset appear in UTC. Auto-refresh pauses on this page.
 
 ## Remote or SSH access
 
@@ -73,7 +67,7 @@ Use the three links under **Statistics** with the keyboard or pointer. The appli
 - **Usage records** shows the selected Token total, event count and known USD cost. Compare time buckets by model or source, then select a bucket, ranked name or active calendar date to inspect its events.
 - **Sessions** shows distinct sessions, Token usage, priced USD and cache reads. Compare daily activity, projects and models or select a ranked session to inspect its records.
 
-Behavior analysis, Usage analysis and runtime status have separate links. Open runtime status to inspect sync, diagnostics and the full model, source, host, project and cost breakdowns. CSV export remains in the toolbar. In Windows, opening **Quota** starts the cache and provider lookup. Browsing or refreshing statistics reads the local usage database.
+**Behavior analysis**, **Usage analysis** and **Status** have separate entries. Open **Status** to inspect sync, diagnostics and the full model, source, host, project and cost breakdowns. CSV export remains in the toolbar.
 
 In the browser’s **Status** view, **Known sources** highlights agents with events matching the current filters, including events that used zero tokens. On the local dashboard, badges also identify agents with older records, a recognized launcher, or a detected data directory. Imported events contribute to an agent’s history.
 
@@ -95,9 +89,9 @@ Dashboard filters map to the shared `QueryFilter` used by the Rust query layer.
 
 Live statistics requests carry `as_of` in RFC 3339 format. Use `range=rolling24h` with that cutoff for a continuous window. Hourly buckets carry their UTC offset, so the two occurrences of an hour at the end of daylight saving time remain distinct. The 7- and 30-day presets group by local day. Long ranges use months, years or groups of years to keep the series within 120 periods. Offline exports show the periods captured at export.
 
-The overview shows the period and source for its Token count, plus the model when one is selected. A range preset takes effect immediately. For custom dates, enter the dates directly or focus a date field and press Enter or Down Arrow. Move between days with the arrow keys, select with Enter, or close with Escape. Focus returns to the date field. Choose **Apply filters** to update the results. **Reset** restores the default range and clears the other filters. Automatic refresh uses the applied filters and preserves any edits in progress.
+In the browser, the overview shows the period and source for its Token count, plus the model when one is selected. A range preset takes effect immediately. For custom dates, enter the dates directly or focus a date field and press Enter or Down Arrow. Move between days with the arrow keys, select with Enter, or close with Escape. Focus returns to the date field. Choose **Apply filters** to update the results. **Reset** restores the default range and clears the other filters. Automatic refresh uses the applied filters and preserves any edits in progress.
 
-The URL preserves applied filters so a refreshed page or shared local URL keeps the same view. In the Windows desktop app, select **Custom** and edit the two date fields directly. Each edit updates the query. The app restores the range, source and refresh interval on restart.
+The browser URL keeps applied filters. On Windows, open **Filters**, choose **Custom**, enter dates as `YYYY-MM-DD` and choose **Apply**. Use `local`, `UTC` or an IANA timezone name. **Clear filters** resets the draft. **Cancel** discards edits. On restart the app restores applied filters, not a drill-down or a selected session.
 
 Antigravity CLI, IDE and App passively read native `conversations/*.db` through separate `antigravity`, `antigravity_ide` and `antigravity_app` sources and one shared decoder. Hook-era rows are retained with a historical-accounting warning. Ordinary sync does not mix old accounting; successful explicit rebuild replaces parser history. `.pb` files are unsupported.
 
@@ -121,7 +115,7 @@ The Token trend uses persisted totals. Move the period slider with the pointer o
 
 The five largest sources and models appear beside the trend. **Other** combines the remainder. Activate a named row to filter the three pages, then select its clear button to remove that filter. The trend and rankings stack on a narrow screen. The activity calendar lives on **Usage records**.
 
-The local browser reads the summary through `/api/dashboard?scope=statistics`, followed by `/api/statistics/distribution`. The desktop uses `statistics_summary` and `statistics_distribution`. A slow or failed distribution leaves the summary available and can be retried. CSV gathers its full breakdowns when requested. Public views and offline snapshots use the aggregates available in their own data.
+The local browser reads the summary through `/api/dashboard?scope=statistics`, followed by `/api/statistics/distribution`. The Windows app runs the corresponding Rust queries in background workers. A slow or failed distribution leaves the summary available and can be retried. CSV gathers its full breakdowns when requested. Public views and offline snapshots use the aggregates available in their own data.
 
 On **Usage records**, choose Tokens, Records or Estimated cost. The chart splits each period into the five leading models or sources and an Other group. The priced-record count accompanies known USD, including measured zero. Unpriced records have no displayed dollar amount. Select a named rank, a time bar or a nonempty calendar cell with the pointer or Enter. For very short or widely separated periods, use the labeled period buttons beneath the chart. Each drill intersects the applied filters and the original time window. **Undo drill-down** restores the previous selection. Repeated local hours carry their UTC offset. Short ranges use a calendar strip. Longer ranges show the covered dates above the calendar, up to 366 days on Web and 365 on Windows. The event list continues to cover the full applied range.
 
@@ -129,9 +123,9 @@ Records load in groups of 20. Web appends the next page and Windows shows it in 
 
 On **Sessions**, the summary covers the entire applied range. Daily activity shows up to the most recent 120 active dates in the report timezone. Choose tokens, records or distinct sessions and focus a day for its exact value. A cross-midnight session counts on each active day and once across the full range. Project and model distributions show the ten largest named groups by tokens, the remaining named groups combined, and a separate unknown group for unattributed records.
 
-The server ranks the top ten sessions by tokens, estimated cost or active minutes. Active minutes add the positive whole-minute gaps of up to 30 minutes between adjacent events in the selection. A single-event session has zero active minutes. An unpriced session displays a dash. For partial pricing the amount includes priced records and shows their share of the session’s records. Select a row to see its exact member records under the same filters. **Back to session ranking** restores the selection, ordering and keyboard focus.
+The shared query ranks the top ten sessions by tokens, estimated cost or active minutes. Active minutes add the positive whole-minute gaps of up to 30 minutes between adjacent events in the selection. A single-event session has zero active minutes. An unpriced session displays a dash. For partial pricing the amount includes priced records and shows their share of the session’s records. Select a row to see its exact member records under the same filters. **Back to session ranking** restores the selection, ordering and keyboard focus.
 
-**Recent activity** browses all matching sessions, 20 per page. The most recently active session in the selection comes first. Select a session to read its records, then choose **Back to recent activity** to return to the same row and page. Changing the selection starts a new list. Automatic refresh checks the current page. If usage data changes or a server update changes session ordering, choose **Reload first page** to browse the updated list. The full directory requires the live local browser or desktop app. Offline exports retain their captured ranking. Run `llmusage init` to upgrade an older database before opening the read-only dashboard.
+**Recent activity** in the browser and **Recent sessions** on Windows list all matching sessions, 20 per page, most recent first. Select a session to read its records, then use **Back to recent activity** or **Back to recent sessions** to return to the same row and page. Changing the selection starts a new list. Automatic refresh checks the current page. If usage data or session ordering changes, choose **Reload first page**. Offline exports retain their captured ranking. Run `llmusage init` to upgrade an older database before opening the read-only browser dashboard.
 
 Weekly activity counts tokens and records in a 7 × 24 grid. Each 30-minute bucket is assigned to its local weekday and hour in the report timezone. An offline export retains its own time grouping and saved ranking. Detailed session analysis and record drill-down are available in the local clients.
 
@@ -200,7 +194,7 @@ The static bundle includes `snapshot.json` with the summary cards, Daily activit
 
 ## Sync jobs
 
-Live mode can start, poll, and cancel in-process sync jobs. Jobs share the same local worker lock as CLI sync, so CLI and dashboard workers do not write concurrently.
+The local browser and Windows app run in-process sync jobs under the same writer lock as CLI sync. On Windows, check the source and day limit in **Status** before choosing **Sync now**. Today and Last 24 h request one recent day, 7 and 30 days request their respective limits, and Custom and All impose no day limit on import. The remaining report filters do not restrict imports. Desktop sync does not rebuild history. Cancelling a wait leaves the other writer alone. Cancelling your own import keeps already committed records.
 
 ## Live refresh and HTTP transfer
 
@@ -208,7 +202,7 @@ Live mode can start, poll, and cancel in-process sync jobs. Jobs share the same 
 - Filesystem diagnostics are cached for 30 seconds at the web-request boundary and shared by `/api/diagnostics` and dashboard scopes. A completed/failed/cancelled sync or an explicit diagnostics forget invalidates the entry immediately; direct library calls to `Dashboard::diagnostics()` remain cold reads.
 - Embedded CSS, JavaScript, and SVG assets return `Cache-Control: no-cache` plus a content ETag, so browsers can revalidate to `304` without stale versioned URLs. Text assets and JSON responses negotiate gzip or Brotli compression. API JSON remains uncached.
 
-To reproduce the three-view comparison, use the same synthetic events, report timezone and cutoff on both builds. The acceptance report includes the Web and native protocols, sample counts and raw timing files. [Three-view acceptance](../reports/spec-69/76-acceptance.md)
+The [historical three-view comparison](../reports/spec-69/76-acceptance.md) covers the browser and previous desktop client. For GPUI, see the [Windows 11 core checks and their limits](../reports/spec-77/candidate.md).
 
 ## Screenshot fixture for docs maintainers
 

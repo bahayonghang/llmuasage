@@ -4,10 +4,7 @@
 
 ## 环境要求
 
-- Rust stable toolchain
-- Node.js 20+
-- npm 10+
-- `just`
+CLI 和浏览器看板需要 `just` 及通过 rustup 安装的 Rust 1.97.0。原生工具链和安装包要求见 [Windows 桌面应用](./install-and-init#windows-桌面应用)。
 
 ## 1. 从当前 checkout 安装
 
@@ -15,7 +12,7 @@
 just install
 ```
 
-该任务会安装 `docs/` 下的 VitePress 依赖，并通过 `cargo install --path . --locked --force` 安装 CLI。
+该命令通过 `cargo +1.97.0 install --path . --locked --force` 安装 CLI。
 
 ## 2. 初始化本地运行时
 
@@ -91,6 +88,8 @@ llmusage serve
 ```
 
 `serve` 默认监听 `127.0.0.1`，会打印本地 URL，并尝试打开默认浏览器。远程服务器可使用 `serve --public --no-open --port 37421`，但必须配合防火墙、SSH 隧道或反向代理：Dashboard 不提供认证和 TLS。
+
+在 Windows 上也可打开 [GPUI 桌面应用](../dashboard/#桌面应用)读取同一份数据，无需运行 `serve`。
 
 Codex 专属浏览器 Dashboard：
 

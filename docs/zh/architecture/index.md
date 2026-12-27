@@ -4,7 +4,7 @@
 
 ## 运行时目录
 
-运行时状态默认在 `~/.llmusage/`，可用 `--home <PATH>` 或 `LLMUSAGE_HOME` 覆盖。
+运行时状态默认在 `~/.llmusage/`，可用 `LLMUSAGE_HOME` 覆盖。CLI 还可用 `--home <PATH>` 为本次命令指定优先级更高的目录。
 
 - `llmusage.db` 保存 schema metadata、cursor、event、30 分钟 bucket、行为事实、项目元数据、source-file 诊断、价格元信息、worker lock 元信息和 run log。历史 `trigger_state` 与 `integration_install` 表只为旧库兼容而保留；只有实际遗留清理会追加 integration 审计行。
 - `codex-tracer.db` 是 `llmusage codex-tracer` 的独立 SQLite 文件。它不是 `SyncShard` 写入目标，也不并入主 `Store`。
@@ -44,13 +44,21 @@
 
 ## 查询与 Dashboard 流程
 
-报表命令、TUI（`llmusage dash`；隐藏的 `tui` 命令是 `dash` 的废弃别名）、Web Dashboard 和 HTML export 都通过 query 层读取本地 SQLite。
+报表命令、TUI（`llmusage dash`，隐藏的 `tui` 命令是 `dash` 的废弃别名）、网页看板、Windows 桌面应用和 HTML 导出都通过查询层读取本地 SQLite。
 
 TUI Usage 在本机已有凭证文件时，可以向供应商端点发送只读配额请求（Claude、Codex、Grok Build、Kimi）。拉取器不会刷新 token、改写凭证文件、创建账号，也不会上传用量事件。
 
 `Dashboard::snapshot(&QueryFilter)` 是看板的主要接口。`llmusage serve` 优先使用 `/api/dashboard`，通过一个核心快照加载概览、趋势序列、模型/来源/项目/成本排行、运行状态、诊断和默认用量分析数据。活动类型（`activity`）、工具使用（`tools`）、优化建议（`optimize`）、用量分析（`explorer`）和模型对比（`compare`）在来源明细不可用或查询超时时可以独立降级。
 
 自定义用量分析查询使用 `Dashboard::explorer(&ExplorerQuery)` 和 `/api/explorer` 接口。用量分析叠加在固定看板快照之上：它支持时间粒度、指标、分组维度、结果上限、会话、工具和 Token 类型筛选，但仍返回后端聚合后的行与序列，不让浏览器透视原始事件。查询层会根据所选指标和维度选择事件、轮次或工具归因策略；每个响应都携带 `normalized`、`no_data`、`degraded` 或 `unsupported` 等内部能力状态。
+
+### Windows 为什么只保留一个原生客户端
+
+[Windows 桌面应用](../dashboard/#桌面应用)直接链接根目录的 `llmusage` 库。GPUI 负责交互和展示，后台线程调用 `Dashboard` 和 `Store` 读取本地数据，通过进程内的 `JobRegistry` 执行同步。各端因此共用范围计算、定价、归因和写入锁逻辑。桌面端不需要 CLI 子进程、看板服务器、WebView 或常驻服务。
+
+保留两套桌面端意味着要分别维护筛选和导航状态，还得保留命令桥接、两套打包流程和兼容性测试。需要[回退](../guide/install-and-init#windows-桌面应用)时用留存的旧安装包。浏览器看板和离线快照仍用内嵌的网页资源，不依赖 Windows 客户端。
+
+`desktop/native/Cargo.toml` 和同目录的锁文件属于独立的 Rust 包，桌面工具链为 1.100.1。GPUI 不进入根包依赖树，根目录开发工具链仍为 1.97.0，核心库最低支持 Rust 1.95。
 
 ## 价格目录流程
 
@@ -108,6 +116,6 @@ Schema migration 显式按版本推进。当前线包含：
 - 不登录账号。
 - 不建立上传队列。
 - 用量事件、报表、浏览器 Dashboard 和 HTML 导出都留在本地 SQLite。llmusage 不上传用量数据。
-- TUI Usage（`llmusage dash`）可以用本机已有凭证只读拉取供应商配额。该路径只用于配额展示，不是账号登录，也不是用量上传 API。
+- TUI Usage 和桌面额度页共用[只读额度查询与本地缓存](../safety/#不上传什么)。统计刷新不轮询额度。
 - 价格目录同步会自动拉取公开价表而绝不上传用量；手动价格目录激活（`catalog apply`/`doctor`）只读取用户提供的本地 JSON 文件。
 - 浏览器 Dashboard 默认绑定 `127.0.0.1`；`serve --public` 会显式改为监听 `0.0.0.0`，但不会添加认证或 TLS。

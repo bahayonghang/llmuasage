@@ -115,20 +115,20 @@ This is the target design for the browser dashboard and the Windows desktop app.
 
 ## Statistics destinations
 
-The browser and Windows app open **Overview / 总览** on a fresh launch. Keep the applied range, report timezone, source, model, host and project while following a destination. Native links and browser fragments use the same names.
+The browser and Windows app open **Overview / 总览** on a fresh launch. Keep the applied range, report timezone, source, model, host and project while following a destination. Browser fragments map to pages. The Windows workbench uses native navigation, not URLs.
 
 | Destination | Content and existing links |
 | --- | --- |
 | Overview · 总览 | Summary, daily Token mix and trends, models, sources, hosts, projects and costs. Their previous section fragments still open this page. |
 | Usage records · 用量记录 | Filtered subtotals, grouped trend and ranking, bounded activity calendar and paginated event log. Each drill keeps the applied reporting window and offers Undo. `#records`, `#logs` and the calendar fragment enter here. Expand a row to request its retained detail. |
-| Sessions · 会话 | Compact session, Token, known-cost and cache-read totals above daily activity. Project and model distributions share a two-column row on wide screens. The Top 10 ranking and weekly activity follow. `#sessions`, `#top-sessions` and `#hour-of-week` enter here. Choosing a ranked session opens its filtered records. Recent activity below the ranking includes every session in the selection. Returning from its records restores the page and focused row. |
+| Sessions · 会话 | Compact session, Token, known-cost and cache-read totals above daily activity. Project and model distributions share a two-column row on wide screens. The Top 10 ranking and weekly activity follow. `#sessions`, `#top-sessions` and `#hour-of-week` enter here. Choosing a ranked session opens its filtered records. Recent activity (Recent sessions on Windows) includes every session in the selection. Returning from its records restores the page and focused row. |
 | Analysis and operations | Behavior analysis, multidimensional Usage analysis and the sync center with diagnostics have separate links. CSV export stays in the toolbar and reads its missing sections when selected. Windows Quota opens its cache and providers only on demand. |
 
 Three layout properties come from [Magpie Usage at 93c365b](https://github.com/yetone/magpie/tree/93c365b828eb5e866c633c6f5703dd54d2093e64/internal/gui/assets/plugins/usage). Group the primary measurements in a compact row. Pair a chart with its ranking on a wide surface and stack them on a narrow one. Let a reader follow a peak or a session into the underlying records. Keep text, labels, query scope and color tokens specific to llmusage.
 
 ## Colourway
 
-Sky retains the project's blue interaction accent and gives input and output distinct hues. The gradient runs from a pale blue to a pale green at 160 degrees. Dark mode uses the corresponding deep blue and deep green. Use both groups as a pair.
+Sky retains the project's blue interaction accent and gives input and output distinct hues. The browser gradient runs from a pale blue to a pale green at 160 degrees. Dark mode uses the corresponding deep blue and deep green. Use both groups as a pair. The [Windows GPUI workbench](#windows-gpui-workbench) has its own surface and type rules below.
 
 <!-- palette:begin colourway -->
 Colourway: `sky` (天蓝 → 鼠尾草绿 / sky to sage).
@@ -191,12 +191,13 @@ Controls support default, hover, keyboard focus, pressed, selected and disabled 
 
 Use 8, 12, 16 and 24px for common gaps. Align related values within a row and let sparse sections size to content. Keep the 720px narrow navigation arrangement and 44px touch controls. At phone width, stack groups and allow wide tables to scroll locally. Verify the desktop app at its 1280 × 800 initial size and the dashboard at 1440px and a phone width. Check wide desktop when changing the content rail.
 
-Both clients use the same role values. The Rust-served dashboard and snapshot bundle use embedded assets. The React/Tauri app resolves styles locally and keeps its existing IPC boundary. Web uses a saved theme or system preference. Desktop restores its preference and defaults to dark. Keep filters, bilingual labels, snapshot availability and public aggregate restrictions in their respective clients.
+The Rust-served dashboard and snapshot bundle use embedded assets. Web uses a saved theme or system preference. The Windows app restores its theme and language from `desktop.json`, defaulting to dark and Simplified Chinese. Keep snapshot availability and public aggregate restrictions specific to the browser.
 
 ## Windows GPUI workbench
 
-The native candidate shares Sky semantics, not the Web stylesheet or Tauri's
-card layout. Use one Rust palette. The window field, opaque content sheet and
+The Windows app in `desktop/native/` renders directly in GPUI. It shares
+Sky roles with the browser, not its stylesheet. Use one Rust palette in
+`desktop/native/src/theme.rs`. The window field, opaque content sheet and
 flat inset wells separate depth; do not frame each row. Keep one emphasis per
 page: on Overview it is the normal-weight Token total. Show the applied scope
 and priced fraction beside the readings. Label both series, not just their
@@ -222,12 +223,14 @@ only when functional. Mark selection with shape and text. Tab and Shift+Tab
 follow visual order; Enter and Space activate. A 2 px or thicker focus outline
 is distinct from selection. Return focus to the invoker after dismissal.
 
-Use a solid field on Windows 10. On Windows 11, use Mica only on verified
-support with transparency enabled. Unknown capabilities, errors or disabled
+Target Windows 10 22H2 x64 with a solid field. On Windows 11 x64, use Mica
+only when supported with transparency enabled. Unknown capabilities, errors or disabled
 transparency mean solid fill; high contrast uses system colours and explicit
 shapes. Keep all plot and popup surfaces opaque. Check final composite ratios
 (4.5:1 text, 3:1 large type, essential graphics and controls). Switch immediately
 without decorative animation or continuous frame requests.
+
+These are design requirements. The [Windows 11 core checks](./docs/reports/spec-77/candidate.md) do not establish Windows 10 behavior, foreground focus, Mica, all display settings or idle frame counts.
 
 ## Contrast reference
 

@@ -4,7 +4,7 @@
 
 > **命名说明：** crate 与二进制文件名为 `llmusage`；GitHub 仓库名为 `llmuasage`（多一个 `a`）。托管文档的链接使用仓库拼写。
 
-本地优先的 AI CLI 用量分析工具。`llmusage` 会被动读取本机 Codex、Claude Code、OpenCode、Kimi Code、Pi、Oh My Pi、Grok Build、ZCode、Antigravity CLI、IDE、App 和 DeepSeek Harness 的本地记录，并写入本地 SQLite；随后提供命令行报表、终端 Dashboard、浏览器 Dashboard 和离线 HTML 导出，默认不上传本地用量。`dash` 的 Usage 页会用本机已有 CLI 凭证读取订阅额度。
+本地优先的 AI CLI 用量分析工具。`llmusage` 会被动读取本机 Codex、Claude Code、OpenCode、Kimi Code、Pi、Oh My Pi、Grok Build、ZCode、Antigravity CLI、IDE、App 和 DeepSeek Harness 的本地记录，并写入本地 SQLite。命令行报表、终端和浏览器看板、[Windows 桌面应用](#桌面应用)及离线 HTML 导出共用这份数据库，不上传用量。`dash` 的 Usage 页和桌面额度页可用本机已有的 CLI 凭证查询订阅额度。
 
 > 当前 crate 版本：`2.2.0`。
 
@@ -130,21 +130,20 @@ llmusage export html --out .\llmusage-report
 
 ## 桌面应用
 
-Windows 桌面应用读取与 CLI 相同的本地用量数据库。
-本地网页和 Windows 桌面默认打开总览，用量记录和会话共用当前筛选。在会话页可比较每日活动、项目和模型，也可在「最近活动」中找到前十名以外的会话。选中会话可查看当前筛选下的记录，返回后恢复原页和键盘焦点。主动打开桌面的「额度」才会读取额度缓存并按需查询提供方。
+GPUI 原生应用与 CLI 共用 `llmusage.db`。启动后直接打开**总览**，不启动 `llmusage serve`，不监听看板端口，也不加载 WebView2。**用量记录**和**会话**沿用当前筛选。要查找排行前十以外的会话，可打开**最近会话**。
 
-在「额度」中可以按提供方查看每个窗口的剩余额度和重置时间。带时区的时间统一显示为 UTC。邮箱默认隐藏。应用优先读取有效的额度缓存，点击「刷新」会使用现有本地凭据重新查询提供方。
+只有打开或刷新**额度**页时才可能查询服务商。该页优先用五分钟内的缓存，默认隐藏邮箱，带时区偏移的重置时间统一显示为 UTC。手动**刷新**会跳过缓存，统计自动刷新不轮询额度。主动同步可能刷新公开价表，并从已注册的 SSH 主机拉取用量。
 
-```powershell
-just tdev
-just tinstall
-```
+在 Windows x64 的仓库根目录运行以下命令。需要 `just`、Rust 1.100.1（MSVC）、C++ 构建工具和 Windows SDK。打包还需要 Python 3.11+ 和 NSIS 3.11。桌面端不需要安装 npm 依赖。
 
-`just tdev` 从 `desktop/` 启动 Tauri 开发壳（同 `just desktop-dev`）。
-开发服务器优先使用端口 `43173`，遇到占用或访问被拒绝时自动尝试后续端口，并将实际地址传给 Tauri。
-`just tinstall` 写出未签名 NSIS 安装包并运行它。
-`just desktop-build` 只在 `desktop/src-tauri/target/release/bundle/nsis/` 写出安装包，不运行。
-安装包未做代码签名，Windows SmartScreen 可能告警。
+| 命令 | 作用 |
+| --- | --- |
+| `just desktop-dev` 或 `just tdev` | 直接运行原生应用，不安装 |
+| `just desktop-check` 或 `just desktop-test` | 检查格式，运行 Clippy 和测试 |
+| `just desktop-build` | 构建 Release，在 `desktop/native/target/release/bundle/nsis/` 生成未签名安装包，不运行 |
+| `just tinstall` | 构建并运行本次生成的安装包 |
+
+SmartScreen 可能告警或阻止安装。目标系统为 Windows 10 22H2 x64 和 Windows 11 x64。[核心功能验收](./docs/reports/spec-77/candidate.md)仅在 Windows 11 x64 上运行了解包后的客户端，未实测系统安装或升级。回退时请保留旧安装包并沿用原数据目录。详见 [Windows 安装与回退](./docs/zh/guide/install-and-init.md#windows-桌面应用)和[看板指南](./docs/zh/dashboard/index.md#桌面应用)。
 
 ## 模型价格目录
 

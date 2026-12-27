@@ -4,7 +4,7 @@ This page explains the current architecture shape. For decision records, see [AD
 
 ## Runtime layout
 
-The runtime state lives under `~/.llmusage/` unless overridden by `--home <PATH>` or `LLMUSAGE_HOME`.
+The runtime state lives under `~/.llmusage/` unless overridden by `LLMUSAGE_HOME`. The CLI also accepts `--home <PATH>`, which takes precedence for that command.
 
 - `llmusage.db` stores schema metadata, cursors, events, 30-minute buckets, behavior facts, project metadata, source-file diagnostics, pricing metadata, worker lock metadata, and run logs. Historical `trigger_state` and `integration_install` tables remain for database compatibility; only actual legacy cleanup can append integration audit rows.
 - `codex-tracer.db` is the independent SQLite file for `llmusage codex-tracer`. It is not a `SyncShard` target and is not merged into the main `Store`.
@@ -44,13 +44,21 @@ Repeated sync work is avoided through per-source cursors. Codex, Claude, Kimi Co
 
 ## Query and dashboard flow
 
-Report commands, TUI (`llmusage dash`; the hidden `tui` command is a deprecated alias for `dash`), web dashboard, and HTML export all read local SQLite through the query layer.
+Report commands, TUI (`llmusage dash`; the hidden `tui` command is a deprecated alias for `dash`), the browser dashboard, the Windows desktop app and HTML export all read local SQLite through the query layer.
 
 TUI Usage may send a read-only quota request to a vendor endpoint when a local credential file already exists (Claude, Codex, Grok Build, Kimi). The fetchers do not refresh tokens, rewrite credential files, create an account, or upload usage events.
 
 `Dashboard::snapshot(&QueryFilter)` is the primary dashboard seam. `llmusage serve` prefers `/api/dashboard` so overview, trend series, model/source/project/cost rankings, health, diagnostics, and the default Usage analysis payload are loaded from one core snapshot. Activity categories (`activity`), Tool usage (`tools`), Optimization hints (`optimize`), Usage analysis (`explorer`), and Model comparison (`compare`) may degrade independently when source facts are unavailable or queries time out.
 
 Custom Usage analysis queries use `Dashboard::explorer(&ExplorerQuery)` and the `/api/explorer` endpoint. Usage analysis is additive to the fixed dashboard snapshot: it supports time granularity, metric, group-by, result limits/Other, and session/tool/token filters, but it still returns backend-aggregated rows and series rather than asking the browser to pivot raw events. Query execution chooses an event, turn, or tool-attribution strategy based on the selected metric and dimension, and every payload carries support metadata such as `normalized`, `no_data`, `degraded`, or `unsupported`.
+
+### Why one native Windows client
+
+The [Windows app](../dashboard/#desktop-app) links the root `llmusage` crate directly. GPUI owns interaction and presentation. Background workers call `Dashboard` and `Store` for local reads and the in-process `JobRegistry` for sync. That keeps report boundaries, pricing, attribution and writer coordination in the same Rust code used by other clients. The app needs no CLI subprocess, dashboard server, WebView or resident service.
+
+Maintaining a second desktop client would duplicate filter and navigation state, a command bridge, packaging and compatibility tests. Keep the previous installer for [rollback](../guide/install-and-init#windows-desktop) instead. The browser and offline snapshot still use the embedded Web assets. They do not depend on the Windows app.
+
+`desktop/native/Cargo.toml` and its lockfile form a standalone package using Rust 1.100.1. GPUI stays out of the root dependency graph, so the root development toolchain stays at 1.97.0 and the library minimum at 1.95.
 
 ## Pricing catalog flow
 
@@ -108,6 +116,6 @@ Schema migrations are explicit and versioned. The current line includes:
 - No account login.
 - No upload queue.
 - Usage events, reports, the browser dashboard, and HTML export stay on local SQLite. llmusage does not upload usage data.
-- TUI Usage (`llmusage dash`) may read-only fetch vendor quota with credentials already stored on the machine. That path is quota display only. It is not an account login and not a usage-upload API.
+- TUI Usage and desktop Quota share [read-only provider requests and a local cache](../safety/#what-is-not-uploaded). Statistics refresh never polls quota.
 - Pricing catalog sync refreshes public price tables without uploading usage; manual catalog activation (`catalog apply`/`doctor`) reads user-provided local JSON files.
 - Browser dashboard binds to `127.0.0.1` by default; `serve --public` explicitly changes the listener to `0.0.0.0` without adding authentication or TLS.

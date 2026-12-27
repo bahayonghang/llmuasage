@@ -4,7 +4,7 @@
 
 > **Naming note:** the crate and binary are `llmusage`; the GitHub repository is `llmuasage` (extra `a`). Links to the hosted docs use the repo spelling.
 
-Local-first usage analytics for AI coding CLIs. `llmusage` passively reads local Codex, Claude Code, OpenCode, Kimi Code, Pi, Oh My Pi, Grok Build, ZCode, Antigravity CLI, IDE and App, and DeepSeek Harness artifacts into SQLite, then renders reports, terminal and browser dashboards, and offline HTML exports without upload. The `dash` Usage tab also reads already-present CLI credentials and requests provider quota APIs.
+Local-first usage analytics for AI coding CLIs. `llmusage` passively reads local Codex, Claude Code, OpenCode, Kimi Code, Pi, Oh My Pi, Grok Build, ZCode, Antigravity CLI, IDE and App, and DeepSeek Harness artifacts into SQLite. Reports, terminal and browser dashboards, the [Windows desktop app](#desktop-app) and offline HTML exports use that database without uploading usage. The `dash` Usage tab and desktop Quota page can query providers with existing CLI credentials.
 
 > Current crate version: `2.2.0`.
 
@@ -133,21 +133,20 @@ The browser dashboard includes behavior panels and a local usage-analysis workbe
 
 ## Desktop app
 
-The Windows desktop app reads the same local usage database as the CLI.
-The local Web and Windows dashboards open Overview. Usage records and Sessions keep the applied filters. Sessions compares daily activity, projects and models. Choose a ranked session to inspect its records. **Recent activity** includes sessions outside the top ten. Returning from a session restores its page and keyboard focus. Opening the separate Windows **Quota** page starts its cache and provider lookup.
+The native GPUI app shares the CLI's `llmusage.db`. It opens **Overview** without starting `llmusage serve`, binding a dashboard port or loading WebView2. **Usage records** and **Sessions** keep your filters. Use **Recent sessions** to find sessions outside the top ten.
 
-In **Quota**, each provider lists the remaining allowance and reset time for each window. Reset times with a known offset are shown in UTC. Email addresses start hidden. The app reuses a fresh quota cache, and **Refresh** queries providers using the available local credentials.
+Only opening **Quota** or refreshing it can query providers. The page reuses a fresh five-minute cache, hides email addresses by default and shows reset times with known offsets in UTC. **Refresh** bypasses the cache. Statistics auto-refresh does not poll providers. Starting a sync can refresh public prices and pull from registered SSH hosts.
 
-```powershell
-just tdev
-just tinstall
-```
+From the repository root on Windows x64, use `just`, Rust 1.100.1 (MSVC), the C++ build tools and Windows SDK. Packaging also needs Python 3.11+ and NSIS 3.11. No desktop npm setup is required.
 
-`just tdev` starts the Tauri development shell from `desktop/` (same as `just desktop-dev`).
-The development server tries port `43173` first, skips occupied or denied ports, and passes the selected address to Tauri.
-`just tinstall` writes an unsigned NSIS installer and runs it.
-`just desktop-build` writes the installer to `desktop/src-tauri/target/release/bundle/nsis/` without running it.
-Windows SmartScreen may warn, because the installer is not code-signed.
+| Command | Result |
+| --- | --- |
+| `just desktop-dev` or `just tdev` | Run the native app without installing it |
+| `just desktop-check` or `just desktop-test` | Check formatting, run Clippy and tests |
+| `just desktop-build` | Build Release and write the unsigned installer under `desktop/native/target/release/bundle/nsis/` without running it |
+| `just tinstall` | Build and run that exact installer |
+
+SmartScreen may warn or block installation. The targets are Windows 10 22H2 x64 and Windows 11 x64. [Core checks](./docs/reports/spec-77/candidate.md) covered the extracted client on Windows 11 x64 only, not system installation or upgrade. Keep the previous installer and the same data directory for rollback. See [Windows setup and rollback](./docs/guide/install-and-init.md#windows-desktop) and the [dashboard guide](./docs/dashboard/index.md#desktop-app).
 
 ## Pricing catalog
 

@@ -5,6 +5,7 @@ Use this checklist before publishing a crate, tagging a release, or updating pub
 ## Version synchronization
 
 - `Cargo.toml` package `version` and the `llmusage` package entry in `Cargo.lock` match.
+- Match `desktop/native/Cargo.toml` and the `llmusage-native` and `llmusage` entries in `desktop/native/Cargo.lock` to the root version.
 - `README.md`, `README.zh-CN.md`, `docs/index.md`, `docs/zh/index.md`, `docs/reference/cli.md`, and `docs/zh/reference/cli.md` mention the same crate version.
 - `CHANGELOG.md` has an entry for the release, or the release intentionally ships without a changelog update and that decision is recorded.
 
@@ -23,6 +24,7 @@ Use this checklist before publishing a crate, tagging a release, or updating pub
 - Run `$env:RUSTDOCFLAGS = "-D warnings"; cargo doc --no-deps` on PowerShell, or `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` on POSIX shells.
 - Run `npm ci --prefix docs` on a clean checkout or CI runner.
 - Run `npm --prefix docs run docs:build`.
+- On Windows x64, run `just desktop-check`. For a desktop release, use [the packaging guide](../guide/install-and-init#windows-desktop) and `just desktop-build`, not `just tinstall`. Record installer and packaged client hashes and retain the previous installer for rollback. Report extracted-client checks separately from installed upgrade, downgrade and removal.
 
 ## Local-data safety
 

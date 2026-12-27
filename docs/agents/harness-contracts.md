@@ -2,7 +2,7 @@
 
 Versioned fallback for Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP). Shared project facts live in the repository-root `AGENTS.md`. `CLAUDE.md` is a single `@AGENTS.md` import. Do not copy global AGENTS files, skill libraries, or team memory into this page.
 
-Evidence date for every item below: **2026-09-07**. A live new-session hook, skill, or agent handshake is **UNVERIFIED** unless a row says a later probe ran. File presence is not proof that a fresh session loaded the file.
+Harness evidence date: **2026-09-07**. Shared project facts below describe the current checkout. A live new-session hook, skill, or agent handshake is **UNVERIFIED** unless a row says a later probe ran. File presence is not proof that a fresh session loaded the file.
 
 ## Shared project facts
 
@@ -10,14 +10,14 @@ Evidence date for every item below: **2026-09-07**. A live new-session hook, ski
 | --- | --- |
 | Sync engine | `src/sync/` |
 | Remote protocol / importer | `src/remote/` |
-| Desktop crate | `desktop/` (`desktop/src-tauri/Cargo.toml`; not a root workspace member) |
+| Desktop crate | `desktop/native/Cargo.toml` (Windows x64 MSVC, standalone GPUI package with its own `Cargo.lock` and Rust 1.100.1; root uses 1.97.0, MSRV 1.95) |
 | Integration tests | `tests/<domain>/` with `[package] autotests = false` |
 | Cargo test targets | `api`, `architecture_dependencies`, `cli`, `query`, `remote`, `store`, `sync`, `tui` |
 | Ordinary sync | Skips legacy token-accounting sources, keeps that source's history, warns. Does not rebuild. |
 | Explicit repair | `llmusage sync --rebuild --source <source>` |
 | Semver | `cargo semver-checks --baseline-rev v1.2.0`. Do not pass `--locked`. |
 | JS gate | `node scripts/ci-js.mjs` (enumerates `scripts/tests/*.test.mjs`) |
-| Desktop gate | `just desktop-check` |
+| Desktop gate | `just desktop-check` (alias `just desktop-test`): rustfmt, locked Clippy and tests. No desktop npm dependencies or installer execution. |
 | Local full gate | `just ci` (no `cargo update`; not MSRV, `cargo audit`, or semver) |
 
 `just ci` runs, in order:
@@ -32,6 +32,8 @@ npm --prefix docs run docs:build
 ```
 
 Pick commands by change surface from `AGENTS.md`.
+
+For Windows build prerequisites and output paths, see [Windows desktop](../guide/install-and-init#windows-desktop). `just desktop-dev` (`just tdev`) opens the app. `just desktop-build` only packages it. `just tinstall` runs the new installer and requires explicit permission to change the system. Keep GPUI out of the root dependency graph and use the [shared Rust library](../architecture/#why-one-native-windows-client) directly.
 
 Applicable tools: Claude Code, Codex, Grok Build, Kimi Code, OMP.  
 Verification: read `AGENTS.md`, `Cargo.toml` `[[test]]` entries, `justfile` `ci` / `desktop-check`, `scripts/ci-js.mjs`, `scripts/ci-rust.py`, `README.md` ordinary-sync wording, `.trellis/spec/llmusage/backend/ci-toolchain-contracts.md`, `.trellis/spec/llmusage/backend/token-accounting-contracts.md`.

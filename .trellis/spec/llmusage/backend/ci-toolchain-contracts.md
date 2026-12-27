@@ -8,7 +8,7 @@ commands (including `cargo semver-checks`), subprocess integration tests,
 GitHub Actions SHA pins in `.github/workflows/ci.yml`, `docs/` npm
 lockfile / overrides, dashboard JS tests under `scripts/tests/`,
 `scripts/ci-js.mjs`, the `justfile` `ci` / `desktop-check` recipes, or
-desktop frontend/CI gate membership.
+Windows desktop/CI gate membership.
 
 Applicable tools for the `--locked` vs `cargo semver-checks` split, the
 git-tag semver baseline, JS test discovery, desktop gate membership, and
@@ -24,7 +24,7 @@ Kimi Code, OMP.
 - JS discovery gate: `node scripts/ci-js.mjs`
 - Desktop local/CI check: `just desktop-check`
 - Desktop Cargo tests:
-  `cargo test --locked --manifest-path desktop/src-tauri/Cargo.toml -- --test-threads=1`
+  `cargo +1.100.1 test --locked --manifest-path desktop/native/Cargo.toml -- --test-threads=1`
 - MSRV proof: `cargo +<rust-version> check --locked --all-features`
 - Semver: `cargo semver-checks --baseline-rev v1.2.0`
 - Baseline identity: `git rev-parse "v1.2.0^{commit}"` equals
@@ -49,9 +49,8 @@ Kimi Code, OMP.
   comparison; those stay dedicated CI jobs.
 - `just ci` must not run `cargo update` or otherwise rewrite lockfiles.
   A lockfile mismatch fails (`cargo --locked`, `npm ci`) and the gate
-  must not auto-fix it. `just version-sync` may still run
-  `cargo update --offline --package llmusage` to refresh the root
-  `Cargo.lock` after a version bump.
+  must not auto-fix it. Only an explicit `just version-sync` should
+  propagate a version bump to both manifests and their package lock entries.
 - Dashboard JS checks and tests use `node scripts/ci-js.mjs`. That
   script enumerates every `scripts/tests/*.test.mjs` file (sorted),
   runs `node --check` on `scripts/benchmark-dashboard-range.mjs` and
@@ -59,13 +58,12 @@ Kimi Code, OMP.
   binary with `--test` on the discovered files and propagates a
   non-zero exit. Do not keep a second hard-coded test-file list in
   `justfile` or `.github/workflows/ci.yml`.
-- Desktop frontend tests, `tsc --noEmit`, production `vite` build
-  (`npm --prefix desktop run build`), and
-  `cargo test --locked --manifest-path desktop/src-tauri/Cargo.toml`
-  belong in both local `just desktop-check` / `just ci` and the Windows
-  `desktop` CI job. That job uses Node 22 (Vite 7 compatible) and
-  `npm ci --prefix desktop`. Do not build or run NSIS/Tauri installer
-  bundles in this gate, and do not treat unit tests as native GUI proof.
+- The Windows `desktop` CI job and local `just desktop-check` / `just ci`
+  cover the independent GPUI crate: format, locked Clippy and locked tests.
+  Keep GPUI and its toolchain out of the root dependency and MSRV checks.
+  No desktop npm install, NSIS build or installation in these gates.
+  Use actual Release window evidence for GUI claims, not unit tests.
+  See `docs/reports/spec-77/candidate.md` for the #95 evidence boundary.
 - The local gate requires a `python` executable on `PATH` because `just ci`
   and the gate scripts invoke `python ...`. On machines that only ship
   `python3`, prepend a temporary shim directory (for example
@@ -114,8 +112,9 @@ Kimi Code, OMP.
   comment that names the tag. Do not change the `CI gate` job `name:`.
 - docs npm: patch nested high CVEs with `overrides` (nanoid, postcss). Do not
   override `vite` / `esbuild` while VitePress 1.6.x depends on `vite ^5`.
-  Residual vite/esbuild advisories on `docs:dev` are accepted until VitePress
-  stable can pull vite ≥ 6.4.3.
+  The #80 exception applies only to the locked VitePress 1.6.4 → Vite
+  5.4.21 → esbuild 0.21.5 chain. Do not expose `docs:dev` on the network.
+  See `docs/reports/spec-77/js-dependencies.md` before changing the pins.
 - GitHub branch protection on `main` requires exactly one Actions check:
   `CI gate`. That string is the `ci-gate` job `name:` in
   `.github/workflows/ci.yml`. GitHub matches the job display name, not the
@@ -156,7 +155,7 @@ Kimi Code, OMP.
 | `just ci` runs `cargo update` or rewrites lockfiles | Block; remove the update from `ci`; keep it in `version-sync` |
 | Lockfile mismatch is auto-fixed by the verification gate | Block; `--locked` / `npm ci` must fail and leave the files unchanged |
 | Local `just ci` treated as MSRV, `cargo audit`, or semver proof | Block; those remain dedicated CI jobs |
-| Desktop frontend tests, `tsc --noEmit`, Vite production build, or desktop `--locked` tests omitted from local or CI gates | Block; keep them in `just desktop-check` and the Windows `desktop` job |
+| Native fmt, locked Clippy or locked tests omitted from local or CI gates | Block; keep them in `just desktop-check` and the Windows `desktop` job |
 | `ci-gate` is skipped after a leaf job fails | Block; keep `if: always()` so the required check still reports |
 | Subprocess test reports an OS error | Locate the exact failing operation; do not label it an environment failure without context |
 | Build uses a valid `CARGO_TARGET_DIR` but a fixture hits a broken repository target link | Fix the test helper's directory selection; rerun affected assertions and the unchanged gate |
@@ -169,7 +168,7 @@ Kimi Code, OMP.
 | `[package] documentation` is `https://docs.rs/llmusage` | Block; delete the unverified field. Use `cargo doc` and `docs/` |
 | reqwest enabled with `rustls-tls` after 0.13 | Block compile; rename the feature to `rustls` |
 | `npm --prefix docs audit` still reports nanoid or postcss high | Block; pin overrides to patched versions and refresh `docs/package-lock.json` |
-| `npm --prefix docs audit` reports only vite/esbuild via vitepress 1.6.x | Accept; do not force VitePress 2 alpha or a vite 6 override |
+| `npm --prefix docs audit` reports the approved #80 chain | Keep the development server local; reassess any changed version or advisory |
 
 ## 5. Good / Base / Bad Cases
 
@@ -192,13 +191,12 @@ Kimi Code, OMP.
 - Good: adding `scripts/tests/dashboard-csv-export.test.mjs` is picked
   up by `node scripts/ci-js.mjs` without editing `justfile` or Actions.
 - Good: `just ci` leaves `Cargo.lock`, `docs/package-lock.json`, and
-  `desktop/package-lock.json` byte-identical to HEAD.
+  `desktop/native/Cargo.lock` byte-identical to HEAD.
 - Bad: listing six `node --test` files in Actions while seven
   `*.test.mjs` files exist, or starting `just ci` with
   `cargo update --offline --package llmusage`.
-- Good: the Windows `desktop` job runs `npm ci`, frontend tests,
-  `tsc --noEmit`, production `vite` build, and desktop
-  `cargo test --locked`, and does not build NSIS.
+- Good: the Windows `desktop` job checks the independent native manifest
+  without building or launching an installer.
 - Bad: treating a green local `just ci` as proof of MSRV, `cargo audit`,
   or `cargo semver-checks`.
 
@@ -210,8 +208,7 @@ Kimi Code, OMP.
 - Run `node scripts/ci-js.mjs` before committing dashboard JS tests or
   the JS gate entry. A temporary extra `scripts/tests/*.test.mjs` that
   fails must make the entry exit non-zero; removing it must restore green.
-- Run `just desktop-check` (or the same four commands) before committing
-  desktop frontend/CI gate changes.
+- Run `just desktop-check` before committing desktop or desktop CI changes.
 - Run `python scripts/check-ci-gate.py --self-test` and
   `python scripts/check-ci-gate.py` before committing workflow or required-check
   changes. Run `--github-protection` after changing `main` protection.

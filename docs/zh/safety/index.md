@@ -15,12 +15,14 @@
 | 路径 | 用途 |
 | --- | --- |
 | `~/.llmusage/llmusage.db` | 保存 usage、bucket、cursor、diagnostics、jobs、run logs 和 metadata 的 SQLite 数据库 |
+| `~/.llmusage/desktop.json` | Windows 桌面应用的语言、主题、已应用筛选和刷新间隔 |
+| `~/.llmusage/cache/subscription-usage.json` | 终端和 Windows 桌面应用共用的本地额度缓存 |
 | `~/.llmusage/backups/` | 历史集成备份以及数据库/价格恢复材料 |
 | `~/.llmusage/exports/` | 静态 HTML 导出 |
 | `~/.llmusage/logs/llmusage.ndjson.*` | 本地结构化运行诊断和命令追踪 |
 | `~/.llmusage/pricing/` | 内容寻址的本地 base、overlay 和 effective 价格目录 |
 
-运行时根目录优先级：`--home <PATH>` > `LLMUSAGE_HOME` > `~/.llmusage`。
+CLI 运行时根目录优先级：`--home <PATH>` > `LLMUSAGE_HOME` > `~/.llmusage`。[Windows 桌面应用](../guide/install-and-init#windows-桌面应用)读取 `LLMUSAGE_HOME` 或默认目录。更换桌面版本时请保留此目录。
 
 当前版本不安装 hook 或 plugin。从会安装 hook 的旧版本升级后，请执行一次 `llmusage uninstall`，只移除 llmusage 自有的遗留配置条目、wrapper 和原子写入残留。历史 `*.bak` 与用量数据继续保留；只有显式执行 `uninstall --purge` 才会删除运行时根目录。
 
@@ -28,7 +30,7 @@
 
 `llmusage` 不创建账号会话、device token 或上传队列。它不上传用量事件。报表、Dashboard 和导出都读取本地 SQLite。
 
-TUI Usage（`llmusage dash`；隐藏的 `tui` 命令是废弃别名）在本机已有凭证文件时，可以向 Claude、Codex、Grok Build 或 Kimi 发送只读配额请求。拉取器不会刷新 token，也不会改写凭证文件。配额展示不是用量上传 API。
+打开 `llmusage dash` 的 **Usage** 或 Windows 桌面端的**额度**时，应用先检查五分钟缓存。没有有效缓存或在该页手动刷新时，应用可用本机已有凭证查询 Claude、Codex、Grok Build 或 Kimi。只读查询不会刷新令牌、改写凭证文件或上传用量。自动刷新统计不轮询额度。另行发起同步时，应用可能从 LiteLLM 和 models.dev 刷新公开价表，并从已注册的 SSH 主机拉取用量。
 
 可选的 SSH 远端导入由你触发：用 `llmusage remote add` 注册主机后，本机执行 `ssh` 并从 stdout 拉取规范化 shard 字段。不会传输 prompt 正文或原始会话 JSON。解析发生在拥有产物的那台机器上；只有本地数据库被写入。
 

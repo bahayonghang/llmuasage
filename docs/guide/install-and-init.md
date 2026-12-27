@@ -6,7 +6,7 @@
 just install
 ```
 
-The `just install` task installs the VitePress docs dependencies and installs the CLI from the current checkout.
+`just install` installs only the CLI from the current checkout with Rust 1.97.0 and the root lockfile. For the native app, see [Windows desktop](#windows-desktop).
 
 For development without installation, use `cargo run --`:
 
@@ -14,6 +14,42 @@ For development without installation, use `cargo run --`:
 cargo run -- --help
 cargo run -- sync --source codex
 ```
+
+## Windows desktop
+
+The GPUI app targets Windows 10 22H2 x64 and Windows 11 x64. It needs neither a separate CLI installation nor WebView2. The [core checks](../reports/spec-77/candidate.md) ran the client extracted from an unsigned installer on Windows 11 x64 only. They did not verify Windows 10, installation, registration, upgrade, downgrade, uninstall, foreground focus or the full performance matrix.
+
+### Build from source
+
+Use `just`, rustup with the `x86_64-pc-windows-msvc` host, Visual Studio C++ build tools and the Windows SDK. Include CMake for native dependencies. From the repository root:
+
+```powershell
+rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --component rustfmt --component clippy
+just desktop-check
+just desktop-dev
+```
+
+`just desktop-check` (alias `just desktop-test`) checks formatting and runs Clippy and tests. `just desktop-dev` (alias `just tdev`) runs the app without installing it. These recipes select Rust 1.100.1 and use the separate `desktop/native/Cargo.lock`. There is no desktop Node.js or npm step.
+
+For packaging, make Python 3.11+ available as `python`. Put the Unicode NSIS 3.11 compiler `makensis.exe` on `PATH` or set `MAKENSIS` to its absolute path. Choose one command:
+
+| Command | What it does |
+| --- | --- |
+| `just desktop-build` | Build the locked Release binary and write the NSIS installer. Do not run it. |
+| `just tinstall` | Build the same package, launch only the installer just built, wait and return its exit status. This changes Windows installation state if you proceed. |
+
+By default the installer is `desktop/native/target/release/bundle/nsis/llmusage_<version>_x64-native.exe`. If set, `CARGO_TARGET_DIR` replaces `desktop/native/target`. The installer and client are unsigned. SmartScreen may warn or block execution. Verify the source and the package hash against a trusted build record. Do not disable protection to run it.
+
+### Upgrade, roll back or remove the app
+
+1. Keep the previous installer and its trusted SHA-256. The old `x64-setup.exe` and new `x64-native.exe` packages can have the same version. Compare hashes, not just version numbers. See the [package comparison](../reports/spec-77/package.md) for the specific builds tested.
+2. Close the desktop app before replacing it. The current-user installer expects `llmusage` (`com.bahayonghang.llmusage`), `llmusage-desktop.exe` and the existing location recorded under `HKCU\Software\bahayonghang\llmusage`. A fresh install defaults to `%LOCALAPPDATA%\llmusage`. If registration or location is unexpected, stop and repair with the original installer rather than deleting files or registry keys.
+3. Use the same runtime root before and after the change: `LLMUSAGE_HOME` or `%USERPROFILE%\.llmusage`. A CLI `--home` flag does not configure the app. Keep `llmusage.db` and `desktop.json`. Switching clients needs no rebuild. A newer unsupported database blocks writes, and damaged preferences are reported and preserved.
+4. To roll back, close the new client and reinstall the verified previous package in place, keeping user data. The older client requires WebView2. Reopen the same profile and check recent imports and preferences. Do not restore a pre-upgrade database over newer usage. The [client round trip](../reports/spec-77/package.md) tested direct readback of new records and preferences, not an installed downgrade.
+
+For removal, use Windows **Installed apps** or `uninstall.exe` in the program directory. The uninstaller targets the program, its shortcuts and registration, not the runtime root. `llmusage uninstall` cleans up legacy CLI integrations. **Do not use `--purge`** to remove or replace the desktop app: it deletes the runtime root.
+
+Open the [desktop dashboard](../dashboard/#desktop-app) to view usage or start a sync. The update command below applies to the CLI only.
 
 ## Update an installed copy
 
