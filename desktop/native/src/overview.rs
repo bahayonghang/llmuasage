@@ -1,4 +1,4 @@
-use gpui::{Div, FontWeight, Role, div, prelude::*, px, rgb, text};
+use gpui::{Div, Role, div, prelude::*, px, rgb, text};
 
 use crate::{
     model::{LoadError, Summary},
@@ -16,47 +16,38 @@ fn reading(value: String, size: f32) -> Div {
         .child(text!(value))
 }
 
-fn pair(id: &'static str, label: &'static str, value: String, sky: Sky) -> impl IntoElement {
+// Repeated text! sites need distinct GPUI element paths. Without them,
+// AccessKit publishes only the first reading from each helper.
+fn metric(label: &'static str, value: String, sky: Sky) -> impl IntoElement {
     div()
-        .id(id)
+        .id(label)
         .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(8.))
+        .flex_col()
         .child(div().text_color(rgb(sky.secondary)).child(text!(label)))
         .child(reading(value, 16.))
 }
 
-fn series(
-    id: &'static str,
-    label: &'static str,
-    value: u64,
-    ink: u32,
-    wash: u32,
-) -> impl IntoElement {
+fn series(label: &'static str, value: u64, ink: u32, wash: u32) -> impl IntoElement {
     div()
-        .id(id)
+        .id(label)
         .flex_1()
-        .min_w_0()
         .flex()
         .flex_col()
-        .gap(px(8.))
         .rounded(px(8.))
-        .p(px(16.))
+        .px(px(12.))
+        .py(px(8.))
         .bg(rgb(wash))
         .text_color(rgb(ink))
-        .child(div().font_weight(FontWeight::SEMIBOLD).child(text!(label)))
-        .child(reading(grouped(value), 24.))
+        .child(text!(label))
+        .child(reading(grouped(value), 20.))
 }
 
 fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
     let tr = |zh, en| prefs.tr(zh, en);
     let total = div()
         .id("total")
-        .flex_1()
         .flex()
         .flex_col()
-        .gap(px(8.))
         .child(
             div()
                 .text_color(rgb(sky.secondary))
@@ -65,10 +56,8 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
         .child(reading(grouped(data.tokens), 36.));
     let fees = div()
         .id("cost")
-        .flex_1()
         .flex()
         .flex_col()
-        .gap(px(8.))
         .child(
             div()
                 .text_color(rgb(sky.secondary))
@@ -78,81 +67,122 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
             cost(data.cost, data.priced, data.events, prefs.english),
             20.,
         ))
-        .child(pair(
-            "coverage",
-            tr("已计价记录", "Priced records"),
-            format!("{} / {}", grouped(data.priced), grouped(data.events)),
-            sky,
-        ));
+        .child(
+            div()
+                .id("coverage")
+                .flex()
+                .flex_wrap()
+                .gap(px(8.))
+                .child(text!(tr("已计价记录", "Priced records")))
+                .child(reading(
+                    format!("{} / {}", grouped(data.priced), grouped(data.events)),
+                    14.,
+                )),
+        );
     let counts = div()
         .flex()
-        .gap(px(16.))
-        .child(div().flex_1().child(pair(
-            "events",
-            tr("记录", "Records"),
-            grouped(data.events),
-            sky,
-        )))
-        .child(div().flex_1().child(pair(
-            "sessions",
-            tr("会话", "Sessions"),
-            grouped(data.sessions),
-            sky,
-        )));
-    let breakdown = div()
+        .gap(px(24.))
+        .child(metric(tr("记录", "Records"), grouped(data.events), sky))
+        .child(metric(tr("会话", "Sessions"), grouped(data.sessions), sky));
+    let channels = div()
         .flex()
-        .gap(px(16.))
+        .gap(px(8.))
+        .flex_1()
         .child(series(
-            "input",
-            tr("输入", "Input"),
+            tr("非缓存输入 · Token", "Non-cached input · Token"),
             data.input,
             sky.input,
             sky.input_wash,
         ))
         .child(series(
-            "output",
-            tr("输出", "Output"),
+            tr("输出 · Token", "Output · Token"),
             data.output,
             sky.output,
             sky.output_wash,
         ));
-    let detail = div()
+    let cache = div()
         .flex()
-        .flex_col()
-        .gap(px(12.))
-        .child(pair(
-            "cache-read",
-            tr("缓存读取", "Cache read"),
+        .flex_wrap()
+        .justify_between()
+        .items_center()
+        .gap(px(16.))
+        .child(metric(
+            tr("缓存读取 · Token", "Cache read · Token"),
             grouped(data.cache_read),
             sky,
         ))
-        .child(pair(
-            "cache-write",
-            tr("缓存创建", "Cache creation"),
+        .child(metric(
+            tr("缓存写入 · Token", "Cache write · Token"),
             grouped(data.cache_creation),
             sky,
         ))
-        .child(pair(
-            "reasoning",
-            tr("推理输出", "Reasoning output"),
-            grouped(data.reasoning),
+        .child(metric(
+            tr("命中占比", "Cache read share"),
+            data.cache_read_share.map_or_else(
+                || tr("无可计算输入", "No input").to_owned(),
+                |share| format!("{:.2}%", share * 100.),
+            ),
             sky,
         ));
+    let diagnostics = div()
+        .flex()
+        .flex_wrap()
+        .gap(px(12.))
+        .child(text!(format!(
+            "{} · {} Token",
+            tr(
+                "推理（诊断，不另加）",
+                "Reasoning (diagnostic, not added again)"
+            ),
+            grouped(data.reasoning)
+        )))
+        .when(data.separate_reasoning > 0, |row| {
+            row.child(text!(format!(
+                "{} · {} Token",
+                tr(
+                    "其中已单列计入总量",
+                    "Of which counted outside visible output"
+                ),
+                grouped(data.separate_reasoning)
+            )))
+        })
+        .when(data.unclassified > 0, |row| {
+            row.child(text!(format!(
+                "{} · {} Token",
+                tr("分量不足，未分类", "Unclassified (missing components)"),
+                grouped(data.unclassified)
+            )))
+        })
+        .when(data.excess > 0, |row| {
+            row.child(text!(format!(
+                "{} · {} Token",
+                tr("分量超出总量", "Excess components above total"),
+                grouped(data.excess)
+            )))
+        });
     div()
         .flex()
         .flex_col()
-        .gap(px(if compact { 20. } else { 28. }))
-        .child(div().flex().gap(px(16.)).child(total).child(fees))
-        .child(counts)
-        .child(div().h(px(1.)).bg(rgb(sky.divider)))
+        .gap(px(16.))
         .child(
             div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(16.))
-                .child(text!(tr("Token 明细", "Token details"))),
+                .flex()
+                .flex_wrap()
+                .justify_between()
+                .gap(px(16.))
+                .child(total)
+                .child(fees)
+                .child(counts),
         )
-        .child(breakdown)
-        .child(detail)
+        .child(
+            div()
+                .flex()
+                .when(compact, |row| row.flex_col())
+                .gap(px(16.))
+                .child(channels)
+                .child(cache),
+        )
+        .child(diagnostics)
 }
 
 fn message(message: &'static str) -> Div {
@@ -202,7 +232,7 @@ fn body(data: &Summary, applied: &Scope, prefs: Preferences, sky: Sky, compact: 
     div()
         .flex()
         .flex_col()
-        .gap(px(24.))
+        .gap(px(12.))
         .child(scope)
         .child(div().h(px(1.)).bg(rgb(sky.divider)))
         .when(data.legacy, |column| {
@@ -234,7 +264,7 @@ pub fn render(
     prefs: Preferences,
     sky: Sky,
     compact: bool,
-) -> impl IntoElement + use<> {
+) -> gpui::Stateful<Div> {
     let content = match data {
         None => message(prefs.tr("正在读取本地用量…", "Reading local usage…")),
         Some(Ok(data)) => body(data, applied, prefs, sky, compact),

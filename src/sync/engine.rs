@@ -356,6 +356,9 @@ async fn run_once_locked_with_remote_source(
         options.provider_map.as_deref(),
     )?;
     let mut writer = store.begin_sync_run_with_provider_index(provider_index)?;
+    if !options.rebuild {
+        writer.resume_candidates = parser_sources;
+    }
     let parserless_sources = match options.source {
         Some(source)
             if registry::source_descriptor(source)

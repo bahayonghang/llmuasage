@@ -16,6 +16,14 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
 
 use crate::scope::Scope;
 
+pub(crate) mod behavior;
+pub(crate) mod export;
+pub(crate) mod insights;
+pub(crate) mod quota;
+pub(crate) mod records;
+pub(crate) mod sessions;
+pub(crate) mod status;
+pub(crate) mod usage;
 mod worker;
 pub use worker::Cancel;
 use worker::{Task, Workers};
@@ -28,12 +36,19 @@ const SUMMARY_LIMIT: usize = 8;
 pub struct Summary {
     pub events: u64,
     pub sessions: u64,
+    pub active_days: u64,
     pub tokens: u64,
     pub input: u64,
     pub output: u64,
     pub cache_read: u64,
     pub cache_creation: u64,
     pub reasoning: u64,
+    pub separate_reasoning: u64,
+    pub unclassified: u64,
+    pub excess: u64,
+    pub cache_read_share: Option<f64>,
+    // In-flight import snapshots cannot be reused for a later, separate query.
+    pub revision: Option<String>,
     pub priced: u64,
     pub cost: Option<f64>,
     pub timezone: String,
@@ -54,6 +69,9 @@ impl From<LlmusageError> for LoadError {
     fn from(error: LlmusageError) -> Self {
         match error {
             LlmusageError::SchemaTooNew { .. } => Self::TooNew,
+            LlmusageError::StaleSessionCursor | LlmusageError::InvalidSessionCursor => {
+                Self::Changed
+            }
             LlmusageError::LockBusy { .. } | LlmusageError::LockLost => Self::Locked,
             LlmusageError::Cancelled { .. } => Self::Cancelled,
             LlmusageError::Db(error) => error.into(),
@@ -179,16 +197,6 @@ impl Read<'_> {
         self.task.register(dashboard.interrupt_handle())?;
         Ok(dashboard)
     }
-
-    fn legacy(&self) -> Result<bool, LoadError> {
-        for source in registered_source_descriptors() {
-            self.task.check()?;
-            if source.capabilities.parser && self.store.has_legacy_token_accounting(source.kind)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
 }
 
 impl Reader {
@@ -224,6 +232,34 @@ impl Reader {
         })
     }
 
+    /// During a local import the database revision can advance on every shard.
+    /// Publish a single committed snapshot, never cache it or mix it with a
+    /// later distribution. The job's terminal event requests a normal refresh.
+    pub fn import_summary(
+        &self,
+        paths: &AppPaths,
+        scope: Scope,
+        cutoff: DateTime<Utc>,
+        cancel: &Cancel,
+    ) -> Result<Summary, LoadError> {
+        let paths = paths.clone();
+        let state = self.state.clone();
+        self.workers.run(cancel, LOAD_TIMEOUT, move |task| {
+            let mut store = Store::new(&paths)?;
+            state.prepare(&mut store, task)?;
+            let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
+            task.check()?;
+            let dashboard = Dashboard::open_with_busy_timeout(&store, BUSY_TIMEOUT)?
+                .with_statistics_window(resolved.window);
+            task.register(dashboard.interrupt_handle())?;
+            let summary = summarize(&dashboard, &resolved.filter, resolved.timezone, None, None)?;
+            if store.paths.db_path != paths.db_path.canonicalize()? {
+                return Err(LoadError::Changed);
+            }
+            Ok(summary)
+        })
+    }
+
     pub fn summary(
         &self,
         paths: &AppPaths,
@@ -246,12 +282,14 @@ impl Reader {
                 legacy = Some(entry.value.legacy);
             }
             drop(cache);
-            let legacy = match legacy {
-                Some(value) => value,
-                None => read.legacy()?,
-            };
             let dashboard = read.dashboard(resolved.window)?;
-            let summary = summarize(&dashboard, &resolved.filter, resolved.timezone, legacy)?;
+            let summary = summarize(
+                &dashboard,
+                &resolved.filter,
+                resolved.timezone,
+                legacy,
+                Some(read.revision),
+            )?;
             Ok((summary, Some((read.revision.to_owned(), scope))))
         })?;
 
@@ -326,19 +364,29 @@ fn summarize(
     dashboard: &Dashboard,
     filter: &QueryFilter,
     timezone: String,
-    legacy: bool,
+    legacy: Option<bool>,
+    revision: Option<&str>,
 ) -> Result<Summary, LoadError> {
-    let totals = dashboard.statistics_summary(filter)?;
+    let (totals, legacy) = match legacy {
+        Some(legacy) => (dashboard.statistics_summary(filter)?, legacy),
+        None => dashboard.statistics_summary_with_history(filter)?,
+    };
     let count = |value| u64::try_from(value).map_err(|_| LoadError::Failed);
     Ok(Summary {
         events: count(totals.event_count)?,
         sessions: count(totals.session_count)?,
+        active_days: count(totals.active_days)?,
         tokens: count(totals.total_tokens)?,
         input: count(totals.input_tokens)?,
         output: count(totals.output_tokens)?,
         cache_read: count(totals.cache_read_tokens)?,
         cache_creation: count(totals.cache_creation_tokens)?,
         reasoning: count(totals.reasoning_output_tokens)?,
+        separate_reasoning: count(totals.separate_reasoning_tokens)?,
+        unclassified: count(totals.unclassified_tokens)?,
+        excess: count(totals.excess_tokens)?,
+        cache_read_share: totals.cache_read_share,
+        revision: revision.map(str::to_owned),
         priced: count(totals.priced_records)?,
         cost: totals.cost_usd,
         timezone,
@@ -462,7 +510,14 @@ mod tests {
                     ('c','claude','C','one','2026-12-27T08:26:08Z','',2,1,5,0,0,8,'','unpriced',99);",
         )?;
 
-        let summary = overview(&paths).unwrap();
+        let reader = Reader::default();
+        let cutoff = "2026-12-27T08:26:09Z".parse()?;
+        let read = || {
+            reader
+                .summary(&paths, &Scope::default(), cutoff, &Cancel::default())
+                .unwrap()
+        };
+        let summary = read();
         assert_eq!(
             (summary.events, summary.sessions, summary.tokens),
             (3, 2, 48)
@@ -472,8 +527,21 @@ mod tests {
             (13, 6, 3)
         );
         assert_eq!((summary.cache_read, summary.cache_creation), (21, 5));
+        assert_eq!(summary.cache_read_share, Some(21. / 39.));
+        assert_eq!(summary.separate_reasoning, 0);
+        assert_eq!((summary.unclassified, summary.excess), (3, 0));
         assert_eq!((summary.priced, summary.cost), (2, Some(0.125)));
         assert!(!summary.legacy);
+
+        // Opposing component errors must remain visible even if the net gap
+        // is zero. Zero-token records still belong to the sample.
+        store
+            .open_connection()?
+            .execute_batch("UPDATE usage_event SET total_tokens=0 WHERE event_key='b';")?;
+        let revised = read();
+        assert_eq!((revised.events, revised.tokens), (3, 45));
+        assert_eq!((revised.unclassified, revised.excess), (3, 3));
+        assert_ne!(summary.revision, revised.revision);
         Ok(())
     }
 }

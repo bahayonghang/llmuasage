@@ -1,0 +1,246 @@
+use std::sync::Arc;
+
+use gpui::{AppContext, Context, FocusHandle, ScrollAnchor, ScrollHandle, Subscription, Window};
+use llmusage::query::{HourOfWeekCell, LogsPage, SessionAnalysis, TopSessionRow, TopSessionsSort};
+
+use super::{Page, Workbench};
+use crate::model::{Cancel, LoadError, sessions::Sessions};
+
+#[path = "sessions/charts.rs"]
+mod charts;
+#[path = "sessions/members.rs"]
+mod members;
+mod recent;
+#[path = "sessions/view.rs"]
+mod view;
+
+// Each panel can be retried or superseded without cancelling its siblings.
+// Its token is also the generation: even a second visit to the same row gets
+// a different allocation while the old reply is outstanding.
+struct Panel<T> {
+    loading: Option<Arc<Cancel>>,
+    result: Option<Result<T, LoadError>>,
+}
+
+impl<T> Default for Panel<T> {
+    fn default() -> Self {
+        Self {
+            loading: None,
+            result: None,
+        }
+    }
+}
+
+impl<T> Drop for Panel<T> {
+    fn drop(&mut self) {
+        if let Some(cancel) = &self.loading {
+            cancel.cancel();
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct State {
+    selection: Option<Arc<Sessions>>,
+    analysis: Panel<SessionAnalysis>,
+    ranking: Panel<Vec<TopSessionRow>>,
+    directory: recent::Directory,
+    expired: bool,
+    week: Panel<Vec<HourOfWeekCell>>,
+    validation: Panel<()>,
+    pub(super) sort: TopSessionsSort,
+    metric: charts::Metric,
+    day: Option<usize>,
+    cell: Option<usize>,
+    targets: Vec<Target>,
+    returning: bool,
+    scroll: ScrollHandle,
+    members: Option<members::Members>,
+    events: Panel<LogsPage>,
+}
+
+// Fixed tab slots keep focus stable while a sibling loads, the UI language
+// changes or a different sort replaces the ten rows.
+const DAY: usize = 3;
+const SORT: usize = 4;
+const ROW: usize = 7;
+const WEEK: usize = ROW + 10;
+
+struct Target {
+    focus: FocusHandle,
+    anchor: ScrollAnchor,
+    _reveal: Subscription,
+}
+
+impl State {
+    fn prepare_targets(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
+        let count = if self.directory.active {
+            crate::model::records::PAGE_SIZE as usize
+        } else {
+            WEEK + 1
+        };
+        for index in self.targets.len()..count {
+            let focus = cx
+                .focus_handle()
+                .tab_index(40 + index as isize)
+                .tab_stop(true);
+            let anchor = ScrollAnchor::for_handle(self.scroll.clone());
+            let reveal = anchor.clone();
+            let subscription = cx.on_focus(&focus, window, move |view, window, cx| {
+                // The list scroll handle already holds the exact pre-drill offset.
+                if !std::mem::take(&mut view.sessions.returning) && window.last_input_was_keyboard()
+                {
+                    reveal.scroll_to(window, cx);
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+            });
+            self.targets.push(Target {
+                focus,
+                anchor,
+                _reveal: subscription,
+            });
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn leave_sessions(&mut self) {
+        self.sessions = State {
+            sort: self.sessions.sort,
+            ..State::default()
+        };
+    }
+
+    pub(super) fn load_sessions(&mut self, manual: bool, cx: &mut Context<Self>) {
+        let state = &self.sessions;
+        if !manual
+            && state
+                .selection
+                .as_ref()
+                .is_some_and(|s| s.matches(&self.scope, self.cutoff))
+        {
+            if state.expired {
+                return;
+            }
+            if state.directory.active && state.members.is_none() {
+                if state.directory.idle() {
+                    self.read_recent(recent::Step::Current, cx);
+                }
+            } else if state.validation.loading.is_none() {
+                self.session_read(|s| &mut s.validation, Sessions::check, cx);
+            }
+            return;
+        }
+        self.sessions = State {
+            selection: Some(Sessions::new(
+                self.reader.clone(),
+                self.paths.clone(),
+                self.scope.clone(),
+                self.cutoff,
+            )),
+            sort: state.sort,
+            metric: state.metric,
+            directory: recent::Directory::new(state.directory.active),
+            ..State::default()
+        };
+        if self.sessions.directory.active {
+            self.read_recent(recent::Step::Current, cx);
+        } else {
+            self.load_activity(cx);
+            self.sort_sessions(self.sessions.sort, cx);
+        }
+    }
+
+    fn load_activity(&mut self, cx: &mut Context<Self>) {
+        self.session_read(|s| &mut s.analysis, Sessions::analysis, cx);
+    }
+
+    fn sort_sessions(&mut self, sort: TopSessionsSort, cx: &mut Context<Self>) {
+        if self.sessions.sort != sort {
+            self.export.clear();
+        }
+        self.sessions.sort = sort;
+        self.session_read(
+            |s| &mut s.ranking,
+            move |selected, cancel| selected.ranking(sort, cancel),
+            cx,
+        );
+    }
+
+    fn load_week(&mut self, cx: &mut Context<Self>) {
+        self.session_read(|s| &mut s.week, Sessions::week, cx);
+    }
+
+    fn session_read<T: Send + 'static>(
+        &mut self,
+        panel: fn(&mut State) -> &mut Panel<T>,
+        fetch: impl FnOnce(&Arc<Sessions>, &Cancel) -> Result<T, LoadError> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(selection) = self.sessions.selection.clone() else {
+            return;
+        };
+        let token = Arc::new(Cancel::default());
+        *panel(&mut self.sessions) = Panel {
+            loading: Some(token.clone()),
+            result: None,
+        };
+        let cancel = token.clone();
+        let read = cx.background_spawn(async move { fetch(&selection, &cancel) });
+        cx.spawn(async move |this, cx| {
+            let result = read.await;
+            let _ = this.update(cx, |view, cx| {
+                if view.page != Page::Sessions {
+                    return;
+                }
+                let state = &mut view.sessions;
+                let validating = state
+                    .validation
+                    .loading
+                    .as_ref()
+                    .is_some_and(|t| Arc::ptr_eq(t, &token));
+                let target = panel(state);
+                if !target
+                    .loading
+                    .as_ref()
+                    .is_some_and(|active| Arc::ptr_eq(active, &token))
+                {
+                    return;
+                }
+                target.loading = None;
+                if matches!(result, Err(LoadError::Changed)) {
+                    // Never restart an expired member cursor or append fresh
+                    // rows to old totals. A timer may refresh an idle overview.
+                    if validating && state.members.is_none() && !state.directory.active {
+                        view.load_sessions(true, cx);
+                    } else {
+                        *state = State {
+                            selection: state.selection.take(),
+                            expired: true,
+                            directory: recent::Directory::new(state.directory.active),
+                            sort: state.sort,
+                            metric: state.metric,
+                            ..State::default()
+                        };
+                    }
+                } else {
+                    target.result = Some(result);
+                    if state.directory.active {
+                        state.directory.finish(&state.scroll);
+                    }
+                    // Start the weekly query when the first of the two initial
+                    // reads settles, even if it was the panel that failed.
+                    if state.week.loading.is_none()
+                        && state.week.result.is_none()
+                        && (state.analysis.result.is_some() || state.ranking.result.is_some())
+                    {
+                        view.load_week(cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}

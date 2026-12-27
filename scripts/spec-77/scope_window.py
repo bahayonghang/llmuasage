@@ -77,7 +77,7 @@ class ScopeWindow(Window):
                 for hwnd in windows(self.app.pid)]
             raise
 
-    def see(self, step, *required, absent=(), timeout=10):
+    def see(self, step, *required, absent=(), contains=(), timeout=10):
         proof = {'step': step}
         self.receipt['steps'].append(proof)
 
@@ -85,15 +85,40 @@ class ScopeWindow(Window):
             nodes = self.snapshot()
             proof['uia'] = nodes
             names = {n['name'] for n in nodes if not n['offscreen']}
-            return all(x in names for x in required) and not names.intersection(absent)
+            return (all(x in names for x in required) and not names.intersection(absent)
+                    and all(any(part in name for name in names) for part in contains))
 
-        until(f'{step}: expected {required}, excluded {absent}', expected, timeout)
+        until(f'{step}: expected {required}, containing {contains}, excluded {absent}', expected, timeout)
         self.check()
+        return proof['uia']
+
+    def press(self, vk):
+        # Only the verified private desktop and owned HWND. Never synthesize
+        # global key state, attach to another queue, or change system focus.
+        self.check()
+        self.receipt.setdefault('keys', []).append(vk)
+        bits = 1 | (win32api.MapVirtualKey(vk, 0) << 16)
+        gui.PostMessage(self.hwnd, wc.WM_KEYDOWN, vk, bits)
+        gui.PostMessage(self.hwnd, wc.WM_KEYUP, vk, bits | 0xC0000000)
+
+    def scroll(self, notches, x=.65, y=.78):
+        self.check()
+        width, height = self.size()
+        point = round(x * width), round(y * height)
+        require(0 <= point[0] < width and 0 <= point[1] < height, 'Not in target client')
+        gui.PostMessage(self.hwnd, wc.WM_MOUSEMOVE, 0, win32api.MAKELONG(*point))
+        screen = gui.ClientToScreen(self.hwnd, point)
+        gui.PostMessage(self.hwnd, wc.WM_MOUSEWHEEL, win32api.MAKELONG(0, (notches * 120) & 65535),
+                        win32api.MAKELONG(*screen))
 
     def click(self, name, nodes=None):
         self.check()
-        node, = [n for n in (nodes or self.snapshot()) if n['name'] == name and n['enabled']
-                 and not n['offscreen'] and n['role'] in ('ControlType.Button', 'ControlType.TabItem')]
+        self.post_click(name, nodes or self.snapshot())
+
+    def post_click(self, name, nodes):
+        node, = [n for n in nodes if n['name'] == name and n['enabled']
+                 and not n['offscreen'] and n['role'] in ('ControlType.Button', 'ControlType.TabItem',
+                                                           'ControlType.ListItem')]
         x, y = gui.ScreenToClient(self.hwnd, (round(node['x']), round(node['y'])))
         w, h = self.size()
         require(self.owned() and 0 <= x < w and 0 <= y < h, 'Control left the target client')
@@ -148,8 +173,8 @@ def exercise(args, env, db, receipt):
             win.close()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(scenario=exercise, description=__doc__):
+    parser = argparse.ArgumentParser(description=description)
     for key in ('exe', 'db', 'out'):
         parser.add_argument('--' + key, type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument('--desktop', help=argparse.SUPPRESS)
@@ -172,7 +197,7 @@ def main():
             # Provide a top-level window for EnumWindows even without Explorer.
             anchor = gui.CreateWindow('STATIC', '', 0, 0, 0, 1, 1, 0, 0, 0, None)
             try:
-                exercise(args, env, db, receipt)
+                scenario(args, env, db, receipt)
             finally:
                 gui.DestroyWindow(anchor)
         receipt['passed'] = True

@@ -21,6 +21,8 @@ raw-window-handle = "0.6.2"
 rusqlite = "0.44.0"
 serde = "1.0.230"
 serde_json = { version = "1.0.157", features = ["raw_value"] }
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "sync", "time"] }
 windows = { version = "0.101.0", features = [
     "Foundation",
     "UI_ViewManagement",
@@ -33,10 +35,10 @@ windows = { version = "0.101.0", features = [
     "Win32_System_SystemServices",
     "Win32_System_Threading",
     "Win32_UI_Accessibility",
+    "Win32_UI_Controls_Dialogs",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]
 llmusage = { path = "../..", features = ["testing"] }
-tempfile = "3.27.0"

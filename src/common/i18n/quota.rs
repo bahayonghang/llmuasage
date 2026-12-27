@@ -159,6 +159,7 @@ pub(crate) fn metric_label(hint: &MetricHint) -> String {
 }
 pub(crate) fn absolute_left(hint: &RemainingHint) -> String {
     let value = match hint {
+        RemainingHint::Unknown => return text("Not reported", "未提供").to_string(),
         RemainingHint::Integer { remaining, limit } => format!("{remaining}/{limit}"),
         RemainingHint::Rounded { remaining, limit } => format!("{remaining:.0}/{limit:.0}"),
     };
@@ -175,6 +176,7 @@ pub(crate) fn diagnostic(provider: &str, hint: &DiagnosticHint, canonical: &str)
         return canonical.to_string();
     }
     match hint {
+        DiagnosticHint::Timeout => format!("{provider} 额度请求超时。请稍后重试。"),
         DiagnosticHint::MissingCredentials => {
             format!("未找到 {provider} 凭据。请运行该服务商 CLI 登录。")
         }

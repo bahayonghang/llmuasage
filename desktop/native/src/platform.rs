@@ -1,3 +1,5 @@
+pub(crate) mod csv;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -91,6 +93,7 @@ impl Instance {
             changed,
             light: Cell::new(None),
             appearance: Cell::new(Appearance::default()),
+            csv: Cell::new(None),
         });
         unsafe {
             ensure!(
@@ -172,6 +175,7 @@ fn existing_window(name: &HSTRING) -> Result<Option<HWND>> {
 }
 
 const WAKE: u32 = WM_APP + 1;
+const SAVE_CSV: u32 = WM_APP + 2;
 
 fn activate(hwnd: HWND) -> Result<()> {
     // Restore on the owning UI thread first, then request foreground from the
@@ -212,6 +216,7 @@ struct WindowState {
     changed: Sender<()>,
     light: Cell<Option<bool>>,
     appearance: Cell<Appearance>,
+    csv: Cell<Option<csv::Response>>,
 }
 
 fn window_state(hwnd: HWND) -> Option<Rc<WindowState>> {
@@ -227,6 +232,14 @@ unsafe extern "system" fn window_proc(
     _: usize,
 ) -> LRESULT {
     match message {
+        SAVE_CSV => {
+            if let Some(send) = window_state(hwnd).and_then(|state| state.csv.take())
+                && !send.is_closed()
+            {
+                let _ = send.try_send(csv::dialog(hwnd));
+            }
+            return LRESULT(0);
+        }
         WAKE => unsafe {
             if IsIconic(hwnd).as_bool() {
                 let _ = ShowWindow(hwnd, SW_RESTORE);

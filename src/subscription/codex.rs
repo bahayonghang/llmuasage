@@ -6,7 +6,9 @@ use chrono::{TimeZone, Utc};
 use serde::Deserialize;
 
 use super::http::{client, status_error};
-use super::presentation::{self, DiagnosticHint, MetricHint, PresentedOutput, WindowHint};
+use super::presentation::{
+    self, DiagnosticHint, MetricHint, PresentedOutput, RemainingHint, WindowHint,
+};
 use super::types::{UsageMetric, UsageOutput, capitalize};
 
 #[derive(Debug, Deserialize)]
@@ -274,6 +276,9 @@ fn window_hint(prefix: Option<&str>, window: &Window, fallback: WindowHint) -> M
             .map(WindowHint::Seconds)
             .unwrap_or(fallback),
         prefix: prefix.map(str::to_owned),
-        remaining: None,
+        remaining: window
+            .used_percent
+            .is_none()
+            .then_some(RemainingHint::Unknown),
     }
 }

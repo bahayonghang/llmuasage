@@ -1,0 +1,444 @@
+mod display;
+
+use std::sync::Arc;
+
+use gpui::{
+    AnyElement, Context, Div, FocusHandle, FontWeight, KeyDownEvent, Role, ScrollHandle, Window,
+    div, point, prelude::*, px, rgb, text,
+};
+use llmusage::{
+    subscription::{FetchContext, QuotaFetchOutcome, UsageOutput},
+    util::resolve_home_dir,
+};
+
+use super::{Page, Workbench, filters::action};
+use crate::{
+    model::{Cancel, LoadError},
+    prefs::Preferences,
+    theme::Sky,
+};
+
+#[derive(Default)]
+pub(super) struct State {
+    pending: Option<Arc<Cancel>>,
+    manual: bool,
+    data: Option<QuotaFetchOutcome>,
+    error: Option<LoadError>,
+    disclosures: Vec<Option<Disclosure>>,
+    scroll: ScrollHandle,
+}
+
+struct Disclosure {
+    focus: FocusHandle,
+    visible: bool,
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        if let Some(pending) = &self.pending {
+            pending.cancel();
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn leave_quota(&mut self) {
+        // Drop the report as well as disclosure state. Re-entry must check the
+        // shared cache again, never present the previous account from memory.
+        self.quota = State::default();
+    }
+
+    pub(super) fn load_quota(&mut self, manual: bool, cx: &mut Context<Self>) {
+        if self.page != Page::Quota {
+            return;
+        }
+        let state = &mut self.quota;
+        if let Some(previous) = &state.pending {
+            if !manual || state.manual {
+                return;
+            }
+            previous.cancel();
+        }
+        let request = Arc::new(Cancel::default());
+        state.pending = Some(request.clone());
+        state.manual = manual;
+        state.error = None;
+        let paths = self.paths.clone();
+        let reader = self.reader.clone();
+        let cancel = request.clone();
+        let read = cx.background_spawn(async move {
+            let context =
+                FetchContext::production(resolve_home_dir(), paths.subscription_cache_path());
+            reader.quota(context, manual, &cancel)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = read.await;
+            let _ = this.update(cx, |view, cx| {
+                let state = &mut view.quota;
+                if !state
+                    .pending
+                    .as_ref()
+                    .is_some_and(|active| Arc::ptr_eq(active, &request))
+                {
+                    return;
+                }
+                state.pending = None;
+                match result {
+                    Ok(data) => {
+                        // A refresh may switch accounts even for the same provider.
+                        state.disclosures = data
+                            .outcome
+                            .report
+                            .outputs
+                            .iter()
+                            .enumerate()
+                            .map(|(i, output)| {
+                                email(output).map(|_| Disclosure {
+                                    focus: cx
+                                        .focus_handle()
+                                        .tab_index(200 + i as isize)
+                                        .tab_stop(true),
+                                    visible: false,
+                                })
+                            })
+                            .collect();
+                        state.data = Some(data);
+                    }
+                    Err(error) => state.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn render_quota(
+        &mut self,
+        sky: Sky,
+        compact: bool,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let state = &self.quota;
+        let p = self.prefs;
+        let mut column = div()
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(state.status(p, sky));
+        if let Some(data) = &state.data {
+            if state.error.is_some() {
+                column = column.child(text!(p.tr("显示上次结果", "Showing previous results")));
+            }
+            let report = &data.outcome.report;
+            if report.outputs.is_empty() && report.diagnostics.is_empty() {
+                column = column
+                    .child(
+                        div()
+                            .py(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(text!(p.tr("未找到凭据。", "No credentials found."))),
+                    )
+                    .child(text!(p.tr(
+                        "请先登录 Claude、Codex、Grok 或 Kimi，然后刷新。",
+                        "Sign in to Claude, Codex, Grok or Kimi, then choose Refresh."
+                    )));
+            }
+            for i in 0..report.outputs.len() {
+                column = column.child(self.quota_provider(data, i, sky, compact, cx));
+            }
+            if !report.diagnostics.is_empty() {
+                let message = if report.outputs.is_empty() {
+                    p.tr(
+                        "所有服务商均未返回额度。请刷新重试。",
+                        "No providers returned quota. Refresh to retry.",
+                    )
+                } else {
+                    p.tr(
+                        "部分服务商未返回额度。请刷新重试。",
+                        "Some providers failed. Refresh to retry.",
+                    )
+                };
+                column = column.child(
+                    div()
+                        .border_t_1()
+                        .border_color(rgb(sky.divider))
+                        .pt(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(text!(message)),
+                );
+                for (i, diagnostic) in report.diagnostics.iter().enumerate() {
+                    let provider = display::label(&diagnostic.provider, p);
+                    let message = display::failure(data.diagnostic(i), p);
+                    column = column.child(text!(format!("{provider} · {message}")));
+                }
+            }
+        }
+        self.quota_viewport(column, sky, cx)
+    }
+
+    fn quota_provider(
+        &self,
+        data: &QuotaFetchOutcome,
+        i: usize,
+        sky: Sky,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let p = self.prefs;
+        let output = &data.outcome.report.outputs[i];
+        let state = &self.quota;
+        let name = display::label(&output.provider, p);
+        let plan = display::label(output.plan.as_deref().unwrap_or_default(), p);
+        let mut header = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap(px(12.))
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(text!(name.to_owned())),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w_full()
+                    .text_color(rgb(sky.secondary))
+                    .child(text!(format!("{} · {plan}", p.tr("方案", "Plan")))),
+            );
+        let mut group = div()
+            .id(("quota-provider", i))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .border_t_1()
+            .border_color(rgb(sky.divider))
+            .pt(px(12.));
+        if let Some(control) = &state.disclosures[i] {
+            let verb = if control.visible {
+                p.tr("隐藏邮箱", "Hide email")
+            } else {
+                p.tr("显示邮箱", "Show email")
+            };
+            let toggle = action(("quota-email", i), verb, 200 + i as isize, false, sky)
+                .track_focus(&control.focus)
+                .aria_label(format!("{verb} · {name}"))
+                .aria_expanded(control.visible)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(Some(control)) = this.quota.disclosures.get_mut(i) {
+                        window.focus(&control.focus, cx);
+                        control.visible = !control.visible;
+                        cx.notify();
+                    }
+                }));
+            header = header.child(toggle);
+        }
+        group = group.child(header);
+        if state.disclosures[i].as_ref().is_some_and(|c| c.visible)
+            && let Some(address) = email(output)
+        {
+            group = group.child(identifier(
+                "address",
+                address,
+                if compact { 48 } else { 64 },
+            ));
+        }
+        if output.metrics.is_empty() {
+            group.child(div().text_color(rgb(sky.secondary)).child(text!(
+                p.tr("提供方未返回额度窗口。", "No quota windows reported.")
+            )))
+        } else {
+            group.child(windows(data, i, p, sky, compact))
+        }
+    }
+}
+
+impl State {
+    fn status(&self, p: Preferences, sky: Sky) -> Div {
+        let mut status = div().flex().flex_wrap().items_center().gap(px(12.));
+        if let Some(data) = &self.data {
+            let source = if data.outcome.cache_hit {
+                p.tr("已读取缓存", "Cached")
+            } else {
+                p.tr("本次查询", "Live check")
+            };
+            status = status.child(
+                div()
+                    .rounded(px(8.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .bg(rgb(sky.input_wash))
+                    .text_color(rgb(sky.input))
+                    .child(text!(source)),
+            );
+        }
+        let notice = if self.pending.is_some() {
+            if self.data.is_some() {
+                p.tr(
+                    "正在刷新，仍显示上次结果…",
+                    "Refreshing… Showing previous results.",
+                )
+            } else {
+                p.tr("正在读取额度…", "Checking quota…")
+            }
+        } else if let Some(error) = self.error {
+            match error {
+                LoadError::Timeout => p.tr(
+                    "额度查询超时。请刷新重试。",
+                    "Quota check timed out. Refresh to retry.",
+                ),
+                LoadError::Cancelled => p.tr("额度查询已取消。", "Quota check cancelled."),
+                _ => p.tr(
+                    "无法读取额度。请刷新重试。",
+                    "Cannot check quota. Refresh to retry.",
+                ),
+            }
+        } else {
+            p.tr(
+                "统计自动刷新已暂停。手动刷新将跳过缓存。",
+                "Statistics paused. Refresh bypasses the cache.",
+            )
+        };
+        status.child(
+            div()
+                .id("quota-status")
+                .role(Role::Status)
+                .aria_label(notice)
+                .text_color(rgb(sky.secondary))
+                .child(notice),
+        )
+    }
+}
+
+impl Workbench {
+    fn quota_viewport(&self, column: Div, sky: Sky, cx: &Context<Self>) -> AnyElement {
+        let p = self.prefs;
+        let state = &self.quota;
+        div()
+            .id("quota-data")
+            .flex_1()
+            .min_h_0()
+            .tab_index(199)
+            .role(Role::Group)
+            .aria_label(p.tr("额度明细", "Quota details"))
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .focus(move |style| style.border_color(rgb(sky.focus)))
+            .track_scroll(&state.scroll)
+            .overflow_y_scroll()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                let scroll = &this.quota.scroll;
+                let offset = scroll.offset().y;
+                let page = scroll.bounds().size.height;
+                let max = scroll.max_offset().y;
+                let y = match event.keystroke.key.as_str() {
+                    "down" => offset - px(48.),
+                    "up" => offset + px(48.),
+                    "pagedown" => offset - page,
+                    "pageup" => offset + page,
+                    "home" => px(0.),
+                    "end" => -max,
+                    _ => return,
+                };
+                scroll.set_offset(point(px(0.), y.clamp(-max, px(0.))));
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .child(column)
+            .into_any_element()
+    }
+}
+
+fn email(output: &UsageOutput) -> Option<&str> {
+    output
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn identifier(id: &'static str, value: &str, max_width: usize) -> impl IntoElement {
+    // Give unbroken identifiers explicit wrap points without modifying the
+    // accessible value or requiring horizontal scrolling on the narrow rail.
+    let mut lines = String::with_capacity(value.len());
+    let mut width = 0;
+    for c in value.chars() {
+        let advance = if c.is_ascii() { 1 } else { 2 };
+        if width + advance > max_width {
+            lines.push('\n');
+            width = 0;
+        }
+        lines.push(c);
+        width += advance;
+    }
+    div()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(value.to_owned())
+        .font_family("Consolas")
+        .child(lines)
+}
+
+fn windows(data: &QuotaFetchOutcome, index: usize, p: Preferences, sky: Sky, compact: bool) -> Div {
+    let mut table = div().flex().flex_col().gap(px(8.));
+    let heading = div()
+        .flex()
+        .items_center()
+        .gap(px(16.))
+        .text_color(rgb(sky.secondary))
+        .child(div().flex_1().child(text!(p.tr("窗口", "Window"))))
+        .child(div().flex_1().child(text!(p.tr("剩余额度", "Remaining"))))
+        .when(!compact, |row| {
+            row.child(div().flex_1().child(text!(p.tr("重置时间", "Resets at"))))
+        });
+    table = table.child(heading);
+    for (j, metric) in data.outcome.report.outputs[index]
+        .metrics
+        .iter()
+        .enumerate()
+    {
+        let hint = data.metric(index, j);
+        let name = display::window(metric, hint, p);
+        let amount = display::remaining(metric, hint, p);
+        let reset = display::reset(metric.resets_at.as_deref(), p);
+        let mut row = div()
+            .flex()
+            .items_center()
+            .gap(px(16.))
+            .child(div().flex_1().min_w_0().child(if name.len() > 20 {
+                identifier("window", &name, 20).into_any_element()
+            } else {
+                text!(name).into_any_element()
+            }))
+            .child(
+                div().flex_1().min_w_0().child(
+                    div()
+                        .bg(rgb(sky.output_wash))
+                        .text_color(rgb(sky.output))
+                        .rounded(px(4.))
+                        .px(px(8.))
+                        .font_family("Consolas")
+                        .text_size(px(16.))
+                        .child(text!(amount)),
+                ),
+            );
+        if compact {
+            row = div().child(row).child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .text_color(rgb(sky.secondary))
+                    .child(text!(p.tr("重置时间", "Resets at")))
+                    .child(text!(reset)),
+            );
+        } else {
+            row = row.child(div().flex_1().min_w_0().child(text!(reset)));
+        }
+        table = table.child(div().id(("metric", j)).child(row));
+    }
+    table
+}
