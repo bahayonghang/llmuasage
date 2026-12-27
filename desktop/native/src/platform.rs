@@ -196,10 +196,17 @@ fn activate(hwnd: HWND) -> Result<()> {
         delivered.0 != 0 && restored != 0,
         "The existing desktop window did not respond"
     );
-    ensure!(
-        unsafe { GetForegroundWindow() == hwnd || SetForegroundWindow(hwnd).as_bool() },
-        "Windows did not allow the desktop window to take focus"
-    );
+    // Windows may deny foreground access even though the original window is
+    // restored. That is not a startup failure: never open a second error dialog.
+    unsafe {
+        if GetForegroundWindow() != hwnd {
+            let _ = SetForegroundWindow(hwnd);
+        }
+        ensure!(
+            IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool(),
+            "The existing desktop window was not restored"
+        );
+    }
     Ok(())
 }
 
