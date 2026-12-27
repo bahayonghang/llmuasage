@@ -1,11 +1,12 @@
-//! Private, language-neutral provenance collected alongside the public report.
+//! Language-neutral provenance collected alongside the public report.
 use serde::{Deserialize, Serialize};
 
 use super::UsageFetchReport;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub(crate) enum WindowHint {
+#[non_exhaustive]
+pub enum WindowHint {
     Session,
     Weekly,
     Opus,
@@ -16,21 +17,31 @@ pub(crate) enum WindowHint {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub(crate) enum RemainingHint {
-    Integer { remaining: i64, limit: i64 },
-    Rounded { remaining: f64, limit: f64 },
+#[non_exhaustive]
+pub enum RemainingHint {
+    /// The provider included the window, but not the measured usage.
+    Unknown,
+    Integer {
+        remaining: i64,
+        limit: i64,
+    },
+    Rounded {
+        remaining: f64,
+        limit: f64,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct MetricHint {
+#[non_exhaustive]
+pub struct MetricHint {
     pub window: WindowHint,
     pub prefix: Option<String>,
     pub remaining: Option<RemainingHint>,
 }
 
 impl MetricHint {
-    pub fn window(window: WindowHint) -> Self {
+    pub(crate) fn window(window: WindowHint) -> Self {
         Self {
             window,
             prefix: None,
@@ -41,7 +52,9 @@ impl MetricHint {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub(crate) enum DiagnosticHint {
+#[non_exhaustive]
+pub enum DiagnosticHint {
+    Timeout,
     MissingCredentials,
     MissingOauth,
     MissingToken,
@@ -73,6 +86,12 @@ pub(super) fn error(canonical: impl Into<String>, hint: DiagnosticHint) -> anyho
 }
 
 pub(super) fn diagnostic_hint(error: &anyhow::Error) -> Option<DiagnosticHint> {
+    if error
+        .downcast_ref::<reqwest::Error>()
+        .is_some_and(reqwest::Error::is_timeout)
+    {
+        return Some(DiagnosticHint::Timeout);
+    }
     error
         .downcast_ref::<PresentationError>()
         .map(|error| error.hint.clone())
@@ -101,7 +120,7 @@ impl QuotaPresentationHints {
                 hints.len() == output.metrics.len() && hints.iter().all(|hint| (!matches!(hint.window, WindowHint::Seconds(seconds) if seconds <= 0)) && match hint.remaining {
                     Some(RemainingHint::Rounded { remaining, limit }) => remaining.is_finite() && limit.is_finite() && limit > 0.0,
                     Some(RemainingHint::Integer { limit, .. }) => limit > 0,
-                    None => true,
+                    Some(RemainingHint::Unknown) | None => true,
                 })
             })
             && self.diagnostics.len() == report.diagnostics.len()
