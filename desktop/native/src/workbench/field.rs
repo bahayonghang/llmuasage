@@ -282,7 +282,7 @@ impl gpui::View for FieldView {
             .bg(rgb(sky.sheet))
             .border_2()
             .border_color(rgb(sky.secondary))
-            .focus(move |s| s.border_color(rgb(sky.focus)))
+            .focus(move |s| sky.focus_outline(s))
             .on_key_down(window.listener_for(&entity, Field::key))
             .on_mouse_down(
                 MouseButton::Left,

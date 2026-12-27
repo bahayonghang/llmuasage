@@ -353,8 +353,8 @@ impl Workbench {
                             .child(text!(p.tr("清除", "Clear")))
                     })
                     .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-                    .active(move |s| s.bg(rgb(sky.rail)))
-                    .focus(move |s| s.border_color(rgb(sky.focus)))
+                    .active(move |s| s.bg(rgb(sky.rail)).text_color(rgb(sky.ink)))
+                    .focus(move |s| sky.focus_outline(s))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         let mut scope = view.scope.clone();
                         let selected = dimension.key(&mut scope);

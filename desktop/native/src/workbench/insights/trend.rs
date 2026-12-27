@@ -5,7 +5,10 @@ use gpui::{
 };
 
 use super::{Insights, Preferences, Sky, Target, Workbench, grouped};
-use crate::model::insights::{Band, Reading};
+use crate::{
+    model::insights::{Band, Reading},
+    theme::ChartMark,
+};
 
 fn period(instant: DateTime<FixedOffset>) -> String {
     if instant.timestamp() % 60 == 0 && instant.timestamp_subsec_nanos() == 0 {
@@ -22,12 +25,17 @@ fn probe(view: &mut Workbench, next: usize, cx: &mut Context<Workbench>) {
     }
 }
 
-fn bar(height: f32, color: u32) -> Div {
+fn bar(height: f32, mark: ChartMark, high_contrast: bool) -> Div {
     div()
         .flex_1()
         .h(relative(height))
-        .when(height > 0., |bar| bar.min_h(px(1.)))
-        .bg(rgb(color))
+        .when(height > 0., |bar| {
+            bar.min_h(px(1.)).when(high_contrast, |bar| {
+                // A one-pixel value may fall entirely in a pattern gap.
+                bar.border_t_1().border_color(rgb(mark.ink))
+            })
+        })
+        .bg(mark.fill())
 }
 
 fn column(
@@ -54,10 +62,11 @@ fn column(
         if total == 0 && input == 0 && output == 0 {
             marks = marks.child(div().w_full().h(px(2.)).bg(rgb(sky.ink)));
         } else {
+            let series = |value: u64, mark| bar(value as f32 / max, mark, sky.high_contrast);
             marks = marks
-                .child(bar(total as f32 / max, sky.ink))
-                .child(bar(input as f32 / max, sky.input))
-                .child(bar(output as f32 / max, sky.output));
+                .child(series(total, ChartMark::solid(sky.ink)))
+                .child(series(input, sky.input_mark()))
+                .child(series(output, sky.output_mark()));
         }
     } else {
         marks = marks.items_center().child(
@@ -75,6 +84,7 @@ fn column(
         .flex()
         .justify_center()
         .relative()
+        .when(sky.high_contrast, |col| col.pt(px(8.)))
         .when(selected, |col| {
             col.bg(rgb(sky.rail)).child(
                 div()
@@ -138,7 +148,7 @@ pub(super) fn chart(
         .bg(rgb(sky.sheet))
         .cursor_pointer()
         .hover(move |s| s.border_color(rgb(sky.secondary)))
-        .focus(move |s| s.border_color(rgb(sky.focus)))
+        .focus(move |s| sky.focus_outline(s))
         .on_key_down(cx.listener(move |view, event: &gpui::KeyDownEvent, _, cx| {
             let current = view.insights.cursor;
             let next = match event.keystroke.key.as_str() {
@@ -177,18 +187,38 @@ pub(super) fn chart(
                 .flex()
                 .flex_wrap()
                 .gap(px(12.))
-                .child(text!(p.tr("总量", "Total")))
-                .child(
-                    div()
-                        .text_color(rgb(sky.input))
-                        .bg(rgb(sky.input_wash))
-                        .child(text!(p.tr("非缓存输入", "Non-cached input"))),
-                )
-                .child(
-                    div()
-                        .text_color(rgb(sky.output))
-                        .bg(rgb(sky.output_wash))
-                        .child(text!(p.tr("输出", "Output"))),
+                .children(
+                    [
+                        (
+                            p.tr("总量", "Total"),
+                            ChartMark::solid(sky.ink),
+                            sky.ink,
+                            sky.sheet,
+                        ),
+                        (
+                            p.tr("非缓存输入", "Non-cached input"),
+                            sky.input_mark(),
+                            sky.input,
+                            sky.input_wash,
+                        ),
+                        (
+                            p.tr("输出", "Output"),
+                            sky.output_mark(),
+                            sky.output,
+                            sky.output_wash,
+                        ),
+                    ]
+                    .map(|(label, mark, ink, wash)| {
+                        div()
+                            .id(label)
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .when(sky.high_contrast, |key| {
+                                key.child(div().size(px(12.)).bg(mark.fill()))
+                            })
+                            .child(div().text_color(rgb(ink)).bg(rgb(wash)).child(text!(label)))
+                    }),
                 )
                 .when(data.bands.iter().any(|b| b.reading.is_none()), |legend| {
                     legend.child(text!(p.tr("短横线：无记录", "Dash: no records")))

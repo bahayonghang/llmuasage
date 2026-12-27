@@ -112,9 +112,17 @@ impl View<'_, '_> {
             .track_focus(&target.focus)
             .anchor_scroll(Some(target.anchor.clone()))
             .cursor_pointer()
-            .hover(move |s| s.bg(rgb(sky.rail)))
-            .active(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-            .focus(move |s| s.border_color(rgb(sky.focus)))
+            .hover(move |s| {
+                if sky.high_contrast {
+                    s.border_color(rgb(sky.secondary))
+                } else {
+                    s.bg(rgb(sky.rail))
+                }
+            })
+            .when(!sky.high_contrast, |el| {
+                el.active(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+            })
+            .focus(move |s| sky.focus_outline(s))
             .on_click(self.cx.listener(move |this, _, window, cx| {
                 if !this.records.navigating() {
                     let label = match &mark {
@@ -126,15 +134,13 @@ impl View<'_, '_> {
             }))
     }
 
-    fn color(&self, rank: usize) -> u32 {
-        [
-            self.sky.input,
-            self.sky.output,
-            self.sky.ink,
-            self.sky.output,
-            self.sky.input,
-            self.sky.secondary,
-        ][rank]
+    fn rank_fill(&self, rank: usize) -> gpui::Background {
+        match rank {
+            0 | 4 => self.sky.input_mark().fill(),
+            1 | 3 => self.sky.output_mark().fill(),
+            2 => rgb(self.sky.ink).into(),
+            _ => rgb(self.sky.secondary).into(),
+        }
     }
 
     pub(super) fn trend(&self, plot: &Plot, shown: Range<usize>, stack: bool) -> Div {
@@ -179,14 +185,14 @@ impl View<'_, '_> {
             let mut description = total.clone();
             for point in &plot.data.series[plot.slices[index].clone()] {
                 let rank = point.rank as usize;
-                let color = self.color(rank);
+                let fill = self.rank_fill(rank);
                 let width = value(metric, &point.metrics);
                 if width > 0. {
                     bar = bar.child(
                         div()
                             .w(relative((width / plot.peak) as f32))
                             .h_full()
-                            .bg(rgb(color))
+                            .bg(fill)
                             .border_r_1()
                             .border_color(rgb(self.sky.sheet)),
                     );
@@ -199,7 +205,7 @@ impl View<'_, '_> {
                         .flex()
                         .gap(px(4.))
                         .items_center()
-                        .child(div().size(px(8.)).bg(rgb(color)))
+                        .child(div().size(px(8.)).bg(fill))
                         .child(part),
                 );
             }
@@ -253,7 +259,7 @@ impl View<'_, '_> {
                     .flex_wrap()
                     .items_center()
                     .gap_x(px(8.))
-                    .child(div().size(px(8.)).bg(rgb(self.color(index))))
+                    .child(div().size(px(8.)).bg(self.rank_fill(index)))
                     .child((index + 1).to_string())
                     .child(div().flex_1().min_w(px(80.)).child(label.to_owned()))
                     .child(div().text_right().child(amount)),

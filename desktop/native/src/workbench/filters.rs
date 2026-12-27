@@ -195,7 +195,7 @@ pub(super) fn action(
                 .child("✓ ")
         })
         .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-        .focus(move |s| s.border_color(rgb(sky.focus)))
+        .focus(move |s| sky.focus_outline(s))
         .child(div().min_w_0().truncate().child(label))
 }
 

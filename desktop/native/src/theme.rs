@@ -1,5 +1,8 @@
 use crate::platform::Contrast;
-use gpui::{Font, FontFallbacks, font};
+use gpui::{
+    Background, BoxShadow, Font, FontFallbacks, StyleRefinement, Styled, checkerboard, font,
+    pattern_slash, px, rgb,
+};
 
 pub fn body_font() -> Font {
     let mut body = font("Segoe UI");
@@ -12,16 +15,48 @@ pub fn body_font() -> Font {
 
 #[derive(Clone, Copy)]
 pub struct Sky {
+    pub high_contrast: bool,
     pub rail: u32,
     pub sheet: u32,
     pub ink: u32,
     pub secondary: u32,
     pub divider: u32,
     pub focus: u32,
+    // These colours are paired with their washes, not the plot surface.
     pub input: u32,
     pub input_wash: u32,
     pub output: u32,
     pub output_wash: u32,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ChartMark {
+    pub ink: u32,
+    pattern: Pattern,
+}
+
+#[derive(Clone, Copy)]
+enum Pattern {
+    Solid,
+    Stripes,
+    Checks,
+}
+
+impl ChartMark {
+    pub fn solid(ink: u32) -> Self {
+        Self {
+            ink,
+            pattern: Pattern::Solid,
+        }
+    }
+
+    pub fn fill(self) -> Background {
+        match self.pattern {
+            Pattern::Solid => rgb(self.ink).into(),
+            Pattern::Stripes => pattern_slash(rgb(self.ink), 4., 4.),
+            Pattern::Checks => checkerboard(rgb(self.ink), 2.),
+        }
+    }
 }
 
 pub(crate) struct DayBar {
@@ -32,6 +67,42 @@ pub(crate) struct DayBar {
 
 impl Sky {
     pub const MICA_TINT: f32 = 0.96;
+
+    pub(crate) fn input_mark(self) -> ChartMark {
+        if self.high_contrast {
+            ChartMark {
+                ink: self.ink,
+                pattern: Pattern::Stripes,
+            }
+        } else {
+            ChartMark::solid(self.input)
+        }
+    }
+
+    pub(crate) fn output_mark(self) -> ChartMark {
+        if self.high_contrast {
+            ChartMark {
+                ink: self.ink,
+                pattern: Pattern::Checks,
+            }
+        } else {
+            ChartMark::solid(self.output)
+        }
+    }
+
+    pub(crate) fn focus_outline(self, style: StyleRefinement) -> StyleRefinement {
+        let style = style.border_color(rgb(self.focus));
+        if !self.high_contrast {
+            return style;
+        }
+        // The 2 px dashes distinguish focus from an idle solid border. Back
+        // them with the window colour even when a selection fills the control.
+        style.border_dashed().shadow(vec![
+            BoxShadow::new(px(0.), px(0.), rgb(self.sheet).into())
+                .spread_radius(px(4.))
+                .inset(),
+        ])
+    }
 
     pub(crate) fn day_bar(self, selected: bool) -> DayBar {
         DayBar {
@@ -44,6 +115,7 @@ impl Sky {
     pub fn new(light: bool, system: Option<Contrast>) -> Self {
         if let Some(c) = system {
             return Self {
+                high_contrast: true,
                 rail: c.background,
                 sheet: c.background,
                 ink: c.text,
@@ -58,6 +130,7 @@ impl Sky {
         }
         if light {
             Self {
+                high_contrast: false,
                 rail: 0xf3f8fc,
                 sheet: 0xffffff,
                 ink: 0x24303a,
@@ -71,6 +144,7 @@ impl Sky {
             }
         } else {
             Self {
+                high_contrast: false,
                 rail: 0x121a22,
                 sheet: 0x18212b,
                 ink: 0xe7edf3,
@@ -102,18 +176,57 @@ mod tests {
         linear(16) * 0.2126 + linear(8) * 0.7152 + linear(0) * 0.0722
     }
 
+    fn two_colour_palette(background: u32, text: u32) -> Sky {
+        Sky::new(
+            false,
+            Some(Contrast {
+                background,
+                text,
+                highlight: text,
+                selected_text: background,
+            }),
+        )
+    }
+
+    #[test]
+    fn two_colour_charts_distinguish_series_without_reversing_the_selection_wash() {
+        for (background, text) in [(0, 0xffffff), (0xffffff, 0)] {
+            let sky = two_colour_palette(background, text);
+            assert_eq!((sky.input, sky.input_wash), (background, text));
+            let input = sky.input_mark();
+            let output = sky.output_mark();
+            for mark in [input, output] {
+                for surface in [sky.sheet, sky.rail] {
+                    let (a, b) = (luminance(mark.ink), luminance(surface));
+                    assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 3.);
+                }
+                assert_ne!(mark.fill(), gpui::solid_background(rgb(sky.ink)));
+            }
+            assert_ne!(input.fill(), output.fill());
+        }
+    }
+
+    #[test]
+    fn system_focus_has_a_distinct_edge_on_both_fields_and_selected_controls() {
+        for (background, text) in [(0, 0xffffff), (0xffffff, 0)] {
+            let sky = two_colour_palette(background, text);
+            let idle = StyleRefinement::default()
+                .border_2()
+                .border_color(rgb(sky.secondary));
+            let focused = sky.focus_outline(idle);
+            assert_eq!(focused.border_style, Some(gpui::BorderStyle::Dashed));
+            let backing = focused.box_shadow.unwrap();
+            let edge = backing.iter().find(|s| s.inset).expect("focus backing");
+            assert!(edge.spread_radius >= px(2.));
+            assert_eq!(edge.color, gpui::Hsla::from(rgb(background)));
+            assert_eq!(focused.border_color, Some(rgb(text).into()));
+        }
+    }
+
     #[test]
     fn selected_day_has_a_visible_marker_even_with_only_two_system_colours() {
         for (background, text) in [(0, 0xffffff), (0xffffff, 0)] {
-            let palette = Sky::new(
-                false,
-                Some(Contrast {
-                    background,
-                    text,
-                    highlight: text,
-                    selected_text: background,
-                }),
-            );
+            let palette = two_colour_palette(background, text);
             let plain = palette.day_bar(false);
             let selected = palette.day_bar(true);
             assert!(plain.marker.is_none());
@@ -140,6 +253,10 @@ mod tests {
                 (p.input, p.input_wash, 4.5),
                 (p.output, p.output_wash, 4.5),
                 (p.input, p.sheet, 4.5),
+                (p.input_mark().ink, p.sheet, 3.),
+                (p.output_mark().ink, p.sheet, 3.),
+                (p.input_mark().ink, p.rail, 3.),
+                (p.output_mark().ink, p.rail, 3.),
                 (p.ink, p.rail, 4.5),
                 (p.secondary, p.rail, 4.5),
                 (p.secondary, rail, 4.5),

@@ -141,10 +141,10 @@ impl Plot<'_> {
                 tag,
             )
         };
-        let (ink, wash) = match (data.group_by, key.as_str()) {
-            (Group::TokenType, "input") => (sky.input, sky.input_wash),
-            (Group::TokenType, "output") => (sky.output, sky.output_wash),
-            _ => (sky.ink, sky.rail),
+        let (fill, wash) = match (data.group_by, key.as_str()) {
+            (Group::TokenType, "input") => (sky.input_mark().fill(), sky.input_wash),
+            (Group::TokenType, "output") => (sky.output_mark().fill(), sky.output_wash),
+            _ => (rgb(sky.ink).into(), sky.rail),
         };
         let display = number(value, price, p);
         let id = if self.series {
@@ -185,13 +185,13 @@ impl Plot<'_> {
                 div()
                     .w_full()
                     .h(px(4.))
-                    .bg(rgb(wash))
+                    .bg(rgb(if sky.high_contrast { sky.sheet } else { wash }))
                     .when(value > 0., |bar| {
                         bar.child(
                             div()
                                 .h_full()
                                 .w(relative((value / self.peak) as f32))
-                                .bg(rgb(ink)),
+                                .bg(fill),
                         )
                     }),
             )

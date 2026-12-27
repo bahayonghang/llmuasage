@@ -115,7 +115,7 @@ impl Workbench {
                     .gap(px(8.))
                     .child(live_status("records-error", message).flex_1().min_w_0())
                     .child(
-                        action("records-retry", label, 90, false, sky)
+                        action("records-retry", label, 39, false, sky)
                             .on_click(cx.listener(move |this, _, _, cx| this.browse(step, cx))),
                     ),
             );
@@ -400,7 +400,7 @@ impl Columns {
             })
             .cursor_pointer()
             .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-            .focus(move |s| s.border_color(rgb(sky.focus)))
+            .focus(move |s| sky.focus_outline(s))
             .on_click(cx.listener(move |this, _, window, cx| this.toggle_record(index, window, cx)))
             .child(
                 div()

@@ -143,7 +143,7 @@ impl Workbench {
                     )
             })
             .hover(move |style| style.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-            .focus(move |style| style.border_color(rgb(sky.focus)))
+            .focus(move |style| sky.focus_outline(style))
             .on_click(cx.listener(move |view, _, window, cx| view.navigate(page, window, cx)))
             .child(title)
     }
