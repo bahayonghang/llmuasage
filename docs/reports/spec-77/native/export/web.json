@@ -1,0 +1,68 @@
+{
+  "passed": true,
+  "utc": "2026-12-27T13:37:02.901447+00:00",
+  "as_of": "2026-11-02T06:07:13Z",
+  "range": "all",
+  "timezone": "UTC",
+  "downloads": {
+    "full.csv": {
+      "locale": "en",
+      "suggested_filename": "llmusage-analytics-20261227.csv",
+      "model": null,
+      "bytes": 955,
+      "sha256": "58a0195ee4057b2dd9df462fe94a5b91a2641440df8532dcd90c89bbc80504a5",
+      "crlf": 47,
+      "native_76": "model.csv",
+      "byte_equal": true,
+      "sessions": 63,
+      "requests": 96,
+      "tokens": 3028,
+      "priced": 3,
+      "known_usd": 0.375
+    },
+    "model.csv": {
+      "locale": "en",
+      "suggested_filename": "llmusage-analytics-20261227.csv",
+      "model": "gpt-5",
+      "bytes": 503,
+      "sha256": "79d55dc528c9cfff890727793e592318098c27d96216641ee94c541c320b8a06",
+      "crlf": 29,
+      "native_76": "global-model.csv",
+      "byte_equal": true,
+      "sessions": 2,
+      "requests": 6,
+      "tokens": 139,
+      "priced": 1,
+      "known_usd": 0.125
+    },
+    "zh/full.csv": {
+      "locale": "zh",
+      "suggested_filename": "llmusage-analytics-20261227.csv",
+      "model": null,
+      "bytes": 944,
+      "sha256": "48d404cf0a651ab0a0530a4f7b88d350c286793549b6ffabd16b22037311a515",
+      "crlf": 47,
+      "sessions": 63,
+      "requests": 96,
+      "tokens": 3028,
+      "priced": 3,
+      "known_usd": 0.375
+    },
+    "zh/model.csv": {
+      "locale": "zh",
+      "suggested_filename": "llmusage-analytics-20261227.csv",
+      "model": "gpt-5",
+      "bytes": 492,
+      "sha256": "f4ecd1796d39677e3279672e10f203a777480be804c15c034f739d8b35d0f5cd",
+      "crlf": 29,
+      "sessions": 2,
+      "requests": 6,
+      "tokens": 139,
+      "priced": 1,
+      "known_usd": 0.125
+    }
+  },
+  "input_sha256": "4d42762da9b96ce4d527e2e8f3117490898d9546c2f9de5c1122cb7d436b367a",
+  "exe_sha256": "adbea6fd7fe7e86c09546b0aa1257183c491eb2eb1fe7493649a1387d0da4319",
+  "edge": "159.0.4402.78"
+}
