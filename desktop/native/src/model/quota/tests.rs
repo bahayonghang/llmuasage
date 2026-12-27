@@ -183,7 +183,9 @@ fn providers(listener: TcpListener, hits: Arc<AtomicUsize>) -> std::io::Result<(
         stream.set_read_timeout(Some(Duration::from_secs(3)))?;
         let mut input = BufReader::new(&stream);
         let mut request = String::new();
-        input.read_line(&mut request)?;
+        if input.read_line(&mut request)? == 0 {
+            continue;
+        }
         let path = request.split_whitespace().nth(1).unwrap();
         if path == "/stop" {
             break;
@@ -253,6 +255,9 @@ fn grok_credential_retries_cannot_discard_other_providers() -> anyhow::Result<()
         let addr = listener.local_addr()?;
         let mut ctx = local(&runtime, home.path(), &listener);
         ctx.timeout = Duration::from_millis(500);
+        // A deadline can drop a connection after the TCP handshake but before
+        // the request line. Subsequent providers must still reach the server.
+        drop(TcpStream::connect(addr)?);
         let server = thread::spawn(move || providers(listener, Arc::default()));
         let reader = Reader::default();
         let live = reader.quota(ctx.clone(), true, &Cancel::default()).unwrap();
