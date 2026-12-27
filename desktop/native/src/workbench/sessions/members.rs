@@ -43,7 +43,7 @@ impl Workbench {
         );
     }
 
-    fn open_members(
+    pub(super) fn open_members(
         &mut self,
         key: String,
         total: usize,
@@ -112,6 +112,7 @@ impl Members {
     pub(super) fn render(
         &self,
         events: &Panel<LogsPage>,
+        recent: bool,
         p: Preferences,
         sky: Sky,
         cx: &Context<Workbench>,
@@ -132,7 +133,11 @@ impl Members {
             .child(
                 action(
                     "session-back",
-                    p.tr("返回会话排行", "Back to session ranking"),
+                    if recent {
+                        p.tr("返回最近会话", "Back to recent sessions")
+                    } else {
+                        p.tr("返回会话排行", "Back to session ranking")
+                    },
                     40,
                     false,
                     sky,

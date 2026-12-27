@@ -194,7 +194,7 @@ impl Workbench {
     ) -> AnyElement {
         let p = self.prefs;
         let state = &mut self.sessions;
-        if state.selection.is_none() {
+        if state.expired {
             return div()
                 .flex()
                 .items_center()
@@ -204,7 +204,11 @@ impl Workbench {
                 .child(
                     action(
                         "reload-sessions",
-                        p.tr("重新读取会话", "Reload sessions"),
+                        if state.directory.active {
+                            p.tr("从第一页重新读取", "Reload first page")
+                        } else {
+                            p.tr("重新读取会话", "Reload sessions")
+                        },
                         39,
                         false,
                         sky,
@@ -235,10 +239,35 @@ impl Workbench {
         }
         if let Some(members) = &state.members {
             return body
-                .child(members.render(&state.events, p, sky, cx))
+                .child(members.render(&state.events, state.directory.active, p, sky, cx))
                 .into_any_element();
         }
         state.prepare_targets(window, cx);
+        let mut tabs = div().flex().flex_shrink_0().gap(px(8.));
+        for (recent, label) in [
+            (false, p.tr("活动与排行", "Activity and ranking")),
+            (true, p.tr("最近会话", "Recent sessions")),
+        ] {
+            tabs = tabs.child(
+                action(
+                    ("sessions-view", usize::from(recent)),
+                    label,
+                    35 + isize::from(recent),
+                    state.directory.active == recent,
+                    sky,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if view.sessions.directory.active != recent {
+                        view.sessions.directory.active = recent;
+                        view.load_sessions(true, cx);
+                    }
+                })),
+            );
+        }
+        body = body.child(tabs);
+        if state.directory.active {
+            return state.recent_view(body, p, sky, cx).into_any_element();
+        }
         let mut page = section()
             .id("sessions-page")
             .flex_1()

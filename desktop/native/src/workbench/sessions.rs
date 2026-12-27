@@ -10,6 +10,7 @@ use crate::model::{Cancel, LoadError, sessions::Sessions};
 mod charts;
 #[path = "sessions/members.rs"]
 mod members;
+mod recent;
 #[path = "sessions/view.rs"]
 mod view;
 
@@ -43,6 +44,8 @@ pub(super) struct State {
     selection: Option<Arc<Sessions>>,
     analysis: Panel<SessionAnalysis>,
     ranking: Panel<Vec<TopSessionRow>>,
+    directory: recent::Directory,
+    expired: bool,
     week: Panel<Vec<HourOfWeekCell>>,
     validation: Panel<()>,
     sort: TopSessionsSort,
@@ -71,7 +74,12 @@ struct Target {
 
 impl State {
     fn prepare_targets(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
-        for index in self.targets.len()..=WEEK {
+        let count = if self.directory.active {
+            crate::model::records::PAGE_SIZE as usize
+        } else {
+            WEEK + 1
+        };
+        for index in self.targets.len()..count {
             let focus = cx
                 .focus_handle()
                 .tab_index(40 + index as isize)
@@ -108,7 +116,14 @@ impl Workbench {
                 .as_ref()
                 .is_some_and(|s| s.matches(&self.scope, self.cutoff))
         {
-            if state.validation.loading.is_none() {
+            if state.expired {
+                return;
+            }
+            if state.directory.active && state.members.is_none() {
+                if state.directory.idle() {
+                    self.read_recent(recent::Step::Current, cx);
+                }
+            } else if state.validation.loading.is_none() {
                 self.session_read(|s| &mut s.validation, Sessions::check, cx);
             }
             return;
@@ -122,10 +137,15 @@ impl Workbench {
             )),
             sort: state.sort,
             metric: state.metric,
+            directory: recent::Directory::new(state.directory.active),
             ..State::default()
         };
-        self.load_activity(cx);
-        self.sort_sessions(self.sessions.sort, cx);
+        if self.sessions.directory.active {
+            self.read_recent(recent::Step::Current, cx);
+        } else {
+            self.load_activity(cx);
+            self.sort_sessions(self.sessions.sort, cx);
+        }
     }
 
     fn load_activity(&mut self, cx: &mut Context<Self>) {
@@ -185,10 +205,13 @@ impl Workbench {
                 if matches!(result, Err(LoadError::Changed)) {
                     // Never restart an expired member cursor or append fresh
                     // rows to old totals. A timer may refresh an idle overview.
-                    if validating && state.members.is_none() {
+                    if validating && state.members.is_none() && !state.directory.active {
                         view.load_sessions(true, cx);
                     } else {
                         *state = State {
+                            selection: state.selection.take(),
+                            expired: true,
+                            directory: recent::Directory::new(state.directory.active),
                             sort: state.sort,
                             metric: state.metric,
                             ..State::default()
@@ -196,6 +219,9 @@ impl Workbench {
                     }
                 } else {
                     target.result = Some(result);
+                    if state.directory.active {
+                        state.directory.finish(&state.scroll);
+                    }
                     // Start the weekly query when the first of the two initial
                     // reads settles, even if it was the panel that failed.
                     if state.week.loading.is_none()
