@@ -9,17 +9,8 @@ use crate::{
     prefs::Preferences,
     readings::{cost, grouped},
     theme::Sky,
-    workbench::filters::action,
+    workbench::{filters::action, live_status},
 };
-
-pub(super) fn status(id: &'static str, label: impl Into<String>) -> Stateful<Div> {
-    let label = label.into();
-    div()
-        .id(id)
-        .role(Role::Status)
-        .aria_label(label.clone())
-        .child(label)
-}
 
 pub(super) fn title(label: &'static str) -> Div {
     div()
@@ -91,12 +82,12 @@ fn totals(data: &SessionAnalysis, p: Preferences, sky: Sky) -> Div {
         .justify_between()
         .gap(px(8.))
         .child(
-            status("session-total", headline)
+            live_status("session-total", headline)
                 .text_size(px(24.))
                 .line_height(px(32.)),
         )
-        .child(status("session-cost", fees))
-        .child(status("session-cache", cache).text_color(rgb(sky.secondary)))
+        .child(live_status("session-cost", fees))
+        .child(live_status("session-cache", cache).text_color(rgb(sky.secondary)))
 }
 
 fn groups(rows: &[SessionGroup], model: bool, p: Preferences, sky: Sky) -> Div {
@@ -200,7 +191,10 @@ impl Workbench {
                 .items_center()
                 .flex_wrap()
                 .gap(px(12.))
-                .child(status("sessions-changed", LoadError::Changed.message(p)))
+                .child(live_status(
+                    "sessions-changed",
+                    LoadError::Changed.message(p),
+                ))
                 .child(
                     action(
                         "reload-sessions",
@@ -277,7 +271,7 @@ impl Workbench {
             .track_scroll(&state.scroll);
         let stack = compact || window.viewport_size().width < px(1080.);
         page = match &state.analysis.result {
-            None => page.child(status(
+            None => page.child(live_status(
                 "activity-loading",
                 p.tr("正在读取会话活动…", "Loading session activity…"),
             )),
@@ -292,7 +286,7 @@ impl Workbench {
                 )
                 .on_click(cx.listener(|view, _, _, cx| view.load_activity(cx))),
             ),
-            Some(Ok(data)) if data.summary.event_count == 0 => page.child(status(
+            Some(Ok(data)) if data.summary.event_count == 0 => page.child(live_status(
                 "sessions-empty",
                 p.tr("当前范围内没有会话。", "No sessions in this selection."),
             )),
@@ -361,7 +355,7 @@ impl State {
             .child(title(p.tr("会话排行 · 前 10", "Top 10 sessions")))
             .child(controls);
         match &self.ranking.result {
-            None => rank.child(status(
+            None => rank.child(live_status(
                 "ranking-loading",
                 p.tr("正在读取排行…", "Loading ranking…"),
             )),
@@ -378,7 +372,7 @@ impl State {
                 .anchor_scroll(Some(self.targets[ROW].anchor.clone()))
                 .on_click(cx.listener(|view, _, _, cx| view.sort_sessions(view.sessions.sort, cx))),
             ),
-            Some(Ok(rows)) if rows.is_empty() => rank.child(status(
+            Some(Ok(rows)) if rows.is_empty() => rank.child(live_status(
                 "ranking-empty",
                 p.tr("暂无排行。", "No ranked sessions."),
             )),

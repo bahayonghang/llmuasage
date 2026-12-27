@@ -46,6 +46,15 @@ pub enum Save {
     },
 }
 
+fn live_status(id: &'static str, label: impl Into<String>) -> gpui::Stateful<Div> {
+    let label = label.into();
+    div()
+        .id(id)
+        .role(Role::Status)
+        .aria_label(label.clone())
+        .child(label)
+}
+
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("tab", Next, None),

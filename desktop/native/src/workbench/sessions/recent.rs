@@ -1,17 +1,14 @@
 use gpui::{Context, Div, FocusHandle, Role, ScrollHandle, Window, div, prelude::*, px, rgb};
-use llmusage::query::RecentSessionPage;
+use llmusage::query::{RecentSession, RecentSessionPage};
 use std::cell::OnceCell;
 
-use super::{
-    Panel, State, Workbench,
-    view::{retry, status},
-};
+use super::{Panel, State, Workbench, view::retry};
 use crate::{
     model::{LoadError, records::PAGE_SIZE},
     prefs::Preferences,
     readings::{cost, grouped},
     theme::Sky,
-    workbench::filters::action,
+    workbench::{filters::action, live_status},
 };
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -32,6 +29,7 @@ pub(super) struct Directory {
     request: Panel<RecentSessionPage>,
     step: Step,
     error: Option<LoadError>,
+    returning_row: Option<usize>,
     prev: OnceCell<FocusHandle>,
     next: OnceCell<FocusHandle>,
 }
@@ -46,6 +44,25 @@ impl Directory {
 
     pub(super) fn idle(&self) -> bool {
         self.request.loading.is_none() && self.error.is_none()
+    }
+
+    fn current_cursor(&self) -> Option<String> {
+        self.starts.last().cloned()
+    }
+
+    fn drill(&mut self, index: usize) -> Option<RecentSession> {
+        let rows = &mut self.page.as_mut()?.rows;
+        if index >= rows.len() {
+            return None;
+        }
+        let row = rows.swap_remove(index);
+        // Keep the cursor and scroll position, not a page that could become
+        // stale while members are open. Cancel any move from that page too.
+        self.page = None;
+        self.request = Panel::default();
+        self.error = None;
+        self.returning_row = Some(index);
+        Some(row)
     }
 
     pub(super) fn finish(&mut self, scroll: &ScrollHandle) {
@@ -76,6 +93,7 @@ impl Directory {
         if self.step != Step::Current {
             scroll.set_offset(Default::default());
         }
+        self.returning_row = None;
         self.page = Some(page);
     }
 }
@@ -84,7 +102,7 @@ impl Workbench {
     pub(super) fn read_recent(&mut self, step: Step, cx: &mut Context<Self>) {
         let directory = &mut self.sessions.directory;
         let cursor = match step {
-            Step::Current => directory.starts.last().cloned(),
+            Step::Current => directory.current_cursor(),
             Step::Next => {
                 let Some(next) = directory.page.as_ref().and_then(|p| p.next_cursor.clone()) else {
                     return;
@@ -107,19 +125,17 @@ impl Workbench {
 
     fn open_recent(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let state = &mut self.sessions;
-        let Some(row) = state
-            .directory
-            .page
-            .as_ref()
-            .and_then(|p| p.rows.get(index))
-        else {
+        let Some(row) = state.directory.drill(index) else {
             return;
         };
-        let key = row.session_id.clone();
-        let count = row.event_count as usize;
         let invoker = state.targets[index].focus.clone();
-        state.directory.request = Panel::default();
-        self.open_members(key, count, invoker, window, cx);
+        self.open_members(
+            row.session_id,
+            row.event_count as usize,
+            invoker,
+            window,
+            cx,
+        );
     }
 }
 
@@ -132,6 +148,8 @@ impl State {
         cx: &Context<Workbench>,
     ) -> Div {
         let d = &self.directory;
+        // Keep the invoking handle mounted across the asynchronous recheck.
+        let returning = d.returning_row.map(|index| &self.targets[index].focus);
         let mut controls = div()
             .flex()
             .items_center()
@@ -142,20 +160,24 @@ impl State {
             let step = d.step;
             controls = controls.child(
                 retry("recent-retry", error, p.tr("重试", "Retry"), p, sky, 37)
+                    .when_some(returning, |button, focus| button.track_focus(focus))
                     .on_click(cx.listener(move |view, _, _, cx| view.read_recent(step, cx))),
             );
         }
         if d.request.loading.is_some() {
-            controls = controls.child(status(
-                "recent-loading",
-                p.tr("正在读取最近会话…", "Loading recent sessions…"),
-            ));
+            controls = controls.child(
+                live_status(
+                    "recent-loading",
+                    p.tr("正在读取最近会话…", "Loading recent sessions…"),
+                )
+                .when_some(returning, |label, focus| label.track_focus(focus)),
+            );
         }
         let Some(page) = &d.page else {
             return body.child(controls);
         };
         if page.rows.is_empty() {
-            return body.child(controls).child(status(
+            return body.child(controls).child(live_status(
                 "recent-empty",
                 p.tr("当前范围内没有会话。", "No sessions in this selection."),
             ));
@@ -167,7 +189,7 @@ impl State {
         } else {
             format!("第 {number} 页 · {count} 个会话")
         };
-        controls = controls.child(status("recent-position", position));
+        controls = controls.child(live_status("recent-position", position));
         for (step, enabled, slot, order, label) in [
             (
                 Step::Previous,
@@ -286,7 +308,70 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use llmusage::query::RecentSession;
+
+    #[test]
+    fn member_return_rechecks_page_two_before_showing_rows() -> anyhow::Result<()> {
+        use crate::{
+            model::{Cancel, Reader, sessions::Sessions},
+            scope::Scope,
+        };
+        use llmusage::{AppPaths, Store};
+        use std::sync::Arc;
+
+        let home = tempfile::tempdir()?;
+        let paths = Arc::new(AppPaths::with_root(home.path().to_owned())?);
+        let store = Store::new(&paths)?;
+        store.bootstrap()?;
+        let writer = store.open_connection()?;
+        writer.execute_batch(
+            "WITH RECURSIVE ids(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM ids WHERE i<20)
+             INSERT INTO usage_event(event_key,source,model,session_id,event_at,hour_start,
+             input_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at)
+             SELECT i,'codex','m',printf('s%02d',i),'2026-11-01T10:00:00Z','',1,0,0,0,1,'' FROM ids;",
+        )?;
+        let sessions = Sessions::new(
+            Reader::default(),
+            paths,
+            Scope {
+                timezone: "UTC".into(),
+                ..Scope::default()
+            },
+            "2026-11-02T00:00:00Z".parse()?,
+        );
+        let cancel = Cancel::default();
+        let scroll = ScrollHandle::default();
+        let mut d = Directory::new(true);
+        d.request.result = Some(sessions.recent(None, &cancel));
+        d.finish(&scroll);
+        let next = d.page.as_ref().unwrap().next_cursor.clone().unwrap();
+        d.step = Step::Next;
+        d.request.result = Some(sessions.recent(Some(next), &cancel));
+        d.finish(&scroll);
+
+        for changed in [false, true] {
+            let row = d.drill(0).unwrap();
+            assert_eq!(row.session_id, "codex:s20");
+            assert!(d.page.is_none());
+            let members = sessions.members(row.session_id, None, &cancel).unwrap();
+            assert_eq!(members.records[0].event_key, "20");
+            if changed {
+                writer.execute_batch(
+                    "UPDATE usage_event SET event_at='2026-11-01T12:00:00Z' WHERE event_key='20'",
+                )?;
+            }
+            let result = sessions.recent(d.current_cursor(), &cancel);
+            if changed {
+                assert_eq!(result.unwrap_err(), LoadError::Changed);
+            } else {
+                d.step = Step::Current;
+                d.request.result = Some(result);
+                d.finish(&scroll);
+                assert_eq!(d.starts.len(), 2);
+                assert_eq!(d.page.as_ref().unwrap().rows.len(), 1);
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn failed_move_keeps_the_last_page_and_next_boundary_for_retry() {

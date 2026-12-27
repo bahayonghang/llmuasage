@@ -6,9 +6,9 @@ use llmusage::query::{HourOfWeekCell, SessionAnalysis, SessionDay};
 
 use super::{
     DAY, State, WEEK, Workbench,
-    view::{retry, section, status, title},
+    view::{retry, section, title},
 };
-use crate::{prefs::Preferences, readings::grouped, theme::Sky};
+use crate::{prefs::Preferences, readings::grouped, theme::Sky, workbench::live_status};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(super) enum Metric {
@@ -167,20 +167,34 @@ impl State {
             .border_color(rgb(sky.secondary));
         for (i, day) in days.iter().enumerate() {
             let count = self.metric.value(day);
+            let style = sky.day_bar(i == index);
             bars = bars.child(
                 Plot::Daily
                     .hit(i, cx)
+                    .relative()
                     .flex()
                     .items_end()
                     .justify_center()
-                    .when(i == index, |el| el.bg(rgb(sky.rail)))
+                    // Reserve a separate marker lane even above the tallest bar.
+                    .pt(px(8.))
+                    .when_some(style.marker, |el, marker| {
+                        el.bg(rgb(style.background)).child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .w_full()
+                                .max_w(px(16.))
+                                .h(px(4.))
+                                .bg(rgb(marker)),
+                        )
+                    })
                     .child(
                         div()
                             .w(relative(0.8))
                             .max_w(px(80.))
                             .min_h(px(2.))
                             .h(relative(count as f32 / peak.max(1) as f32))
-                            .bg(rgb(if i == index { sky.focus } else { sky.secondary })),
+                            .bg(rgb(style.fill)),
                     ),
             );
         }
@@ -198,7 +212,7 @@ impl State {
                     .flex_wrap()
                     .justify_between()
                     .gap(px(8.))
-                    .child(status("day-readout", value))
+                    .child(live_status("day-readout", value))
                     .child(div().text_color(rgb(sky.secondary)).child(format!(
                         "{} {}",
                         p.tr("峰值", "Peak"),
@@ -233,7 +247,7 @@ impl State {
         let label = p.tr("每周活动", "Weekly activity");
         let panel = section().child(title(label));
         match &self.week.result {
-            None => panel.child(status(
+            None => panel.child(live_status(
                 "week-loading",
                 p.tr("正在读取每周活动…", "Loading weekly activity…"),
             )),
@@ -250,10 +264,12 @@ impl State {
                 .anchor_scroll(Some(self.targets[WEEK].anchor.clone()))
                 .on_click(cx.listener(|view, _, _, cx| view.load_week(cx))),
             ),
-            Some(Ok(cells)) if cells.iter().all(|c| c.event_count == 0) => panel.child(status(
-                "week-empty",
-                p.tr("没有每周活动记录。", "No weekly activity."),
-            )),
+            Some(Ok(cells)) if cells.iter().all(|c| c.event_count == 0) => {
+                panel.child(live_status(
+                    "week-empty",
+                    p.tr("没有每周活动记录。", "No weekly activity."),
+                ))
+            }
             Some(Ok(cells)) => panel.child(self.grid(cells, p, sky, cx)),
         }
     }
@@ -291,7 +307,7 @@ impl State {
                 sky,
                 cx,
             )
-            .child(status("week-readout", value))
+            .child(live_status("week-readout", value))
             .child(div().text_color(rgb(sky.secondary)).child(p.tr(
                 "柱高表示 Token · 方向键查看日期和小时",
                 "Bar height: tokens · Arrow keys: day and hour",

@@ -24,8 +24,23 @@ pub struct Sky {
     pub output_wash: u32,
 }
 
+pub(crate) struct DayBar {
+    pub background: u32,
+    pub fill: u32,
+    pub marker: Option<u32>,
+}
+
 impl Sky {
     pub const MICA_TINT: f32 = 0.96;
+
+    pub(crate) fn day_bar(self, selected: bool) -> DayBar {
+        DayBar {
+            background: if selected { self.rail } else { self.sheet },
+            fill: if selected { self.focus } else { self.secondary },
+            marker: selected.then_some(self.focus),
+        }
+    }
+
     pub fn new(light: bool, system: Option<Contrast>) -> Self {
         if let Some(c) = system {
             return Self {
@@ -85,6 +100,27 @@ mod tests {
             }
         };
         linear(16) * 0.2126 + linear(8) * 0.7152 + linear(0) * 0.0722
+    }
+
+    #[test]
+    fn selected_day_has_a_visible_marker_even_with_only_two_system_colours() {
+        for (background, text) in [(0, 0xffffff), (0xffffff, 0)] {
+            let palette = Sky::new(
+                false,
+                Some(Contrast {
+                    background,
+                    text,
+                    highlight: text,
+                    selected_text: background,
+                }),
+            );
+            let plain = palette.day_bar(false);
+            let selected = palette.day_bar(true);
+            assert!(plain.marker.is_none());
+            let marker = luminance(selected.marker.expect("selected date marker"));
+            let surface = luminance(selected.background);
+            assert!((marker.max(surface) + 0.05) / (marker.min(surface) + 0.05) >= 3.);
+        }
     }
 
     #[test]

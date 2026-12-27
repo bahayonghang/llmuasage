@@ -11,17 +11,8 @@ use crate::{
     prefs::Preferences,
     readings::{cost, grouped},
     theme::Sky,
-    workbench::filters::action,
+    workbench::{filters::action, live_status},
 };
-
-fn status(id: &'static str, label: impl Into<String>) -> Stateful<Div> {
-    let label = label.into();
-    div()
-        .id(id)
-        .role(Role::Status)
-        .aria_label(label.clone())
-        .child(label)
-}
 
 fn timestamp(row: &LogRecord, timezone: &ReportTimezone) -> String {
     let Ok(at) = DateTime::parse_from_rfc3339(&row.event_at) else {
@@ -63,7 +54,7 @@ fn subtotal(page: &RecordPage, p: Preferences, sky: Sky) -> Div {
         .justify_between()
         .gap(px(8.))
         .child(
-            status("records-subtotal", main)
+            live_status("records-subtotal", main)
                 .text_size(px(16.))
                 .font_weight(FontWeight::SEMIBOLD),
         )
@@ -122,7 +113,7 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(status("records-error", message).flex_1().min_w_0())
+                    .child(live_status("records-error", message).flex_1().min_w_0())
                     .child(
                         action("records-retry", label, 90, false, sky)
                             .on_click(cx.listener(move |this, _, _, cx| this.browse(step, cx))),
@@ -130,7 +121,7 @@ impl Workbench {
             );
         }
         if state.loading.is_some() {
-            content = content.child(status(
+            content = content.child(live_status(
                 "records-loading",
                 if state.page.is_some() {
                     p.tr("正在更新用量记录…", "Updating records…")
@@ -162,7 +153,7 @@ impl Workbench {
                 )
             };
             return content
-                .child(status("records-empty", message))
+                .child(live_status("records-empty", message))
                 .into_any_element();
         }
         content = content
@@ -252,7 +243,7 @@ impl State {
             .flex_wrap()
             .items_center()
             .gap(px(8.))
-            .child(status("records-page", label));
+            .child(live_status("records-page", label));
         for (step, enabled, id, name, order) in [
             (
                 Step::Previous,

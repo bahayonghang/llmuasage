@@ -6,14 +6,14 @@ use llmusage::query::LogsPage;
 
 use super::{
     Panel, ROW, Workbench,
-    view::{retry, section, status},
+    view::{retry, section},
 };
 use crate::{
     model::records::PAGE_SIZE,
     prefs::Preferences,
     readings::{cost, grouped},
     theme::Sky,
-    workbench::{Dismiss, filters::action},
+    workbench::{Dismiss, filters::action, live_status},
 };
 
 pub(super) struct Members {
@@ -83,7 +83,12 @@ impl Workbench {
             self.sessions.events = Panel::default();
             self.sessions.returning = true;
             window.focus(&member.invoker, cx);
-            cx.notify();
+            if self.sessions.directory.active {
+                self.sessions.validation = Panel::default();
+                self.load_sessions(false, cx);
+            } else {
+                cx.notify();
+            }
         }
     }
 
@@ -145,7 +150,7 @@ impl Members {
                 .track_focus(&self.back)
                 .on_click(cx.listener(|view, _, window, cx| view.return_from_members(window, cx))),
             )
-            .child(status("session-page", label));
+            .child(live_status("session-page", label));
         if page > 1 {
             controls = controls.child(
                 action(
@@ -198,7 +203,7 @@ impl Members {
             .child(controls);
         let rows = match &events.result {
             None => {
-                return body.child(status(
+                return body.child(live_status(
                     "members-loading",
                     p.tr("正在读取成员记录…", "Loading member records…"),
                 ));
