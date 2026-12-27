@@ -81,17 +81,12 @@ fn home_overview_sql_aggregates_without_full_event_projection() -> Result<()> {
 
     let fixture = Fixture::new()?;
     fixture.seed_dashboard(48)?;
-    let dashboard = Dashboard::open(fixture.store())?;
+    let mut dashboard = Dashboard::open(fixture.store())?;
     SQL.lock().expect("home SQL lock").clear();
-    dashboard.conn.trace_v2(
-        rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
-        Some(capture),
-    );
+    crate::testing::trace_statements(&mut dashboard.conn, Some(capture));
     let payload = dashboard.home_overview(&QueryFilter::default())?;
     let compact = dashboard.home_overview_compact(&QueryFilter::default())?;
-    dashboard
-        .conn
-        .trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT, None);
+    crate::testing::trace_statements(&mut dashboard.conn, None);
     assert_home_overview_projection_equivalent(&compact, &payload)?;
 
     let sqls = SQL.lock().expect("home SQL lock");
@@ -364,10 +359,10 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 fn measure_dashboard_structure_parity() -> Result<()> {
     let fixture = Fixture::new()?;
     fixture.seed_dashboard(180)?;
-    let dashboard = Dashboard::open(fixture.store())?;
+    let mut dashboard = Dashboard::open(fixture.store())?;
     let filter = QueryFilter::default();
-    dashboard.conn.trace_v2(
-        rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+    crate::testing::trace_statements(
+        &mut dashboard.conn,
         Some(count_dashboard_structure_statements),
     );
 
@@ -404,9 +399,7 @@ fn measure_dashboard_structure_parity() -> Result<()> {
         "interactive",
         dashboard.interactive_snapshot(&filter, "all")
     );
-    dashboard
-        .conn
-        .trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT, None);
+    crate::testing::trace_statements(&mut dashboard.conn, None);
     Ok(())
 }
 
@@ -553,7 +546,7 @@ fn measure_real_copy_diagnostics_and_full_sections() -> Result<()> {
 
 #[test]
 fn record_page_reads_twenty_rows_with_one_statement_without_opening_the_archive() -> Result<()> {
-    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use rusqlite::trace::TraceEvent;
     use std::sync::Mutex;
 
     static SQL: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -564,10 +557,8 @@ fn record_page_reads_twenty_rows_with_one_statement_without_opening_the_archive(
     }
     let fixture = Fixture::new()?;
     fixture.seed_dashboard(48)?;
-    let dashboard = Dashboard::open(fixture.store())?;
-    dashboard
-        .conn
-        .trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(capture));
+    let mut dashboard = Dashboard::open(fixture.store())?;
+    crate::testing::trace_statements(&mut dashboard.conn, Some(capture));
     let mut query = crate::LogsQuery {
         page_size: 20,
         ..Default::default()
@@ -586,10 +577,10 @@ fn record_page_reads_twenty_rows_with_one_statement_without_opening_the_archive(
 }
 
 fn dashboard_read_statements(
-    dashboard: &Dashboard,
-    read: impl FnOnce() -> Result<()>,
+    dashboard: &mut Dashboard,
+    read: impl FnOnce(&Dashboard) -> Result<()>,
 ) -> Result<Vec<String>> {
-    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use rusqlite::trace::TraceEvent;
     use std::cell::RefCell;
     thread_local! { static SQL: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; }
     fn capture(event: TraceEvent<'_>) {
@@ -600,13 +591,9 @@ fn dashboard_read_statements(
             }
         }
     }
-    dashboard
-        .conn
-        .trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(capture));
-    let result = read();
-    dashboard
-        .conn
-        .trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, None);
+    crate::testing::trace_statements(&mut dashboard.conn, Some(capture));
+    let result = read(dashboard);
+    crate::testing::trace_statements(&mut dashboard.conn, None);
     let statements = SQL.with_borrow_mut(std::mem::take);
     result?;
     Ok(statements)
@@ -620,8 +607,8 @@ fn summary_without_certification_avoids_per_event_metadata_lookup() -> Result<()
         "DELETE FROM meta WHERE key GLOB 'token_accounting_version.*'",
         [],
     )?;
-    let dashboard = Dashboard::open(fixture.store())?;
-    let statements = dashboard_read_statements(&dashboard, || {
+    let mut dashboard = Dashboard::open(fixture.store())?;
+    let statements = dashboard_read_statements(&mut dashboard, |dashboard| {
         assert_eq!(
             dashboard
                 .statistics_summary(&Default::default())?
@@ -653,8 +640,8 @@ fn record_distribution_groups_events_once_per_request() -> Result<()> {
             ..Default::default()
         };
         filter.apply_statistics_range(range, window.as_of().unwrap(), false);
-        let dashboard = Dashboard::open(fixture.store())?.with_statistics_window(window);
-        let queries = dashboard_read_statements(&dashboard, || {
+        let mut dashboard = Dashboard::open(fixture.store())?.with_statistics_window(window);
+        let queries = dashboard_read_statements(&mut dashboard, |dashboard| {
             dashboard.record_distribution(
                 &filter,
                 StatisticsMetric::Tokens,
@@ -677,7 +664,7 @@ fn record_distribution_groups_events_once_per_request() -> Result<()> {
 fn source_options_preserve_breakdown_order_with_one_bucket_read() -> Result<()> {
     let fixture = Fixture::new()?;
     fixture.seed_dashboard(48)?;
-    let dashboard = Dashboard::open(fixture.store())?;
+    let mut dashboard = Dashboard::open(fixture.store())?;
     for filter in [
         QueryFilter::default(),
         QueryFilter {
@@ -690,7 +677,7 @@ fn source_options_preserve_breakdown_order_with_one_bucket_read() -> Result<()> 
             .into_iter()
             .map(|row| row.source)
             .collect();
-        let sql = dashboard_read_statements(&dashboard, || {
+        let sql = dashboard_read_statements(&mut dashboard, |dashboard| {
             assert_eq!(dashboard.source_options(&filter)?, expected);
             Ok(())
         })?;

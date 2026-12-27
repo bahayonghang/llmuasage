@@ -503,7 +503,7 @@ fn list_matching_files_with_root_metadata(
         }
     }
 
-    for entry in WalkDir::new(root).into_iter() {
+    for entry in WalkDir::new(root).max_open(10) {
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {

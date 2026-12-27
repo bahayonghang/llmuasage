@@ -341,11 +341,8 @@ fn compare_candidates_use_constant_turn_query_count() -> Result<()> {
     for models in [2_usize, 25] {
         let fixture = Fixture::new()?;
         fixture.seed_stress_dashboard(0, 0, models)?;
-        let dashboard = Dashboard::open(fixture.store())?;
-        dashboard.conn.trace_v2(
-            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
-            Some(count_compare_turn_statements),
-        );
+        let mut dashboard = Dashboard::open(fixture.store())?;
+        crate::testing::trace_statements(&mut dashboard.conn, Some(count_compare_turn_statements));
         COMPARE_TURN_STATEMENTS.store(0, std::sync::atomic::Ordering::Relaxed);
         let candidates = dashboard.compare_models(&QueryFilter::default())?;
         assert_eq!(candidates.len(), models);
@@ -354,9 +351,7 @@ fn compare_candidates_use_constant_turn_query_count() -> Result<()> {
             1,
             "compare candidates must run exactly one usage_turn query with {models} models"
         );
-        dashboard
-            .conn
-            .trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT, None);
+        crate::testing::trace_statements(&mut dashboard.conn, None);
     }
     Ok(())
 }
@@ -365,11 +360,8 @@ fn compare_candidates_use_constant_turn_query_count() -> Result<()> {
 fn model_compare_batches_each_selected_model_query_family() -> Result<()> {
     let fixture = Fixture::new()?;
     fixture.seed_stress_dashboard(0, 0, 2)?;
-    let dashboard = Dashboard::open(fixture.store())?;
-    dashboard.conn.trace_v2(
-        rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
-        Some(count_full_compare_statements),
-    );
+    let mut dashboard = Dashboard::open(fixture.store())?;
+    crate::testing::trace_statements(&mut dashboard.conn, Some(count_full_compare_statements));
     COMPARE_BUCKET_STATEMENTS.store(0, std::sync::atomic::Ordering::Relaxed);
     COMPARE_TURN_STATEMENTS.store(0, std::sync::atomic::Ordering::Relaxed);
     COMPARE_TOOL_STATEMENTS.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -395,8 +387,6 @@ fn model_compare_batches_each_selected_model_query_family() -> Result<()> {
         1,
         "both selected models share one tool-count query"
     );
-    dashboard
-        .conn
-        .trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT, None);
+    crate::testing::trace_statements(&mut dashboard.conn, None);
     Ok(())
 }

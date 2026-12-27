@@ -14,6 +14,22 @@ use crate::{
     store::{BootstrapOptions, Store},
 };
 
+#[cfg(test)]
+pub(crate) fn trace_statements(
+    conn: &mut rusqlite::Connection,
+    callback: Option<fn(rusqlite::trace::TraceEvent<'_>)>,
+) {
+    use rusqlite::trace::TraceEventCodes;
+
+    let events = if callback.is_some() {
+        TraceEventCodes::SQLITE_TRACE_STMT
+    } else {
+        TraceEventCodes::empty()
+    };
+    conn.trace_v2(events, callback)
+        .expect("set SQLite statement trace");
+}
+
 /// Isolated llmusage test runtime.
 pub struct Fixture {
     _tempdir: TempDir,

@@ -69,6 +69,7 @@ pub(crate) fn ingest_rollout_dir(
     }
 
     let mut paths = walkdir::WalkDir::new(rollout_dir)
+        .max_open(10)
         .follow_links(false)
         .into_iter()
         .filter_map(|entry| entry.ok())

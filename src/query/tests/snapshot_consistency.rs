@@ -399,11 +399,8 @@ fn count_snapshot_begin_statements(event: rusqlite::trace::TraceEvent<'_>) {
 fn composite_snapshot_starts_one_deferred_transaction() -> Result<()> {
     let fixture = Fixture::new()?;
     seed_recent_event(&fixture, "codex:snapshot-consistency:begin", 9)?;
-    let dashboard = Dashboard::open(fixture.store())?;
-    dashboard.conn.trace_v2(
-        rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
-        Some(count_snapshot_begin_statements),
-    );
+    let mut dashboard = Dashboard::open(fixture.store())?;
+    crate::testing::trace_statements(&mut dashboard.conn, Some(count_snapshot_begin_statements));
 
     SNAPSHOT_BEGIN_STATEMENTS.store(0, std::sync::atomic::Ordering::Relaxed);
     dashboard.snapshot(&Default::default())?;
@@ -427,9 +424,7 @@ fn composite_snapshot_starts_one_deferred_transaction() -> Result<()> {
         1
     );
 
-    dashboard
-        .conn
-        .trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT, None);
+    crate::testing::trace_statements(&mut dashboard.conn, None);
     dashboard.diagnostics()?;
     dashboard.health()?;
     assert!(dashboard.connection().is_autocommit());

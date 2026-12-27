@@ -1,0 +1,1101 @@
+{
+  "issue": 79,
+  "baseline": "1f0dfe753a006e40626b34a974e43c29b3b10538",
+  "cutoff_utc": "2026-12-27T08:26:09Z",
+  "toolchain": {
+    "cargo": "1.97.0 (c980f4866 2026-06-30)",
+    "rustc": "1.97.0 (2d8144b78 2026-07-07)",
+    "rust_version": "1.95"
+  },
+  "policy": {
+    "direct": "Max SemVer excluding prereleases; ignore +build for precedence. Require pubtime <= cutoff_utc and yanked=false in the crates.io sparse index. SHA-256 is the .crate checksum, also recorded in Cargo.lock. Null rust_version means the release did not declare one.",
+    "snapshot": "Cargo sparse index after online cargo update; HTTP HEAD validators matched for all 35 direct entries, 2026-12-27T08:44:30Z–08:44:34Z. Yank state observed then; the index does not timestamp historical yank changes.",
+    "scope": "Root package incl. optional testing, Windows and dev-dependencies. No root build-dependencies. Separate desktop/src-tauri graph: update only constraints needed to consume the root, not the legacy UI stack.",
+    "exceptions": "None requested or assumed. Every retained direct edge resolves to its cutoff maximum in the root lock. The runtime rusqlite range is a downstream compatibility allowance, not an older root resolution. The two exact transitive constraints belong to upstream crates. Updating the disposable Tauri stack, changing the public API, raising Rust requirements or bypassing checks is not authorized.",
+    "batches": [
+      "6eaa5ef8e5bd880607e40be4dac67430fe90205a: Rust 1.95-compatible refresh",
+      "879f97ac89089f4cd76330d2ce803cf2fd45b653: dedicated syn 3 architecture migration",
+      "Runtime breaking changes: dirs, rusqlite, walkdir, windows-sys and zstd. Cargo regenerated each lock separately."
+    ],
+    "optional": "optional:testing means the optional runtime tempfile dependency enabled by feature testing. Test entries are dev-dependencies."
+  },
+  "summary": {
+    "direct_names": 35,
+    "declarations": 37,
+    "upgraded": 25,
+    "matches_target": 35,
+    "root_registry_packages_verified": 423,
+    "desktop_new_registry_packages_verified": 41
+  },
+  "direct": [
+    {
+      "name": "anyhow",
+      "before": {
+        "runtime": "1.0.104"
+      },
+      "before_lock": "1.0.104",
+      "target": "1.0.105",
+      "declared": {
+        "runtime": "1.0.105"
+      },
+      "locked": "1.0.105",
+      "published_utc": "2026-11-23T06:21:21Z",
+      "yanked": false,
+      "rust_version": "1.68",
+      "index": "https://index.crates.io/an/yh/anyhow",
+      "etag": "7f5ca13eec136d6cd0d07615e4bcba2f",
+      "checksum": "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
+    },
+    {
+      "name": "axum",
+      "before": {
+        "runtime": "0.8.9"
+      },
+      "before_lock": "0.8.9",
+      "target": "0.8.9",
+      "declared": {
+        "runtime": "0.8.9"
+      },
+      "locked": "0.8.9",
+      "published_utc": "2026-04-14T07:55:20Z",
+      "yanked": false,
+      "rust_version": "1.80",
+      "index": "https://index.crates.io/ax/um/axum",
+      "etag": "1038aaadf5abe446c647676a1080627e",
+      "checksum": "31b698c5f9a010f6573133b09e0de5408834d0c82f8d7475a89fc1867a71cd90"
+    },
+    {
+      "name": "base64",
+      "before": {
+        "runtime": "0.23.1"
+      },
+      "before_lock": "0.23.1",
+      "target": "0.23.1",
+      "declared": {
+        "runtime": "0.23.1"
+      },
+      "locked": "0.23.1",
+      "published_utc": "2026-08-04T12:34:31Z",
+      "yanked": false,
+      "rust_version": "1.71.0",
+      "index": "https://index.crates.io/ba/se/base64",
+      "etag": "0a30877d3d90dcb766fb987c9d120ad9",
+      "checksum": "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+    },
+    {
+      "name": "chrono",
+      "before": {
+        "runtime": "0.4.45"
+      },
+      "before_lock": "0.4.45",
+      "target": "0.4.46",
+      "declared": {
+        "runtime": "0.4.46"
+      },
+      "locked": "0.4.46",
+      "published_utc": "2026-12-10T16:37:33Z",
+      "yanked": false,
+      "rust_version": "1.62.0",
+      "index": "https://index.crates.io/ch/ro/chrono",
+      "etag": "e5061a2b591e3045bad8e98b25f524df",
+      "checksum": "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
+    },
+    {
+      "name": "chrono-tz",
+      "before": {
+        "runtime": "0.10.4"
+      },
+      "before_lock": "0.10.4",
+      "target": "0.10.4",
+      "declared": {
+        "runtime": "0.10.4"
+      },
+      "locked": "0.10.4",
+      "published_utc": "2025-07-11T19:08:33Z",
+      "yanked": false,
+      "rust_version": "1.65",
+      "index": "https://index.crates.io/ch/ro/chrono-tz",
+      "etag": "7f2315418bcfe55667055ae36a3c10b2",
+      "checksum": "a6139a8597ed92cf816dfb33f5dd6cf0bb93a6adc938f11039f371bc5bcd26c3"
+    },
+    {
+      "name": "clap",
+      "before": {
+        "runtime": "4.6.6"
+      },
+      "before_lock": "4.6.6",
+      "target": "4.6.10",
+      "declared": {
+        "runtime": "4.6.10"
+      },
+      "locked": "4.6.10",
+      "published_utc": "2026-11-24T21:41:19Z",
+      "yanked": false,
+      "rust_version": "1.85",
+      "index": "https://index.crates.io/cl/ap/clap",
+      "etag": "d9014d5f7328b316019af214bcc908c3",
+      "checksum": "50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3"
+    },
+    {
+      "name": "console",
+      "before": {
+        "runtime": "0.16.4"
+      },
+      "before_lock": "0.16.4",
+      "target": "0.16.8",
+      "declared": {
+        "runtime": "0.16.8"
+      },
+      "locked": "0.16.8",
+      "published_utc": "2026-12-07T13:51:23Z",
+      "yanked": false,
+      "rust_version": "1.85",
+      "index": "https://index.crates.io/co/ns/console",
+      "etag": "9e8d03a9537983aa3fdbb5831aa1a4b8",
+      "checksum": "dd750a4de70c5061be919fd94fc5a79d6edb134ca5c1b18e0826c8de9e4f72f3"
+    },
+    {
+      "name": "crossterm",
+      "before": {
+        "runtime": "0.29.0"
+      },
+      "before_lock": "0.29.0",
+      "target": "0.29.0",
+      "declared": {
+        "runtime": "0.29.0"
+      },
+      "locked": "0.29.0",
+      "published_utc": "2025-04-05T15:21:48Z",
+      "yanked": false,
+      "rust_version": "1.63.0",
+      "index": "https://index.crates.io/cr/os/crossterm",
+      "etag": "bef267fd691b9c5fb8ee4d898cc39c02",
+      "checksum": "d8b9f2e4c67f833b660cdb0a3523065869fb35570177239812ed4c905aeff87b"
+    },
+    {
+      "name": "dashmap",
+      "before": {
+        "runtime": "6.2.1"
+      },
+      "before_lock": "6.2.1",
+      "target": "6.2.1",
+      "declared": {
+        "runtime": "6.2.1"
+      },
+      "locked": "6.2.1",
+      "published_utc": "2026-05-17T21:28:34Z",
+      "yanked": false,
+      "rust_version": "1.65",
+      "index": "https://index.crates.io/da/sh/dashmap",
+      "etag": "63b14861b015a07dd2733e3ce28bff98",
+      "checksum": "e6361d5c062261c78a176addb82d4c821ae42bed6089de0e12603cd25de2059c"
+    },
+    {
+      "name": "dirs",
+      "before": {
+        "runtime": "6.0.0"
+      },
+      "before_lock": "6.0.0",
+      "target": "7.0.0",
+      "declared": {
+        "runtime": "7.0.0"
+      },
+      "locked": "7.0.0",
+      "published_utc": "2026-09-05T17:32:15Z",
+      "yanked": false,
+      "rust_version": null,
+      "index": "https://index.crates.io/di/rs/dirs",
+      "etag": "dab0f10f73d5f63663005085180141bf",
+      "checksum": "8d57d423b3c82e89b9a24ca3091fee61f456a26edbd28d26c65906f4bc1dcd8f"
+    },
+    {
+      "name": "fs4",
+      "before": {
+        "runtime": "1.1.0"
+      },
+      "before_lock": "1.1.0",
+      "target": "1.1.1",
+      "declared": {
+        "runtime": "1.1.1"
+      },
+      "locked": "1.1.1",
+      "published_utc": "2026-12-02T06:35:23Z",
+      "yanked": false,
+      "rust_version": "1.75.0",
+      "index": "https://index.crates.io/3/f/fs4",
+      "etag": "5d6dc99b5c94d112b7d9702075ca3d12",
+      "checksum": "77ef21c1191fc66f6f0b6d38ce4b22d589e42980abb4e27bb6c94e4ff4076d5a"
+    },
+    {
+      "name": "iana-time-zone",
+      "before": {
+        "runtime": "0.1.65"
+      },
+      "before_lock": "0.1.65",
+      "target": "0.1.65",
+      "declared": {
+        "runtime": "0.1.65"
+      },
+      "locked": "0.1.65",
+      "published_utc": "2026-01-28T08:40:52Z",
+      "yanked": false,
+      "rust_version": "1.62.0",
+      "index": "https://index.crates.io/ia/na/iana-time-zone",
+      "etag": "151c81a4f527283ceb422c4e481742f9",
+      "checksum": "e31bc9ad994ba00e440a8aa5c9ef0ec67d5cb5e5cb0cc7f8b744a35b389cc470"
+    },
+    {
+      "name": "indicatif",
+      "before": {
+        "runtime": "0.18.6"
+      },
+      "before_lock": "0.18.6",
+      "target": "0.18.6",
+      "declared": {
+        "runtime": "0.18.6"
+      },
+      "locked": "0.18.6",
+      "published_utc": "2026-07-01T13:45:24Z",
+      "yanked": false,
+      "rust_version": "1.85",
+      "index": "https://index.crates.io/in/di/indicatif",
+      "etag": "d8ff5f01fab85dcfc24143c0fd23b90f",
+      "checksum": "9433806cd6b4ec1aba79c021c7e4c58fb4c3b9977c085062e611ac929998fb0c"
+    },
+    {
+      "name": "proc-macro2",
+      "before": {
+        "test": "1.0.107"
+      },
+      "before_lock": "1.0.107",
+      "target": "1.0.112",
+      "declared": {
+        "test": "1.0.112"
+      },
+      "locked": "1.0.112",
+      "published_utc": "2026-12-26T17:43:44Z",
+      "yanked": false,
+      "rust_version": "1.71",
+      "index": "https://index.crates.io/pr/oc/proc-macro2",
+      "etag": "09da4de0ce81f0d2c166daf32ec0f0ff",
+      "checksum": "98498feb02bb59e43915480cf71e8e2f2fa2e787c29705f563aab7b4a7916263"
+    },
+    {
+      "name": "proptest",
+      "before": {
+        "test": "1.11.0"
+      },
+      "before_lock": "1.11.0",
+      "target": "1.12.0",
+      "declared": {
+        "test": "1.12.0"
+      },
+      "locked": "1.12.0",
+      "published_utc": "2026-10-10T18:18:05Z",
+      "yanked": false,
+      "rust_version": "1.88",
+      "index": "https://index.crates.io/pr/op/proptest",
+      "etag": "05ef80383cfa8cb498ce57d7903ab0f9",
+      "checksum": "b8530004ccb15eae51c7e40009fbe317f341f804db54dc033eec1c50be28cfa0"
+    },
+    {
+      "name": "ratatui",
+      "before": {
+        "runtime": "0.30.2"
+      },
+      "before_lock": "0.30.2",
+      "target": "0.30.2",
+      "declared": {
+        "runtime": "0.30.2"
+      },
+      "locked": "0.30.2",
+      "published_utc": "2026-06-19T08:56:46Z",
+      "yanked": false,
+      "rust_version": "1.88.0",
+      "index": "https://index.crates.io/ra/ta/ratatui",
+      "etag": "fcacac080c4960b1b842026ae1fe9523",
+      "checksum": "3274ba0a2c5e1bcad2a2005d20f4dc59dad26b2eb0940fb094500dba4099d57d"
+    },
+    {
+      "name": "reqwest",
+      "before": {
+        "runtime": "0.13"
+      },
+      "before_lock": "0.13.4",
+      "target": "0.13.5",
+      "declared": {
+        "runtime": "0.13.5"
+      },
+      "locked": "0.13.5",
+      "published_utc": "2026-09-08T20:55:26Z",
+      "yanked": false,
+      "rust_version": "1.85.0",
+      "index": "https://index.crates.io/re/qw/reqwest",
+      "etag": "47ef5efc76632e7a3720b53d6e0633a7",
+      "checksum": "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
+    },
+    {
+      "name": "rusqlite",
+      "before": {
+        "runtime": "0.40.2"
+      },
+      "before_lock": "0.40.2",
+      "target": "0.44.0",
+      "declared": {
+        "runtime": ">=0.40.2, <0.45",
+        "test": "0.44.0"
+      },
+      "locked": "0.44.0",
+      "published_utc": "2026-12-10T13:41:03Z",
+      "yanked": false,
+      "rust_version": "1.89.0",
+      "index": "https://index.crates.io/ru/sq/rusqlite",
+      "etag": "6c3e4449ab2e130f1731edd86a9b39e5",
+      "checksum": "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"
+    },
+    {
+      "name": "serde",
+      "before": {
+        "runtime": "1.0.229"
+      },
+      "before_lock": "1.0.229",
+      "target": "1.0.230",
+      "declared": {
+        "runtime": "1.0.230"
+      },
+      "locked": "1.0.230",
+      "published_utc": "2026-12-08T22:29:31Z",
+      "yanked": false,
+      "rust_version": "1.71",
+      "index": "https://index.crates.io/se/rd/serde",
+      "etag": "f6430b16562da0306dc1a37b4e740359",
+      "checksum": "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
+    },
+    {
+      "name": "serde_json",
+      "before": {
+        "runtime": "1.0.151"
+      },
+      "before_lock": "1.0.151",
+      "target": "1.0.157",
+      "declared": {
+        "runtime": "1.0.157"
+      },
+      "locked": "1.0.157",
+      "published_utc": "2026-12-07T03:08:15Z",
+      "yanked": false,
+      "rust_version": "1.71",
+      "index": "https://index.crates.io/se/rd/serde_json",
+      "etag": "1cf51d09a0812e3be2a88c9d0db679f0",
+      "checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+    },
+    {
+      "name": "sha2",
+      "before": {
+        "runtime": "0.11.0"
+      },
+      "before_lock": "0.11.0",
+      "target": "0.11.3",
+      "declared": {
+        "runtime": "0.11.3"
+      },
+      "locked": "0.11.3",
+      "published_utc": "2026-11-30T15:13:54Z",
+      "yanked": false,
+      "rust_version": "1.88",
+      "index": "https://index.crates.io/sh/a2/sha2",
+      "etag": "ff41875feb7fdd04a2f13d99e0fb87d9",
+      "checksum": "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
+    },
+    {
+      "name": "syn",
+      "before": {
+        "test": "2.0.107"
+      },
+      "before_lock": "2.0.119",
+      "target": "3.0.10",
+      "declared": {
+        "test": "3.0.10"
+      },
+      "locked": "3.0.10",
+      "published_utc": "2026-11-09T05:53:12Z",
+      "yanked": false,
+      "rust_version": "1.71",
+      "index": "https://index.crates.io/3/s/syn",
+      "etag": "5fe00e4ead385362ec480b624ecb6cb7",
+      "checksum": "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
+    },
+    {
+      "name": "tempfile",
+      "before": {
+        "test": "3.27.0",
+        "optional:testing": "3.27.0"
+      },
+      "before_lock": "3.27.0",
+      "target": "3.27.0",
+      "declared": {
+        "test": "3.27.0",
+        "optional:testing": "3.27.0"
+      },
+      "locked": "3.27.0",
+      "published_utc": "2026-03-11T00:20:04Z",
+      "yanked": false,
+      "rust_version": "1.63",
+      "index": "https://index.crates.io/te/mp/tempfile",
+      "etag": "4a09b4ba60dad5122b673d116043c585",
+      "checksum": "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+    },
+    {
+      "name": "thiserror",
+      "before": {
+        "runtime": "2.0.20"
+      },
+      "before_lock": "2.0.20",
+      "target": "2.0.24",
+      "declared": {
+        "runtime": "2.0.24"
+      },
+      "locked": "2.0.24",
+      "published_utc": "2026-12-23T12:18:45Z",
+      "yanked": false,
+      "rust_version": "1.77",
+      "index": "https://index.crates.io/th/is/thiserror",
+      "etag": "c10c90db817ebdff2d55297215dd2d5c",
+      "checksum": "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
+    },
+    {
+      "name": "tokio",
+      "before": {
+        "runtime": "1.53.1"
+      },
+      "before_lock": "1.53.1",
+      "target": "1.55.0",
+      "declared": {
+        "runtime": "1.55.0"
+      },
+      "locked": "1.55.0",
+      "published_utc": "2026-12-20T19:49:08Z",
+      "yanked": false,
+      "rust_version": "1.85",
+      "index": "https://index.crates.io/to/ki/tokio",
+      "etag": "d30b5b035c906734587bc301b1ece63f",
+      "checksum": "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
+    },
+    {
+      "name": "tokio-util",
+      "before": {
+        "runtime": "0.7.19"
+      },
+      "before_lock": "0.7.19",
+      "target": "0.7.20",
+      "declared": {
+        "runtime": "0.7.20"
+      },
+      "locked": "0.7.20",
+      "published_utc": "2026-10-09T11:02:11Z",
+      "yanked": false,
+      "rust_version": "1.85",
+      "index": "https://index.crates.io/to/ki/tokio-util",
+      "etag": "2b0b9c9782f2c175170594fb8fad04fc",
+      "checksum": "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
+    },
+    {
+      "name": "toml_edit",
+      "before": {
+        "runtime": "0.25.13"
+      },
+      "before_lock": "0.25.13+spec-1.1.0",
+      "target": "0.25.22+spec-1.1.0",
+      "declared": {
+        "runtime": "0.25.22"
+      },
+      "locked": "0.25.22+spec-1.1.0",
+      "published_utc": "2026-12-17T01:18:03Z",
+      "yanked": false,
+      "rust_version": "1.85",
+      "index": "https://index.crates.io/to/ml/toml_edit",
+      "etag": "b957d9e300323195cd0be5d080fc8198",
+      "checksum": "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
+    },
+    {
+      "name": "tower-http",
+      "before": {
+        "runtime": "0.7.1"
+      },
+      "before_lock": "0.7.1",
+      "target": "0.7.1",
+      "declared": {
+        "runtime": "0.7.1"
+      },
+      "locked": "0.7.1",
+      "published_utc": "2026-08-31T14:49:25Z",
+      "yanked": false,
+      "rust_version": "1.65",
+      "index": "https://index.crates.io/to/we/tower-http",
+      "etag": "c52ed09af494dcc9e8855a51808c7bc6",
+      "checksum": "08a05a66a4fdd61cbbe0a1d755ffe0ca6aba159dd4820936a0ff8a8278245b9c"
+    },
+    {
+      "name": "tracing",
+      "before": {
+        "runtime": "0.1.44"
+      },
+      "before_lock": "0.1.44",
+      "target": "0.1.45",
+      "declared": {
+        "runtime": "0.1.45"
+      },
+      "locked": "0.1.45",
+      "published_utc": "2026-12-14T21:02:45Z",
+      "yanked": false,
+      "rust_version": "1.71.0",
+      "index": "https://index.crates.io/tr/ac/tracing",
+      "etag": "cb0b373256b2982bfef00aae92434847",
+      "checksum": "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
+    },
+    {
+      "name": "tracing-appender",
+      "before": {
+        "runtime": "0.2.5"
+      },
+      "before_lock": "0.2.5",
+      "target": "0.2.6",
+      "declared": {
+        "runtime": "0.2.6"
+      },
+      "locked": "0.2.6",
+      "published_utc": "2026-12-15T10:32:09Z",
+      "yanked": false,
+      "rust_version": "1.63.0",
+      "index": "https://index.crates.io/tr/ac/tracing-appender",
+      "etag": "c5a27ca1c22a4f4df288cee8f4b0bf0d",
+      "checksum": "56e3fe0775abb70cbc66b077673efaa6dcaaf562728ff553d61e82537737a554"
+    },
+    {
+      "name": "tracing-subscriber",
+      "before": {
+        "runtime": "0.3.23"
+      },
+      "before_lock": "0.3.23",
+      "target": "0.3.24",
+      "declared": {
+        "runtime": "0.3.24"
+      },
+      "locked": "0.3.24",
+      "published_utc": "2026-12-14T21:20:01Z",
+      "yanked": false,
+      "rust_version": "1.71.0",
+      "index": "https://index.crates.io/tr/ac/tracing-subscriber",
+      "etag": "4078b6e141d093e5e68d273d2c198af1",
+      "checksum": "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
+    },
+    {
+      "name": "unicode-width",
+      "before": {
+        "runtime": "0.2.2"
+      },
+      "before_lock": "0.2.2",
+      "target": "0.2.3",
+      "declared": {
+        "runtime": "0.2.3"
+      },
+      "locked": "0.2.3",
+      "published_utc": "2026-10-28T00:24:47Z",
+      "yanked": false,
+      "rust_version": "1.66",
+      "index": "https://index.crates.io/un/ic/unicode-width",
+      "etag": "5faa650b5b5b4f06bc727d9a4e5423f4",
+      "checksum": "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+    },
+    {
+      "name": "walkdir",
+      "before": {
+        "runtime": "2.5.0"
+      },
+      "before_lock": "2.5.0",
+      "target": "3.1.1",
+      "declared": {
+        "runtime": "3.1.1"
+      },
+      "locked": "3.1.1",
+      "published_utc": "2026-12-12T11:27:29Z",
+      "yanked": false,
+      "rust_version": "1.85",
+      "index": "https://index.crates.io/wa/lk/walkdir",
+      "etag": "e9fffedddc53297bc8e700da20bcf781",
+      "checksum": "d99cfc326f8bdfc7d9b8db9c2f02873a493eb56853f75a568893b4a9eaa843c2"
+    },
+    {
+      "name": "windows-sys",
+      "before": {
+        "cfg(windows)": "0.61.2"
+      },
+      "before_lock": "0.61.2",
+      "target": "0.101.0",
+      "declared": {
+        "cfg(windows)": "0.101.0"
+      },
+      "locked": "0.101.0",
+      "published_utc": "2026-11-30T18:04:42Z",
+      "yanked": false,
+      "rust_version": "1.85",
+      "index": "https://index.crates.io/wi/nd/windows-sys",
+      "etag": "d68957620be8066b3eaa502fc83708c2",
+      "checksum": "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
+    },
+    {
+      "name": "zstd",
+      "before": {
+        "runtime": "0.13.3"
+      },
+      "before_lock": "0.13.3",
+      "target": "0.14.6",
+      "declared": {
+        "runtime": "0.14.6"
+      },
+      "locked": "0.14.6",
+      "published_utc": "2026-12-22T21:34:40Z",
+      "yanked": false,
+      "rust_version": "1.64",
+      "index": "https://index.crates.io/zs/td/zstd",
+      "etag": "31e7a4b1e9f57befc78e0f06fed0c0a0",
+      "checksum": "d25f36787002b70aac879a442581115c6e081666bcb8c3ed9e84ce39d7808e7f"
+    }
+  ],
+  "root_resolution": {
+    "command": "cargo update --verbose; cargo update --dry-run --verbose",
+    "result": "Cargo selected the latest Rust 1.95 compatible graph. The second resolution reported 0 packages to lock. All locked registry packages match checksums and are unyanked stable releases published by the cutoff.",
+    "lock_sha256_lf": "56ca158dbbe3792527fd4a8744f769b70b2395da93501b2dc04ba3914ddc5294",
+    "constraints": [
+      "axum 0.8.9 requires matchit =0.8.4 (0.8.6 outside constraint)",
+      "crypto-common 0.1.7 requires generic-array =0.14.7 (0.14.9 outside constraint)"
+    ],
+    "runtime": "reqwest: defaults off; rustls, http2, json, gzip on. Tokio multi-threaded runtime preserved. WalkDir 3 defaults to unlimited open directories; the two runtime scans keep the previous limit of 10. dirs 7 changed Windows preference_dir; callers here use home_dir, config_dir and data_dir.",
+    "platforms_command": "cargo metadata --locked --all-features --format-version 1 --filter-platform <target> (graph only, not a build)",
+    "metadata": {
+      "x86_64-pc-windows-msvc": {
+        "packages": 363,
+        "sqlite_links": [
+          [
+            "libsqlite3-sys",
+            "0.41.0"
+          ]
+        ],
+        "ui": [],
+        "selected": {
+          "chrono": "0.4.46",
+          "chrono-tz": "0.10.4",
+          "crossterm": "0.29.0",
+          "ratatui": "0.30.2",
+          "reqwest": "0.13.5",
+          "rusqlite": "0.44.0",
+          "rustls": "0.23.49",
+          "tokio": "1.55.0",
+          "zstd": "0.14.6"
+        }
+      },
+      "x86_64-unknown-linux-gnu": {
+        "packages": 361,
+        "sqlite_links": [
+          [
+            "libsqlite3-sys",
+            "0.41.0"
+          ]
+        ],
+        "ui": [],
+        "selected": {
+          "chrono": "0.4.46",
+          "chrono-tz": "0.10.4",
+          "crossterm": "0.29.0",
+          "ratatui": "0.30.2",
+          "reqwest": "0.13.5",
+          "rusqlite": "0.44.0",
+          "rustls": "0.23.49",
+          "tokio": "1.55.0",
+          "zstd": "0.14.6"
+        }
+      },
+      "aarch64-apple-darwin": {
+        "packages": 362,
+        "sqlite_links": [
+          [
+            "libsqlite3-sys",
+            "0.41.0"
+          ]
+        ],
+        "ui": [],
+        "selected": {
+          "chrono": "0.4.46",
+          "chrono-tz": "0.10.4",
+          "crossterm": "0.29.0",
+          "ratatui": "0.30.2",
+          "reqwest": "0.13.5",
+          "rusqlite": "0.44.0",
+          "rustls": "0.23.49",
+          "tokio": "1.55.0",
+          "zstd": "0.14.6"
+        }
+      }
+    },
+    "transitive_changes": {
+      "alloc-no-stdlib": {"before": ["2.0.4"], "resolved": ["3.0.0"]},
+      "alloc-stdlib": {"before": ["0.2.4"], "resolved": ["0.3.0"]},
+      "allocator-api2": {"before": ["0.2.21"], "resolved": ["0.2.22"]},
+      "android_system_properties": {"before": ["0.1.6"], "resolved": ["0.1.7"]},
+      "anstream": {"before": ["1.0.0"], "resolved": ["1.0.1"]},
+      "anstyle": {"before": ["1.0.14"], "resolved": ["1.0.15"]},
+      "anstyle-parse": {"before": ["1.0.0"], "resolved": ["1.0.1"]},
+      "anstyle-query": {"before": ["1.1.5"], "resolved": ["1.1.6"]},
+      "anstyle-wincon": {"before": ["3.0.11"], "resolved": ["3.0.12"]},
+      "ar_archive_writer": {"before": [], "resolved": ["0.5.5"]},
+      "async-compression": {"before": ["0.4.44"], "resolved": ["0.4.55"]},
+      "atomic": {"before": ["0.6.1"], "resolved": []},
+      "autocfg": {"before": ["1.5.1"], "resolved": ["1.5.2"]},
+      "aws-lc-rs": {"before": ["1.18.1"], "resolved": ["1.20.0"]},
+      "aws-lc-sys": {"before": ["0.45.0"], "resolved": ["0.48.0"]},
+      "bit-set": {"before": ["0.5.3", "0.8.0"], "resolved": ["0.11.1", "0.5.3"]},
+      "bit-vec": {"before": ["0.6.3", "0.8.0"], "resolved": ["0.10.2", "0.6.3"]},
+      "bitflags": {"before": ["1.3.2", "2.13.1"], "resolved": ["1.3.2", "2.13.2"]},
+      "block-buffer": {"before": ["0.10.4", "0.12.1"], "resolved": ["0.10.4", "0.12.3"]},
+      "borsh": {"before": [], "resolved": ["1.9.0"]},
+      "borsh-derive": {"before": [], "resolved": ["1.9.0"]},
+      "brotli": {"before": ["8.0.4"], "resolved": ["9.1.6"]},
+      "brotli-decompressor": {"before": ["5.0.3"], "resolved": ["6.4.2"]},
+      "bumpalo": {"before": ["3.20.3"], "resolved": ["3.20.4"]},
+      "bytemuck": {"before": ["1.25.2"], "resolved": []},
+      "bytes": {"before": ["1.12.1"], "resolved": ["1.12.2"]},
+      "cc": {"before": ["1.4.4"], "resolved": ["1.16.0"]},
+      "cfg-if": {"before": ["1.0.4"], "resolved": ["1.0.5"]},
+      "clap_builder": {"before": ["4.6.6"], "resolved": ["4.6.10"]},
+      "clap_derive": {"before": ["4.6.4"], "resolved": ["4.6.9"]},
+      "clap_lex": {"before": ["1.1.0"], "resolved": ["1.1.2"]},
+      "colorchoice": {"before": ["1.0.5"], "resolved": ["1.0.6"]},
+      "combine": {"before": ["4.6.8"], "resolved": []},
+      "compression-codecs": {"before": ["0.4.39"], "resolved": ["0.4.50"]},
+      "compression-core": {"before": ["0.4.33"], "resolved": ["0.4.34"]},
+      "const-oid": {"before": ["0.10.2"], "resolved": ["0.10.3"]},
+      "core_detect": {"before": [], "resolved": ["1.0.0"]},
+      "cpufeatures": {"before": ["0.2.17", "0.3.1"], "resolved": ["0.2.17", "0.3.2"]},
+      "crc32fast": {"before": ["1.5.1"], "resolved": ["1.5.6"]},
+      "crossbeam-channel": {"before": ["0.5.16"], "resolved": ["0.5.17"]},
+      "crossbeam-utils": {"before": ["0.8.22"], "resolved": ["0.8.23"]},
+      "deranged": {"before": ["0.5.8"], "resolved": ["0.5.9"]},
+      "either": {"before": ["1.18.0"], "resolved": ["1.19.0"]},
+      "equivalent": {"before": ["1.0.2"], "resolved": ["1.0.3"]},
+      "errno": {"before": ["0.3.14"], "resolved": ["0.3.15"]},
+      "find-msvc-tools": {"before": ["0.1.11"], "resolved": ["0.1.18"]},
+      "finl_unicode": {"before": ["1.4.0"], "resolved": ["1.5.1"]},
+      "flate2": {"before": ["1.1.10"], "resolved": ["1.1.11"]},
+      "form_urlencoded": {"before": ["1.2.2"], "resolved": ["1.2.3"]},
+      "fs_extra": {"before": ["1.3.0"], "resolved": []},
+      "getrandom": {"before": ["0.2.17", "0.3.4", "0.4.3"], "resolved": ["0.2.17", "0.3.4", "0.4.4"]},
+      "h2": {"before": ["0.4.19"], "resolved": ["0.4.21"]},
+      "hashbrown": {"before": ["0.14.5", "0.16.1", "0.17.1"], "resolved": ["0.14.5", "0.17.2"]},
+      "hashlink": {"before": ["0.12.1"], "resolved": ["0.12.3"]},
+      "http": {"before": ["1.5.0"], "resolved": ["1.6.0"]},
+      "httpdate": {"before": ["1.0.3"], "resolved": ["1.0.4"]},
+      "hybrid-array": {"before": ["0.4.14"], "resolved": ["0.4.16"]},
+      "hyper": {"before": ["1.11.1"], "resolved": ["1.13.1"]},
+      "hyper-rustls": {"before": ["0.27.9"], "resolved": ["0.27.11"]},
+      "hyper-util": {"before": ["0.1.20"], "resolved": ["0.1.22"]},
+      "icu_collections": {"before": ["2.3.0"], "resolved": ["2.4.0"]},
+      "icu_locale_core": {"before": ["2.3.0"], "resolved": ["2.4.0"]},
+      "icu_normalizer": {"before": ["2.3.0"], "resolved": ["2.4.0"]},
+      "icu_normalizer_data": {"before": ["2.3.0"], "resolved": ["2.4.0"]},
+      "icu_properties": {"before": ["2.3.0"], "resolved": ["2.4.0"]},
+      "icu_properties_data": {"before": ["2.3.0"], "resolved": ["2.4.0"]},
+      "icu_provider": {"before": ["2.3.1"], "resolved": ["2.4.0"]},
+      "indexmap": {"before": ["2.14.1"], "resolved": ["2.15.0"]},
+      "indoc": {"before": ["2.0.7"], "resolved": ["2.0.9"]},
+      "instability": {"before": ["0.3.13"], "resolved": ["0.3.14"]},
+      "ipnet": {"before": ["2.12.1"], "resolved": ["2.12.3"]},
+      "itoa": {"before": ["1.0.18"], "resolved": ["1.0.19"]},
+      "jni": {"before": ["0.22.4"], "resolved": ["0.22.5"]},
+      "jni-macros": {"before": ["0.22.4"], "resolved": ["0.22.5"]},
+      "jobserver": {"before": ["0.1.35"], "resolved": ["0.1.36"]},
+      "js-sys": {"before": ["0.3.104"], "resolved": ["0.3.108"]},
+      "kasuari": {"before": ["0.4.12"], "resolved": ["0.4.15"]},
+      "lazy_static": {"before": ["1.5.0"], "resolved": ["1.5.1"]},
+      "libc": {"before": ["0.2.189"], "resolved": ["0.2.192"]},
+      "libredox": {"before": ["0.1.23"], "resolved": ["0.1.25"]},
+      "libsqlite3-sys": {"before": ["0.38.2"], "resolved": ["0.41.0"]},
+      "line-clipping": {"before": ["0.3.8"], "resolved": ["0.3.9"]},
+      "litrs": {"before": ["1.0.0"], "resolved": ["1.1.0"]},
+      "log": {"before": ["0.4.34"], "resolved": ["0.4.35"]},
+      "lru": {"before": ["0.18.4"], "resolved": ["0.18.5"]},
+      "lru-slab": {"before": ["0.1.2"], "resolved": ["0.1.3"]},
+      "mac_address": {"before": ["1.1.8"], "resolved": ["1.2.2"]},
+      "memchr": {"before": ["2.8.3"], "resolved": ["2.8.4"]},
+      "mime": {"before": ["0.3.17"], "resolved": ["0.3.18"]},
+      "mio": {"before": ["1.2.3"], "resolved": ["1.2.6"]},
+      "nix": {"before": ["0.29.0"], "resolved": ["0.29.0", "0.32.0"]},
+      "num_threads": {"before": ["0.1.7"], "resolved": ["0.1.8"]},
+      "object": {"before": [], "resolved": ["0.39.1"]},
+      "openssl-probe": {"before": ["0.2.1"], "resolved": ["0.2.2"]},
+      "pest": {"before": ["2.9.0"], "resolved": ["2.9.7"]},
+      "pest_derive": {"before": ["2.9.0"], "resolved": ["2.9.7"]},
+      "pest_generator": {"before": ["2.9.0"], "resolved": ["2.9.7"]},
+      "pest_meta": {"before": ["2.9.0"], "resolved": ["2.9.7"]},
+      "pest_stack_guard": {"before": [], "resolved": ["1.0.1"]},
+      "pin-project-lite": {"before": ["0.2.17"], "resolved": ["0.2.19"]},
+      "powerfmt": {"before": ["0.2.0"], "resolved": ["0.2.1"]},
+      "ppv-lite86": {"before": ["0.2.21"], "resolved": []},
+      "proc-macro-crate": {"before": [], "resolved": ["3.5.0"]},
+      "psm": {"before": [], "resolved": ["0.1.32"]},
+      "quinn": {"before": ["0.11.11"], "resolved": ["0.11.12"]},
+      "quinn-proto": {"before": ["0.11.17"], "resolved": ["0.11.19"]},
+      "quinn-udp": {"before": ["0.5.15"], "resolved": ["0.5.16"]},
+      "r-efi": {"before": ["5.3.0", "6.0.0"], "resolved": ["5.3.0", "7.2.0"]},
+      "rand": {"before": ["0.10.2", "0.8.8", "0.9.5"], "resolved": ["0.10.5", "0.8.8"]},
+      "rand_chacha": {"before": ["0.9.0"], "resolved": []},
+      "rand_core": {"before": ["0.10.1", "0.6.4", "0.9.5"], "resolved": ["0.10.1", "0.6.4"]},
+      "rand_pcg": {"before": ["0.10.2"], "resolved": ["0.10.3"]},
+      "rand_xorshift": {"before": ["0.4.0"], "resolved": ["0.5.0"]},
+      "redox_users": {"before": ["0.5.2"], "resolved": ["0.5.3"]},
+      "regex": {"before": ["1.13.1"], "resolved": ["1.13.2"]},
+      "regex-automata": {"before": ["0.4.18"], "resolved": ["0.4.19"]},
+      "regex-syntax": {"before": ["0.8.11"], "resolved": ["0.8.12"]},
+      "rsqlite-vfs": {"before": ["0.1.1"], "resolved": ["0.2.0"]},
+      "rustc-hash": {"before": ["2.1.3"], "resolved": ["2.1.5"]},
+      "rustix": {"before": ["1.1.4"], "resolved": ["1.1.7"]},
+      "rustls": {"before": ["0.23.43"], "resolved": ["0.23.49"]},
+      "rustls-native-certs": {"before": ["0.8.4"], "resolved": ["0.8.5"]},
+      "rustls-pki-types": {"before": ["1.15.1"], "resolved": ["1.16.0"]},
+      "rustls-platform-verifier": {"before": ["0.7.0"], "resolved": ["0.7.1"]},
+      "rustls-platform-verifier-android": {"before": ["0.1.1"], "resolved": ["0.2.0"]},
+      "rustls-webpki": {"before": ["0.103.15"], "resolved": ["0.103.17"]},
+      "schannel": {"before": ["0.1.29"], "resolved": ["0.1.31"]},
+      "serde_core": {"before": ["1.0.229"], "resolved": ["1.0.230"]},
+      "serde_derive": {"before": ["1.0.229"], "resolved": ["1.0.230"]},
+      "sha2": {"before": ["0.10.9", "0.11.0"], "resolved": ["0.10.9", "0.11.3"]},
+      "signal-hook-registry": {"before": ["1.4.8"], "resolved": ["1.4.9"]},
+      "simd_cesu8": {"before": ["1.2.0"], "resolved": ["1.2.1"]},
+      "siphasher": {"before": ["1.0.3"], "resolved": ["1.0.6"]},
+      "smallvec": {"before": ["1.16.0"], "resolved": ["1.16.7"]},
+      "socket2": {"before": ["0.6.5"], "resolved": ["0.6.7"]},
+      "sqlite-wasm-rs": {"before": ["0.5.5"], "resolved": ["0.7.1"]},
+      "stacker": {"before": [], "resolved": ["0.1.25"]},
+      "syn": {"before": ["1.0.109", "2.0.119", "3.0.4"], "resolved": ["1.0.109", "2.0.119", "3.0.10"]},
+      "sync_wrapper": {"before": ["1.0.2"], "resolved": ["1.0.3"]},
+      "synstructure": {"before": ["0.13.2"], "resolved": ["0.14.0"]},
+      "thiserror": {"before": ["1.0.69", "2.0.20"], "resolved": ["1.0.69", "2.0.24"]},
+      "thiserror-impl": {"before": ["1.0.69", "2.0.20"], "resolved": ["1.0.69", "2.0.24"]},
+      "tinystr": {"before": ["0.8.4"], "resolved": ["0.8.5"]},
+      "tinyvec": {"before": ["1.12.0"], "resolved": ["1.13.3"]},
+      "tinyvec_macros": {"before": ["0.1.1"], "resolved": []},
+      "tokio-rustls": {"before": ["0.26.4"], "resolved": ["0.26.6"]},
+      "toml_datetime": {"before": ["1.1.1+spec-1.1.0"], "resolved": ["1.1.3+spec-1.1.0"]},
+      "toml_parser": {"before": ["1.1.3+spec-1.1.0"], "resolved": ["1.1.7+spec-1.1.0"]},
+      "toml_writer": {"before": ["1.1.2+spec-1.1.0"], "resolved": ["1.2.0+spec-1.1.0"]},
+      "tracing-attributes": {"before": ["0.1.31"], "resolved": ["0.1.32"]},
+      "tracing-core": {"before": ["0.1.36"], "resolved": ["0.1.37"]},
+      "tracing-serde": {"before": ["0.2.0"], "resolved": ["0.2.1"]},
+      "ucd-trie": {"before": ["0.1.7"], "resolved": ["0.1.8"]},
+      "unicase": {"before": ["2.9.0"], "resolved": ["2.10.0"]},
+      "unicode-ident": {"before": ["1.0.24"], "resolved": ["1.0.27"]},
+      "unicode-segmentation": {"before": ["1.13.3"], "resolved": ["1.14.0"]},
+      "url": {"before": ["2.5.8"], "resolved": ["2.5.9"]},
+      "utf8_iter": {"before": ["1.0.4"], "resolved": ["1.1.0"]},
+      "utf_types": {"before": [], "resolved": ["1.0.0"]},
+      "uuid": {"before": ["1.26.0"], "resolved": ["1.30.0"]},
+      "want": {"before": ["0.3.1"], "resolved": ["0.3.2"]},
+      "wasm-bindgen": {"before": ["0.2.127"], "resolved": ["0.2.131"]},
+      "wasm-bindgen-futures": {"before": ["0.4.77"], "resolved": ["0.4.81"]},
+      "wasm-bindgen-macro": {"before": ["0.2.127"], "resolved": ["0.2.131"]},
+      "wasm-bindgen-macro-support": {"before": ["0.2.127"], "resolved": ["0.2.131"]},
+      "wasm-bindgen-shared": {"before": ["0.2.127"], "resolved": ["0.2.131"]},
+      "web-sys": {"before": ["0.3.104"], "resolved": ["0.3.108"]},
+      "webpki-root-certs": {"before": ["1.0.9"], "resolved": ["1.0.12"]},
+      "windows-link": {"before": ["0.2.1"], "resolved": ["0.100.0", "0.101.0", "0.2.1"]},
+      "windows-sys": {"before": ["0.52.0", "0.61.2"], "resolved": ["0.101.0", "0.52.0", "0.61.2"]},
+      "winnow": {"before": ["1.0.4"], "resolved": ["1.0.5"]},
+      "yoke": {"before": ["0.8.3"], "resolved": ["0.8.4"]},
+      "yoke-derive": {"before": ["0.8.2"], "resolved": ["0.8.4"]},
+      "zerocopy": {"before": ["0.8.56"], "resolved": []},
+      "zerocopy-derive": {"before": ["0.8.56"], "resolved": []},
+      "zerofrom-derive": {"before": ["0.1.7"], "resolved": ["0.1.8"]},
+      "zeroize": {"before": ["1.9.0"], "resolved": ["1.9.2"]},
+      "zerovec": {"before": ["0.11.8"], "resolved": ["0.11.9"]},
+      "zerovec-derive": {"before": ["0.11.6"], "resolved": ["0.11.7"]},
+      "zlib-rs": {"before": ["0.6.7"], "resolved": ["0.6.10"]},
+      "zstd-safe": {"before": ["7.2.4"], "resolved": ["8.5.0"]},
+      "zstd-sys": {"before": ["2.0.16+zstd.1.5.7"], "resolved": ["2.2.1+zstd.1.6.0"]}
+    },
+    "transitive_notes": "Entries list every changed transitive package name, plus all versions for changed direct names with multiple versions. Unchanged entries and exact checksums: compare the two root Cargo.lock files. The direct rows above identify the actual llmusage edge, not merely the highest package of the same name. Change maps give {before, resolved} arrays; an empty array means added or removed.",
+    "latest_publication_utc": "2026-12-26T17:43:44Z",
+    "max_dependency_declared_rust_version": "1.89.0",
+    "rust_version_note": "A declaration is not proof of compiler compatibility; crates such as dirs 7.0.0 omit rust-version. Rust 1.95 remains the authoritative consumer floor.",
+    "direct_source": "llmusage dependency entries in Cargo.lock; version-qualified edges disambiguate multiple versions. The test-only and optional tempfile declarations share one edge.",
+    "metadata_note": "All three target-filtered graphs were resolved on the proposed manifest snapshot. The final root and desktop lockfiles match the snapshot SHA-256 values. Final unfiltered root and Windows legacy cargo metadata --all-features --locked both succeeded."
+  },
+  "legacy_resolution": {
+    "command": "cargo update --manifest-path desktop/src-tauri/Cargo.toml -p llmusage",
+    "lock_sha256_lf": "7979484b3b299c1f30f8a1a267b198122bed9c7414e56dc73f09ebfd0990bb18",
+    "windows_metadata": {
+      "packages": 483,
+      "sqlite_links": [
+        [
+          "libsqlite3-sys",
+          "0.41.0"
+        ]
+      ],
+      "ui": [
+        [
+          "tauri",
+          "2.11.5"
+        ]
+      ],
+      "selected": {
+        "chrono": "0.4.46",
+        "chrono-tz": "0.10.4",
+        "crossterm": "0.29.0",
+        "ratatui": "0.30.2",
+        "reqwest": "0.13.5",
+        "rusqlite": "0.44.0",
+        "rustls": "0.23.43",
+        "tokio": "1.55.0",
+        "zstd": "0.14.6"
+      }
+    },
+    "changed_packages": {
+      "anyhow": {"before": ["1.0.104"], "resolved": ["1.0.105"]},
+      "chrono": {"before": ["0.4.45"], "resolved": ["0.4.46"]},
+      "clap": {"before": ["4.6.6"], "resolved": ["4.6.10"]},
+      "clap_builder": {"before": ["4.6.6"], "resolved": ["4.6.10"]},
+      "clap_derive": {"before": ["4.6.4"], "resolved": ["4.6.9"]},
+      "console": {"before": ["0.16.4"], "resolved": ["0.16.8"]},
+      "dirs": {"before": ["6.0.0"], "resolved": ["6.0.0", "7.0.0"]},
+      "fs4": {"before": ["1.1.0"], "resolved": ["1.1.1"]},
+      "libc": {"before": ["0.2.189"], "resolved": ["0.2.192"]},
+      "libsqlite3-sys": {"before": ["0.38.2"], "resolved": ["0.41.0"]},
+      "mio": {"before": ["1.2.3"], "resolved": ["1.2.6"]},
+      "reqwest": {"before": ["0.13.4"], "resolved": ["0.13.5"]},
+      "rsqlite-vfs": {"before": ["0.1.1"], "resolved": ["0.2.0"]},
+      "rusqlite": {"before": ["0.40.2"], "resolved": ["0.44.0"]},
+      "serde": {"before": ["1.0.229"], "resolved": ["1.0.230"]},
+      "serde_core": {"before": ["1.0.229"], "resolved": ["1.0.230"]},
+      "serde_derive": {"before": ["1.0.229"], "resolved": ["1.0.230"]},
+      "serde_json": {"before": ["1.0.151"], "resolved": ["1.0.157"]},
+      "sha2": {"before": ["0.10.9", "0.11.0"], "resolved": ["0.10.9", "0.11.3"]},
+      "sqlite-wasm-rs": {"before": ["0.5.5"], "resolved": ["0.7.1"]},
+      "syn": {"before": ["1.0.109", "2.0.119", "3.0.4"], "resolved": ["1.0.109", "2.0.119", "3.0.10"]},
+      "thiserror": {"before": ["1.0.69", "2.0.20"], "resolved": ["1.0.69", "2.0.24"]},
+      "thiserror-impl": {"before": ["1.0.69", "2.0.20"], "resolved": ["1.0.69", "2.0.24"]},
+      "tokio": {"before": ["1.53.1"], "resolved": ["1.55.0"]},
+      "tokio-util": {"before": ["0.7.19"], "resolved": ["0.7.20"]},
+      "toml_datetime": {"before": ["0.6.3", "0.7.5+spec-1.1.0", "1.1.1+spec-1.1.0"], "resolved": ["0.6.3", "0.7.5+spec-1.1.0", "1.1.3+spec-1.1.0"]},
+      "toml_edit": {"before": ["0.19.15", "0.20.2", "0.25.13+spec-1.1.0"], "resolved": ["0.19.15", "0.20.2", "0.25.22+spec-1.1.0"]},
+      "toml_parser": {"before": ["1.1.3+spec-1.1.0"], "resolved": ["1.1.7+spec-1.1.0"]},
+      "toml_writer": {"before": ["1.1.2+spec-1.1.0"], "resolved": ["1.2.0+spec-1.1.0"]},
+      "tracing": {"before": ["0.1.44"], "resolved": ["0.1.45"]},
+      "tracing-appender": {"before": ["0.2.5"], "resolved": ["0.2.6"]},
+      "tracing-attributes": {"before": ["0.1.31"], "resolved": ["0.1.32"]},
+      "tracing-subscriber": {"before": ["0.3.23"], "resolved": ["0.3.24"]},
+      "unicode-width": {"before": ["0.2.2"], "resolved": ["0.2.3"]},
+      "walkdir": {"before": ["2.5.0"], "resolved": ["2.5.1", "3.1.1"]},
+      "windows-link": {"before": ["0.1.3", "0.2.1"], "resolved": ["0.1.3", "0.101.0", "0.2.1"]},
+      "windows-sys": {"before": ["0.45.0", "0.52.0", "0.59.0", "0.60.2", "0.61.2"], "resolved": ["0.101.0", "0.45.0", "0.52.0", "0.59.0", "0.60.2", "0.61.2"]},
+      "zstd": {"before": ["0.13.3"], "resolved": ["0.14.6"]},
+      "zstd-safe": {"before": ["7.2.4"], "resolved": ["8.5.0"]},
+      "zstd-sys": {"before": ["2.0.16+zstd.1.5.7"], "resolved": ["2.2.1+zstd.1.6.0"]}
+    },
+    "note": "Legacy manifest: only rusqlite changes from ^0.40.2 to ^0.44.0. The lock changes below follow the path consumer. No Tauri package changed."
+  },
+  "sqlite": {
+    "conflict": "Cargo exit 101: ^0.40.2 -> libsqlite3-sys ^0.38.2 and ^0.44.0 -> ^0.41.0 both declare links=sqlite3. Raising the runtime floor to 0.44 would break downstream 0.40.2 consumers of Store::open_connection, store::read_schema_version, query::reports, Dashboard::interrupt_handle and LlmusageError::Db.",
+    "decision": "Keep runtime >=0.40.2, <0.45. Root dev and legacy desktop require ^0.44.0; root unit tests use the fallible mutable trace_v2 introduced in 0.41. Dev constraints do not propagate to downstream crates. The root and desktop locks both choose rusqlite 0.44.0 (Rust 1.89), libsqlite3-sys 0.41.0 (Rust 1.88), bundled SQLite 3.55.0. The old pair bundled 3.53.2.",
+    "consumer_pins": {
+      "0.40.2": {
+        "rusqlite": "0.40.2",
+        "libsqlite3-sys": "0.38.2"
+      },
+      "0.41.0": {
+        "rusqlite": "0.41.0",
+        "libsqlite3-sys": "0.39.1"
+      },
+      "0.41.1": {
+        "rusqlite": "0.41.1",
+        "libsqlite3-sys": "0.39.1"
+      },
+      "0.42.0": {
+        "rusqlite": "0.42.0",
+        "libsqlite3-sys": "0.40.0"
+      },
+      "0.43.0": {
+        "rusqlite": "0.43.0",
+        "libsqlite3-sys": "0.40.0"
+      },
+      "0.44.0": {
+        "rusqlite": "0.44.0",
+        "libsqlite3-sys": "0.41.0"
+      }
+    },
+    "pin_method": "Cargo 1.97 scratch path consumers, exact pins; resolution only except as noted. 0.42 and 0.43 share libsqlite3-sys 0.40.0. With a new 0.42.0 caller Cargo initially selected both rusqlite releases; cargo update -p rusqlite@0.43.0 --precise 0.42.0 unified them. This was not a supported pin at baseline. Scalar callbacks infer Context references, mutable from 0.42. No claim that 0.44 itself is source compatible with every 0.40 API.",
+    "consumer": {
+      "scope": "Standalone external caller, Windows x86_64 MSVC, pinned 1.97.0. AppPaths::with_root beneath tempfile::tempdir(); no ambient profile, account or network operations.",
+      "manifest": [
+        "[package]",
+        "name = \"sqlite-probe\"",
+        "version = \"0.0.0\"",
+        "edition = \"2024\"",
+        "rust-version = \"1.95\"",
+        "",
+        "[[bin]]",
+        "name = \"sqlite-probe\"",
+        "path = \"main.rs\"",
+        "",
+        "[dependencies]",
+        "llmusage = { path = \"<checkout>\", features = [\"testing\"] }",
+        "rusqlite = { version = \"=0.40.2\", features = [\"bundled\"] }",
+        "tempfile = \"3.27.0\""
+      ],
+      "main.rs": [
+        "use llmusage::{AppPaths, Dashboard, LlmusageError, QueryFilter, Store};",
+        "use rusqlite::{Connection, Error, InterruptHandle};",
+        "",
+        "fn main() -> llmusage::Result<()> {",
+        "    let home = tempfile::tempdir()?;",
+        "    let paths = AppPaths::with_root(home.path().join(\"data\"))?;",
+        "    let store = Store::new(&paths)?;",
+        "    store.bootstrap()?;",
+        "    let conn: Connection = store.open_connection()?;",
+        "    assert_eq!(llmusage::store::read_schema_version(&conn)?, llmusage::store::latest_schema_version());",
+        "    conn.execute_batch(\"CREATE TABLE downstream (amount INTEGER); INSERT INTO downstream VALUES (17),(19)\")?;",
+        "    drop(conn);",
+        "    let second: Connection = store.open_connection_with_busy_timeout(std::time::Duration::from_secs(1))?;",
+        "    assert_eq!(second.query_row(\"SELECT SUM(amount) FROM downstream\", [], |row| row.get::<_, i64>(0))?, 36);",
+        "    let dashboard = Dashboard::open(&store)?;",
+        "    let _cancel: InterruptHandle = dashboard.interrupt_handle();",
+        "    assert_eq!(dashboard.overview(&QueryFilter::default())?.total.total_tokens, 0);",
+        "    let error: Error = second.execute(\"SELECT * FROM missing\", []).unwrap_err();",
+        "    assert!(matches!(LlmusageError::from(error), LlmusageError::Db(Error::SqliteFailure(..))));",
+        "    println!(\"SQLite {}: typed Store and Dashboard, reopened sum 36, empty overview and Db error OK\", rusqlite::version());",
+        "    Ok(())",
+        "}"
+      ],
+      "commands": [
+        "cargo +1.97.0 generate-lockfile --offline",
+        "cargo +1.97.0 run --locked --target-dir <isolated-target>"
+      ],
+      "repeat": "Replace =0.40.2 with =0.44.0 and regenerate the isolated consumer lock for the second run. The external consumer lock is not the standalone root lock.",
+      "observed": [
+        "=0.40.2, exit 0: SQLite 3.53.2: typed Store and Dashboard, reopened sum 36, empty overview and Db error OK",
+        "=0.44.0, exit 0: SQLite 3.55.0: typed Store and Dashboard, reopened sum 36, empty overview and Db error OK"
+      ],
+      "source": "Separate scratch copy of the proposed source and manifests. The compatible-only batch also passed the same program with ^0.40.2.",
+      "generation_note": "The exact-pin probes generated their scratch lockfiles offline using the populated Cargo cache. The recipe below can also resolve online. It does not update either checked-in lockfile."
+    },
+    "compiler_probes": "For all six pins: cargo +1.95 metadata --offline --locked --filter-platform x86_64-pc-windows-msvc --format-version 1 identified one shared rusqlite package and one sqlite3 native link after unification. Rust 1.95 metadata compilation of the production src/api/error.rs and src/store/sqlite_functions.rs against these six rusqlite artifacts succeeded. A bare None in the old trace_v2 call failed E0283 with 0.44.0; the typed Option<fn(TraceEvent)> and mutable Connection compiled. No full suites claimed here.",
+    "final_consumer_resolution": "A separate ^0.40.2 caller running cargo +1.95 metadata --locked on the final root still resolved rusqlite 0.40.2 and only libsqlite3-sys 0.38.2. No downstream dev dependency was needed."
+  },
+  "architecture": {
+    "before": "E0308 at tests/architecture/main.rs:592 with syn 3.0.10: ItemImpl.trait_ carries (Path, For) rather than a 3-tuple.",
+    "after": "Isolated original architecture target with the two-field pattern and walkdir 3.1.1: cargo test --locked --test architecture_dependencies -- fixtures --test-threads=1; 4 passed, 8 filtered. The same target built with rustc +1.97.0 --test against the proposed source snapshot and matching compiled dependencies passed all 12 cases, including live scans. These scoped probes do not replace the CI gate."
+  },
+  "baseline_api": {
+    "tag": "v1.2.0",
+    "commit": "9b7a6f3dec12764222891c2d8f5aeb42db7bd490",
+    "rusqlite": "^0.40.1 (admits 0.40.2)",
+    "scope": "These resolver and caller probes do not substitute for cargo semver-checks --baseline-rev v1.2.0, native CI, the full MSRV check or cargo audit."
+  }
+}

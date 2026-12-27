@@ -1,0 +1,66 @@
+{
+  "fixture": {
+    "events": 96,
+    "tokens": 3028,
+    "buckets": 14,
+    "legacy_sessions": 66,
+    "canonical_sessions": 63,
+    "legacy_keys_split_by_canonical_group": {
+      "claude:archive:run": [
+        "claude:claude:archive:run:1",
+        "claude:claude:archive:run:2"
+      ],
+      "codex:archive:run": [
+        "codex:codex:archive:run:1",
+        "codex:codex:archive:run:2"
+      ],
+      "codex:shared": [
+        "codex: shared ",
+        "codex:shared"
+      ]
+    },
+    "events_row_sha256": "b3846882e04c63de931b11e94d2fa99246034f51c941900a266b57bbf0b3bf80",
+    "buckets_row_sha256": "5f9b4a12d52440eb37a8501519da990d287892c2c6b9fc352c88ef9ba03f8de7"
+  },
+  "input_sha256": "4d42762da9b96ce4d527e2e8f3117490898d9546c2f9de5c1122cb7d436b367a",
+  "old_sha256": "c91c983780ad0db813e1efc57fbd83165c7249662df66483a1d41e243ba67a47",
+  "upgraded_sha256": "f420c77a6634172451c947bd9d03139d417cbdc2bf6980c8e648993abc4f7953",
+  "runs": [
+    {
+      "cli": "old",
+      "previous_export": null,
+      "last_export": "2026-12-27T09:43:17Z",
+      "success_count": 1,
+      "events": 96,
+      "tokens": 3028,
+      "cost_usd": 0.375
+    },
+    {
+      "cli": "upgraded",
+      "previous_export": "2026-12-27T09:43:17Z",
+      "last_export": "2026-12-27T09:43:18Z",
+      "success_count": 2,
+      "events": 96,
+      "tokens": 3028,
+      "cost_usd": 0.375
+    },
+    {
+      "cli": "old",
+      "previous_export": "2026-12-27T09:43:18Z",
+      "last_export": "2026-12-27T09:43:18Z",
+      "success_count": 3,
+      "events": 96,
+      "tokens": 3028,
+      "cost_usd": 0.375
+    },
+    {
+      "cli": "upgraded",
+      "previous_export": "2026-12-27T09:43:18Z",
+      "last_export": "2026-12-27T09:43:18Z",
+      "success_count": 4,
+      "events": 96,
+      "tokens": 3028,
+      "cost_usd": 0.375
+    }
+  ]
+}

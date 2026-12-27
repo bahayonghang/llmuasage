@@ -1,0 +1,42 @@
+[package]
+name = "llmusage-native"
+version = "2.2.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[[bin]]
+name = "llmusage-native"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+async-channel = "2.5.0"
+chrono = "0.4.46"
+gpui = { version = "=0.3.0", default-features = false }
+gpui_platform = { version = "=0.3.0", default-features = false }
+iana-time-zone = "0.1.65"
+llmusage = { path = "../.." }
+raw-window-handle = "0.6.2"
+rusqlite = "0.44.0"
+serde = "1.0.230"
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+windows = { version = "0.101.0", features = [
+    "Foundation",
+    "UI_ViewManagement",
+    "Wdk_System_SystemServices",
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+llmusage = { path = "../..", features = ["testing"] }
+tempfile = "3.27.0"

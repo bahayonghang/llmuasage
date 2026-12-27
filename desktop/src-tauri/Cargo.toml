@@ -23,7 +23,7 @@ chrono = { version = "0.4.45", features = ["clock", "serde"] }
 chrono-tz = { version = "0.10.4", features = ["case-insensitive"] }
 iana-time-zone = "0.1.65"
 llmusage = { path = "../.." }
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 tauri = { version = "2.11.5", features = [] }

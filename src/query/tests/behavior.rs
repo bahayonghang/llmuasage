@@ -281,17 +281,12 @@ fn activity_breakdown_sql_joins_or_filters_usage_event() -> Result<()> {
     )?;
     drop(conn);
 
-    let dashboard = Dashboard::open(fixture.store())?;
+    let mut dashboard = Dashboard::open(fixture.store())?;
     SQL.lock().expect("activity SQL lock").clear();
     UNFILTERED.store(false, Ordering::Relaxed);
-    dashboard.conn.trace_v2(
-        rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
-        Some(capture),
-    );
+    crate::testing::trace_statements(&mut dashboard.conn, Some(capture));
     let payload = dashboard.activity_breakdown(&QueryFilter::default())?;
-    dashboard
-        .conn
-        .trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT, None);
+    crate::testing::trace_statements(&mut dashboard.conn, None);
 
     assert!(payload.support.supported);
     assert_eq!(payload.breakdown.len(), 1);
@@ -356,16 +351,11 @@ fn tool_breakdown_sql_joins_and_groups_attribution() -> Result<()> {
     )?;
     drop(conn);
 
-    let dashboard = Dashboard::open(fixture.store())?;
+    let mut dashboard = Dashboard::open(fixture.store())?;
     SQL.lock().expect("tool SQL lock").clear();
-    dashboard.conn.trace_v2(
-        rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
-        Some(capture),
-    );
+    crate::testing::trace_statements(&mut dashboard.conn, Some(capture));
     let payload = dashboard.tool_breakdown(&QueryFilter::default())?;
-    dashboard
-        .conn
-        .trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT, None);
+    crate::testing::trace_statements(&mut dashboard.conn, None);
 
     assert!(payload.support.supported);
     assert_eq!(payload.breakdown.len(), 1);

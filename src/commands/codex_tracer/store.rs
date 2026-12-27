@@ -732,7 +732,7 @@ mod tests {
 
     #[test]
     fn query_calls_binds_and_clamps_oversized_limit() {
-        use rusqlite::trace::{TraceEvent, TraceEventCodes};
+        use rusqlite::trace::TraceEvent;
         use std::sync::Mutex;
 
         static TRACED_SQL: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
@@ -765,9 +765,7 @@ mod tests {
             .collect();
         store.upsert_events(&events).unwrap();
 
-        store
-            .conn
-            .trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(capture_sql));
+        crate::testing::trace_statements(&mut store.conn, Some(capture_sql));
         TRACED_SQL.lock().expect("sql trace mutex").clear();
 
         let oversized = 999_999usize;
@@ -780,7 +778,7 @@ mod tests {
         assert_eq!(queried.len(), 3);
 
         let traced = TRACED_SQL.lock().expect("sql trace mutex").clone();
-        store.conn.trace_v2(TraceEventCodes::empty(), None);
+        crate::testing::trace_statements(&mut store.conn, None);
 
         let limit_traces: Vec<_> = traced
             .iter()

@@ -1,0 +1,429 @@
+{
+  "baseline": "1f0dfe753a006e40626b34a974e43c29b3b10538",
+  "cutoffUTC": "2026-12-27T08:26:09Z",
+  "registry": "https://registry.npmjs.org/",
+  "tools": {
+    "node": "26.7.0",
+    "npm": "12.2.3",
+    "semver": "7.8.5"
+  },
+  "lockfileVersion": 3,
+  "lockSHA256LF": {
+    "baseline": "9a4fe421531cda95ffe058f3a66b7b917ab519bea194881818f62a9ba2bf7173",
+    "candidate": "47e7d28d9517cdd03ff81dbcc5bd8869c626feb64fcf29e1ae5353fe7dae8d4e"
+  },
+  "npmLs": {
+    "at": "2026-12-27T08:35:09.675Z",
+    "platform": "win32-x64",
+    "exitCode": 0,
+    "uniqueInstalled": 126
+  },
+  "edges": {
+    "dev": 1,
+    "dep": 224,
+    "optional": 51,
+    "peer": 10,
+    "absentOptionalPeers": 25
+  },
+  "removed": [
+    {
+      "name": "is-what",
+      "old": "5.5.0"
+    }
+  ],
+  "audit": {
+    "baseline": {
+      "at": "2026-12-27T08:30:45.901Z",
+      "exitCode": 1,
+      "totals": {
+        "info": 0,
+        "low": 0,
+        "moderate": 2,
+        "high": 3,
+        "critical": 1,
+        "total": 6
+      },
+      "packages": {
+        "@vue/server-renderer": {
+          "severity": "high",
+          "range": "<=3.5.41",
+          "fixAvailable": true,
+          "via": [
+            "GHSA-g2v6-rqmx-r4w6",
+            "vue"
+          ]
+        },
+        "esbuild": {
+          "severity": "moderate",
+          "range": "<=0.24.2",
+          "fixAvailable": false,
+          "via": [
+            "GHSA-67mh-4wv8-2f99"
+          ]
+        },
+        "source-map-js": {
+          "severity": "high",
+          "range": "1.0.0 - 1.2.1",
+          "fixAvailable": true,
+          "via": [
+            "GHSA-68fv-2mgg-jv7q"
+          ]
+        },
+        "vite": {
+          "severity": "critical",
+          "range": "<=6.4.5",
+          "fixAvailable": false,
+          "via": [
+            "GHSA-4w7w-66w2-5vf9",
+            "GHSA-v6wh-96g9-6wx3",
+            "GHSA-698v-4r3x-3vcv",
+            "GHSA-r825-w8mm-5pxw",
+            "GHSA-587h-7wmj-h5pm",
+            "GHSA-9jrq-w75r-8gcw",
+            "GHSA-rq7h-c2jc-7f22",
+            "GHSA-fx2h-pf6j-xcff",
+            "GHSA-p4f5-76q4-ffq7",
+            "esbuild"
+          ]
+        },
+        "vitepress": {
+          "severity": "moderate",
+          "range": "<=1.6.4",
+          "fixAvailable": false,
+          "via": [
+            "vite"
+          ]
+        },
+        "vue": {
+          "severity": "high",
+          "range": "3.2.13 - 3.5.41",
+          "fixAvailable": true,
+          "via": [
+            "@vue/server-renderer"
+          ]
+        }
+      }
+    },
+    "candidate": {
+      "at": "2026-12-27T08:33:16.859Z",
+      "exitCode": 1,
+      "totals": {
+        "info": 0,
+        "low": 0,
+        "moderate": 2,
+        "high": 0,
+        "critical": 1,
+        "total": 3
+      },
+      "packages": {
+        "esbuild": {
+          "severity": "moderate",
+          "range": "<=0.24.2",
+          "fixAvailable": false,
+          "via": [
+            "GHSA-67mh-4wv8-2f99"
+          ]
+        },
+        "vite": {
+          "severity": "critical",
+          "range": "<=6.4.5",
+          "fixAvailable": false,
+          "via": [
+            "GHSA-4w7w-66w2-5vf9",
+            "GHSA-v6wh-96g9-6wx3",
+            "GHSA-698v-4r3x-3vcv",
+            "GHSA-r825-w8mm-5pxw",
+            "GHSA-587h-7wmj-h5pm",
+            "GHSA-9jrq-w75r-8gcw",
+            "GHSA-rq7h-c2jc-7f22",
+            "GHSA-fx2h-pf6j-xcff",
+            "GHSA-p4f5-76q4-ffq7",
+            "esbuild"
+          ]
+        },
+        "vitepress": {
+          "severity": "moderate",
+          "range": "<=1.6.4",
+          "fixAvailable": false,
+          "via": [
+            "vite"
+          ]
+        }
+      }
+    },
+    "candidateOmitDev": {
+      "at": "2026-12-27T08:33:26.027Z",
+      "exitCode": 0,
+      "totals": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      },
+      "packages": {}
+    },
+    "advisories": {
+      "GHSA-g2v6-rqmx-r4w6": {
+        "package": "@vue/server-renderer",
+        "severity": "high",
+        "affected": "<3.5.42",
+        "title": "@vue/server-renderer: XSS via missing CR in attribute-name blacklist",
+        "url": "https://github.com/advisories/GHSA-g2v6-rqmx-r4w6"
+      },
+      "GHSA-67mh-4wv8-2f99": {
+        "package": "esbuild",
+        "severity": "moderate",
+        "affected": "<=0.24.2",
+        "title": "esbuild enables any website to send any requests to the development server and read the response",
+        "url": "https://github.com/advisories/GHSA-67mh-4wv8-2f99"
+      },
+      "GHSA-68fv-2mgg-jv7q": {
+        "package": "source-map-js",
+        "severity": "high",
+        "affected": ">=1.0.0 <1.2.2",
+        "title": "source-map-js allows event-loop denial of service through indexed source-map section offsets",
+        "url": "https://github.com/advisories/GHSA-68fv-2mgg-jv7q"
+      },
+      "GHSA-4w7w-66w2-5vf9": {
+        "package": "vite",
+        "severity": "moderate",
+        "affected": "<=6.4.1",
+        "title": "Vite Vulnerable to Path Traversal in Optimized Deps `.map` Handling",
+        "url": "https://github.com/advisories/GHSA-4w7w-66w2-5vf9"
+      },
+      "GHSA-v6wh-96g9-6wx3": {
+        "package": "vite",
+        "severity": "moderate",
+        "affected": "<=6.4.2",
+        "title": "launch-editor: NTLMv2 hash disclosure via UNC path handling on Windows",
+        "url": "https://github.com/advisories/GHSA-v6wh-96g9-6wx3"
+      },
+      "GHSA-698v-4r3x-3vcv": {
+        "package": "vite",
+        "severity": "moderate",
+        "affected": "<=6.4.3",
+        "title": "launch-editor: escapeCmdArgs() omits % escaping on Windows",
+        "url": "https://github.com/advisories/GHSA-698v-4r3x-3vcv"
+      },
+      "GHSA-r825-w8mm-5pxw": {
+        "package": "vite",
+        "severity": "moderate",
+        "affected": "<=6.4.3",
+        "title": "launch-editor: Editor CLI flag misinterpretation causing arbitrary command execution for some editors",
+        "url": "https://github.com/advisories/GHSA-r825-w8mm-5pxw"
+      },
+      "GHSA-587h-7wmj-h5pm": {
+        "package": "vite",
+        "severity": "high",
+        "affected": "<=6.4.3",
+        "title": "launch-editor: `fs.existsSync()` existence check can be bypassed on Windows",
+        "url": "https://github.com/advisories/GHSA-587h-7wmj-h5pm"
+      },
+      "GHSA-9jrq-w75r-8gcw": {
+        "package": "vite",
+        "severity": "low",
+        "affected": "<=6.4.3",
+        "title": "Vite: Cross origin script execution through Vite custom middleware",
+        "url": "https://github.com/advisories/GHSA-9jrq-w75r-8gcw"
+      },
+      "GHSA-rq7h-c2jc-7f22": {
+        "package": "vite",
+        "severity": "moderate",
+        "affected": "<=6.4.3",
+        "title": "Vite: Files outside `server.fs.allow` could be served when project paths match system paths on non-Windows machine",
+        "url": "https://github.com/advisories/GHSA-rq7h-c2jc-7f22"
+      },
+      "GHSA-fx2h-pf6j-xcff": {
+        "package": "vite",
+        "severity": "moderate",
+        "affected": "<=6.4.2",
+        "title": "vite: `server.fs.deny` bypass on Windows alternate paths",
+        "url": "https://github.com/advisories/GHSA-fx2h-pf6j-xcff"
+      },
+      "GHSA-p4f5-76q4-ffq7": {
+        "package": "vite",
+        "severity": "critical",
+        "affected": ">=4.0.0 <6.4.6",
+        "title": "Vite: Network-exposed development server permits remote code execution",
+        "url": "https://github.com/advisories/GHSA-p4f5-76q4-ffq7"
+      }
+    }
+  },
+  "packages": [
+    {"name":"@algolia/abtesting","old":"1.16.2","latestStable":"1.34.0","target":"1.34.0","locked":"1.34.0","installed":"1.34.0","published":"2026-12-15T17:45:44.803Z","fetchedAt":"2026-12-27T08:32:35.168Z","requires":[["algoliasearch","dep","1.34.0"]]},
+    {"name":"@algolia/autocomplete-core","old":"1.17.7","latestStable":"1.19.15","target":"1.17.7","locked":"1.17.7","installed":"1.17.7","published":"2024-11-05T15:07:05.611Z","fetchedAt":"2026-12-27T08:32:35.193Z","requires":[["@docsearch/react","dep","1.17.7"]]},
+    {"name":"@algolia/autocomplete-plugin-algolia-insights","old":"1.17.7","latestStable":"1.19.15","target":"1.17.7","locked":"1.17.7","installed":"1.17.7","published":"2024-11-05T15:07:23.472Z","fetchedAt":"2026-12-27T08:32:35.233Z","requires":[["@algolia/autocomplete-core","dep","1.17.7"]]},
+    {"name":"@algolia/autocomplete-preset-algolia","old":"1.17.7","latestStable":"1.19.15","target":"1.17.7","locked":"1.17.7","installed":"1.17.7","published":"2024-11-05T15:08:03.592Z","fetchedAt":"2026-12-27T08:32:35.289Z","requires":[["@docsearch/react","dep","1.17.7"]]},
+    {"name":"@algolia/autocomplete-shared","old":"1.17.7","latestStable":"1.19.15","target":"1.17.7","locked":"1.17.7","installed":"1.17.7","published":"2024-11-05T15:08:10.663Z","fetchedAt":"2026-12-27T08:32:35.356Z","requires":[["@algolia/autocomplete-core","dep","1.17.7"],["@algolia/autocomplete-plugin-algolia-insights","dep","1.17.7"],["@algolia/autocomplete-preset-algolia","dep","1.17.7"]]},
+    {"name":"@algolia/client-abtesting","old":"5.50.2","latestStable":"5.68.0","target":"5.68.0","locked":"5.68.0","installed":"5.68.0","published":"2026-12-15T17:46:15.672Z","fetchedAt":"2026-12-27T08:32:35.488Z","requires":[["algoliasearch","dep","5.68.0"]]},
+    {"name":"@algolia/client-analytics","old":"5.50.2","latestStable":"5.68.0","target":"5.68.0","locked":"5.68.0","installed":"5.68.0","published":"2026-12-15T17:45:48.760Z","fetchedAt":"2026-12-27T08:32:35.561Z","requires":[["algoliasearch","dep","5.68.0"]]},
+    {"name":"@algolia/client-common","old":"5.50.2","latestStable":"5.68.0","target":"5.68.0","locked":"5.68.0","installed":"5.68.0","published":"2026-12-15T17:45:17.266Z","fetchedAt":"2026-12-27T08:32:35.859Z","requires":[["@algolia/abtesting","dep","5.68.0"],["@algolia/client-abtesting","dep","5.68.0"],["@algolia/client-analytics","dep","5.68.0"],["@algolia/client-insights","dep","5.68.0"],["@algolia/client-personalization","dep","5.68.0"],["@algolia/client-query-suggestions","dep","5.68.0"],["@algolia/client-search","dep","5.68.0"],["@algolia/ingestion","dep","5.68.0"],["@algolia/monitoring","dep","5.68.0"],["@algolia/recommend","dep","5.68.0"],["@algolia/requester-browser-xhr","dep","5.68.0"],["@algolia/requester-fetch","dep","5.68.0"],["@algolia/requester-node-http","dep","5.68.0"],["algoliasearch","dep","5.68.0"]]},
+    {"name":"@algolia/client-insights","old":"5.50.2","latestStable":"5.68.0","target":"5.68.0","locked":"5.68.0","installed":"5.68.0","published":"2026-12-15T17:48:20.205Z","fetchedAt":"2026-12-27T08:32:35.868Z","requires":[["algoliasearch","dep","5.68.0"]]},
+    {"name":"@algolia/client-personalization","old":"5.50.2","latestStable":"5.68.0","target":"5.68.0","locked":"5.68.0","installed":"5.68.0","published":"2026-12-15T17:48:20.907Z","fetchedAt":"2026-12-27T08:32:36.050Z","requires":[["algoliasearch","dep","5.68.0"]]},
+    {"name":"@algolia/client-query-suggestions","old":"5.50.2","latestStable":"5.68.0","target":"5.68.0","locked":"5.68.0","installed":"5.68.0","published":"2026-12-15T17:45:28.677Z","fetchedAt":"2026-12-27T08:32:36.081Z","requires":[["algoliasearch","dep","5.68.0"]]},
+    {"name":"@algolia/client-search","old":"5.50.2","latestStable":"5.68.0","target":"5.68.0","locked":"5.68.0","installed":"5.68.0","published":"2026-12-15T17:46:23.067Z","fetchedAt":"2026-12-27T08:32:36.274Z","requires":[["@algolia/autocomplete-preset-algolia","peer",">= 4.9.1 < 6"],["@algolia/autocomplete-shared","peer",">= 4.9.1 < 6"],["algoliasearch","dep","5.68.0"]]},
+    {"name":"@algolia/ingestion","old":"1.50.2","latestStable":"1.68.0","target":"1.68.0","locked":"1.68.0","installed":"1.68.0","published":"2026-12-15T17:47:24.068Z","fetchedAt":"2026-12-27T08:32:36.249Z","requires":[["algoliasearch","dep","1.68.0"]]},
+    {"name":"@algolia/monitoring","old":"1.50.2","latestStable":"1.68.0","target":"1.68.0","locked":"1.68.0","installed":"1.68.0","published":"2026-12-15T17:46:23.746Z","fetchedAt":"2026-12-27T08:32:36.325Z","requires":[["algoliasearch","dep","1.68.0"]]},
+    {"name":"@algolia/recommend","old":"5.50.2","latestStable":"5.68.0","target":"5.68.0","locked":"5.68.0","installed":"5.68.0","published":"2026-12-15T17:45:56.894Z","fetchedAt":"2026-12-27T08:32:36.440Z","requires":[["algoliasearch","dep","5.68.0"]]},
+    {"name":"@algolia/requester-browser-xhr","old":"5.50.2","latestStable":"5.68.0","target":"5.68.0","locked":"5.68.0","installed":"5.68.0","published":"2026-12-15T17:45:20.901Z","fetchedAt":"2026-12-27T08:32:36.645Z","requires":[["@algolia/abtesting","dep","5.68.0"],["@algolia/client-abtesting","dep","5.68.0"],["@algolia/client-analytics","dep","5.68.0"],["@algolia/client-insights","dep","5.68.0"],["@algolia/client-personalization","dep","5.68.0"],["@algolia/client-query-suggestions","dep","5.68.0"],["@algolia/client-search","dep","5.68.0"],["@algolia/ingestion","dep","5.68.0"],["@algolia/monitoring","dep","5.68.0"],["@algolia/recommend","dep","5.68.0"],["algoliasearch","dep","5.68.0"]]},
+    {"name":"@algolia/requester-fetch","old":"5.50.2","latestStable":"5.68.0","target":"5.68.0","locked":"5.68.0","installed":"5.68.0","published":"2026-12-15T17:45:20.538Z","fetchedAt":"2026-12-27T08:32:36.636Z","requires":[["@algolia/abtesting","dep","5.68.0"],["@algolia/client-abtesting","dep","5.68.0"],["@algolia/client-analytics","dep","5.68.0"],["@algolia/client-insights","dep","5.68.0"],["@algolia/client-personalization","dep","5.68.0"],["@algolia/client-query-suggestions","dep","5.68.0"],["@algolia/client-search","dep","5.68.0"],["@algolia/ingestion","dep","5.68.0"],["@algolia/monitoring","dep","5.68.0"],["@algolia/recommend","dep","5.68.0"],["algoliasearch","dep","5.68.0"]]},
+    {"name":"@algolia/requester-node-http","old":"5.50.2","latestStable":"5.68.0","target":"5.68.0","locked":"5.68.0","installed":"5.68.0","published":"2026-12-15T17:45:20.631Z","fetchedAt":"2026-12-27T08:32:36.821Z","requires":[["@algolia/abtesting","dep","5.68.0"],["@algolia/client-abtesting","dep","5.68.0"],["@algolia/client-analytics","dep","5.68.0"],["@algolia/client-insights","dep","5.68.0"],["@algolia/client-personalization","dep","5.68.0"],["@algolia/client-query-suggestions","dep","5.68.0"],["@algolia/client-search","dep","5.68.0"],["@algolia/ingestion","dep","5.68.0"],["@algolia/monitoring","dep","5.68.0"],["@algolia/recommend","dep","5.68.0"],["algoliasearch","dep","5.68.0"]]},
+    {"name":"@babel/helper-string-parser","old":"7.27.1","latestStable":"8.1.8","target":"7.29.20","locked":"7.29.20","installed":"7.29.20","published":"2026-12-15T15:11:52.053Z","fetchedAt":"2026-12-27T08:32:36.801Z","requires":[["@babel/types","dep","^7.29.20"]]},
+    {"name":"@babel/helper-validator-identifier","old":"7.28.5","latestStable":"8.1.8","target":"7.29.20","locked":"7.29.20","installed":"7.29.20","published":"2026-12-15T15:11:51.495Z","fetchedAt":"2026-12-27T08:32:36.808Z","requires":[["@babel/types","dep","^7.29.20"]]},
+    {"name":"@babel/parser","old":"7.29.2","latestStable":"8.1.9","target":"7.29.21","locked":"7.29.21","installed":"7.29.21","published":"2026-12-18T18:39:26.528Z","fetchedAt":"2026-12-27T08:32:36.859Z","requires":[["@vue/compiler-core","dep","^7.29.12"],["@vue/compiler-sfc","dep","^7.29.12"]]},
+    {"name":"@babel/types","old":"7.29.0","latestStable":"8.1.8","target":"7.29.20","locked":"7.29.20","installed":"7.29.20","published":"2026-12-15T15:11:33.227Z","fetchedAt":"2026-12-27T08:32:37.020Z","requires":[["@babel/parser","dep","^7.29.20"]]},
+    {"name":"@docsearch/css","old":"3.8.2","latestStable":"5.3.0","target":"3.8.2","locked":"3.8.2","installed":"3.8.2","published":"2024-12-17T15:34:33.806Z","fetchedAt":"2026-12-27T08:32:37.029Z","requires":[["@docsearch/react","dep","3.8.2"],["vitepress","dep","3.8.2"]]},
+    {"name":"@docsearch/js","old":"3.8.2","latestStable":"5.3.0","target":"3.8.2","locked":"3.8.2","installed":"3.8.2","published":"2024-12-17T15:34:38.867Z","fetchedAt":"2026-12-27T08:32:37.046Z","requires":[["vitepress","dep","3.8.2"]]},
+    {"name":"@docsearch/react","old":"3.8.2","latestStable":"5.3.0","target":"3.8.2","locked":"3.8.2","installed":"3.8.2","published":"2024-12-17T15:34:36.229Z","fetchedAt":"2026-12-27T08:32:37.189Z","requires":[["@docsearch/js","dep","3.8.2"]]},
+    {"name":"@esbuild/aix-ppc64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:32.742Z","fetchedAt":"2026-12-27T08:32:37.041Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/android-arm","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:01.003Z","fetchedAt":"2026-12-27T08:32:37.204Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/android-arm64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:01.831Z","fetchedAt":"2026-12-27T08:32:37.248Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/android-x64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:04.297Z","fetchedAt":"2026-12-27T08:32:37.265Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/darwin-arm64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:13.758Z","fetchedAt":"2026-12-27T08:32:37.277Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/darwin-x64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:00.976Z","fetchedAt":"2026-12-27T08:32:37.387Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/freebsd-arm64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:16:52.135Z","fetchedAt":"2026-12-27T08:32:37.419Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/freebsd-x64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:16:53.222Z","fetchedAt":"2026-12-27T08:32:37.432Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/linux-arm","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:13.044Z","fetchedAt":"2026-12-27T08:32:37.475Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/linux-arm64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:23.384Z","fetchedAt":"2026-12-27T08:32:37.495Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/linux-ia32","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:14.861Z","fetchedAt":"2026-12-27T08:32:37.582Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/linux-loong64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:23.246Z","fetchedAt":"2026-12-27T08:32:37.622Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/linux-mips64el","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:24.155Z","fetchedAt":"2026-12-27T08:32:37.643Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/linux-ppc64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:31.268Z","fetchedAt":"2026-12-27T08:32:37.660Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/linux-riscv64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:24.348Z","fetchedAt":"2026-12-27T08:32:37.708Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/linux-s390x","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:31.872Z","fetchedAt":"2026-12-27T08:32:37.782Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/linux-x64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:17:15.111Z","fetchedAt":"2026-12-27T08:32:37.811Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/netbsd-x64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:16:52.583Z","fetchedAt":"2026-12-27T08:32:37.855Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/openbsd-x64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:16:52.735Z","fetchedAt":"2026-12-27T08:32:37.876Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/sunos-x64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:16:44.204Z","fetchedAt":"2026-12-27T08:32:37.898Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/win32-arm64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:16:42.857Z","fetchedAt":"2026-12-27T08:32:37.980Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/win32-ia32","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":null,"published":"2024-06-09T21:16:42.815Z","fetchedAt":"2026-12-27T08:32:38.013Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@esbuild/win32-x64","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":"0.21.5","published":"2024-06-09T21:16:43.519Z","fetchedAt":"2026-12-27T08:32:38.039Z","requires":[["esbuild","optional","0.21.5"]]},
+    {"name":"@iconify-json/simple-icons","old":"1.2.79","latestStable":"1.2.107","target":"1.2.107","locked":"1.2.107","installed":"1.2.107","published":"2026-12-13T07:09:29.312Z","fetchedAt":"2026-12-27T08:32:38.097Z","requires":[["vitepress","dep","^1.2.21"]]},
+    {"name":"@iconify/types","old":"2.0.0","latestStable":"2.0.0","target":"2.0.0","locked":"2.0.0","installed":"2.0.0","published":"2022-09-08T06:23:03.369Z","fetchedAt":"2026-12-27T08:32:38.166Z","requires":[["@iconify-json/simple-icons","dep","*"]]},
+    {"name":"@jridgewell/sourcemap-codec","old":"1.5.5","latestStable":"1.6.0","target":"1.6.0","locked":"1.6.0","installed":"1.6.0","published":"2026-08-28T01:14:47.331Z","fetchedAt":"2026-12-27T08:32:38.170Z","requires":[["magic-string","dep","^1.5.5"]]},
+    {"name":"@rollup/rollup-android-arm-eabi","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:03:37.532Z","fetchedAt":"2026-12-27T08:32:38.210Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-android-arm64","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:05:15.673Z","fetchedAt":"2026-12-27T08:32:38.249Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-android-x64","old":null,"latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:03:44.285Z","fetchedAt":"2026-12-27T08:32:38.266Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-darwin-arm64","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:04:12.360Z","fetchedAt":"2026-12-27T08:32:38.328Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-darwin-x64","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:03:59.758Z","fetchedAt":"2026-12-27T08:32:38.399Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-freebsd-arm64","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:03:23.720Z","fetchedAt":"2026-12-27T08:32:38.414Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-freebsd-x64","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:06:49.073Z","fetchedAt":"2026-12-27T08:32:38.436Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-linux-arm-gnueabihf","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:04:42.828Z","fetchedAt":"2026-12-27T08:32:38.569Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-linux-arm-musleabihf","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:03:47.642Z","fetchedAt":"2026-12-27T08:32:38.630Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-linux-arm64-gnu","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:02:38.318Z","fetchedAt":"2026-12-27T08:32:38.651Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-linux-arm64-musl","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:07:34.758Z","fetchedAt":"2026-12-27T08:32:38.699Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-linux-loong64-gnu","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:04:28.266Z","fetchedAt":"2026-12-27T08:32:38.670Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-linux-loong64-musl","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:04:03.173Z","fetchedAt":"2026-12-27T08:32:38.767Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-linux-ppc64-gnu","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:05:17.067Z","fetchedAt":"2026-12-27T08:32:38.796Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-linux-ppc64-musl","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:04:52.249Z","fetchedAt":"2026-12-27T08:32:38.853Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-linux-riscv64-gnu","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:04:38.302Z","fetchedAt":"2026-12-27T08:32:38.894Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-linux-riscv64-musl","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:03:20.694Z","fetchedAt":"2026-12-27T08:32:39.077Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-linux-s390x-gnu","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:04:25.811Z","fetchedAt":"2026-12-27T08:32:39.091Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-linux-x64-gnu","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:05:53.174Z","fetchedAt":"2026-12-27T08:32:39.131Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-linux-x64-musl","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:05:27.506Z","fetchedAt":"2026-12-27T08:32:39.122Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-openbsd-x64","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:08:03.487Z","fetchedAt":"2026-12-27T08:32:39.107Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-openharmony-arm64","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:06:07.285Z","fetchedAt":"2026-12-27T08:32:39.287Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-win32-arm64-msvc","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:08:22.861Z","fetchedAt":"2026-12-27T08:32:39.323Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-win32-ia32-msvc","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":null,"published":"2026-12-15T13:05:53.939Z","fetchedAt":"2026-12-27T08:32:39.339Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-win32-x64-gnu","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":"4.71.1","published":"2026-12-15T13:04:39.921Z","fetchedAt":"2026-12-27T08:32:39.346Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@rollup/rollup-win32-x64-msvc","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":"4.71.1","published":"2026-12-15T13:04:44.363Z","fetchedAt":"2026-12-27T08:32:39.385Z","requires":[["rollup","optional","4.71.1"]]},
+    {"name":"@shikijs/core","old":"2.5.0","latestStable":"4.8.2","target":"2.5.0","locked":"2.5.0","installed":"2.5.0","published":"2025-02-18T09:10:12.142Z","fetchedAt":"2026-12-27T08:32:39.369Z","requires":[["@shikijs/transformers","dep","2.5.0"],["shiki","dep","2.5.0"],["vitepress","dep","^2.1.0"]]},
+    {"name":"@shikijs/engine-javascript","old":"2.5.0","latestStable":"4.8.2","target":"2.5.0","locked":"2.5.0","installed":"2.5.0","published":"2025-02-18T09:09:26.369Z","fetchedAt":"2026-12-27T08:32:39.527Z","requires":[["@shikijs/core","dep","2.5.0"],["shiki","dep","2.5.0"]]},
+    {"name":"@shikijs/engine-oniguruma","old":"2.5.0","latestStable":"4.8.2","target":"2.5.0","locked":"2.5.0","installed":"2.5.0","published":"2025-02-18T09:09:33.593Z","fetchedAt":"2026-12-27T08:32:39.551Z","requires":[["@shikijs/core","dep","2.5.0"],["shiki","dep","2.5.0"]]},
+    {"name":"@shikijs/langs","old":"2.5.0","latestStable":"4.8.2","target":"2.5.0","locked":"2.5.0","installed":"2.5.0","published":"2025-02-18T09:09:39.465Z","fetchedAt":"2026-12-27T08:32:39.821Z","requires":[["shiki","dep","2.5.0"]]},
+    {"name":"@shikijs/themes","old":"2.5.0","latestStable":"4.8.2","target":"2.5.0","locked":"2.5.0","installed":"2.5.0","published":"2025-02-18T09:10:04.997Z","fetchedAt":"2026-12-27T08:32:39.809Z","requires":[["shiki","dep","2.5.0"]]},
+    {"name":"@shikijs/transformers","old":"2.5.0","latestStable":"4.8.2","target":"2.5.0","locked":"2.5.0","installed":"2.5.0","published":"2025-02-18T09:10:36.901Z","fetchedAt":"2026-12-27T08:32:39.813Z","requires":[["vitepress","dep","^2.1.0"]]},
+    {"name":"@shikijs/types","old":"2.5.0","latestStable":"4.8.2","target":"2.5.0","locked":"2.5.0","installed":"2.5.0","published":"2025-02-18T09:09:20.251Z","fetchedAt":"2026-12-27T08:32:39.805Z","requires":[["@shikijs/core","dep","2.5.0"],["@shikijs/engine-javascript","dep","2.5.0"],["@shikijs/engine-oniguruma","dep","2.5.0"],["@shikijs/langs","dep","2.5.0"],["@shikijs/themes","dep","2.5.0"],["@shikijs/transformers","dep","2.5.0"],["shiki","dep","2.5.0"],["vitepress","dep","^2.1.0"]]},
+    {"name":"@shikijs/vscode-textmate","old":"10.0.2","latestStable":"10.1.0","target":"10.1.0","locked":"10.1.0","installed":"10.1.0","published":"2026-10-20T01:40:31.903Z","fetchedAt":"2026-12-27T08:32:39.796Z","requires":[["@shikijs/core","dep","^10.0.2"],["@shikijs/engine-javascript","dep","^10.0.2"],["@shikijs/engine-oniguruma","dep","^10.0.2"],["@shikijs/types","dep","^10.0.2"],["shiki","dep","^10.0.2"]]},
+    {"name":"@types/estree","old":"1.0.8","latestStable":"1.0.11","target":"1.0.11","locked":"1.0.11","installed":"1.0.11","published":"2026-11-25T04:05:12.263Z","fetchedAt":"2026-12-27T08:32:39.800Z","requires":[["rollup","dep","^1.0.11"]]},
+    {"name":"@types/hast","old":"3.0.4","latestStable":"3.0.5","target":"3.0.5","locked":"3.0.5","installed":"3.0.5","published":"2026-07-09T11:00:14.068Z","fetchedAt":"2026-12-27T08:32:40.001Z","requires":[["@shikijs/core","dep","^3.0.4"],["@shikijs/types","dep","^3.0.4"],["hast-util-to-html","dep","^3.0.0"],["hast-util-whitespace","dep","^3.0.0"],["mdast-util-to-hast","dep","^3.0.0"],["shiki","dep","^3.0.4"]]},
+    {"name":"@types/linkify-it","old":"5.0.0","latestStable":"5.0.0","target":"5.0.0","locked":"5.0.0","installed":"5.0.0","published":"2024-05-01T18:07:46.092Z","fetchedAt":"2026-12-27T08:32:40.008Z","requires":[["@types/markdown-it","dep","^5"]]},
+    {"name":"@types/markdown-it","old":"14.1.2","latestStable":"14.2.0","target":"14.2.0","locked":"14.2.0","installed":"14.2.0","published":"2026-08-17T23:40:17.518Z","fetchedAt":"2026-12-27T08:32:40.016Z","requires":[["vitepress","dep","^14.1.2"]]},
+    {"name":"@types/mdast","old":"4.0.4","latestStable":"4.0.4","target":"4.0.4","locked":"4.0.4","installed":"4.0.4","published":"2024-05-14T07:35:37.616Z","fetchedAt":"2026-12-27T08:32:40.022Z","requires":[["mdast-util-to-hast","dep","^4.0.0"]]},
+    {"name":"@types/mdurl","old":"2.0.0","latestStable":"2.0.0","target":"2.0.0","locked":"2.0.0","installed":"2.0.0","published":"2024-05-01T18:08:10.612Z","fetchedAt":"2026-12-27T08:32:40.043Z","requires":[["@types/markdown-it","dep","^2"]]},
+    {"name":"@types/unist","old":"3.0.3","latestStable":"3.0.3","target":"3.0.3","locked":"3.0.3","installed":"3.0.3","published":"2024-08-15T02:19:16.553Z","fetchedAt":"2026-12-27T08:32:40.025Z","requires":[["@types/hast","dep","*"],["@types/mdast","dep","*"],["hast-util-to-html","dep","^3.0.0"],["unist-util-is","dep","^3.0.0"],["unist-util-position","dep","^3.0.0"],["unist-util-stringify-position","dep","^3.0.0"],["unist-util-visit","dep","^3.0.0"],["unist-util-visit-parents","dep","^3.0.0"],["vfile","dep","^3.0.0"],["vfile-message","dep","^3.0.0"]]},
+    {"name":"@types/web-bluetooth","old":"0.0.21","latestStable":"0.0.22","target":"0.0.21","locked":"0.0.21","installed":"0.0.21","published":"2025-02-28T23:32:05.029Z","fetchedAt":"2026-12-27T08:32:40.210Z","requires":[["@vueuse/core","dep","^0.0.21"]]},
+    {"name":"@ungap/structured-clone","old":"1.3.0","latestStable":"1.4.1","target":"1.4.1","locked":"1.4.1","installed":"1.4.1","published":"2026-12-24T09:41:46.912Z","fetchedAt":"2026-12-27T08:32:40.219Z","requires":[["mdast-util-to-hast","dep","^1.0.0"]]},
+    {"name":"@vitejs/plugin-vue","old":"5.2.4","latestStable":"6.1.2","target":"5.2.4","locked":"5.2.4","installed":"5.2.4","published":"2025-05-09T09:47:50.969Z","fetchedAt":"2026-12-27T08:32:40.294Z","requires":[["vitepress","dep","^5.2.1"]]},
+    {"name":"@vue/compiler-core","old":"3.5.32","latestStable":"3.5.48","target":"3.5.48","locked":"3.5.48","installed":"3.5.48","published":"2026-12-18T06:46:04.660Z","fetchedAt":"2026-12-27T08:32:40.281Z","requires":[["@vue/compiler-dom","dep","3.5.48"],["@vue/compiler-sfc","dep","3.5.48"]]},
+    {"name":"@vue/compiler-dom","old":"3.5.32","latestStable":"3.5.48","target":"3.5.48","locked":"3.5.48","installed":"3.5.48","published":"2026-12-18T06:47:01.197Z","fetchedAt":"2026-12-27T08:32:40.336Z","requires":[["@vue/compiler-sfc","dep","3.5.48"],["@vue/compiler-ssr","dep","3.5.48"],["vue","dep","3.5.48"]]},
+    {"name":"@vue/compiler-sfc","old":"3.5.32","latestStable":"3.5.48","target":"3.5.48","locked":"3.5.48","installed":"3.5.48","published":"2026-12-18T06:45:35.436Z","fetchedAt":"2026-12-27T08:32:40.513Z","requires":[["vue","dep","3.5.48"]]},
+    {"name":"@vue/compiler-ssr","old":"3.5.32","latestStable":"3.5.48","target":"3.5.48","locked":"3.5.48","installed":"3.5.48","published":"2026-12-18T06:48:09.961Z","fetchedAt":"2026-12-27T08:32:40.697Z","requires":[["@vue/compiler-sfc","dep","3.5.48"],["@vue/server-renderer","dep","3.5.48"]]},
+    {"name":"@vue/devtools-api","old":"7.7.9","latestStable":"8.2.1","target":"7.7.10","locked":"7.7.10","installed":"7.7.10","published":"2026-06-25T12:58:56.805Z","fetchedAt":"2026-12-27T08:32:40.528Z","requires":[["vitepress","dep","^7.7.0"]]},
+    {"name":"@vue/devtools-kit","old":"7.7.9","latestStable":"8.2.1","target":"7.7.10","locked":"7.7.10","installed":"7.7.10","published":"2026-06-25T12:58:44.414Z","fetchedAt":"2026-12-27T08:32:40.703Z","requires":[["@vue/devtools-api","dep","^7.7.10"]]},
+    {"name":"@vue/devtools-shared","old":"7.7.9","latestStable":"8.2.1","target":"7.7.10","locked":"7.7.10","installed":"7.7.10","published":"2026-06-25T12:58:39.787Z","fetchedAt":"2026-12-27T08:32:40.718Z","requires":[["@vue/devtools-kit","dep","^7.7.10"]]},
+    {"name":"@vue/reactivity","old":"3.5.32","latestStable":"3.5.48","target":"3.5.48","locked":"3.5.48","installed":"3.5.48","published":"2026-12-18T06:45:21.824Z","fetchedAt":"2026-12-27T08:32:40.957Z","requires":[["@vue/runtime-core","dep","3.5.48"],["@vue/runtime-dom","dep","3.5.48"]]},
+    {"name":"@vue/runtime-core","old":"3.5.32","latestStable":"3.5.48","target":"3.5.48","locked":"3.5.48","installed":"3.5.48","published":"2026-12-18T06:46:47.220Z","fetchedAt":"2026-12-27T08:32:40.964Z","requires":[["@vue/runtime-dom","dep","3.5.48"]]},
+    {"name":"@vue/runtime-dom","old":"3.5.32","latestStable":"3.5.48","target":"3.5.48","locked":"3.5.48","installed":"3.5.48","published":"2026-12-18T06:45:51.229Z","fetchedAt":"2026-12-27T08:32:41.198Z","requires":[["@vue/server-renderer","dep","3.5.48"],["vue","dep","3.5.48"]]},
+    {"name":"@vue/server-renderer","old":"3.5.32","latestStable":"3.5.48","target":"3.5.48","locked":"3.5.48","installed":"3.5.48","published":"2026-12-18T06:45:33.869Z","fetchedAt":"2026-12-27T08:32:41.582Z","requires":[["vue","dep","3.5.48"]]},
+    {"name":"@vue/shared","old":"3.5.32","latestStable":"3.5.48","target":"3.5.48","locked":"3.5.48","installed":"3.5.48","published":"2026-12-18T06:46:29.654Z","fetchedAt":"2026-12-27T08:32:41.404Z","requires":[["@vue/compiler-core","dep","3.5.48"],["@vue/compiler-dom","dep","3.5.48"],["@vue/compiler-sfc","dep","3.5.48"],["@vue/compiler-ssr","dep","3.5.48"],["@vue/reactivity","dep","3.5.48"],["@vue/runtime-core","dep","3.5.48"],["@vue/runtime-dom","dep","3.5.48"],["@vue/server-renderer","dep","3.5.48"],["vitepress","dep","^3.5.13"],["vue","dep","3.5.48"]]},
+    {"name":"@vueuse/core","old":"12.8.2","latestStable":"15.1.0","target":"12.8.2","locked":"12.8.2","installed":"12.8.2","published":"2025-03-05T11:39:34.178Z","fetchedAt":"2026-12-27T08:32:42.186Z","requires":[["@vueuse/integrations","dep","12.8.2"],["vitepress","dep","^12.4.0"]]},
+    {"name":"@vueuse/integrations","old":"12.8.2","latestStable":"15.1.0","target":"12.8.2","locked":"12.8.2","installed":"12.8.2","published":"2025-03-05T11:41:34.399Z","fetchedAt":"2026-12-27T08:32:41.962Z","requires":[["vitepress","dep","^12.4.0"]]},
+    {"name":"@vueuse/metadata","old":"12.8.2","latestStable":"15.1.0","target":"12.8.2","locked":"12.8.2","installed":"12.8.2","published":"2025-03-05T11:39:15.362Z","fetchedAt":"2026-12-27T08:32:41.592Z","requires":[["@vueuse/core","dep","12.8.2"]]},
+    {"name":"@vueuse/shared","old":"12.8.2","latestStable":"15.1.0","target":"12.8.2","locked":"12.8.2","installed":"12.8.2","published":"2025-03-05T11:39:22.947Z","fetchedAt":"2026-12-27T08:32:42.148Z","requires":[["@vueuse/core","dep","12.8.2"],["@vueuse/integrations","dep","12.8.2"]]},
+    {"name":"algoliasearch","old":"5.50.2","latestStable":"5.68.0","target":"5.68.0","locked":"5.68.0","installed":"5.68.0","published":"2026-12-15T17:48:31.702Z","fetchedAt":"2026-12-27T08:32:42.168Z","requires":[["@algolia/autocomplete-preset-algolia","peer",">= 4.9.1 < 6"],["@algolia/autocomplete-shared","peer",">= 4.9.1 < 6"],["@docsearch/react","dep","^5.14.2"]]},
+    {"name":"birpc","old":"2.9.0","latestStable":"4.2.0","target":"2.9.0","locked":"2.9.0","installed":"2.9.0","published":"2025-12-03T06:40:16.657Z","fetchedAt":"2026-12-27T08:32:42.156Z","requires":[["@vue/devtools-kit","dep","^2.3.0"]]},
+    {"name":"ccount","old":"2.0.1","latestStable":"2.0.1","target":"2.0.1","locked":"2.0.1","installed":"2.0.1","published":"2021-10-28T09:38:13.774Z","fetchedAt":"2026-12-27T08:32:42.152Z","requires":[["hast-util-to-html","dep","^2.0.0"]]},
+    {"name":"character-entities-html4","old":"2.1.0","latestStable":"2.1.0","target":"2.1.0","locked":"2.1.0","installed":"2.1.0","published":"2021-10-29T14:28:35.375Z","fetchedAt":"2026-12-27T08:32:42.173Z","requires":[["stringify-entities","dep","^2.0.0"]]},
+    {"name":"character-entities-legacy","old":"3.0.0","latestStable":"3.0.0","target":"3.0.0","locked":"3.0.0","installed":"3.0.0","published":"2021-10-29T12:50:20.435Z","fetchedAt":"2026-12-27T08:32:42.353Z","requires":[["stringify-entities","dep","^3.0.0"]]},
+    {"name":"comma-separated-tokens","old":"2.0.3","latestStable":"2.0.3","target":"2.0.3","locked":"2.0.3","installed":"2.0.3","published":"2022-11-14T09:09:04.761Z","fetchedAt":"2026-12-27T08:32:42.375Z","requires":[["hast-util-to-html","dep","^2.0.0"]]},
+    {"name":"copy-anything","old":"4.0.5","latestStable":"4.1.5","target":"4.1.5","locked":"4.1.5","installed":"4.1.5","published":"2026-09-30T18:28:23.825Z","fetchedAt":"2026-12-27T08:32:42.394Z","requires":[["superjson","dep","^4"]]},
+    {"name":"csstype","old":"3.2.3","latestStable":"3.2.4","target":"3.2.4","locked":"3.2.4","installed":"3.2.4","published":"2026-11-17T09:43:05.615Z","fetchedAt":"2026-12-27T08:32:42.447Z","requires":[["@vue/runtime-dom","dep","^3.2.4"]]},
+    {"name":"dequal","old":"2.0.3","latestStable":"2.0.3","target":"2.0.3","locked":"2.0.3","installed":"2.0.3","published":"2022-07-11T23:29:04.965Z","fetchedAt":"2026-12-27T08:32:42.385Z","requires":[["devlop","dep","^2.0.0"]]},
+    {"name":"devlop","old":"1.1.0","latestStable":"1.1.0","target":"1.1.0","locked":"1.1.0","installed":"1.1.0","published":"2023-06-29T15:17:11.346Z","fetchedAt":"2026-12-27T08:32:42.421Z","requires":[["mdast-util-to-hast","dep","^1.0.0"]]},
+    {"name":"emoji-regex-xs","old":"1.0.0","latestStable":"2.0.1","target":"1.0.0","locked":"1.0.0","installed":"1.0.0","published":"2024-06-28T16:22:28.678Z","fetchedAt":"2026-12-27T08:32:42.558Z","requires":[["oniguruma-to-es","dep","^1.0.0"]]},
+    {"name":"entities","old":"7.0.1","latestStable":"9.0.0","target":"7.0.1","locked":"7.0.1","installed":"7.0.1","published":"2026-01-21T13:46:30.165Z","fetchedAt":"2026-12-27T08:32:42.587Z","requires":[["@vue/compiler-core","dep","^7.0.1"]]},
+    {"name":"esbuild","old":"0.21.5","latestStable":"0.28.2","target":"0.21.5","locked":"0.21.5","installed":"0.21.5","published":"2024-06-09T21:17:41.628Z","fetchedAt":"2026-12-27T08:32:42.867Z","requires":[["vite","dep","^0.21.3"]]},
+    {"name":"estree-walker","old":"2.0.2","latestStable":"3.0.3","target":"2.0.2","locked":"2.0.2","installed":"2.0.2","published":"2020-12-08T17:07:42.670Z","fetchedAt":"2026-12-27T08:32:42.608Z","requires":[["@vue/compiler-core","dep","^2.0.2"],["@vue/compiler-sfc","dep","^2.0.2"]]},
+    {"name":"focus-trap","old":"7.8.0","latestStable":"8.2.6","target":"7.8.0","locked":"7.8.0","installed":"7.8.0","published":"2026-01-10T22:24:14.284Z","fetchedAt":"2026-12-27T08:32:42.676Z","requires":[["@vueuse/integrations","peer","^7"],["vitepress","dep","^7.6.4"]]},
+    {"name":"fsevents","old":"2.3.3","latestStable":"2.3.3","target":"2.3.3","locked":"2.3.3","installed":null,"published":"2023-08-21T16:24:22.854Z","fetchedAt":"2026-12-27T08:32:42.684Z","requires":[["rollup","optional","~2.3.2"],["vite","optional","~2.3.3"]]},
+    {"name":"hast-util-to-html","old":"9.0.5","latestStable":"9.0.7","target":"9.0.7","locked":"9.0.7","installed":"9.0.7","published":"2026-11-18T16:25:07.155Z","fetchedAt":"2026-12-27T08:32:42.788Z","requires":[["@shikijs/core","dep","^9.0.4"]]},
+    {"name":"hast-util-whitespace","old":"3.0.0","latestStable":"3.0.0","target":"3.0.0","locked":"3.0.0","installed":"3.0.0","published":"2023-07-31T15:52:12.042Z","fetchedAt":"2026-12-27T08:32:42.801Z","requires":[["hast-util-to-html","dep","^3.0.0"]]},
+    {"name":"hookable","old":"5.5.3","latestStable":"6.1.2","target":"5.5.3","locked":"5.5.3","installed":"5.5.3","published":"2023-03-30T13:33:47.930Z","fetchedAt":"2026-12-27T08:32:42.848Z","requires":[["@vue/devtools-kit","dep","^5.5.3"]]},
+    {"name":"html-void-elements","old":"3.0.0","latestStable":"3.0.0","target":"3.0.0","locked":"3.0.0","installed":"3.0.0","published":"2023-05-19T10:17:19.335Z","fetchedAt":"2026-12-27T08:32:42.887Z","requires":[["hast-util-to-html","dep","^3.0.0"]]},
+    {"name":"magic-string","old":"0.30.21","latestStable":"1.5.3","target":"0.30.21","locked":"0.30.21","installed":"0.30.21","published":"2025-10-24T00:59:47.122Z","fetchedAt":"2026-12-27T08:32:42.912Z","requires":[["@vue/compiler-sfc","dep","^0.30.21"]]},
+    {"name":"mark.js","old":"8.11.1","latestStable":"8.11.1","target":"8.11.1","locked":"8.11.1","installed":"8.11.1","published":"2018-01-11T22:55:52.210Z","fetchedAt":"2026-12-27T08:32:42.994Z","requires":[["vitepress","dep","8.11.1"]]},
+    {"name":"mdast-util-to-hast","old":"13.2.1","latestStable":"13.2.2","target":"13.2.2","locked":"13.2.2","installed":"13.2.2","published":"2026-11-13T12:35:32.398Z","fetchedAt":"2026-12-27T08:32:43.019Z","requires":[["hast-util-to-html","dep","^13.0.0"]]},
+    {"name":"micromark-util-character","old":"2.1.1","latestStable":"2.1.1","target":"2.1.1","locked":"2.1.1","installed":"2.1.1","published":"2024-11-12T11:17:13.750Z","fetchedAt":"2026-12-27T08:32:43.055Z","requires":[["micromark-util-sanitize-uri","dep","^2.0.0"]]},
+    {"name":"micromark-util-encode","old":"2.0.1","latestStable":"2.0.1","target":"2.0.1","locked":"2.0.1","installed":"2.0.1","published":"2024-11-12T11:17:34.206Z","fetchedAt":"2026-12-27T08:32:43.073Z","requires":[["micromark-util-sanitize-uri","dep","^2.0.0"]]},
+    {"name":"micromark-util-sanitize-uri","old":"2.0.1","latestStable":"2.0.1","target":"2.0.1","locked":"2.0.1","installed":"2.0.1","published":"2024-11-12T11:17:48.745Z","fetchedAt":"2026-12-27T08:32:43.094Z","requires":[["mdast-util-to-hast","dep","^2.0.0"]]},
+    {"name":"micromark-util-symbol","old":"2.0.1","latestStable":"2.0.1","target":"2.0.1","locked":"2.0.1","installed":"2.0.1","published":"2024-11-12T11:17:55.709Z","fetchedAt":"2026-12-27T08:32:43.122Z","requires":[["micromark-util-character","dep","^2.0.0"],["micromark-util-sanitize-uri","dep","^2.0.0"]]},
+    {"name":"micromark-util-types","old":"2.0.2","latestStable":"2.0.3","target":"2.0.3","locked":"2.0.3","installed":"2.0.3","published":"2026-09-26T15:41:21.975Z","fetchedAt":"2026-12-27T08:32:43.204Z","requires":[["micromark-util-character","dep","^2.0.0"]]},
+    {"name":"minisearch","old":"7.2.0","latestStable":"7.3.0","target":"7.3.0","locked":"7.3.0","installed":"7.3.0","published":"2026-12-22T22:31:51.331Z","fetchedAt":"2026-12-27T08:32:43.246Z","requires":[["vitepress","dep","^7.1.1"]]},
+    {"name":"mitt","old":"3.0.1","latestStable":"3.0.1","target":"3.0.1","locked":"3.0.1","installed":"3.0.1","published":"2023-07-04T17:31:47.638Z","fetchedAt":"2026-12-27T08:32:43.263Z","requires":[["@vue/devtools-kit","dep","^3.0.1"]]},
+    {"name":"nanoid","old":"3.3.18","latestStable":"6.0.2","target":"3.3.20","locked":"3.3.20","installed":"3.3.20","published":"2026-10-05T09:44:40.679Z","fetchedAt":"2026-12-27T08:32:43.295Z","requires":[["postcss","dep","^3.3.20"]]},
+    {"name":"oniguruma-to-es","old":"3.1.1","latestStable":"4.3.6","target":"3.1.1","locked":"3.1.1","installed":"3.1.1","published":"2025-02-20T16:19:37.749Z","fetchedAt":"2026-12-27T08:32:43.308Z","requires":[["@shikijs/engine-javascript","dep","^3.1.0"]]},
+    {"name":"perfect-debounce","old":"1.0.0","latestStable":"2.1.0","target":"1.0.0","locked":"1.0.0","installed":"1.0.0","published":"2023-05-03T23:17:12.783Z","fetchedAt":"2026-12-27T08:32:43.334Z","requires":[["@vue/devtools-kit","dep","^1.0.0"]]},
+    {"name":"picocolors","old":"1.1.1","latestStable":"1.1.1","target":"1.1.1","locked":"1.1.1","installed":"1.1.1","published":"2024-10-16T18:20:03.921Z","fetchedAt":"2026-12-27T08:32:43.416Z","requires":[["postcss","dep","^1.1.1"]]},
+    {"name":"postcss","old":"8.5.26","latestStable":"8.5.35","target":"8.5.35","locked":"8.5.35","installed":"8.5.35","published":"2026-12-11T16:43:24.584Z","fetchedAt":"2026-12-27T08:32:43.730Z","requires":[["@vue/compiler-sfc","dep","^8.5.32"],["vite","dep","^8.4.43"],["vitepress","peer","^8"]]},
+    {"name":"preact","old":"10.29.1","latestStable":"11.3.0","target":"10.29.8","locked":"10.29.8","installed":"10.29.8","published":"2026-08-01T09:59:54.572Z","fetchedAt":"2026-12-27T08:32:43.906Z","requires":[["@docsearch/js","dep","^10.0.0"]]},
+    {"name":"property-information","old":"7.1.0","latestStable":"7.2.0","target":"7.2.0","locked":"7.2.0","installed":"7.2.0","published":"2026-06-01T17:35:58.155Z","fetchedAt":"2026-12-27T08:32:43.927Z","requires":[["hast-util-to-html","dep","^7.0.0"]]},
+    {"name":"regex","old":"6.1.0","latestStable":"6.1.0","target":"6.1.0","locked":"6.1.0","installed":"6.1.0","published":"2025-12-09T01:33:47.153Z","fetchedAt":"2026-12-27T08:32:43.922Z","requires":[["oniguruma-to-es","dep","^6.0.1"]]},
+    {"name":"regex-recursion","old":"6.0.2","latestStable":"6.0.2","target":"6.0.2","locked":"6.0.2","installed":"6.0.2","published":"2025-02-01T00:57:00.191Z","fetchedAt":"2026-12-27T08:32:43.912Z","requires":[["oniguruma-to-es","dep","^6.0.2"]]},
+    {"name":"regex-utilities","old":"2.3.0","latestStable":"2.3.0","target":"2.3.0","locked":"2.3.0","installed":"2.3.0","published":"2024-08-31T18:40:34.903Z","fetchedAt":"2026-12-27T08:32:43.910Z","requires":[["regex","dep","^2.3.0"],["regex-recursion","dep","^2.3.0"]]},
+    {"name":"rfdc","old":"1.4.1","latestStable":"1.4.1","target":"1.4.1","locked":"1.4.1","installed":"1.4.1","published":"2024-06-12T10:18:29.594Z","fetchedAt":"2026-12-27T08:32:43.934Z","requires":[["@vue/devtools-shared","dep","^1.4.1"]]},
+    {"name":"rollup","old":"4.60.2","latestStable":"5.2.1","target":"4.71.1","locked":"4.71.1","installed":"4.71.1","published":"2026-12-15T13:07:13.567Z","fetchedAt":"2026-12-27T08:32:45.064Z","requires":[["vite","dep","^4.20.0"]]},
+    {"name":"search-insights","old":"2.17.3","latestStable":"2.17.3","target":"2.17.3","locked":"2.17.3","installed":"2.17.3","published":"2024-11-18T02:06:21.689Z","fetchedAt":"2026-12-27T08:32:44.121Z","requires":[["@algolia/autocomplete-plugin-algolia-insights","peer",">= 1 < 3"],["@docsearch/react","peer",">= 1 < 3"]]},
+    {"name":"shiki","old":"2.5.0","latestStable":"4.8.2","target":"2.5.0","locked":"2.5.0","installed":"2.5.0","published":"2025-02-18T09:10:30.900Z","fetchedAt":"2026-12-27T08:32:44.266Z","requires":[["vitepress","dep","^2.1.0"]]},
+    {"name":"source-map-js","old":"1.2.1","latestStable":"1.3.0","target":"1.3.0","locked":"1.3.0","installed":"1.3.0","published":"2026-11-29T22:53:22.256Z","fetchedAt":"2026-12-27T08:32:44.151Z","requires":[["@vue/compiler-core","dep","^1.3.0"],["@vue/compiler-sfc","dep","^1.3.0"],["postcss","dep","^1.3.0"]]},
+    {"name":"space-separated-tokens","old":"2.0.2","latestStable":"2.0.2","target":"2.0.2","locked":"2.0.2","installed":"2.0.2","published":"2022-11-14T08:54:14.011Z","fetchedAt":"2026-12-27T08:32:44.164Z","requires":[["hast-util-to-html","dep","^2.0.0"]]},
+    {"name":"speakingurl","old":"14.0.1","latestStable":"14.0.1","target":"14.0.1","locked":"14.0.1","installed":"14.0.1","published":"2017-08-23T06:43:02.759Z","fetchedAt":"2026-12-27T08:32:44.333Z","requires":[["@vue/devtools-kit","dep","^14.0.1"]]},
+    {"name":"stringify-entities","old":"4.0.4","latestStable":"4.0.5","target":"4.0.5","locked":"4.0.5","installed":"4.0.5","published":"2026-11-20T13:08:14.825Z","fetchedAt":"2026-12-27T08:32:44.551Z","requires":[["hast-util-to-html","dep","^4.0.0"]]},
+    {"name":"superjson","old":"2.2.6","latestStable":"2.2.7","target":"2.2.7","locked":"2.2.7","installed":"2.2.7","published":"2026-11-21T10:04:37.759Z","fetchedAt":"2026-12-27T08:32:44.594Z","requires":[["@vue/devtools-kit","dep","^2.2.2"]]},
+    {"name":"tabbable","old":"6.4.0","latestStable":"6.5.3","target":"6.5.3","locked":"6.5.3","installed":"6.5.3","published":"2026-12-05T20:19:59.389Z","fetchedAt":"2026-12-27T08:32:44.586Z","requires":[["focus-trap","dep","^6.4.0"]]},
+    {"name":"trim-lines","old":"3.0.1","latestStable":"3.0.1","target":"3.0.1","locked":"3.0.1","installed":"3.0.1","published":"2022-07-03T12:54:20.493Z","fetchedAt":"2026-12-27T08:32:44.541Z","requires":[["mdast-util-to-hast","dep","^3.0.0"]]},
+    {"name":"unist-util-is","old":"6.0.1","latestStable":"6.0.1","target":"6.0.1","locked":"6.0.1","installed":"6.0.1","published":"2025-10-16T18:01:47.398Z","fetchedAt":"2026-12-27T08:32:44.748Z","requires":[["unist-util-visit","dep","^6.0.0"],["unist-util-visit-parents","dep","^6.0.0"]]},
+    {"name":"unist-util-position","old":"5.0.0","latestStable":"5.0.0","target":"5.0.0","locked":"5.0.0","installed":"5.0.0","published":"2023-07-07T09:59:34.316Z","fetchedAt":"2026-12-27T08:32:44.756Z","requires":[["mdast-util-to-hast","dep","^5.0.0"]]},
+    {"name":"unist-util-stringify-position","old":"4.0.0","latestStable":"4.0.0","target":"4.0.0","locked":"4.0.0","installed":"4.0.0","published":"2023-07-07T10:09:26.763Z","fetchedAt":"2026-12-27T08:32:44.761Z","requires":[["vfile-message","dep","^4.0.0"]]},
+    {"name":"unist-util-visit","old":"5.1.0","latestStable":"5.2.0","target":"5.2.0","locked":"5.2.0","installed":"5.2.0","published":"2026-10-24T18:44:36.789Z","fetchedAt":"2026-12-27T08:32:44.822Z","requires":[["mdast-util-to-hast","dep","^5.0.0"]]},
+    {"name":"unist-util-visit-parents","old":"6.0.2","latestStable":"6.1.0","target":"6.1.0","locked":"6.1.0","installed":"6.1.0","published":"2026-10-24T17:49:56.518Z","fetchedAt":"2026-12-27T08:32:44.842Z","requires":[["unist-util-visit","dep","^6.1.0"]]},
+    {"name":"vfile","old":"6.0.3","latestStable":"6.0.3","target":"6.0.3","locked":"6.0.3","installed":"6.0.3","published":"2024-08-27T09:12:42.377Z","fetchedAt":"2026-12-27T08:32:44.967Z","requires":[["mdast-util-to-hast","dep","^6.0.0"]]},
+    {"name":"vfile-message","old":"4.0.3","latestStable":"4.0.4","target":"4.0.4","locked":"4.0.4","installed":"4.0.4","published":"2026-11-06T16:20:13.499Z","fetchedAt":"2026-12-27T08:32:44.973Z","requires":[["vfile","dep","^4.0.0"]]},
+    {"name":"vite","old":"5.4.21","latestStable":"8.4.6","target":"5.4.21","locked":"5.4.21","installed":"5.4.21","published":"2025-10-20T05:32:04.015Z","fetchedAt":"2026-12-27T08:32:51.673Z","requires":[["@vitejs/plugin-vue","peer","^5.0.0 || ^6.0.0"],["vitepress","dep","^5.4.14"]]},
+    {"name":"vitepress","old":"1.6.4","latestStable":"1.6.4","target":"1.6.4","locked":"1.6.4","installed":"1.6.4","published":"2025-08-05T13:40:31.197Z","fetchedAt":"2026-12-27T08:32:45.585Z","requires":[["docs","dev","^1.6.4"]]},
+    {"name":"vue","old":"3.5.32","latestStable":"3.5.48","target":"3.5.48","locked":"3.5.48","installed":"3.5.48","published":"2026-12-18T06:47:08.562Z","fetchedAt":"2026-12-27T08:32:45.600Z","requires":[["@vitejs/plugin-vue","peer","^3.2.25"],["@vueuse/core","dep","^3.5.13"],["@vueuse/integrations","dep","^3.5.13"],["@vueuse/shared","dep","^3.5.13"],["vitepress","dep","^3.5.13"]]},
+    {"name":"zwitch","old":"2.0.4","latestStable":"2.0.4","target":"2.0.4","locked":"2.0.4","installed":"2.0.4","published":"2022-11-16T09:09:14.038Z","fetchedAt":"2026-12-27T08:32:45.554Z","requires":[["hast-util-to-html","dep","^2.0.4"]]}
+  ]
+}
