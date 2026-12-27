@@ -43,23 +43,47 @@ impl State {
             )
             .when_some(self.coverage().filter(|s| s.event_count > 0), |row, s| {
                 row.child(note(
-                    format!("{} · {} / {}", p.tr("已计价记录", "Priced records"), number(s.priced_records), number(s.event_count)),
+                    "coverage",
+                    format!(
+                        "{} · {} / {}",
+                        p.tr("已计价记录", "Priced records"),
+                        number(s.priced_records),
+                        number(s.event_count)
+                    ),
                     sky,
                 ))
             });
         let body = div().flex().flex_col().gap(px(8.)).child(header);
         let explanation = match status {
             Status::Loading => return body,
-            Status::Empty => Some(p.tr("当前范围没有匹配的数据。", "No data matches this selection.")),
-            Status::NoTurns => Some(p.tr("有用量记录，但来源未提供匹配的规范化回合。", "Usage exists, but no normalized turns were recorded for this selection.")),
-            Status::TooFew => Some(p.tr("至少需要两个模型。请放宽日期或模型筛选。", "Comparison needs two models. Widen the date range or clear the model filter.")),
-            Status::Missing => Some(p.tr("其中一个模型在当前范围内没有可比较的记录。", "One model has no comparable records in this selection.")),
+            Status::Empty => Some(p.tr(
+                "当前范围没有匹配的数据。",
+                "No data matches this selection.",
+            )),
+            Status::NoTurns => Some(p.tr(
+                "有用量记录，但来源未提供匹配的规范化回合。",
+                "Usage exists, but no normalized turns were recorded for this selection.",
+            )),
+            Status::TooFew => Some(p.tr(
+                "至少需要两个模型。请放宽日期或模型筛选。",
+                "Comparison needs two models. Widen the date range or clear the model filter.",
+            )),
+            Status::Missing => Some(p.tr(
+                "其中一个模型在当前范围内没有可比较的记录。",
+                "One model has no comparable records in this selection.",
+            )),
             _ => None,
         };
         if let Some(message) = explanation {
             return body.child(text!(message));
         }
-        let table = Table { state: self, p, sky, compact };
+        let table = Table {
+            state: self,
+            p,
+            sky,
+            compact,
+            row_index: Default::default(),
+        };
         match self.report(section) {
             Some(Report::Activity(data)) => table.activity(body, data),
             Some(Report::Tools(data)) => table.tools(body, data),
@@ -75,10 +99,13 @@ struct Table<'a> {
     p: Preferences,
     sky: Sky,
     compact: bool,
+    row_index: std::cell::Cell<usize>,
 }
 
-fn note(message: impl Into<String>, sky: Sky) -> Div {
-    div().text_color(rgb(sky.secondary)).child(text!(message.into()))
+fn note(id: &'static str, message: impl Into<String>, sky: Sky) -> Div {
+    div()
+        .text_color(rgb(sky.secondary))
+        .child(text!(id = id, message.into()))
 }
 
 fn number(value: i64) -> String {
@@ -129,14 +156,27 @@ fn kind(key: &str, p: Preferences) -> &str {
 
 impl Table<'_> {
     fn row(&self, label: impl Into<String>, a: impl Into<String>, b: impl Into<String>) -> Div {
-        let cell = |data: String| div().flex_1().min_w_0().text_right().child(text!(data));
+        let index = self.row_index.get();
+        self.row_index.set(index + 1);
+        let cell = |column: &'static str, data: String| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_right()
+                .child(text!(id = (column, index), data))
+        };
         div()
             .flex()
             .gap(px(16.))
             .items_start()
-            .child(div().flex_1().min_w_0().child(text!(label.into())))
-            .child(cell(a.into()))
-            .child(cell(b.into()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(text!(id = ("label", index), label.into())),
+            )
+            .child(cell("left", a.into()))
+            .child(cell("right", b.into()))
     }
 
     fn header(&self, label: &'static str, a: &'static str, b: &'static str) -> Div {
@@ -167,7 +207,7 @@ impl Table<'_> {
         }
         div()
             .id(("behavior-name", index))
-            .role(Role::Label)
+            .role(Role::Group)
             .aria_label(name)
             .child(text!(wrapped))
     }
@@ -176,13 +216,13 @@ impl Table<'_> {
         let p = self.p;
         let tools = self.state.tool_evidence();
         body.when(self.state.status(Section::Activity) == Status::Limited, |body| {
-            body.child(note(p.tr(
+            body.child(note("activity-limit", p.tr(
                 "仅显示已记录的回合。缺少工具证据时，活动可能无法细分。",
                 "Only recorded turns are shown. Missing tool evidence can leave activity unclassified.",
             ), self.sky))
         })
         .child(self.header(p.tr("分类", "Category"), p.tr("回合", "Turns"), p.tr("估算费用 · USD", "Est. cost · USD")))
-        .children(data.breakdown.iter().map(|r| {
+        .children(data.breakdown.iter().enumerate().map(|(index, r)| {
             let mut detail = format!("{} Token", number(r.total_tokens));
             if r.edit_turns > 0 {
                 detail.push_str(&format!(
@@ -196,21 +236,21 @@ impl Table<'_> {
             if r.retries > 0 || (r.category != "general" && tools == Some(true)) {
                 detail.push_str(&format!(" · {} {}", p.tr("重试", "Retries"), number(r.retries)));
             }
-            div().child(self.row(category(&r.category, p), number(r.turns), self.state.estimate(r.estimated_cost_usd, p)))
-                .child(note(detail, self.sky))
+            div().id(("category", index)).child(self.row(category(&r.category, p), number(r.turns), self.state.estimate(r.estimated_cost_usd, p)))
+                .child(note("details", detail, self.sky))
         }))
     }
 
     fn tools(&self, body: Div, data: &ToolsPayload) -> Div {
         let p = self.p;
         let body = body.when(self.state.status(Section::Tools) == Status::Limited, |body| {
-            body.child(note(p.tr(
+            body.child(note("tools-limit", p.tr(
                 "部分或全部记录没有关联的工具明细。这不代表没有调用工具。",
                 "Some or all records lack linked tool details. This does not mean no tools were used.",
             ), self.sky))
         });
         body.when(self.state.tool_evidence() == Some(true), |body| {
-            body.child(note(p.tr("最多显示 50 组。占比按表内调用计算，同一记录的费用由关联调用分摊。", "Up to 50 groups. Shares use the calls shown; sibling calls split each record’s cost."), self.sky))
+            body.child(note("tool-attribution", p.tr("最多显示 50 组。占比按表内调用计算，同一记录的费用由关联调用分摊。", "Up to 50 groups. Shares use the calls shown; sibling calls split each record’s cost."), self.sky))
         })
         .child(self.header(p.tr("调用次数", "Calls"), p.tr("调用占比", "Call share"), p.tr("估算费用 · USD", "Est. cost · USD")))
         .children(data.breakdown.iter().enumerate().map(|(index, r)| {

@@ -171,7 +171,9 @@ impl State {
         match data {
             Report::Coverage(_) => Status::Observed,
             Report::Tools(t) if !t.support.supported => Status::Empty,
-            Report::Tools(t) if t.breakdown.is_empty() || t.breakdown.iter().any(|r| r.calls == 0) => {
+            Report::Tools(t)
+                if t.breakdown.is_empty() || t.breakdown.iter().any(|r| r.calls == 0) =>
+            {
                 Status::Limited
             }
             Report::Tools(_) => Status::Observed,
@@ -183,14 +185,28 @@ impl State {
                 _ => Status::Observed,
             },
             Report::Activity(a) if !a.support.supported => {
-                if has_usage { Status::NoTurns } else { Status::Empty }
+                if has_usage {
+                    Status::NoTurns
+                } else {
+                    Status::Empty
+                }
             }
             Report::Suggestions(s) if !s.support.supported => {
-                if has_usage { Status::NoTurns } else { Status::Empty }
+                if has_usage {
+                    Status::NoTurns
+                } else {
+                    Status::Empty
+                }
             }
-            Report::Activity(a) if a.breakdown.iter().any(|r| r.category == "general") => Status::Limited,
+            Report::Activity(a) if a.breakdown.iter().any(|r| r.category == "general") => {
+                Status::Limited
+            }
             Report::Activity(_) | Report::Suggestions(_) => {
-                if self.tool_evidence() == Some(false) { Status::Limited } else { Status::Observed }
+                if self.tool_evidence() == Some(false) {
+                    Status::Limited
+                } else {
+                    Status::Observed
+                }
             }
         }
     }
@@ -251,7 +267,13 @@ impl Workbench {
         .detach();
     }
 
-    fn behavior_failure(&self, section: Section, error: LoadError, sky: Sky, cx: &Context<Self>) -> Div {
+    fn behavior_failure(
+        &self,
+        section: Section,
+        error: LoadError,
+        sky: Sky,
+        cx: &Context<Self>,
+    ) -> Div {
         let p = self.prefs;
         let retry = if error == LoadError::Changed {
             p.tr("全部重读", "Reload all").to_owned()
@@ -259,8 +281,14 @@ impl Workbench {
             format!("{} · {}", p.tr("重试", "Retry"), section.title(p))
         };
         let message = match error {
-            LoadError::Timeout => p.tr("读取超时。可重试本区。", "Read timed out. Retry this section."),
-            LoadError::Failed => p.tr("读取失败。请检查本地数据后重试。", "Read failed. Check local data and retry."),
+            LoadError::Timeout => p.tr(
+                "读取超时。可重试本区。",
+                "Read timed out. Retry this section.",
+            ),
+            LoadError::Failed => p.tr(
+                "读取失败。请检查本地数据后重试。",
+                "Read failed. Check local data and retry.",
+            ),
             _ => error.message(p),
         };
         div()
@@ -268,8 +296,25 @@ impl Workbench {
             .flex_wrap()
             .items_center()
             .gap(px(8.))
-            .child(div().id(("behavior-error", section as usize)).role(Role::Status).aria_label(message).child(text!(message)))
-            .child(action(("retry-behavior", section as usize), retry, if section == Section::Coverage { 110 } else { 111 }, false, sky)
+            .child(
+                div()
+                    .id(("behavior-error", section as usize))
+                    .role(Role::Status)
+                    .aria_label(message)
+                    .child(text!(message)),
+            )
+            .child(
+                action(
+                    ("retry-behavior", section as usize),
+                    retry,
+                    if section == Section::Coverage {
+                        110
+                    } else {
+                        111
+                    },
+                    false,
+                    sky,
+                )
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if error == LoadError::Changed {
                         view.load_behavior(false, cx);
@@ -277,7 +322,8 @@ impl Workbench {
                         view.read_behavior(section, cx);
                         cx.notify();
                     }
-                })))
+                })),
+            )
     }
 
     pub(super) fn render_behavior(
@@ -306,15 +352,21 @@ impl Workbench {
                     Status::Loading => format!("{title}…"),
                     _ => title.to_owned(),
                 };
-                action(("behavior-tab", index), label, 100 + index as isize, active, sky)
-                    .role(Role::Tab)
-                    .aria_selected(active)
-                    .aria_label(format!("{title} · {}", state.status(section).label(p)))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.behavior.selected = index;
-                        view.behavior.scroll.set_offset(point(px(0.), px(0.)));
-                        cx.notify();
-                    }))
+                action(
+                    ("behavior-tab", index),
+                    label,
+                    100 + index as isize,
+                    active,
+                    sky,
+                )
+                .role(Role::Tab)
+                .aria_selected(active)
+                .aria_label(format!("{title} · {}", state.status(section).label(p)))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.behavior.selected = index;
+                    view.behavior.scroll.set_offset(point(px(0.), px(0.)));
+                    cx.notify();
+                }))
             }));
         let mut content = div().flex().flex_col().gap(px(8.));
         if let Status::Failure(error) = state.status(Section::Coverage)
@@ -356,8 +408,17 @@ impl Workbench {
                 cx.notify();
             }))
             .child(tabs)
-            .child(div().id("behavior-detail").role(Role::TabPanel).aria_label(current.title(p))
-                .flex_1().min_h_0().overflow_y_scroll().track_scroll(&state.scroll).child(content))
+            .child(
+                div()
+                    .id("behavior-detail")
+                    .role(Role::TabPanel)
+                    .aria_label(current.title(p))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&state.scroll)
+                    .child(content),
+            )
             .into_any_element()
     }
 }

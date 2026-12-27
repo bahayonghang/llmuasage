@@ -4,25 +4,44 @@ use llmusage::query::{OptimizeFinding, OptimizePayload};
 impl Table<'_> {
     pub(super) fn suggestions(&self, body: Div, data: &OptimizePayload) -> Div {
         let p = self.p;
-        let body = body.child(note(p.tr(
-            "只读分析。估算节省量可能重叠，不会清理或改写文件。",
-            "Read-only. Estimates can overlap. No files are cleaned up or changed.",
-        ), self.sky));
+        let body = body.child(note(
+            "read-only",
+            p.tr(
+                "只读分析。估算节省量可能重叠，不会清理或改写文件。",
+                "Read-only. Estimates can overlap. No files are cleaned up or changed.",
+            ),
+            self.sky,
+        ));
         let tools = self.state.tool_evidence();
         let body = body.when(tools != Some(true), |body| {
-            body.child(note(p.tr(
-                "工具证据不足，无法据此判断工具使用效率。",
-                "There is not enough tool evidence to judge tool use.",
-            ), self.sky))
+            body.child(note(
+                "tool-evidence",
+                p.tr(
+                    "工具证据不足，无法据此判断工具使用效率。",
+                    "There is not enough tool evidence to judge tool use.",
+                ),
+                self.sky,
+            ))
         });
         // No detectors firing on turn-only sources does not imply a perfect
         // score or measured zero potential savings. Keep real turn findings.
         let body = body.when(tools == Some(true) || !data.findings.is_empty(), |body| {
-            body.child(self.header(p.tr("评分", "Score"), p.tr("预计节省 Token", "Potential tokens saved"), p.tr("预计节省费用", "Potential USD saved")))
-                .child(self.row(format!("{} · {} / 100", data.grade, data.score), number(data.estimated_savings_tokens), self.state.estimate(data.estimated_savings_usd, p)))
+            body.child(self.header(
+                p.tr("评分", "Score"),
+                p.tr("预计节省 Token", "Potential tokens saved"),
+                p.tr("预计节省费用", "Potential USD saved"),
+            ))
+            .child(self.row(
+                format!("{} · {} / 100", data.grade, data.score),
+                number(data.estimated_savings_tokens),
+                self.state.estimate(data.estimated_savings_usd, p),
+            ))
         });
         if data.findings.is_empty() {
-            return body.child(text!(p.tr("已记录的行为未触发优化建议。", "No suggestions were triggered by the recorded behavior.")));
+            return body.child(text!(p.tr(
+                "已记录的行为未触发优化建议。",
+                "No suggestions were triggered by the recorded behavior."
+            )));
         }
         body.children(data.findings.iter().enumerate().map(|(i, finding)| {
             let (title, evidence, tip) = finding_copy(finding, p);
@@ -31,11 +50,29 @@ impl Table<'_> {
                 "medium" => p.tr("中", "Medium"),
                 _ => p.tr("低", "Low"),
             };
-            div().flex().flex_col().gap(px(4.)).pt(px(8.))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(text!(format!("{title} · {severity}"))))
+            div()
+                .id(("finding", i))
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .pt(px(8.))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(text!(format!("{title} · {severity}"))),
+                )
                 .child(self.name(i, evidence))
                 .child(text!(tip.to_owned()))
-                .child(note(format!("{} · {} Token · {}", p.tr("预计节省", "Potential savings"), number(finding.estimated_savings_tokens), self.state.estimate(finding.estimated_savings_usd, p)), self.sky))
+                .child(note(
+                    "savings",
+                    format!(
+                        "{} · {} Token · {}",
+                        p.tr("预计节省", "Potential savings"),
+                        number(finding.estimated_savings_tokens),
+                        self.state.estimate(finding.estimated_savings_usd, p)
+                    ),
+                    self.sky,
+                ))
         }))
     }
 }

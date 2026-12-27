@@ -55,7 +55,13 @@ fn activity_uses_only_normalized_turns_in_the_selected_half_open_window() -> any
     let mut scope = selected();
     scope.model = "alpha".into();
     let result = Reader::default()
-        .behavior(fixture.paths(), &scope, clock(), Section::Activity, &Cancel::default())
+        .behavior(
+            fixture.paths(),
+            &scope,
+            clock(),
+            Section::Activity,
+            &Cancel::default(),
+        )
         .unwrap();
     let Report::Activity(data) = result.report else {
         panic!("expected activity");
@@ -92,7 +98,13 @@ fn split_calls_keep_cost_but_missing_tool_evidence_is_not_a_call() -> anyhow::Re
     let reader = Reader::default();
     let read = |section| {
         reader
-            .behavior(fixture.paths(), &selected(), clock(), section, &Cancel::default())
+            .behavior(
+                fixture.paths(),
+                &selected(),
+                clock(),
+                section,
+                &Cancel::default(),
+            )
             .unwrap()
             .report
     };
@@ -102,7 +114,14 @@ fn split_calls_keep_cost_but_missing_tool_evidence_is_not_a_call() -> anyhow::Re
     let rows: Vec<_> = data
         .breakdown
         .iter()
-        .map(|r| (r.tool_kind.as_str(), r.calls, r.call_share, r.estimated_cost_usd))
+        .map(|r| {
+            (
+                r.tool_kind.as_str(),
+                r.calls,
+                r.call_share,
+                r.estimated_cost_usd,
+            )
+        })
         .collect();
     assert_eq!(
         rows,
@@ -129,7 +148,13 @@ fn suggestions_preserve_the_detector_evidence_and_do_not_clean_up() -> anyhow::R
     let reader = Reader::default();
     let run = |section| {
         reader
-            .behavior(fixture.paths(), &selected(), clock(), section, &Cancel::default())
+            .behavior(
+                fixture.paths(),
+                &selected(),
+                clock(),
+                section,
+                &Cancel::default(),
+            )
             .unwrap()
     };
     let before = run(Section::Tools);
@@ -145,12 +170,24 @@ fn suggestions_preserve_the_detector_evidence_and_do_not_clean_up() -> anyhow::R
     let [first, second] = data.findings.as_slice() else {
         panic!("expected two read-only findings");
     };
-    assert_eq!((first.id.as_str(), first.estimated_savings_tokens), ("low_read_edit_ratio", 48));
-    assert_eq!((second.id.as_str(), second.estimated_savings_tokens), ("session_outlier", 60));
+    assert_eq!(
+        (first.id.as_str(), first.estimated_savings_tokens),
+        ("low_read_edit_ratio", 48)
+    );
+    assert_eq!(
+        (second.id.as_str(), second.estimated_savings_tokens),
+        ("session_outlier", 60)
+    );
     let Report::Tools(tools) = after.report else {
         panic!("expected tools");
     };
-    assert_eq!((tools.breakdown[0].calls, tools.breakdown[0].estimated_cost_usd), (3, 1.5));
+    assert_eq!(
+        (
+            tools.breakdown[0].calls,
+            tools.breakdown[0].estimated_cost_usd
+        ),
+        (3, 1.5)
+    );
     Ok(())
 }
 
@@ -160,7 +197,13 @@ fn compare_separates_single_model_sparse_pair_and_sufficient_samples() -> anyhow
     let reader = Reader::default();
     let compare = |scope: &Scope| {
         let result = reader
-            .behavior(fixture.paths(), scope, clock(), Section::Compare, &Cancel::default())
+            .behavior(
+                fixture.paths(),
+                scope,
+                clock(),
+                Section::Compare,
+                &Cancel::default(),
+            )
             .unwrap();
         let Report::Compare(pair, _) = result.report else {
             panic!("expected model comparison");
@@ -179,13 +222,21 @@ fn compare_separates_single_model_sparse_pair_and_sufficient_samples() -> anyhow
     assert_eq!((a.one_shot_rate, a.cost_per_edit_turn), (1.0, 0.5));
     for i in 1..20 {
         for model in ["alpha", "beta"] {
-            seed(&fixture, &format!("{model}{i}"), model, "2026-05-08T00:00:00Z")?;
+            seed(
+                &fixture,
+                &format!("{model}{i}"),
+                model,
+                "2026-05-08T00:00:00Z",
+            )?;
         }
     }
     let sufficient = compare(&Scope::default());
     assert_eq!(sufficient.support.level, "normalized");
     let b = sufficient.model_b.unwrap();
-    assert_eq!((b.model.as_str(), b.turns, b.total_tokens), ("beta", 20, 1600));
+    assert_eq!(
+        (b.model.as_str(), b.turns, b.total_tokens),
+        ("beta", 20, 1600)
+    );
     let mut filtered = selected();
     filtered.model = "beta".into();
     let limited = compare(&filtered);
@@ -208,12 +259,17 @@ fn invalid_tool_metadata_is_retryable_without_losing_turn_or_core_results() -> a
     let fresh = Cancel::default();
     let turns = run(Section::Activity, &fresh).unwrap();
     assert_eq!(run(Section::Tools, &fresh).unwrap_err(), LoadError::Failed);
-    let summary = reader.summary(fixture.paths(), &selected(), clock(), &fresh).unwrap();
+    let summary = reader
+        .summary(fixture.paths(), &selected(), clock(), &fresh)
+        .unwrap();
     assert_eq!((summary.events, summary.tokens), (1, 80));
     db.execute_batch("UPDATE usage_tool_call SET tool_name = 'Read'")?;
     let abandoned = Cancel::default();
     abandoned.cancel();
-    assert_eq!(run(Section::Tools, &abandoned).unwrap_err(), LoadError::Cancelled);
+    assert_eq!(
+        run(Section::Tools, &abandoned).unwrap_err(),
+        LoadError::Cancelled
+    );
     let updated = run(Section::Tools, &fresh).unwrap();
     assert_ne!(updated.revision, turns.revision);
     let Report::Tools(tools) = updated.report else {

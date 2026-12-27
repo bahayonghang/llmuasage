@@ -16,16 +16,19 @@ impl Table<'_> {
                 format!("{} / {}", number(side.turns), number(side.edit_turns))
             }
         };
-        let missing = a.turns == 0 || b.turns == 0 || a.avg_tools_per_turn == 0.0 || b.avg_tools_per_turn == 0.0;
+        let missing = a.turns == 0
+            || b.turns == 0
+            || a.avg_tools_per_turn == 0.0
+            || b.avg_tools_per_turn == 0.0;
         let mut body = body
             .when(data.support.level == "low_sample", |body| {
-                body.child(note(p.tr(
+                body.child(note("sample-size", p.tr(
                     "至少一个模型不足 20 次请求或 10 个编辑回合。差异仅供参考。",
                     "At least one model has fewer than 20 calls or 10 edit turns. Treat differences as tentative.",
                 ), self.sky))
             })
             .when(missing, |body| {
-                body.child(note(p.tr(
+                body.child(note("missing", p.tr(
                     "来源未记录完整的回合或工具明细。缺少证据或分母时不显示比率。",
                     "Turn or tool evidence is limited. Ratios without evidence or a denominator are unavailable.",
                 ), self.sky))

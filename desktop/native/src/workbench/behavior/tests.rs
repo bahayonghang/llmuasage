@@ -3,7 +3,8 @@ use crate::{model::Reader, scope::Scope};
 use llmusage::{Fixture, SeedEvent};
 
 #[test]
-fn opencode_with_turn_only_evidence_never_reports_zero_tools_or_a_perfect_score() -> anyhow::Result<()> {
+fn opencode_with_turn_only_evidence_never_reports_zero_tools_or_a_perfect_score()
+-> anyhow::Result<()> {
     let fixture = Fixture::new()?;
     let reader = Reader::default();
     let scope = Scope {
@@ -75,7 +76,10 @@ fn a_retry_cannot_relabel_another_range_or_mix_revisions() -> anyhow::Result<()>
     state.finish(section, new_id, read(&fresh));
     state.finish(section, old_id, delayed);
     assert_eq!(state.status(section), Status::Limited);
-    fixture.seed_event(SeedEvent { event_key: "new", ..SeedEvent::default() })?;
+    fixture.seed_event(SeedEvent {
+        event_key: "new",
+        ..SeedEvent::default()
+    })?;
     let (retry_id, retry) = state.start(section);
     state.finish(section, retry_id, read(&retry));
     assert_eq!(state.status(section), Status::Failure(LoadError::Changed));
@@ -83,7 +87,8 @@ fn a_retry_cannot_relabel_another_range_or_mix_revisions() -> anyhow::Result<()>
 }
 
 #[test]
-fn repaired_tool_data_keeps_the_new_result_and_invalidates_only_older_peers() -> anyhow::Result<()> {
+fn repaired_tool_data_keeps_the_new_result_and_invalidates_only_older_peers() -> anyhow::Result<()>
+{
     let fixture = Fixture::new()?;
     fixture.seed_event(SeedEvent {
         pricing_status: "static",
@@ -111,10 +116,16 @@ fn repaired_tool_data_keeps_the_new_result_and_invalidates_only_older_peers() ->
     };
     run(&mut state, Section::Coverage);
     run(&mut state, Section::Tools);
-    assert_eq!(state.status(Section::Tools), Status::Failure(LoadError::Failed));
+    assert_eq!(
+        state.status(Section::Tools),
+        Status::Failure(LoadError::Failed)
+    );
     assert_eq!(state.estimate(0.0, Preferences::default()), "$0.00");
     db.execute_batch("UPDATE usage_tool_call SET tool_name='Read'")?;
-    assert!(matches!(run(&mut state, Section::Tools), Finish::ReloadPeers));
+    assert!(matches!(
+        run(&mut state, Section::Tools),
+        Finish::ReloadPeers
+    ));
     assert_eq!(state.status(Section::Tools), Status::Observed);
     assert_eq!(state.status(Section::Coverage), Status::Loading);
     run(&mut state, Section::Coverage);

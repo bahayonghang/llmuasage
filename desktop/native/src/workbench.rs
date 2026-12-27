@@ -1,3 +1,4 @@
+mod behavior;
 mod field;
 mod filters;
 mod insights;
@@ -92,6 +93,7 @@ pub struct Workbench {
     summary: Option<Result<Summary, LoadError>>,
     insights: insights::State,
     records: records::State,
+    behavior: behavior::State,
     page: Page,
     tabs: [FocusHandle; Page::ALL.len()],
     folded: bool,
@@ -133,6 +135,7 @@ impl Workbench {
             summary: None,
             insights: insights::State::default(),
             records: records::State::default(),
+            behavior: behavior::State::default(),
             page: Page::Overview,
             tabs,
             folded: false,
@@ -428,6 +431,7 @@ impl Render for Workbench {
                 let panel = match self.page {
                     Page::Overview => None,
                     Page::Records => Some(self.render_records(sky, compact, window, cx)),
+                    Page::Behavior => Some(self.render_behavior(sky, compact, window, cx)),
                 };
                 if let Some(panel) = panel {
                     return body.child(self.applied_scope(sky)).child(panel);
