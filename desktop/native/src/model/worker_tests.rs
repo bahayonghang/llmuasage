@@ -65,9 +65,9 @@ fn deadline_returns_before_a_blocked_sql_function_releases_its_slot() -> anyhow:
         Ok(released)
     })?;
     let workers = Workers::new(1);
-    let result = workers.run(
+    let result = workers.run_with(
         &Cancel::default(),
-        Duration::from_millis(300),
+        Budget::section(Duration::from_millis(300)),
         move |task| {
             task.register(db.get_interrupt_handle())?;
             Ok(db.query_row("SELECT hold() FROM usage_event", [], |row| {

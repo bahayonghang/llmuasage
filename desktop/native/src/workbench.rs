@@ -96,6 +96,18 @@ impl Preferences {
     }
 }
 
+struct PendingSummary {
+    cancel: Cancel,
+    slow: bool,
+    _alarm: Task<()>,
+}
+
+impl Drop for PendingSummary {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
 pub struct Workbench {
     paths: Arc<AppPaths>,
     prefs: Preferences,
@@ -109,7 +121,7 @@ pub struct Workbench {
     editor: Option<Editor>,
     reader: Reader,
     generation: u64,
-    pending: Option<Cancel>,
+    pending: Option<PendingSummary>,
     summary: Option<Result<Summary, LoadError>>,
     insights: insights::State,
     records: records::State,
@@ -241,13 +253,25 @@ impl Workbench {
 
     fn load_summary(&mut self, cx: &mut Context<Self>) {
         self.leave_insights();
-        if let Some(previous) = self.pending.take() {
-            previous.cancel();
-        }
         self.generation += 1;
         let generation = self.generation;
         let cancel = Cancel::default();
-        self.pending = Some(cancel.clone());
+        let delay = cx.background_executor().timer(Duration::from_secs(2));
+        self.pending = Some(PendingSummary {
+            cancel: cancel.clone(),
+            slow: false,
+            _alarm: cx.spawn(async move |this, cx| {
+                delay.await;
+                let _ = this.update(cx, |view, cx| {
+                    if view.generation == generation
+                        && let Some(pending) = &mut view.pending
+                    {
+                        pending.slow = true;
+                        cx.notify();
+                    }
+                });
+            }),
+        });
         let reader = self.reader.clone();
         let paths = self.paths.clone();
         let scope = self.scope.clone();
@@ -518,7 +542,16 @@ impl Render for Workbench {
                         })
                         .child(panel);
                 }
-                let notice = if self.pending.is_some() && self.summary.is_some() {
+                let notice = if self.pending.as_ref().is_some_and(|pending| pending.slow) {
+                    Some(
+                        prefs
+                            .tr(
+                                "读取总览比平时慢，仍在等待数据…",
+                                "Overview is taking longer than usual…",
+                            )
+                            .to_owned(),
+                    )
+                } else if self.pending.is_some() && self.summary.is_some() {
                     Some(prefs.tr("正在更新…", "Updating…").to_owned())
                 } else {
                     self.stale.map(|error| {
@@ -530,13 +563,7 @@ impl Render for Workbench {
                     })
                 };
                 body.when_some(notice, |body, msg| {
-                    body.child(
-                        div()
-                            .id("refresh-status")
-                            .role(Role::Status)
-                            .aria_label(msg.clone())
-                            .child(text!(msg)),
-                    )
+                    body.child(live_status("refresh-status", msg))
                 })
                 .child(self.render_insights(sky, compact, window, cx))
             });

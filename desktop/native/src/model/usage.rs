@@ -4,7 +4,7 @@ use llmusage::{
     query::{ExplorerQuery, ExplorerReport},
 };
 
-use super::{Cancel, LoadError, Reader};
+use super::{Budget, Cancel, LOAD_TIMEOUT, LoadError, Reader};
 use crate::scope::Scope;
 
 #[derive(Debug)]
@@ -24,7 +24,8 @@ impl Reader {
         mut query: ExplorerQuery,
         cancel: &Cancel,
     ) -> Result<Usage, LoadError> {
-        self.read_projection(paths, cancel, move |read| {
+        let budget = Budget::foreground(LOAD_TIMEOUT);
+        self.project(paths, cancel, budget, move |read| {
             let applied = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
             query.filter = applied.filter;
             let dashboard = read.dashboard(applied.window)?;

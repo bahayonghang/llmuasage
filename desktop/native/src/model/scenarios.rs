@@ -22,34 +22,54 @@ fn cancelled_request_does_not_initialize_a_profile() -> anyhow::Result<()> {
 }
 
 #[test]
-fn replacement_read_can_finish_before_cancelled_work_settles() -> anyhow::Result<()> {
+fn cancelled_sections_keep_both_slots_but_cannot_block_core_reads() -> anyhow::Result<()> {
     let fixture = Fixture::new()?;
     fixture.seed_event(SeedEvent::default())?;
     let reader = Reader::default();
-    let cancel = Cancel::default();
-    let (ready, started) = mpsc::sync_channel(1);
-    let (release, resume) = mpsc::sync_channel(1);
-    let (finished, settled) = mpsc::sync_channel(1);
-    let previous = thread::spawn({
-        let reader = reader.clone();
-        let paths = fixture.paths().clone();
-        let cancel = cancel.clone();
-        move || {
-            reader.read(&paths, &cancel, move |request| {
-                let dashboard = request.dashboard(Default::default())?;
-                let totals = dashboard.statistics_summary(&QueryFilter::default())?;
-                drop(dashboard);
-                ready.send(totals.total_tokens).unwrap();
-                resume.recv_timeout(LOAD_TIMEOUT).unwrap();
-                finished.send(()).unwrap();
-                Ok(totals.total_tokens)
-            })
-        }
-    });
+    let hold_section = |projection: bool| -> anyhow::Result<_> {
+        let cancel = Cancel::default();
+        let (ready, started) = mpsc::sync_channel(1);
+        let (release, resume) = mpsc::sync_channel(1);
+        let (finished, settled) = mpsc::sync_channel(1);
+        let previous = thread::spawn({
+            let reader = reader.clone();
+            let paths = fixture.paths().clone();
+            let cancel = cancel.clone();
+            move || {
+                let query = move |request: &Read<'_>| {
+                    let dashboard = request.dashboard(Default::default())?;
+                    let totals = dashboard.statistics_summary(&QueryFilter::default())?;
+                    drop(dashboard);
+                    ready.send(totals.total_tokens).unwrap();
+                    resume.recv().unwrap();
+                    finished.send(()).unwrap();
+                    Ok(totals.total_tokens)
+                };
+                if projection {
+                    reader.read_projection(&paths, &cancel, query)
+                } else {
+                    reader.read(&paths, &cancel, query)
+                }
+            }
+        });
+        assert_eq!(started.recv_timeout(LOAD_TIMEOUT)?, 1);
+        cancel.cancel();
+        assert_eq!(previous.join().unwrap(), Err(LoadError::Cancelled));
+        Ok((release, settled))
+    };
 
-    assert_eq!(started.recv_timeout(LOAD_TIMEOUT)?, 1);
-    cancel.cancel();
-    assert_eq!(previous.join().unwrap(), Err(LoadError::Cancelled));
+    let pinned = hold_section(false)?;
+    let projection = hold_section(true)?;
+    let next_section = |timeout| {
+        let budget = Budget::section(timeout);
+        reader.project(fixture.paths(), &Cancel::default(), budget, |read| {
+            let dashboard = read.dashboard(Default::default())?;
+            let totals = dashboard.statistics_summary(&QueryFilter::default())?;
+            Ok(totals.total_tokens)
+        })
+    };
+    let queued = next_section(Duration::from_millis(50));
+    assert_eq!(queued, Err(LoadError::Timeout));
     fixture
         .store()
         .open_connection()?
@@ -66,8 +86,20 @@ fn replacement_read_can_finish_before_cancelled_work_settles() -> anyhow::Result
             .tokens
     };
     assert_eq!(current(), 27);
-    release.send(())?;
-    settled.recv_timeout(LOAD_TIMEOUT)?;
+    let importing = reader
+        .import_summary(
+            fixture.paths(),
+            Scope::default(),
+            cutoff(),
+            &Cancel::default(),
+        )
+        .unwrap();
+    assert_eq!(importing.tokens, 27);
+    for (release, settled) in [pinned, projection] {
+        release.send(())?;
+        settled.recv_timeout(LOAD_TIMEOUT)?;
+    }
+    assert_eq!(next_section(LOAD_TIMEOUT), Ok(27));
     assert_eq!(current(), 27);
     Ok(())
 }

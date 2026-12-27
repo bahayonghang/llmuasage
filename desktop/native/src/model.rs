@@ -26,9 +26,10 @@ pub(crate) mod status;
 pub(crate) mod usage;
 mod worker;
 pub use worker::Cancel;
-use worker::{Task, Workers};
+use worker::{Budget, Task, Workers};
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(1_500);
+const CORE_TIMEOUT: Duration = Duration::from_secs(6);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(5);
 const SUMMARY_LIMIT: usize = 32;
 const SUMMARY_TTL: Duration = Duration::from_secs(10);
@@ -281,17 +282,38 @@ impl Read<'_> {
 }
 
 impl Reader {
-    // Requests bound to a previous summary, selection or cursor cannot move
-    // to a newer revision. Report the change to their owner instead.
+    // Secondary panels, including session sorts and local retries, share the
+    // same admission limit whether their revision is pinned or restartable.
     fn read<T: Send + 'static>(
         &self,
         paths: &AppPaths,
         cancel: &Cancel,
         query: impl FnOnce(&Read<'_>) -> Result<T, LoadError> + Send + 'static,
     ) -> Result<T, LoadError> {
+        self.read_once(paths, cancel, Budget::section(LOAD_TIMEOUT), query)
+    }
+
+    fn read_projection<T: Send + 'static>(
+        &self,
+        paths: &AppPaths,
+        cancel: &Cancel,
+        query: impl FnMut(&Read<'_>) -> Result<T, LoadError> + Send + 'static,
+    ) -> Result<T, LoadError> {
+        self.project(paths, cancel, Budget::section(LOAD_TIMEOUT), query)
+    }
+
+    // Requests bound to a previous summary, selection or cursor cannot move
+    // to a newer revision. Report the change to their owner instead.
+    fn read_once<T: Send + 'static>(
+        &self,
+        paths: &AppPaths,
+        cancel: &Cancel,
+        budget: Budget,
+        query: impl FnOnce(&Read<'_>) -> Result<T, LoadError> + Send + 'static,
+    ) -> Result<T, LoadError> {
         let paths = paths.clone();
         let state = self.state.clone();
-        self.workers.run(cancel, LOAD_TIMEOUT, move |task| {
+        self.workers.run_with(cancel, budget, move |task| {
             state
                 .validated(paths, task, query)?
                 .ok_or(LoadError::Changed)
@@ -300,20 +322,17 @@ impl Reader {
 
     // Independent projections can restart once on a concurrent commit. Use
     // a fresh interrupt handle but keep the original deadline and cancel token.
-    fn read_projection<T: Send + 'static>(
+    fn project<T: Send + 'static>(
         &self,
         paths: &AppPaths,
         cancel: &Cancel,
+        budget: Budget,
         mut query: impl FnMut(&Read<'_>) -> Result<T, LoadError> + Send + 'static,
     ) -> Result<T, LoadError> {
-        let deadline = Instant::now() + LOAD_TIMEOUT;
         for _ in 0..2 {
             let paths = paths.clone();
             let state = self.state.clone();
-            let remaining = deadline
-                .checked_duration_since(Instant::now())
-                .ok_or(LoadError::Timeout)?;
-            let (result, retry) = self.workers.run(cancel, remaining, move |task| {
+            let (result, retry) = self.workers.run_with(cancel, budget, move |task| {
                 let result = state.validated(paths, task, &mut query)?;
                 Ok((result, query))
             })?;
@@ -337,7 +356,7 @@ impl Reader {
     ) -> Result<Summary, LoadError> {
         let paths = paths.clone();
         let state = self.state.clone();
-        self.workers.run(cancel, LOAD_TIMEOUT, move |task| {
+        self.workers.run(cancel, CORE_TIMEOUT, move |task| {
             let mut store = Store::new(&paths)?;
             state.prepare(&mut store, task)?;
             let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
@@ -366,8 +385,9 @@ impl Reader {
         cutoff: DateTime<Utc>,
         cancel: &Cancel,
     ) -> Result<Summary, LoadError> {
+        let budget = Budget::foreground(CORE_TIMEOUT);
         let requested = scope.clone();
-        let (summary, miss) = self.read_projection(paths, cancel, move |read| {
+        let (summary, miss) = self.project(paths, cancel, budget, move |read| {
             let resolved = requested.resolve(cutoff).map_err(|_| LoadError::Failed)?;
             let mut cache = read.state.summaries.lock().map_err(|_| LoadError::Failed)?;
             let (hit, legacy) = cache.lookup(
@@ -403,7 +423,8 @@ impl Reader {
     }
 
     pub fn options(&self, paths: &AppPaths, cancel: &Cancel) -> Result<Options, LoadError> {
-        self.read_projection(paths, cancel, |read| {
+        let budget = Budget::foreground(LOAD_TIMEOUT);
+        self.project(paths, cancel, budget, |read| {
             let dashboard = read.dashboard(StatisticsWindow::default())?;
             let filter = QueryFilter::default();
             let sources = dashboard

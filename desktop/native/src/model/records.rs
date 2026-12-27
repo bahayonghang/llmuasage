@@ -9,7 +9,7 @@ use llmusage::{
     },
 };
 
-use super::{Cancel, LoadError, Reader};
+use super::{Budget, Cancel, LOAD_TIMEOUT, LoadError, Reader};
 use crate::scope::{Resolved, Scope};
 
 pub(crate) const PAGE_SIZE: u32 = 20;
@@ -245,13 +245,14 @@ impl Reader {
         };
         // Only a new selection can move to a newer snapshot. Drill and At
         // must stay pinned to the selection the user actually saw.
+        let budget = Budget::foreground(LOAD_TIMEOUT);
         match request {
             Request::First(scope, cutoff, drill) => {
-                self.read_projection(paths, cancel, move |read| {
+                self.project(paths, cancel, budget, move |read| {
                     load(read, Request::First(scope.clone(), cutoff, drill.clone()))
                 })
             }
-            pinned => self.read(paths, cancel, move |read| load(read, pinned)),
+            pinned => self.read_once(paths, cancel, budget, move |read| load(read, pinned)),
         }
     }
 
@@ -310,7 +311,8 @@ impl Reader {
         key: String,
         cancel: &Cancel,
     ) -> Result<Option<String>, LoadError> {
-        self.read(paths, cancel, move |read| {
+        let budget = Budget::foreground(LOAD_TIMEOUT);
+        self.read_once(paths, cancel, budget, move |read| {
             let resolved = selection.resolve(read.revision)?;
             let dashboard = read.dashboard(resolved.window)?;
             let mut logs = dashboard.record_logs(

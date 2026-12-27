@@ -51,9 +51,7 @@ impl Workbench {
         self.timer = None;
         match self.page {
             Page::Overview => {
-                if let Some(cancel) = self.pending.take() {
-                    cancel.cancel();
-                }
+                self.pending = None;
                 self.generation += 1;
                 self.leave_insights();
                 self.summary = None;

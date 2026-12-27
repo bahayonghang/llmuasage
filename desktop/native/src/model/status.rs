@@ -10,7 +10,7 @@ use llmusage::{
 
 pub(crate) use import::{Phase, SyncLife, import_options};
 
-use super::{Cancel, LOAD_TIMEOUT, LoadError, Reader, Store};
+use super::{Budget, Cancel, LOAD_TIMEOUT, LoadError, Reader, Store};
 use crate::scope::Scope;
 
 pub(crate) const PAGE_SIZE: usize = 6;
@@ -176,7 +176,8 @@ impl Reader {
         cancel: &Cancel,
     ) -> Result<Report, LoadError> {
         let scope = scope.clone();
-        let result = self.read_projection(paths, cancel, move |read| {
+        let budget = Budget::foreground(LOAD_TIMEOUT);
+        let result = self.project(paths, cancel, budget, move |read| {
             let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
             let db = read.dashboard(resolved.window)?;
             let filter = &resolved.filter;
@@ -348,7 +349,7 @@ impl Reader {
         // An external importer can hold the bootstrap lease or commit between
         // the two revision reads. Only report its live owner, never mixed totals.
         let paths = paths.clone();
-        self.workers.run(cancel, LOAD_TIMEOUT, move |_| {
+        self.workers.run_with(cancel, budget, move |_| {
             let observed =
                 UsageRevisionObserver::default().observe_runtime(&Store::new(&paths)?)?;
             if observed.schema_version > latest_schema_version() {

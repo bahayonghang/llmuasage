@@ -6,7 +6,7 @@ use llmusage::{
     query::{TopSessionsQuery, TopSessionsSort},
 };
 
-use super::{Cancel, LoadError, Read, Reader};
+use super::{Budget, Cancel, LOAD_TIMEOUT, LoadError, Read, Reader};
 use crate::scope::{Resolved, Scope};
 
 impl Reader {
@@ -20,7 +20,8 @@ impl Reader {
         cancel: &Cancel,
     ) -> Result<Vec<u8>, LoadError> {
         let scope = scope.clone();
-        self.read_projection(paths, cancel, move |read| {
+        let budget = Budget::foreground(LOAD_TIMEOUT);
+        self.project(paths, cancel, budget, move |read| {
             let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
             let db = read.dashboard(resolved.window)?;
             let totals = Totals::load(read, &db, &scope, cutoff, &resolved)?;
