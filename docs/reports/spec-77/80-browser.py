@@ -6,18 +6,17 @@ or database is used. Requires the same Windows Edge/Playwright setup as #76.
 """
 import argparse
 import base64
-from contextlib import closing
 import json
 import os
-from pathlib import Path
 import runpy
 import sqlite3
 import sys
+from contextlib import closing
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
-
 
 PREVIOUS = Path(__file__).resolve().parents[1] / "spec-69"
 BASELINE = PREVIOUS / "baseline-receipt"
