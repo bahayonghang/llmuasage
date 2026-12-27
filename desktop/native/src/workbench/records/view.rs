@@ -170,7 +170,11 @@ impl Workbench {
             .child(state.explorer.controls(p, sky, cx));
         if !state.explorer.show_rows() {
             return content
-                .child(state.explorer.render(&page.position.selection, p, sky, compact, window, cx))
+                .child(
+                    state
+                        .explorer
+                        .render(&page.position.selection, p, sky, compact, window, cx),
+                )
                 .into_any_element();
         }
         // Keep the same handles across refreshes. Tab brings the entire row into

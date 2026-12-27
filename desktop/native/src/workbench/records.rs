@@ -131,7 +131,9 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let state = &mut self.records;
-        let Some(page) = state.page.take() else { return };
+        let Some(page) = state.page.take() else {
+            return;
+        };
         state.origin = Some(Origin::Child(page.position.selection.clone()));
         let panel = state.explorer.enter(drill, window, cx);
         state.trail.push(Return {
@@ -146,7 +148,9 @@ impl Workbench {
 
     fn undo_drill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = &mut self.records;
-        let Some(entry) = state.trail.pop() else { return };
+        let Some(entry) = state.trail.pop() else {
+            return;
+        };
         state.origin = entry.position.map(Origin::Parent);
         state.history = entry.history;
         state.scroll = entry.scroll;

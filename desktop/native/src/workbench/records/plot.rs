@@ -31,8 +31,17 @@ impl Plot {
             }
             range.end = index + 1;
         }
-        let peak = data.periods.iter().map(|period| value(chart.metric, &period.metrics)).fold(0., f64::max);
-        Self { data, chart, peak, slices }
+        let peak = data
+            .periods
+            .iter()
+            .map(|period| value(chart.metric, &period.metrics))
+            .fold(0., f64::max);
+        Self {
+            data,
+            chart,
+            peak,
+            slices,
+        }
     }
 
     pub(super) fn periods(&self) -> usize {
@@ -40,7 +49,10 @@ impl Plot {
     }
 
     pub(super) fn period_index(&self, label: &str) -> Option<usize> {
-        self.data.periods.iter().position(|period| period.label == label)
+        self.data
+            .periods
+            .iter()
+            .position(|period| period.label == label)
     }
 
     pub(super) fn ranks(&self) -> &[StatisticsRank] {
@@ -84,8 +96,15 @@ impl View<'_, '_> {
     fn item(&self, slot: usize, name: String, mark: Mark, drill: Option<Drill>) -> Stateful<Div> {
         let sky = self.sky;
         let target = &self.targets[slot];
-        let base = div().id(("record-mark", slot)).aria_label(name).min_h(px(44.))
-            .min_w_0().px(px(8.)).border_2().border_color(gpui::transparent_black()).rounded(px(8.));
+        let base = div()
+            .id(("record-mark", slot))
+            .aria_label(name)
+            .min_h(px(44.))
+            .min_w_0()
+            .px(px(8.))
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .rounded(px(8.));
         let Some(drill) = drill else {
             return base.role(Role::Status);
         };
@@ -108,7 +127,14 @@ impl View<'_, '_> {
     }
 
     fn color(&self, rank: usize) -> u32 {
-        [self.sky.input, self.sky.output, self.sky.ink, self.sky.output, self.sky.input, self.sky.secondary][rank]
+        [
+            self.sky.input,
+            self.sky.output,
+            self.sky.ink,
+            self.sky.output,
+            self.sky.input,
+            self.sky.secondary,
+        ][rank]
     }
 
     pub(super) fn trend(&self, plot: &Plot, shown: Range<usize>, stack: bool) -> Div {
@@ -123,8 +149,15 @@ impl View<'_, '_> {
             Split::Model => (p.tr("模型", "Model"), p.tr("按模型", "By model")),
             Split::Source => (p.tr("来源", "Source"), p.tr("按来源", "By source")),
         };
-        let mut chart = div().flex_1().min_w_0().when(stack, |el| el.flex_none().w_full())
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(text!(format!("{unit} · {split}"))));
+        let mut chart = div()
+            .flex_1()
+            .min_w_0()
+            .when(stack, |el| el.flex_none().w_full())
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(text!(format!("{unit} · {split}"))),
+            );
         let count = shown.len();
         for (slot, index) in shown.enumerate() {
             let period = &plot.data.periods[index];
@@ -136,7 +169,12 @@ impl View<'_, '_> {
                 period.label.clone()
             };
             let total = reading(metric, &period.metrics, p);
-            let mut bar = div().flex().w_full().h(px(12.)).bg(rgb(self.sky.rail)).overflow_hidden();
+            let mut bar = div()
+                .flex()
+                .w_full()
+                .h(px(12.))
+                .bg(rgb(self.sky.rail))
+                .overflow_hidden();
             let mut parts = div().flex().flex_wrap().gap_x(px(12.)).min_w_0();
             let mut description = total.clone();
             for point in &plot.data.series[plot.slices[index].clone()] {
@@ -144,25 +182,58 @@ impl View<'_, '_> {
                 let color = self.color(rank);
                 let width = value(metric, &point.metrics);
                 if width > 0. {
-                    bar = bar.child(div().w(relative((width / plot.peak) as f32)).h_full()
-                        .bg(rgb(color)).border_r_1().border_color(rgb(self.sky.sheet)));
+                    bar = bar.child(
+                        div()
+                            .w(relative((width / plot.peak) as f32))
+                            .h_full()
+                            .bg(rgb(color))
+                            .border_r_1()
+                            .border_color(rgb(self.sky.sheet)),
+                    );
                 }
                 let part = format!("{}: {}", rank + 1, reading(metric, &point.metrics, p));
                 description.push_str(" · ");
                 description.push_str(&part);
-                parts = parts.child(div().flex().gap(px(4.)).items_center()
-                    .child(div().size(px(8.)).bg(rgb(color))).child(part));
+                parts = parts.child(
+                    div()
+                        .flex()
+                        .gap(px(4.))
+                        .items_center()
+                        .child(div().size(px(8.)).bg(rgb(color)))
+                        .child(part),
+                );
             }
             let name = format!("{} · {label}", p.tr("时段", "Period"));
-            let item = self.item(slot, name, Mark::Period(period.label.clone()), self.selection.period(period))
-                .aria_value(description).py(px(4.))
-                .child(div().flex().flex_wrap().justify_between().gap_x(px(8.))
-                    .child(label).child(div().font_weight(FontWeight::SEMIBOLD).child(total)))
-                .child(bar).child(parts);
+            let item = self
+                .item(
+                    slot,
+                    name,
+                    Mark::Period(period.label.clone()),
+                    self.selection.period(period),
+                )
+                .aria_value(description)
+                .py(px(4.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .justify_between()
+                        .gap_x(px(8.))
+                        .child(label)
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(total)),
+                )
+                .child(bar)
+                .child(parts);
             chart = chart.child(item);
         }
-        let mut list = div().min_w_0().when(!stack, |el| el.w(relative(0.39)))
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(text!(format!("{dimension} · {unit}"))));
+        let mut list = div()
+            .min_w_0()
+            .when(!stack, |el| el.w(relative(0.39)))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(text!(format!("{dimension} · {unit}"))),
+            );
         for (index, rank) in plot.ranks().iter().enumerate() {
             let label = match rank.name.as_deref() {
                 None => p.tr("其他", "Other"),
@@ -170,17 +241,31 @@ impl View<'_, '_> {
                 Some(name) => name,
             };
             let name = format!("{dimension} · {label}");
-            let drill = rank.name.as_deref().and_then(|n| self.selection.named(plot.chart.split, n));
+            let drill = rank
+                .name
+                .as_deref()
+                .and_then(|n| self.selection.named(plot.chart.split, n));
             let amount = reading(metric, &rank.metrics, p);
-            list = list.child(self.item(count + index, name, Mark::Name(label.to_owned()), drill)
-                .aria_value(amount.clone()).flex().flex_wrap().items_center().gap_x(px(8.))
-                .child(div().size(px(8.)).bg(rgb(self.color(index))))
-                .child((index + 1).to_string())
-                .child(div().flex_1().min_w(px(80.)).child(label.to_owned()))
-                .child(div().text_right().child(amount)));
+            list = list.child(
+                self.item(count + index, name, Mark::Name(label.to_owned()), drill)
+                    .aria_value(amount.clone())
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(px(8.))
+                    .child(div().size(px(8.)).bg(rgb(self.color(index))))
+                    .child((index + 1).to_string())
+                    .child(div().flex_1().min_w(px(80.)).child(label.to_owned()))
+                    .child(div().text_right().child(amount)),
+            );
         }
-        div().flex().items_start().gap(px(16.)).when(stack, |el| el.flex_col())
-            .child(chart).child(list)
+        div()
+            .flex()
+            .items_start()
+            .gap(px(16.))
+            .when(stack, |el| el.flex_col())
+            .child(chart)
+            .child(list)
     }
 
     pub(super) fn calendar(&self, calendar: &Calendar, shown: Range<usize>) -> Div {
@@ -189,10 +274,19 @@ impl View<'_, '_> {
         let short = days.len() <= 14;
         let mut body = div().flex().flex_col().gap(px(8.));
         if !short {
-            body = body.child(text!(format!("{} · {} – {}", p.tr("覆盖日期", "Coverage"), days[0].date, days[days.len() - 1].date)));
+            body = body.child(text!(format!(
+                "{} · {} – {}",
+                p.tr("覆盖日期", "Coverage"),
+                days[0].date,
+                days[days.len() - 1].date
+            )));
         }
         if days.len() > 28 {
-            body = body.child(text!(format!("{} – {}", days[shown.start].date, days[shown.end - 1].date)));
+            body = body.child(text!(format!(
+                "{} – {}",
+                days[shown.start].date,
+                days[shown.end - 1].date
+            )));
         }
         let mut row = div().flex().gap(px(4.));
         let count = shown.len();
@@ -206,11 +300,27 @@ impl View<'_, '_> {
             } else {
                 format!("日期 · {key} · {events} 条记录 · {tokens} Token")
             };
-            let mut cell = self.item(slot, title, Mark::Day(key.clone()), calendar.day(index))
-                .flex_1().min_w(px(44.)).px(px(0.)).flex().flex_col().justify_center().items_center()
-                .when(point.event_count > 0, |el| el.bg(rgb(self.sky.input_wash)).text_color(rgb(self.sky.input)))
-                .when(point.event_count == 0, |el| el.text_color(rgb(self.sky.secondary)))
-                .child(if short && count <= 3 { key } else { key[5..].to_owned() });
+            let mut cell = self
+                .item(slot, title, Mark::Day(key.clone()), calendar.day(index))
+                .flex_1()
+                .min_w(px(44.))
+                .px(px(0.))
+                .flex()
+                .flex_col()
+                .justify_center()
+                .items_center()
+                .when(point.event_count > 0, |el| {
+                    el.bg(rgb(self.sky.input_wash))
+                        .text_color(rgb(self.sky.input))
+                })
+                .when(point.event_count == 0, |el| {
+                    el.text_color(rgb(self.sky.secondary))
+                })
+                .child(if short && count <= 3 {
+                    key
+                } else {
+                    key[5..].to_owned()
+                });
             if point.event_count > 0 {
                 cell = cell.child(div().font_weight(FontWeight::SEMIBOLD).child(events));
             }

@@ -104,7 +104,11 @@ fn edge() -> anyhow::Result<(tempfile::TempDir, AppPaths)> {
 }
 
 fn first(scope: Scope) -> Request {
-    Request::First(scope, "2026-11-02T06:07:13Z".parse().unwrap(), Drill::default())
+    Request::First(
+        scope,
+        "2026-11-02T06:07:13Z".parse().unwrap(),
+        Drill::default(),
+    )
 }
 
 #[test]
@@ -233,7 +237,11 @@ fn repeated_hour_keeps_its_exact_members_after_a_named_drill() -> anyhow::Result
     let page = reader
         .records(
             &paths,
-            Request::First(scope.clone(), "2026-11-01T17:00:00Z".parse()?, Drill::default()),
+            Request::First(
+                scope.clone(),
+                "2026-11-01T17:00:00Z".parse()?,
+                Drill::default(),
+            ),
             &cancel,
         )
         .unwrap();
@@ -253,7 +261,10 @@ fn repeated_hour_keeps_its_exact_members_after_a_named_drill() -> anyhow::Result
     assert_eq!(hour.scope, scope);
     assert_eq!(hour.cutoff, parent.cutoff);
     assert_eq!((hour.totals.event_count, hour.totals.total_tokens), (5, 17));
-    assert_eq!((hour.totals.priced_records, hour.totals.cost_usd), (2, Some(0.25)));
+    assert_eq!(
+        (hour.totals.priced_records, hour.totals.cost_usd),
+        (2, Some(0.25))
+    );
     assert!(hour.period(first_hour).is_none());
     let named = hour.named(StatisticsSplit::Source, "codex").unwrap();
     let child = reader
@@ -261,10 +272,20 @@ fn repeated_hour_keeps_its_exact_members_after_a_named_drill() -> anyhow::Result
         .unwrap();
     let selection = &child.position.selection;
     assert_eq!(selection.scope, scope);
-    assert_eq!((selection.totals.total_tokens, selection.totals.session_count), (8, 2));
+    assert_eq!(
+        (
+            selection.totals.total_tokens,
+            selection.totals.session_count
+        ),
+        (8, 2)
+    );
     assert_eq!(selection.totals.cost_usd, None);
     assert_eq!(
-        child.rows.iter().map(|r| r.event_key.as_str()).collect::<Vec<_>>(),
+        child
+            .rows
+            .iter()
+            .map(|r| r.event_key.as_str())
+            .collect::<Vec<_>>(),
         ["codex:second-hour", "codex:boundary:1", "codex:boundary:0"]
     );
     assert!(selection.named(StatisticsSplit::Source, "claude").is_none());
@@ -274,7 +295,10 @@ fn repeated_hour_keeps_its_exact_members_after_a_named_drill() -> anyhow::Result
         Err(LoadError::Changed)
     );
     let db = llmusage::Store::new(&paths)?.open_connection()?;
-    db.execute("UPDATE usage_event SET total_tokens=11 WHERE event_key='omp:with-path'", [])?;
+    db.execute(
+        "UPDATE usage_event SET total_tokens=11 WHERE event_key='omp:with-path'",
+        [],
+    )?;
     assert!(matches!(
         reader.record_chart(&paths, selection.clone(), Chart::default(), &cancel),
         Err(LoadError::Changed)
@@ -291,7 +315,9 @@ fn calendar_limits_to_one_year_and_intersects_rolling_and_empty_days() -> anyhow
         timezone: "America/New_York".into(),
         ..Scope::default()
     };
-    let all = reader.records(&paths, first(scope.clone()), &cancel).unwrap();
+    let all = reader
+        .records(&paths, first(scope.clone()), &cancel)
+        .unwrap();
     let selection = &all.position.selection;
     let calendar = reader
         .record_calendar(&paths, selection.clone(), &cancel)
@@ -313,7 +339,11 @@ fn calendar_limits_to_one_year_and_intersects_rolling_and_empty_days() -> anyhow
     assert_eq!(calendar.days[0].total_tokens, 2882);
     assert_eq!(calendar.days[1].total_tokens, 5);
     let day = reader
-        .records(&paths, Request::Drill(selection.clone(), calendar.day(1).unwrap()), &cancel)
+        .records(
+            &paths,
+            Request::Drill(selection.clone(), calendar.day(1).unwrap()),
+            &cancel,
+        )
         .unwrap();
     assert_eq!(day.rows[0].event_key, "codex:boundary:2");
     assert_eq!(day.rows[1].event_key, "codex:cross:3");

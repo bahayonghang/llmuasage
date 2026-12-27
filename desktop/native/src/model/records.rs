@@ -105,15 +105,17 @@ impl Selection {
 
     pub fn period(&self, period: &StatisticsPeriod) -> Option<Drill> {
         let bounds = (period.start_at, period.end_at);
-        if self
-            .drill
-            .period
-            .is_some_and(|(start, end)| bounds == (start, end) || bounds.0 < start || bounds.1 > end)
-        {
+        if self.drill.period.is_some_and(|(start, end)| {
+            bounds == (start, end) || bounds.0 < start || bounds.1 > end
+        }) {
             return None;
         }
         let dates = (period.since.parse().ok()?, period.until.parse().ok()?);
-        if self.drill.dates.is_some_and(|(a, b)| dates.0 < a || dates.1 > b) {
+        if self
+            .drill
+            .dates
+            .is_some_and(|(a, b)| dates.0 < a || dates.1 > b)
+        {
             return None;
         }
         let exact = RecordScope::parse(
@@ -141,7 +143,9 @@ impl Selection {
                     ..self.drill.clone()
                 })
             }
-            StatisticsSplit::Source if self.scope.source.is_empty() && self.drill.source.is_none() => {
+            StatisticsSplit::Source
+                if self.scope.source.is_empty() && self.drill.source.is_none() =>
+            {
                 let source = SourceKind::parse_id(name)?;
                 (source.as_str() == name).then(|| Drill {
                     source: Some(source),
@@ -203,7 +207,10 @@ impl Reader {
                     revision: read.revision.to_owned(),
                     drill,
                 });
-                let position = Position { selection, cursor: None };
+                let position = Position {
+                    selection,
+                    cursor: None,
+                };
                 Ok::<_, LoadError>((dashboard, resolved.filter, position))
             };
             let (dashboard, filter, position) = match request {

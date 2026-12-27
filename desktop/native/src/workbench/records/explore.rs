@@ -85,9 +85,12 @@ impl Workbench {
         explorer.loading = Some(Flight(token.clone()));
         let read = cx.background_spawn(async move {
             if mode == Mode::Calendar {
-                reader.record_calendar(&paths, selection, &cancel).map(Data::Calendar)
+                reader
+                    .record_calendar(&paths, selection, &cancel)
+                    .map(Data::Calendar)
             } else {
-                reader.record_chart(&paths, selection, chart, &cancel)
+                reader
+                    .record_chart(&paths, selection, chart, &cancel)
                     .map(|result| Data::Trend(Plot::new(result, chart)))
             }
         });
@@ -96,7 +99,9 @@ impl Workbench {
             let _ = this.update(cx, |view, cx| {
                 let state = &mut view.records;
                 let explorer = &mut state.explorer;
-                if view.page != Page::Records || !explorer.loading.as_ref().is_some_and(|f| f.matches(&token)) {
+                if view.page != Page::Records
+                    || !explorer.loading.as_ref().is_some_and(|f| f.matches(&token))
+                {
                     return;
                 }
                 explorer.loading = None;
@@ -107,7 +112,8 @@ impl Workbench {
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
     }
 
     fn record_control(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -130,13 +136,19 @@ impl Workbench {
             }
             3..=5 => {
                 let metric = [Metric::Tokens, Metric::Records, Metric::Cost][index - 3];
-                let changed = std::mem::discriminant(&metric) != std::mem::discriminant(&panel.chart.metric);
+                let changed =
+                    std::mem::discriminant(&metric) != std::mem::discriminant(&panel.chart.metric);
                 panel.chart.metric = metric;
                 changed
             }
             _ => {
-                let split = if index == 6 { Split::Model } else { Split::Source };
-                let changed = std::mem::discriminant(&split) != std::mem::discriminant(&panel.chart.split);
+                let split = if index == 6 {
+                    Split::Model
+                } else {
+                    Split::Source
+                };
+                let changed =
+                    std::mem::discriminant(&split) != std::mem::discriminant(&panel.chart.split);
                 panel.chart.split = split;
                 changed
             }
@@ -152,19 +164,36 @@ impl Workbench {
 
 impl State {
     pub(super) fn breadcrumbs(&self, p: Preferences, sky: Sky, cx: &Context<Workbench>) -> Div {
-        let mut trail = div().id("record-trail").flex().flex_1().min_w_0().overflow_x_scroll()
-            .whitespace_nowrap().gap(px(8.));
+        let mut trail = div()
+            .id("record-trail")
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .overflow_x_scroll()
+            .whitespace_nowrap()
+            .gap(px(8.));
         for (index, entry) in self.trail.iter().enumerate() {
             if index > 0 {
                 trail = trail.child("›");
             }
             trail = trail.child(text!(id = ("record-crumb", index), entry.label.clone()));
         }
-        div().flex().items_center().gap(px(8.)).child(
-            action("undo-drill", p.tr("撤销钻取", "Undo drill-down"), 40, false, sky)
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                action(
+                    "undo-drill",
+                    p.tr("撤销钻取", "Undo drill-down"),
+                    40,
+                    false,
+                    sky,
+                )
                 .track_focus(&self.explorer.controls[8])
                 .on_click(cx.listener(|view, _, window, cx| view.undo_drill(window, cx))),
-        ).child(trail)
+            )
+            .child(trail)
     }
 }
 
@@ -174,15 +203,32 @@ impl Explorer {
         self.data = None;
     }
 
-    pub(super) fn enter(&mut self, drill: Drill, window: &mut Window, cx: &mut Context<Workbench>) -> Panel {
+    pub(super) fn enter(
+        &mut self,
+        drill: Drill,
+        window: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) -> Panel {
         self.clear_data();
         self.panel.offset = self.scroll.offset();
         window.focus(&self.controls[8], cx);
         let chart = self.panel.chart;
-        std::mem::replace(&mut self.panel, Panel { drill, chart, ..Panel::default() })
+        std::mem::replace(
+            &mut self.panel,
+            Panel {
+                drill,
+                chart,
+                ..Panel::default()
+            },
+        )
     }
 
-    pub(super) fn restore(&mut self, panel: Panel, window: &mut Window, cx: &mut Context<Workbench>) {
+    pub(super) fn restore(
+        &mut self,
+        panel: Panel,
+        window: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) {
         self.clear_data();
         window.focus(&self.controls[panel.mode as usize], cx);
         self.panel = panel;
@@ -192,26 +238,59 @@ impl Explorer {
         self.panel.mode == Mode::Events
     }
 
-    pub(super) fn controls(&mut self, p: Preferences, sky: Sky, cx: &mut Context<Workbench>) -> Div {
+    pub(super) fn controls(
+        &mut self,
+        p: Preferences,
+        sky: Sky,
+        cx: &mut Context<Workbench>,
+    ) -> Div {
         if self.controls.is_empty() {
-            self.controls = (0..9).map(|i| {
-                let order = if i == 8 { 40 } else { 41 + i };
-                cx.focus_handle().tab_index(order).tab_stop(true)
-            }).collect();
+            self.controls = (0..9)
+                .map(|i| {
+                    let order = if i == 8 { 40 } else { 41 + i };
+                    cx.focus_handle().tab_index(order).tab_stop(true)
+                })
+                .collect();
         }
         let mut row = div().flex().flex_wrap().gap(px(8.));
-        for (index, name) in [p.tr("事件明细", "Events"), p.tr("趋势与排行", "Trend and ranks"), p.tr("活动日历", "Calendar")].into_iter().enumerate() {
+        for (index, name) in [
+            p.tr("事件明细", "Events"),
+            p.tr("趋势与排行", "Trend and ranks"),
+            p.tr("活动日历", "Calendar"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             row = row.child(self.control(index, name, self.panel.mode as usize == index, sky, cx));
         }
         row
     }
 
-    fn control(&self, index: usize, name: &'static str, active: bool, sky: Sky, cx: &Context<Workbench>) -> gpui::Stateful<Div> {
-        action(("records-panel", index), name, 41 + index as isize, active, sky)
-            .track_focus(&self.controls[index])
-            .aria_selected(active)
-            .when(index >= 3, |item| item.w(px(if name.is_ascii() && name.len() > 9 { 148. } else { 104. })))
-            .on_click(cx.listener(move |this, _, window, cx| this.record_control(index, window, cx)))
+    fn control(
+        &self,
+        index: usize,
+        name: &'static str,
+        active: bool,
+        sky: Sky,
+        cx: &Context<Workbench>,
+    ) -> gpui::Stateful<Div> {
+        action(
+            ("records-panel", index),
+            name,
+            41 + index as isize,
+            active,
+            sky,
+        )
+        .track_focus(&self.controls[index])
+        .aria_selected(active)
+        .when(index >= 3, |item| {
+            item.w(px(if name.is_ascii() && name.len() > 9 {
+                148.
+            } else {
+                104.
+            }))
+        })
+        .on_click(cx.listener(move |this, _, window, cx| this.record_control(index, window, cx)))
     }
 
     fn chart_controls(&self, p: Preferences, sky: Sky, cx: &Context<Workbench>) -> Div {
@@ -220,16 +299,35 @@ impl Explorer {
             Metric::Records => 4,
             Metric::Cost => 5,
         };
-        let split = match self.panel.chart.split { Split::Model => 6, Split::Source => 7 };
+        let split = match self.panel.chart.split {
+            Split::Model => 6,
+            Split::Source => 7,
+        };
         let mut controls = div().flex().flex_wrap().gap(px(8.));
         for (start, names) in [
-            (3, &[p.tr("Token", "Tokens"), p.tr("记录数", "Records"), p.tr("估算费用", "Estimated cost")][..]),
-            (6, &[p.tr("按模型", "By model"), p.tr("按来源", "By source")][..]),
+            (
+                3,
+                &[
+                    p.tr("Token", "Tokens"),
+                    p.tr("记录数", "Records"),
+                    p.tr("估算费用", "Estimated cost"),
+                ][..],
+            ),
+            (
+                6,
+                &[p.tr("按模型", "By model"), p.tr("按来源", "By source")][..],
+            ),
         ] {
             let mut group = div().flex().gap(px(4.));
             for (n, label) in names.iter().enumerate() {
                 let index = start + n;
-                group = group.child(self.control(index, label, index == metric || index == split, sky, cx));
+                group = group.child(self.control(
+                    index,
+                    label,
+                    index == metric || index == split,
+                    sky,
+                    cx,
+                ));
             }
             controls = controls.child(group);
         }
@@ -245,19 +343,33 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Workbench>,
     ) -> Div {
-        let mut panel = div().flex().flex_col().gap(px(8.)).flex_1().min_h_0().min_w_0();
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .flex_1()
+            .min_h_0()
+            .min_w_0();
         if self.panel.mode == Mode::Trend {
             panel = panel.child(self.chart_controls(p, sky, cx));
         }
         let data = match &self.data {
             None => return panel.child(text!(p.tr("正在读取分布…", "Loading distribution…"))),
-            Some(Err(error)) => return panel.child(text!(error.message(p))).child(
-                action("retry-explorer", p.tr("重试分布", "Retry distribution"), 50, false, sky)
+            Some(Err(error)) => {
+                return panel.child(text!(error.message(p))).child(
+                    action(
+                        "retry-explorer",
+                        p.tr("重试分布", "Retry distribution"),
+                        50,
+                        false,
+                        sky,
+                    )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.load_explorer(cx);
                         cx.notify();
                     })),
-            ),
+                );
+            }
             Some(Ok(data)) => data,
         };
         let (len, size) = match data {
@@ -270,23 +382,33 @@ impl Explorer {
         let pages = len.div_ceil(size);
         // A refresh can change both the rank order and the calendar origin.
         // Never focus a different item merely because it inherited the same slot.
-        let invoker = self.panel.invoker.take().and_then(|mark| match (data, mark) {
-            (Data::Calendar(calendar), Mark::Day(date)) => {
-                let i = calendar.days.iter().position(|d| d.date == date && d.event_count > 0)?;
-                self.panel.block = (len - 1 - i) / size;
-                Some(i - len.saturating_sub((self.panel.block + 1) * size))
-            }
-            (Data::Trend(chart), Mark::Period(label)) => {
-                let i = chart.period_index(&label)?;
-                self.panel.block = i / size;
-                Some(i % size)
-            }
-            (Data::Trend(chart), Mark::Name(name)) => {
-                let i = chart.ranks().iter().position(|r| r.name.as_ref() == Some(&name))?;
-                Some(i + (len - self.panel.block.min(pages - 1) * size).min(size))
-            }
-            _ => None,
-        });
+        let invoker = self
+            .panel
+            .invoker
+            .take()
+            .and_then(|mark| match (data, mark) {
+                (Data::Calendar(calendar), Mark::Day(date)) => {
+                    let i = calendar
+                        .days
+                        .iter()
+                        .position(|d| d.date == date && d.event_count > 0)?;
+                    self.panel.block = (len - 1 - i) / size;
+                    Some(i - len.saturating_sub((self.panel.block + 1) * size))
+                }
+                (Data::Trend(chart), Mark::Period(label)) => {
+                    let i = chart.period_index(&label)?;
+                    self.panel.block = i / size;
+                    Some(i % size)
+                }
+                (Data::Trend(chart), Mark::Name(name)) => {
+                    let i = chart
+                        .ranks()
+                        .iter()
+                        .position(|r| r.name.as_ref() == Some(&name))?;
+                    Some(i + (len - self.panel.block.min(pages - 1) * size).min(size))
+                }
+                _ => None,
+            });
         self.panel.block = self.panel.block.min(pages - 1);
         let block = self.panel.block;
         let shown = match data {
@@ -304,25 +426,36 @@ impl Explorer {
                 (0_usize, true, p.tr("较早", "Earlier")),
                 (1, false, p.tr("较晚", "Later")),
             ] {
-                let dest = if older == calendar { block + 1 } else { block.wrapping_sub(1) };
+                let dest = if older == calendar {
+                    block + 1
+                } else {
+                    block.wrapping_sub(1)
+                };
                 if dest < pages {
-                    bar = bar.child(action(("period-block", id), name, 50 + id as isize, false, sky)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let explorer = &mut this.records.explorer;
-                            explorer.panel.block = dest;
-                            explorer.scroll.set_offset(Default::default());
-                            cx.notify();
-                        })));
+                    bar = bar.child(
+                        action(("period-block", id), name, 50 + id as isize, false, sky).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                let explorer = &mut this.records.explorer;
+                                explorer.panel.block = dest;
+                                explorer.scroll.set_offset(Default::default());
+                                cx.notify();
+                            }),
+                        ),
+                    );
                 }
             }
-            panel = panel.child(bar.child(text!(format!("{}–{} / {len}", shown.start + 1, shown.end))));
+            panel =
+                panel.child(bar.child(text!(format!("{}–{} / {len}", shown.start + 1, shown.end))));
         }
         let count = match data {
             Data::Calendar(_) => shown.len(),
             Data::Trend(chart) => shown.len() + chart.ranks().len(),
         };
         for index in self.targets.len()..count {
-            let focus = cx.focus_handle().tab_index(60 + index as isize).tab_stop(true);
+            let focus = cx
+                .focus_handle()
+                .tab_index(60 + index as isize)
+                .tab_stop(true);
             let anchor = ScrollAnchor::for_handle(self.scroll.clone());
             let reveal = anchor.clone();
             let subscription = cx.on_focus(&focus, window, move |_, window, cx| {
@@ -331,7 +464,11 @@ impl Explorer {
                     window.on_next_frame(|window, _| window.refresh());
                 }
             });
-            self.targets.push(Target { focus, anchor, _reveal: subscription });
+            self.targets.push(Target {
+                focus,
+                anchor,
+                _reveal: subscription,
+            });
         }
         if let Some(index) = invoker
             && self.controls[self.panel.mode as usize].is_focused(window)
@@ -345,12 +482,27 @@ impl Explorer {
                 window.refresh();
             });
         }
-        let mut body = div().id("record-breakdown").flex_1().min_h_0().min_w_0()
-            .overflow_y_scroll().track_scroll(&self.scroll);
-        let view = plot::View { p, sky, targets: &self.targets, selection, cx };
+        let mut body = div()
+            .id("record-breakdown")
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll);
+        let view = plot::View {
+            p,
+            sky,
+            targets: &self.targets,
+            selection,
+            cx,
+        };
         body = body.child(match data {
             Data::Calendar(calendar) => view.calendar(calendar, shown),
-            Data::Trend(plot) => view.trend(plot, shown, compact || window.viewport_size().width < px(1160.)),
+            Data::Trend(plot) => view.trend(
+                plot,
+                shown,
+                compact || window.viewport_size().width < px(1160.),
+            ),
         });
         panel.child(body)
     }
