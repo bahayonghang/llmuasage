@@ -4,6 +4,7 @@ mod filters;
 mod insights;
 mod navigation;
 mod records;
+pub(crate) mod status;
 mod usage;
 
 use std::{sync::Arc, time::Duration};
@@ -96,6 +97,7 @@ pub struct Workbench {
     records: records::State,
     behavior: behavior::State,
     usage: usage::State,
+    status: status::State,
     page: Page,
     tabs: [FocusHandle; Page::ALL.len()],
     folded: bool,
@@ -110,6 +112,7 @@ impl Workbench {
         initial: Profile,
         save: Sender<Save>,
         reports: Receiver<bool>,
+        sync: status::SyncLife,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -139,6 +142,7 @@ impl Workbench {
             records: records::State::default(),
             behavior: behavior::State::default(),
             usage: usage::State::default(),
+            status: status::State::new(sync),
             page: Page::Overview,
             tabs,
             folded: false,
@@ -205,8 +209,14 @@ impl Workbench {
         let paths = self.paths.clone();
         let scope = self.scope.clone();
         let cutoff = self.cutoff;
-        let read =
-            cx.background_spawn(async move { reader.summary(&paths, &scope, cutoff, &cancel) });
+        let importing = self.syncing();
+        let read = cx.background_spawn(async move {
+            if importing {
+                reader.import_summary(&paths, scope, cutoff, &cancel)
+            } else {
+                reader.summary(&paths, &scope, cutoff, &cancel)
+            }
+        });
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |view, cx| {
@@ -224,7 +234,7 @@ impl Workbench {
                 }
                 view.schedule(cx);
                 cx.notify();
-                if view.stale.is_none() && matches!(view.summary, Some(Ok(_))) {
+                if !importing && view.stale.is_none() && matches!(view.summary, Some(Ok(_))) {
                     view.load_insights(false, cx);
                 }
             });
@@ -357,6 +367,7 @@ impl Workbench {
 
 impl Drop for Workbench {
     fn drop(&mut self) {
+        self.stop_sync();
         self.leave_page();
     }
 }
@@ -409,6 +420,8 @@ impl Render for Workbench {
                     .flex()
                     .items_center()
                     .gap(px(4.))
+                    .flex_wrap()
+                    .child(self.sync_button(sky, cx))
                     .child(self.button(Control::Refresh, sky, cx))
                     .child(self.button(Control::Language, sky, cx))
                     .child(self.button(Control::Theme, sky, cx))
@@ -436,6 +449,7 @@ impl Render for Workbench {
                     Page::Records => Some(self.render_records(sky, compact, window, cx)),
                     Page::Behavior => Some(self.render_behavior(sky, compact, window, cx)),
                     Page::Usage => Some(self.render_usage(sky, compact, window, cx)),
+                    Page::Status => Some(self.render_status(sky, compact, window, cx)),
                 };
                 if let Some(panel) = panel {
                     return body.child(self.applied_scope(sky)).child(panel);

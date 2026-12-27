@@ -179,6 +179,12 @@ impl Workbench {
                             .child(label),
                     )
                 }
+                None if self.syncing() => {
+                    content.child(text!(p.tr(
+                        "正在同步。以上为已提交记录，同步结束后刷新总览和排行。",
+                        "Sync in progress. Committed records shown. Overview and rankings refresh when sync ends."
+                    )))
+                }
                 None => return summary.into_any_element(),
                 Some(Err(error)) => {
                     let changed = *error == LoadError::Changed;

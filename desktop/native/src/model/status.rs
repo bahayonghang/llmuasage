@@ -339,11 +339,14 @@ impl Reader {
             }
             Ok(report)
         });
-        if section != Section::Sync || !matches!(result, Err(LoadError::Locked)) {
-            return result;
-        }
-        // A CLI lease can predate first launch. Show its actual owner even
-        // when the normal cold bootstrap is not yet able to obtain a permit.
+        let cause = match result {
+            Err(error @ (LoadError::Locked | LoadError::Changed)) if section == Section::Sync => {
+                error
+            }
+            other => return other,
+        };
+        // An external importer can hold the bootstrap lease or commit between
+        // the two revision reads. Only report its live owner, never mixed totals.
         let paths = paths.clone();
         self.workers.run(cancel, LOAD_TIMEOUT, move |_| {
             let observed =
@@ -351,7 +354,7 @@ impl Reader {
             if observed.schema_version > latest_schema_version() {
                 return Err(LoadError::TooNew);
             }
-            let owner = observed.worker_lock.ok_or(LoadError::Locked)?;
+            let owner = observed.worker_lock.ok_or(cause)?;
             Ok(Report {
                 holder: Some(holder(owner)),
                 ..Report::default()

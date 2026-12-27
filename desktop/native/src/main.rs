@@ -65,6 +65,8 @@ fn start() -> anyhow::Result<()> {
             let _ = report.force_send(result.is_ok());
         }
     })?;
+    let sync = workbench::status::SyncLife::default();
+    let shutdown = sync.clone();
     gpui_platform::application().run(move |cx| {
         workbench::bind_keys(cx);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
@@ -73,7 +75,7 @@ fn start() -> anyhow::Result<()> {
                 startup_error();
                 cx.quit();
             }
-            cx.new(|cx| Workbench::new(paths, initial, save, results, window, cx))
+            cx.new(|cx| Workbench::new(paths, initial, save, results, sync, window, cx))
         });
         cx.spawn(async move |cx| {
             if opened.await.is_err() {
@@ -84,9 +86,12 @@ fn start() -> anyhow::Result<()> {
         .detach();
     });
     flush.close();
+    // Drain off the UI loop; always join both workers, even if one failed.
+    let imported = shutdown.shutdown();
     writer
         .join()
-        .map_err(|_| anyhow::anyhow!("Preference writer failed"))
+        .map_err(|_| anyhow::anyhow!("Preference writer failed"))?;
+    imported
 }
 
 fn startup_error() {

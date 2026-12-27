@@ -37,12 +37,6 @@ pub(super) struct State {
     scroll: ScrollHandle,
 }
 
-impl Default for State {
-    fn default() -> Self {
-        Self::new(SyncLife::default())
-    }
-}
-
 impl State {
     pub(super) fn new(sync: SyncLife) -> Self {
         Self {
@@ -110,6 +104,10 @@ impl Phase {
 }
 
 impl Workbench {
+    pub(super) fn syncing(&self) -> bool {
+        self.status.phase.active()
+    }
+
     pub(super) fn stop_sync(&mut self) {
         self.status.sync.cancel();
     }
@@ -194,7 +192,7 @@ impl Workbench {
                             return;
                         }
                         *current = phase;
-                        if terminal && view.page != Page::Quota {
+                        if terminal {
                             view.load(cx);
                         }
                         cx.notify();

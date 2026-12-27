@@ -19,6 +19,7 @@ use crate::scope::Scope;
 pub(crate) mod behavior;
 pub(crate) mod insights;
 pub(crate) mod records;
+pub(crate) mod status;
 pub(crate) mod usage;
 mod worker;
 pub use worker::Cancel;
@@ -42,7 +43,8 @@ pub struct Summary {
     pub unclassified: u64,
     pub excess: u64,
     pub cache_read_share: Option<f64>,
-    pub revision: String,
+    // In-flight import snapshots cannot be reused for a later, separate query.
+    pub revision: Option<String>,
     pub priced: u64,
     pub cost: Option<f64>,
     pub timezone: String,
@@ -188,16 +190,6 @@ impl Read<'_> {
         self.task.register(dashboard.interrupt_handle())?;
         Ok(dashboard)
     }
-
-    fn legacy(&self) -> Result<bool, LoadError> {
-        for source in registered_source_descriptors() {
-            self.task.check()?;
-            if source.capabilities.parser && self.store.has_legacy_token_accounting(source.kind)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
 }
 
 impl Reader {
@@ -233,6 +225,34 @@ impl Reader {
         })
     }
 
+    /// During a local import the database revision can advance on every shard.
+    /// Publish a single committed snapshot, never cache it or mix it with a
+    /// later distribution. The job's terminal event requests a normal refresh.
+    pub fn import_summary(
+        &self,
+        paths: &AppPaths,
+        scope: Scope,
+        cutoff: DateTime<Utc>,
+        cancel: &Cancel,
+    ) -> Result<Summary, LoadError> {
+        let paths = paths.clone();
+        let state = self.state.clone();
+        self.workers.run(cancel, LOAD_TIMEOUT, move |task| {
+            let mut store = Store::new(&paths)?;
+            state.prepare(&mut store, task)?;
+            let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
+            task.check()?;
+            let dashboard = Dashboard::open_with_busy_timeout(&store, BUSY_TIMEOUT)?
+                .with_statistics_window(resolved.window);
+            task.register(dashboard.interrupt_handle())?;
+            let summary = summarize(&dashboard, &resolved.filter, resolved.timezone, None, None)?;
+            if store.paths.db_path != paths.db_path.canonicalize()? {
+                return Err(LoadError::Changed);
+            }
+            Ok(summary)
+        })
+    }
+
     pub fn summary(
         &self,
         paths: &AppPaths,
@@ -255,17 +275,13 @@ impl Reader {
                 legacy = Some(entry.value.legacy);
             }
             drop(cache);
-            let legacy = match legacy {
-                Some(value) => value,
-                None => read.legacy()?,
-            };
             let dashboard = read.dashboard(resolved.window)?;
             let summary = summarize(
                 &dashboard,
                 &resolved.filter,
                 resolved.timezone,
                 legacy,
-                read.revision,
+                Some(read.revision),
             )?;
             Ok((summary, Some((read.revision.to_owned(), scope))))
         })?;
@@ -341,10 +357,13 @@ fn summarize(
     dashboard: &Dashboard,
     filter: &QueryFilter,
     timezone: String,
-    legacy: bool,
-    revision: &str,
+    legacy: Option<bool>,
+    revision: Option<&str>,
 ) -> Result<Summary, LoadError> {
-    let totals = dashboard.statistics_summary(filter)?;
+    let (totals, legacy) = match legacy {
+        Some(legacy) => (dashboard.statistics_summary(filter)?, legacy),
+        None => dashboard.statistics_summary_with_history(filter)?,
+    };
     let count = |value| u64::try_from(value).map_err(|_| LoadError::Failed);
     Ok(Summary {
         events: count(totals.event_count)?,
@@ -359,7 +378,7 @@ fn summarize(
         unclassified: count(totals.unclassified_tokens)?,
         excess: count(totals.excess_tokens)?,
         cache_read_share: totals.cache_read_share,
-        revision: revision.to_owned(),
+        revision: revision.map(str::to_owned),
         priced: count(totals.priced_records)?,
         cost: totals.cost_usd,
         timezone,

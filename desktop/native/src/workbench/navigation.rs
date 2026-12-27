@@ -8,10 +8,17 @@ pub(super) enum Page {
     Records,
     Behavior,
     Usage,
+    Status,
 }
 
 impl Page {
-    pub(super) const ALL: [Self; 4] = [Self::Overview, Self::Records, Self::Behavior, Self::Usage];
+    pub(super) const ALL: [Self; 5] = [
+        Self::Overview,
+        Self::Records,
+        Self::Behavior,
+        Self::Usage,
+        Self::Status,
+    ];
 
     pub(super) fn label(self, p: Preferences) -> &'static str {
         match self {
@@ -19,6 +26,7 @@ impl Page {
             Self::Records => p.tr("用量记录", "Usage records"),
             Self::Behavior => p.tr("行为分析", "Behavior analysis"),
             Self::Usage => p.tr("用量分析", "Usage analysis"),
+            Self::Status => p.tr("运行状态", "Status"),
         }
     }
 }
@@ -39,6 +47,7 @@ impl Workbench {
             Page::Records => self.leave_records(),
             Page::Behavior => self.leave_behavior(),
             Page::Usage => self.leave_usage(),
+            Page::Status => self.leave_status(),
         }
     }
 
@@ -60,6 +69,7 @@ impl Workbench {
             Page::Records => self.load_records(manual, cx),
             Page::Behavior => self.load_behavior(manual, cx),
             Page::Usage => self.load_usage(manual, cx),
+            Page::Status => self.load_status(manual, cx),
         }
         if self.page != Page::Overview {
             self.schedule(cx);
@@ -117,6 +127,7 @@ impl Workbench {
                 Page::Overview => Some(p.tr("工作区", "Workspace")),
                 Page::Records | Page::Usage => None,
                 Page::Behavior => Some(p.tr("分析", "Analysis")),
+                Page::Status => Some(p.tr("运行", "Operations")),
             };
             if let Some(group) = group {
                 tabs = tabs.child(

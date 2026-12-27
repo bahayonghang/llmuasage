@@ -11,7 +11,7 @@ fn heading(label: &'static str) -> Div {
     div()
         .text_size(px(16.))
         .font_weight(FontWeight::SEMIBOLD)
-        .child(text!(label))
+        .child(text!(id = label, label))
 }
 
 fn metadata(value: String, sky: Sky) -> Div {
@@ -168,7 +168,7 @@ impl Workbench {
                 ),
                 sky,
             ));
-            for s in &center.sources {
+            for (index, s) in center.sources.iter().enumerate() {
                 let status = if s.error_key.is_some() {
                     tr("来源不可用", "Source unavailable")
                 } else if s.malformed_lines > 0 || s.oversized_lines > 0 {
@@ -228,7 +228,7 @@ impl Workbench {
                         "Missing files. Rebuilding could lose records."
                     )));
                 }
-                body = body.child(line);
+                body = body.child(line.id(("source", index)));
             }
             return body;
         }
@@ -256,13 +256,13 @@ impl Workbench {
                     "Recent failures or interruptions",
                 )));
             if report.failures.is_empty() {
-                body = body.child(metadata(
-                    tr("最近没有失败记录。", "No recent failures.").into(),
-                    sky,
-                ));
+                body = body.child(
+                    metadata(tr("最近没有失败记录。", "No recent failures.").into(), sky)
+                        .id("no-failures"),
+                );
             }
-            for run in &report.failures {
-                body = body.child(text!(run_label(run, p)));
+            for (index, run) in report.failures.iter().enumerate() {
+                body = body.child(text!(id = ("failure", index), run_label(run, p)));
             }
             body = body.child(heading(tr("文件诊断", "File diagnostics")));
             if report.diagnostics.is_empty() {
@@ -271,9 +271,10 @@ impl Workbench {
                     sky,
                 ));
             }
-            for d in &report.diagnostics {
+            for (index, d) in report.diagnostics.iter().enumerate() {
                 body = body.child(
                     div()
+                        .id(("diagnostic", index))
                         .flex()
                         .flex_col()
                         .gap(px(4.))
@@ -307,24 +308,9 @@ impl Workbench {
             }
             return body;
         }
-        let scope = &self.scope;
-        let mut applied = format!(
-            "{} · {} · {}",
-            scope.period_label(p),
-            report.timezone,
-            if scope.source.is_empty() {
-                tr("全部来源", "All sources")
-            } else {
-                &scope.source
-            }
-        );
-        for key in [&scope.model, &scope.host_id, &scope.project_hash] {
-            if !key.is_empty() {
-                applied.push_str(" · ");
-                applied.push_str(key);
-            }
+        if self.scope.timezone == "local" {
+            body = body.child(metadata(report.timezone.clone(), sky));
         }
-        body = body.child(metadata(applied, sky));
         if report.rows.is_empty() {
             return body.child(text!(tr(
                 "没有符合筛选条件的记录。",
@@ -424,7 +410,7 @@ impl Workbench {
                     })),
                 );
             }
-            body = body.child(item);
+            body = body.child(item.id(("distribution", index)));
         }
         body
     }
