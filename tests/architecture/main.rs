@@ -589,7 +589,7 @@ impl SyncImplVisitor<'_> {
 
 impl<'ast> Visit<'ast> for SyncImplVisitor<'_> {
     fn visit_item_impl(&mut self, item: &'ast ItemImpl) {
-        if let Some((_, trait_path, _)) = &item.trait_ {
+        if let Some((trait_path, _)) = &item.trait_ {
             self.record_path(trait_path);
         }
         if let Type::Path(type_path) = item.self_ty.as_ref() {
