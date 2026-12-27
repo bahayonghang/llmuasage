@@ -1,0 +1,548 @@
+"""Exercise the unpackaged #81 Release window on an unlocked Windows desktop.
+
+Requires 64-bit Python 3.11+, pywin32, Pillow, psutil >= 6, Windows PowerShell
+5.1 and enough work area for the initial 1280 x 800 window at the current DPI.
+Use the sealed #79 edge input, a trusted llmusage-native.exe and a NEW output
+folder. Do not use the mouse/keyboard during the run. No global input or screen
+capture: keys are queued only for the owned HWND and images come only
+from PrintWindow. This is not installation, Mica or performance evidence.
+"""
+
+import argparse
+import ctypes
+import json
+import os
+import sqlite3
+import struct
+import subprocess
+import sys
+import time
+from contextlib import closing, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+import psutil
+import win32api
+import win32con as wc
+import win32event
+import win32gui as gui
+import win32job
+import win32process
+from PIL import Image, ImageStat
+
+REPORTS = Path(__file__).resolve().parents[2] / 'docs' / 'reports'
+USER = ctypes.WinDLL('user32', use_last_error=True)
+USER.PrintWindow.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint)
+GET_BITS = ctypes.windll.gdi32.GetBitmapBits
+GET_BITS.argtypes = (ctypes.c_void_p, ctypes.c_long, ctypes.c_void_p)
+USER.GetDpiForWindow.argtypes = (ctypes.c_void_p,)
+USER.SetForegroundWindow.argtypes = (ctypes.c_void_p,)
+USER.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+USER.SetThreadDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
+DWM = ctypes.WinDLL('dwmapi')
+DWM.DwmGetWindowAttribute.argtypes = (ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint)
+
+
+def attribute(hwnd, key):
+    result = ctypes.c_uint()
+    if DWM.DwmGetWindowAttribute(hwnd, key, ctypes.byref(result), ctypes.sizeof(result)) == 0:
+        return result.value
+    return None
+
+
+def contrast(image, mode):
+    # Check solid foreground pixels, not edge antialiasing or CSS declarations.
+    palette = ('18212b e7edf3 a3afbd 233242 82c0ff 233527 7cd18f' if mode == 'dark' else
+               'ffffff 24303a 5c6b76 ebf5ff 1f6cb0 ebf8ec 317a45')
+    sheet, ink, muted, blue_wash, blue, green_wash, green = [
+        tuple(bytes.fromhex(c)) for c in palette.split()]
+    pixels = {color for _, color in image.getcolors(image.width * image.height)}
+
+    def light(color):
+        def channel(x):
+            x /= 255
+            return x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4
+
+        return sum(channel(c) * weight for c, weight in zip(color, (.2126, .7152, .0722)))
+
+    ratios = {}
+    for label, fg, bg in [('text', ink, sheet), ('secondary', muted, sheet),
+                          ('input', blue, blue_wash), ('output', green, green_wash)]:
+        require(fg in pixels and bg in pixels, f'{label} palette missing in {mode} capture')
+        low, high = sorted([light(fg), light(bg)])
+        ratio = (high + .05) / (low + .05)
+        require(ratio >= 4.5, f'{label} lacks contrast')
+        ratios[label] = round(ratio, 3)
+    return ratios
+
+# Query only the supplied window's subtree. The focused element of the desktop
+# might belong to an unrelated application; never query it, even on failure.
+UIA = r'''
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+$element = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]__HWND__)
+if ($element.Current.ProcessId -ne __PID__) { throw 'UIA owner changed' }
+$nodes = $element.FindAll([System.Windows.Automation.TreeScope]::Subtree,
+                          [System.Windows.Automation.Condition]::TrueCondition)
+$items = foreach ($node in $nodes) {
+    $c = $node.Current
+    if ($c.ProcessId -ne __PID__) { throw 'Unexpected UIA process' }
+    $selected = $null
+    if ($c.ControlType -eq [System.Windows.Automation.ControlType]::TabItem) {
+        $pattern = $node.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+        $selected = $pattern.Current.IsSelected
+    }
+    [ordered]@{role=$c.ControlType.ProgrammaticName; name=$c.Name;
+               focusable=$c.IsKeyboardFocusable; focused=$c.HasKeyboardFocus;
+               selected=$selected; enabled=$c.IsEnabled; offscreen=$c.IsOffscreen}
+}
+ConvertTo-Json -InputObject @($items) -Compress
+'''
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def until(description, observe, timeout=10):
+    deadline = time.monotonic() + timeout
+    while True:
+        value = observe()
+        if value:
+            return value
+        if time.monotonic() >= deadline:
+            raise TimeoutError(description)
+        time.sleep(0.08)
+
+
+def check_exe(exe):
+    # No CREATE_NO_WINDOW for the app: a console-subsystem regression must fail.
+    require(exe.name.lower() == 'llmusage-native.exe', 'Expected the native Release binary, not an installer')
+    with exe.open('rb') as f:
+        f.seek(0x3C)
+        f.seek(struct.unpack('<I', f.read(4))[0])
+        require(f.read(6) == b'PE\0\0\x64\x86', 'Expected a Windows x64 executable')
+        f.seek(24 + 68 - 6, 1)  # PE signature + COFF header + OptionalHeader.Subsystem
+        require(f.read(2) == b'\x02\x00', 'Not a Windows GUI executable')
+
+
+def prepare(args, work, receipt):
+    sys.dont_write_bytecode = True
+    os.environ.update(LLMUSAGE_BENCH_FIXTURE=str(args.db), LLMUSAGE_BENCH_OUTPUT=str(work))
+    sys.path.insert(0, str(REPORTS / 'spec-69' / 'baseline-receipt' / 'drivers'))
+    import common
+
+    seal = json.loads((REPORTS / 'spec-77' / '79-reopen.json').read_text(encoding='utf-8'))
+    receipt.update(input_sha256=common.digest(args.db), exe_sha256=common.digest(args.exe))
+    require(receipt['input_sha256'] == seal['input_sha256'], 'Not the sealed #79 synthetic edge DB')
+    require(not any(Path(str(args.db) + s).exists() for s in ('-wal', '-journal')), 'Unsealed input')
+    env = common.isolate('native')
+    for key in ('CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'OPENCODE_CONFIG_DIR'):
+        folder = work / 'credentials' / key
+        folder.mkdir(parents=True)
+        env[key] = str(folder)
+    db = Path(env['LLMUSAGE_HOME']) / 'llmusage.db'
+    with closing(sqlite3.connect(args.db.as_uri() + '?mode=ro&immutable=1', uri=True)) as source, \
+            closing(sqlite3.connect(db)) as copy:
+        source.backup(copy)
+    return env, db
+
+
+def change_one_token(db, delta):
+    # Only the disposable copy. Keep the raw and 30-minute views consistent;
+    # the UI must actually reread the store, not just repaint cached totals.
+    with closing(sqlite3.connect(db)) as conn, conn:
+        for table, where in (
+            ('usage_event', "event_key='codex:exact'"),
+            ('usage_bucket_30m', "source='codex' AND hour_start='2026-11-01T05:00:00Z'"),
+        ):
+            result = conn.execute(f'UPDATE {table} SET input_tokens=input_tokens+?, '
+                                  f'total_tokens=total_tokens+? WHERE {where}', (delta, delta))
+            require(result.rowcount == 1, f'Unexpected edge fixture in {table}')
+
+
+@contextmanager
+def launch(exe, env):
+    # Start suspended to contain even a short-lived WebView/console subprocess.
+    # Closing this run's private job reaps its processes if any assertion fails.
+    with closing(win32job.CreateJobObject(None, rf'Local\llmusage-81-{uuid4().hex}')) as job:
+        info = win32job.JobObjectExtendedLimitInformation
+        limits = win32job.QueryInformationJobObject(job, info)
+        limits['BasicLimitInformation']['LimitFlags'] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        win32job.SetInformationJobObject(job, info, limits)
+        process, thread, pid, _ = win32process.CreateProcess(
+            str(exe), subprocess.list2cmdline([str(exe)]), None, None, False,
+            wc.CREATE_SUSPENDED | wc.CREATE_UNICODE_ENVIRONMENT, env, env['USERPROFILE'],
+            win32process.STARTUPINFO())
+        with closing(process), closing(thread):
+            try:
+                win32job.AssignProcessToJobObject(job, process)
+            except Exception:
+                win32api.TerminateProcess(process, 1)
+                raise
+            try:
+                win32process.ResumeThread(thread)
+                yield pid
+                require(win32event.WaitForSingleObject(process, 8000) == win32event.WAIT_OBJECT_0,
+                        f'PID {pid} did not exit cleanly')
+            finally:
+                # KILL_ON_JOB_CLOSE is asynchronous. Wait for the contained process to
+                # release SQLite before TemporaryDirectory removes the disposable home.
+                if win32event.WaitForSingleObject(process, 0) == win32event.WAIT_TIMEOUT:
+                    win32job.TerminateJobObject(job, 1)
+                    win32event.WaitForSingleObject(process, 8000)
+            code = win32process.GetExitCodeProcess(process)
+            require(code == 0, f'PID {pid} exited with {code}')
+            counts = win32job.QueryInformationJobObject(job, win32job.JobObjectBasicAccountingInformation)
+            require(counts['TotalProcesses'] == 1 and counts['ActiveProcesses'] == 0,
+                    'Unexpected child or resident process')
+
+
+def windows(pid):
+    matches = []
+
+    def visit(hwnd, _):
+        if win32process.GetWindowThreadProcessId(hwnd)[1] == pid and gui.IsWindowVisible(hwnd):
+            matches.append(hwnd)
+        return True
+
+    gui.EnumWindows(visit, None)
+    return matches
+
+
+class Window:
+    def __init__(self, pid, env, out, receipt, cua_socket=None, *, interactive=True):
+        self.interactive = interactive
+        self.app = psutil.Process(pid)
+        self.out, self.env, self.receipt = out, env, receipt
+
+        def find():
+            require(self.app.is_running(), 'Process quit before showing its window')
+            return [h for h in windows(pid) if gui.GetWindowText(h) == 'llmusage']
+
+        self.hwnd, = until('No llmusage window', find, timeout=20)
+        self.thread, _ = win32process.GetWindowThreadProcessId(self.hwnd)
+        # A visible, newly published HWND can still be awaiting its first frame.
+        # SetForegroundWindow can decline a background launcher without an error.
+        self.ps = Path(env['SYSTEMROOT']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+        self.query = UIA.replace('__HWND__', str(self.hwnd)).replace('__PID__', str(pid))
+        self.dpi = USER.GetDpiForWindow(self.hwnd)
+        require(self.dpi, 'Could not read DPI')
+        receipt['launches'].append({'pid': pid, 'hwnd': self.hwnd, 'dpi': self.dpi,
+                                    'initial_client': self.size(), 'initial_outer': self.outer()})
+        if not interactive:
+            return
+        if not self.active() and not USER.SetForegroundWindow(self.hwnd) and cua_socket:
+            # Ask for the actual accessible tree before activating the window:
+            # GPUI publishes a root node before the first rendered frame.
+            until('No accessible content', lambda: len(self.snapshot()) > 1)
+            target = json.dumps({'pid': pid, 'window_id': self.hwnd, 'session': 'llmusage-81'})
+            subprocess.run(['cua-driver', 'call', '--socket', cua_socket, 'bring_to_front', target],
+                           check=True, stdout=subprocess.DEVNULL, timeout=10)
+        until('Window not foreground', self.active)
+
+    def owned(self):
+        return (self.app.is_running() and not gui.IsIconic(self.hwnd)
+                and tuple(win32process.GetWindowThreadProcessId(self.hwnd)) == (self.thread, self.app.pid))
+
+    def active(self):
+        return self.owned() and gui.GetForegroundWindow() == self.hwnd
+
+    def check(self):
+        require(self.active() if self.interactive else self.owned(), 'Target window lost focus or changed owner')
+        require(windows(self.app.pid) == [self.hwnd], 'Unexpected visible window')
+        require(gui.GetWindowText(self.hwnd) == 'llmusage', 'Unexpected window title')
+        require(not any(s.status == psutil.CONN_LISTEN for s in self.app.net_connections('tcp')),
+                'Unexpected TCP listener')
+        require(not any('webview2' in Path(m.path).name.lower() for m in self.app.memory_maps()),
+                'Unexpected WebView2 module')
+
+    def snapshot(self):
+        require(self.owned(), 'Lost target before UIA inspection')
+        raw = subprocess.run([self.ps, '-NoProfile', '-NonInteractive', '-Command', self.query],
+                             cwd=self.env['USERPROFILE'], env=self.env, capture_output=True,
+                             creationflags=subprocess.CREATE_NO_WINDOW, timeout=8)
+        require(not raw.returncode, f'UIA query failed: {raw.stderr.decode("utf-8", "replace")}')
+        return json.loads(raw.stdout.decode('utf-8-sig'))
+
+    def expect(self, step, focus, *, english=False, light=False, total='3,028'):
+        names = (['Overview', 'Refresh', '中文', 'Dark mode' if light else 'Light mode'] if english
+                 else ['总览', '刷新', 'English', '深色模式' if light else '浅色模式'])
+        expected = [total, '63', '96', '3 / 96', '$0.375 · ' + ('Partial' if english else '部分计价')]
+        expected += ['All sources', 'All time'] if english else ['全部来源', '全部时间']
+        proof = {'step': step}
+        self.receipt['steps'].append(proof)
+
+        def matches():
+            nodes = self.snapshot()
+            proof['uia'] = nodes
+            controls = [n for n in nodes if n['role'] in ('ControlType.TabItem', 'ControlType.Button')
+                        and n['name'] in names]
+            text = [n['name'] for n in nodes if not n['offscreen']]
+            return ([n['name'] for n in controls] == names
+                    and all(n['focusable'] and n['enabled'] and not n['offscreen'] for n in controls)
+                    and controls[0]['role'] == 'ControlType.TabItem' and controls[0]['selected'] is True
+                    and all(n['role'] == 'ControlType.Button' for n in controls[1:])
+                    and (not self.interactive or (self.active() and
+                         [n['name'] for n in controls if n['focused']] == [names[focus]]))
+                    and any(name.startswith('Time zone · ' if english else '时区 · ') for name in text)
+                    and all(value in text for value in expected))
+
+        target = names[focus] if self.interactive else 'not tested'
+        until(f'{step}: expected {names}, focus {target}, summary {expected}; see receipt', matches)
+        self.check()
+
+    def key(self, vk, modifier=None):
+        # GPUI translates accelerators when it dequeues WM_KEYDOWN, before
+        # DispatchMessage. SendMessage would bypass the real shortcut handler.
+        require(self.active(), 'Not sending keys to an inactive target')
+        origin = win32api.GetCurrentThreadId()
+        gui.PeekMessage(0, 0, 0, 0)  # AttachThreadInput requires a message queue.
+        win32process.AttachThreadInput(origin, self.thread, True)
+        try:
+            require(gui.GetFocus() == self.hwnd, 'Unexpected keyboard focus HWND')
+            state = (ctypes.c_ubyte * 256)()
+            require(USER.GetKeyboardState(state), 'Cannot read input queue')
+            pressed = type(state).from_buffer_copy(state)
+            if modifier:
+                pressed[modifier] |= 0x80
+                pressed[wc.VK_LSHIFT if modifier == wc.VK_SHIFT else wc.VK_LCONTROL] |= 0x80
+            pressed[vk] |= 0x80
+            bits = 1 | (win32api.MapVirtualKey(vk, 0) << 16)
+            require(USER.SetKeyboardState(pressed), 'Cannot set input queue')
+            try:
+                require(self.active(), 'Target changed before keydown')
+                gui.PostMessage(self.hwnd, wc.WM_KEYDOWN, vk, bits)
+                gui.PostMessage(self.hwnd, wc.WM_KEYUP, vk, bits | 0xC0000000)
+                with closing(win32api.OpenProcess(wc.SYNCHRONIZE | wc.PROCESS_QUERY_INFORMATION,
+                                                  False, self.app.pid)) as handle:
+                    require(win32event.WaitForInputIdle(handle, 2000) == 0, 'Input queue stalled')
+            finally:
+                require(USER.SetKeyboardState(state), 'Cannot restore input queue')
+        finally:
+            win32process.AttachThreadInput(origin, self.thread, False)
+
+    def size(self):
+        return gui.GetClientRect(self.hwnd)[2:]
+
+    def outer(self):
+        left, top, right, bottom = gui.GetWindowRect(self.hwnd)
+        return right - left, bottom - top
+
+    def pixels(self, width):
+        return round(width * self.dpi / 96), round(800 * self.dpi / 96)
+
+    def resize(self, width):
+        self.check()
+        w, h = self.pixels(width)
+        cw, ch = self.size()
+        ow, oh = self.outer()
+        gui.SetWindowPos(self.hwnd, 0, 0, 0, w + ow - cw, h + oh - ch,
+                         wc.SWP_NOMOVE | wc.SWP_NOZORDER | wc.SWP_NOACTIVATE)
+        until(f'Client did not resize to {w} x {h}', lambda: self.size() == (w, h))
+
+    def unobscured(self):
+        if not self.active() or attribute(self.hwnd, 14) != 0:
+            return False
+        x, y = gui.ClientToScreen(self.hwnd, (0, 0))
+        w, h = self.size()
+        bounds = win32api.GetMonitorInfo(win32api.MonitorFromWindow(self.hwnd))['Monitor']
+        if not (bounds[0] <= x and bounds[1] <= y and x + w <= bounds[2] and y + h <= bounds[3]):
+            return False
+        # Only compare geometry, never read another window's content or title.
+        other = gui.GetWindow(self.hwnd, wc.GW_HWNDPREV)
+        while other:
+            if gui.IsWindowVisible(other) and not gui.IsIconic(other) and not attribute(other, 14):
+                left, top, right, bottom = gui.GetWindowRect(other)
+                if max(left, x) < min(right, x + w) and max(top, y) < min(bottom, y + h):
+                    return False
+            other = gui.GetWindow(other, wc.GW_HWNDPREV)
+        return True
+
+    def maximize_restore(self):
+        self.check()
+        before = self.size()
+        gui.PostMessage(self.hwnd, wc.WM_SYSCOMMAND, wc.SC_MAXIMIZE, 0)
+        until('Maximize failed', lambda: gui.GetWindowPlacement(self.hwnd)[1] == wc.SW_SHOWMAXIMIZED)
+        self.check()
+        gui.PostMessage(self.hwnd, wc.WM_SYSCOMMAND, wc.SC_RESTORE, 0)
+        until('Restore failed', lambda: self.size() == before and
+              gui.GetWindowPlacement(self.hwnd)[1] == wc.SW_SHOWNORMAL)
+        self.receipt['maximize_restore'] = True
+
+    def capture(self, width, mode):
+        self.check()
+        w, h = self.pixels(width)
+        require(self.size() == (w, h), f'Expected {w} x {h} client, got {self.size()}')
+        clear = self.interactive and self.unobscured()
+        backdrop = attribute(self.hwnd, 38)
+        caption = attribute(self.hwnd, 20)
+        dc = gui.GetWindowDC(self.hwnd)
+        target = gui.CreateCompatibleDC(dc)
+        bitmap = gui.CreateCompatibleBitmap(dc, w, h)
+        previous = gui.SelectObject(target, bitmap)
+        try:
+            require(self.owned(), 'Window lost before capture')
+            # PW_CLIENTONLY | PW_RENDERFULLCONTENT; no desktop BitBlt fallback.
+            require(USER.PrintWindow(self.hwnd, target, 3), 'PrintWindow failed')
+            pixels = ctypes.create_string_buffer(w * h * 4)
+            require(GET_BITS(int(bitmap), len(pixels), pixels) == len(pixels), 'Expected 32-bit device pixels')
+            image = Image.frombytes('RGB', (w, h), pixels, 'raw', 'BGRX')
+        finally:
+            gui.SelectObject(target, previous)
+            gui.DeleteObject(bitmap)
+            gui.DeleteDC(target)
+            gui.ReleaseDC(self.hwnd, dc)
+        levels = ImageStat.Stat(image.convert('L'))
+        require(levels.stddev[0] > 5, 'Blank window capture')
+        require((levels.mean[0] > 128) == (mode == 'light'), f'Expected rendered {mode} theme')
+        name = f'{mode}-{width}x800.png'
+        image.save(self.out / name)
+        self.receipt['images'].append({'file': name, 'client_px': [w, h], 'mean_luma': levels.mean[0],
+                                       'contrast': contrast(image, mode),
+                                       'foreground_clear': clear and self.unobscured(),
+                                       'dwm_backdrop': backdrop, 'dwm_dark_caption': caption})
+
+    def wake(self, exe):
+        self.check()
+        gui.PostMessage(self.hwnd, wc.WM_SYSCOMMAND, wc.SC_MINIMIZE, 0)
+        until('Window failed to minimize', lambda: gui.IsIconic(self.hwnd))
+        with launch(exe, self.env) as duplicate:
+            self.receipt['duplicate_pid'] = duplicate
+        until('Second invocation did not restore and focus the original HWND', self.active)
+        self.check()
+
+    def close(self):
+        self.check()
+        gui.PostMessage(self.hwnd, wc.WM_CLOSE, 0, 0)
+
+
+def structure(args, env, db, receipt):
+    # This lane never requests foreground or sends keys. It is not a substitute
+    # for exercise(), the installed-window matrix, or foreground DWM/frame checks.
+    for locale, theme in [('zh', 'dark'), ('en', 'light')]:
+        prefs = db.parent / 'desktop.json'
+        if locale == 'en':
+            prefs.write_text(json.dumps({'locale': locale, 'theme': theme}), encoding='utf-8')
+        with launch(args.exe, env) as pid:
+            app = Window(pid, env, args.out, receipt, interactive=False)
+            for width in (1280, 720, 1600):
+                app.resize(width)
+                app.expect(f'{theme} {width}', None, english=locale == 'en', light=theme == 'light')
+                app.capture(width, theme)
+            app.close()
+
+    prefs.write_bytes(b'{"theme":')
+    db.unlink()
+    cases = [
+        ('empty', '还没有用量记录。同步后，选择“刷新”查看。'),
+        ('newer', '此数据库需要更新版本的 llmusage。未写入数据。'),
+        ('unreadable', '无法读取本地数据库。请检查文件和权限后刷新。'),
+    ]
+    for scenario, message in cases:
+        if scenario == 'newer':
+            with closing(sqlite3.connect(db)) as conn, conn:
+                conn.execute("UPDATE meta SET value='999999' WHERE key='schema_version'")
+        if scenario == 'unreadable':
+            db.write_bytes(b'not SQLite')
+        before = db.read_bytes() if db.exists() else None
+        with launch(args.exe, env) as pid:
+            app = Window(pid, env, args.out, receipt, interactive=False)
+            proof = {'step': scenario}
+            receipt['steps'].append(proof)
+
+            def matches():
+                proof['uia'] = app.snapshot()
+                names = [n['name'] for n in proof['uia'] if not n['offscreen']]
+                return message in names and any('原文件已保留' in n for n in names)
+
+            until(scenario, matches)
+            app.close()
+        require(prefs.read_bytes() == b'{"theme":', 'Damaged preferences overwritten')
+        if before is not None:
+            require(db.read_bytes() == before, 'Unsupported database modified')
+
+
+def exercise(args, env, db, receipt):
+    with launch(args.exe, env) as pid:
+        app = Window(pid, env, args.out, receipt, args.cua_socket)
+        app.expect('First launch', 0)
+        require(app.pixels(1280) in (app.size(), app.outer()), 'Expected initial 1280 x 800 window')
+        if app.size() != app.pixels(1280):
+            app.resize(1280)
+        app.capture(1280, 'dark')
+        app.maximize_restore()
+        app.expect('Restored caption bounds', 0)
+        app.key(wc.VK_TAB)
+        app.expect('Tab to Refresh', 1)
+        app.key(wc.VK_TAB, wc.VK_SHIFT)
+        app.expect('Shift+Tab to Overview', 0)
+        app.resize(720)
+        app.expect('Narrow layout', 0)
+        app.capture(720, 'dark')
+        app.key(wc.VK_TAB)
+        app.expect('Tab to Refresh at 720', 1)
+        change_one_token(db, 1)
+        app.key(ord('R'), wc.VK_CONTROL)
+        app.expect('Ctrl+R reads updated input', 1, total='3,029')
+        change_one_token(db, -1)
+        app.key(wc.VK_RETURN)
+        app.expect('Enter on Refresh reads restored input', 1)
+        app.key(wc.VK_TAB)
+        app.expect('Tab to language', 2)
+        app.key(ord('L'), wc.VK_CONTROL)
+        app.expect('Ctrl+L', 2, english=True)
+        app.key(wc.VK_TAB)
+        app.expect('Tab to theme', 3, english=True)
+        app.key(ord('T'), wc.VK_CONTROL)
+        app.expect('Ctrl+T', 3, english=True, light=True)
+        app.capture(720, 'light')
+        app.key(wc.VK_SPACE)
+        app.expect('Space selects dark mode', 3, english=True)
+        app.key(wc.VK_SPACE)
+        app.expect('Space selects light mode', 3, english=True, light=True)
+        app.wake(args.exe)
+        app.expect('Restored by second invocation', 3, english=True, light=True)
+        app.resize(1280)
+        app.expect('Wide layout', 3, english=True, light=True)
+        app.capture(1280, 'light')
+        app.close()
+    with launch(args.exe, env) as pid:
+        app = Window(pid, env, args.out, receipt, args.cua_socket)
+        app.expect('Saved locale and theme after clean restart', 0, english=True, light=True)
+        app.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cua-socket', help='Optional existing Cua Driver pipe for initial foreground activation only')
+    parser.add_argument('--structure-only', action='store_true', help='No foreground or input tests')
+    for key in ('exe', 'db', 'out'):
+        parser.add_argument('--' + key, type=lambda p: Path(p).resolve(), required=True)
+    args = parser.parse_args()
+    if args.out.is_relative_to(args.db.parent):
+        parser.error('Choose a new output directory outside the sealed fixture directory')
+    check_exe(args.exe)
+    args.out.mkdir(parents=True, exist_ok=False)
+    receipt = {'passed': False, 'windows': sys.getwindowsversion().build, 'python': sys.version,
+               'lane': 'structure' if args.structure_only else 'foreground',
+               'launches': [], 'steps': [], 'images': []}
+    try:
+        require(USER.SetThreadDpiAwarenessContext(-4), 'Per-monitor DPI awareness unavailable')
+        with TemporaryDirectory(prefix='llmusage-81-') as root:
+            env, db = prepare(args, Path(root), receipt)
+            if args.structure_only:
+                structure(args, env, db, receipt)
+            else:
+                exercise(args, env, db, receipt)
+        receipt['passed'] = True
+    finally:
+        (args.out / 'receipt.json').write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + '\n',
+                                               encoding='utf-8')
+
+
+if __name__ == '__main__':
+    main()

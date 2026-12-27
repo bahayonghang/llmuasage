@@ -1,0 +1,41 @@
+# #81 Windows GPUI 首屏验收记录
+
+**局部通过，尚未关单。** 2026-12-27 在 Windows 11 Pro x64 10.0.26300、125%（120 DPI）实跑未安装的 Release 程序。它不是 #95 的安装候选。没有在个人主机上改动系统缩放、对比度、透明度或安装状态。仍须在隔离的 Windows 10 22H2 和 Windows 11 x64 环境实测安装、系统设置矩阵与回退。当前默认构建仍是 Tauri。
+
+## 依赖和构建
+
+基准 `1f0dfe753a006e40626b34a974e43c29b3b10538`，统一依赖截止 `2026-12-27T08:26:09Z`，新包始于集成修订 `37040401575f36e72845eb4715d19c606d23b525`。下列窗口证据对应源码 `821ca111360193102f7fcb2a3e7e3107840b57d3`，程序 SHA-256 `bd5f44fcd24b80588120d0a0aed5df7dd91776d082bb236da7ddce05745878ee`。
+
+- `desktop/native/Cargo.lock` 从根锁出发独立解析。`native/registry.json` 记录新增的 12 个注册表直接依赖、发布时间、目标、结果和锁摘要。以 crates.io 稀疏索引中的 `pubtime`、`yanked`、正式版本号和 `cksum` 核对：12 个均为截止时最新未撤回稳定版；801 个锁定注册表包均未撤回、无预发布版、未超过截止时刻且校验和匹配。根包及桌面都解析到 rusqlite 0.44.0。
+- 快照解析时 `cargo +1.100.1 update --manifest-path desktop/native/Cargo.toml --verbose` 最终可更新数为 0。较新的三个同系列版本受精确约束：crypto-common 0.1.7 要求 generic-array 0.14.7；axum 0.8.9 要求 matchit 0.8.4；gpui_platform_web 0.3.0 要求 unicode-properties 0.1.3（仅锁内，不是 Windows 渲染引擎）。重放只用锁，不再执行更新。
+- `cargo +1.100.1 metadata --format-version 1 --filter-platform x86_64-pc-windows-msvc --locked --manifest-path desktop/native/Cargo.toml` 解析 569 个包。官方 gpui、gpui_platform、gpui_platform_windows、gpui_renderer_d3d11 均为 0.3.0，Windows 平台使用 AccessKit 0.24.1 和 accesskit_windows 0.34.0。没有使用预发布引擎或额外组件库。
+- 核心工具链 1.97.0 编译 GPUI 时 `std::mem::DropGuard` 报 E0658。候选单独使用稳定版 Rust 1.100.1；不更改根库 Rust 1.95 下限。`just native-check` 格式、Clippy 和 16 项测试通过，`just native-build` 生成锁定 Release。Cargo 1.100.1 提示根包的 homepage 和 repository 重复。`cargo audit --file desktop/native/Cargo.lock --json --no-fetch` 未列漏洞，缓存公告含 5 项无人维护警告：chrono、chrono-tz、chrono-tz-build、paste、ttf-parser。未运行远程 CI。
+
+## 窗口实测
+
+原始记录在 `native/foreground/receipt.json` 和 `native/structure/receipt.json`，PNG 是对应运行的客户区截图。所有输入都是合成数据，不包含个人库。两套记录的程序与边界库摘要相同。驱动使用 Windows PowerShell 5.1、Python 3.14、pywin32 312、Pillow 13.0.0 和 psutil 7.2.2。前台启动使用 Cua Driver 0.73.3 的独立管道，仅允许激活本次目标 PID/HWND；二次启动唤回不借助驱动激活。
+
+| 实测项 | Windows 11，125% |
+| --- | --- |
+| 初始窗口、语言和主题 | 1280 × 800 逻辑客户区，默认中文深色；切换后重启恢复英文浅色 |
+| UI Automation 与键盘 | 17 个步骤通过。总览为已选中的 TabItem，刷新、语言、主题为 Button；检查焦点、Tab、Shift+Tab、Enter、Space、Ctrl+R/L/T |
+| 摘要 | 全部来源、全部时间、America/New_York；96 条、3,028 Token、63 个会话、3 / 96 计价、已知费用 0.375 美元；旧账提示可见。只修改副本后切换到 3,029，再还原到 3,028 |
+| 系统窗口 | 最大化、还原、最小化、再次启动唤回同一窗口并保持焦点、关闭后退出。GUI 子系统，未见额外窗口、子进程、TCP 监听、WebView2 模块或常驻进程 |
+| 前台材质 | 浅深色各 1280 和 720 宽共 4 次采集，前后均检查前台、可见范围及上层窗口遮挡；DWM 属性 38 均为 2（主窗口 Mica），属性 20 深色为 1、浅色为 0。不是从 PNG 推测材质 |
+| 对比度 | Design Atlas 角色校验 6/6 通过。取客户区实色像素，深色正文、次要文字、输入、输出分别为 13.789、7.298、6.806、7.064；浅色分别为 13.471、5.498、4.970、4.792。侧栏极端底色另有 Rust 测试，不算完整系统设置实测 |
+| 结构与错误 | 独立检查中文深色、英文浅色各 720、1280、1600 × 800。空库、版本过新、无法读取分别显示不同结果；较新和损坏的数据库字节未变，损坏的偏好文件保留且有提示 |
+
+早期运行发现 UIA 所见的普通按钮没有选中状态，初次激活也可能早于辅助功能适配器；改用标签页语义并在适配器就绪后请求激活。驱动曾遇到 Windows 拒绝将后台进程转到前台、焦点被抢走、直接发送键盘消息绕过 GPUI 消息泵的问题。最终用真实前台和目标消息队列复验。以上不是计时样本，未用于计算性能收益。
+
+## 重放
+
+在 Windows 隔离环境中，以 `$db` 指定 #78 生成的封存 `edge/llmusage.db`，其 SHA-256 为 `4d42762da9b96ce4d527e2e8f3117490898d9546c2f9de5c1122cb7d436b367a`。`$out` 指向库目录之外的实验目录，两个子目录不得已存在。前台检查时保持桌面解锁、不操作键鼠。以 `$exe` 指向本次构建得到的 `llmusage-native.exe`，不要传安装程序。
+
+```powershell
+just native-check
+just native-build
+python scripts/spec-77/first_window.py --exe $exe --db $db --out "$out/structure" --structure-only
+python scripts/spec-77/first_window.py --exe $exe --db $db --out "$out/foreground"
+```
+
+后台启动者没有前台权限时，可在最后一条命令加 `--cua-socket $pipe`，传入本次验收专用且已启动的 Cua Driver 管道。检查 `foreground_clear` 与 DWM 值后才可判定材质；`--structure-only` 不提供键盘或前台证据。100%、150%、真实高对比度、透明关闭、减少动效和 Windows 10 实色尚无实机记录。未运行安装器或 `just tinstall`，不据此放行切换。

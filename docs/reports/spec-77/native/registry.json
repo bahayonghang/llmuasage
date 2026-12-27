@@ -1,0 +1,95 @@
+{
+  "issue": 81,
+  "baseline": "1f0dfe753a006e40626b34a974e43c29b3b10538",
+  "cutoff_utc": "2026-12-27T08:26:09Z",
+  "lock_sha256": "72f33a261f5e141a84a6cafb89357dad0577e9763574d6a0b53fdeefdcd0a8ff",
+  "direct": [
+    {
+      "name": "anyhow",
+      "before": null,
+      "target": "1.0.105",
+      "resolved": "1.0.105",
+      "published": "2026-11-23T06:21:21Z"
+    },
+    {
+      "name": "async-channel",
+      "before": null,
+      "target": "2.5.0",
+      "resolved": "2.5.0",
+      "published": "2025-07-06T07:06:07Z"
+    },
+    {
+      "name": "chrono",
+      "before": null,
+      "target": "0.4.46",
+      "resolved": "0.4.46",
+      "published": "2026-12-10T16:37:33Z"
+    },
+    {
+      "name": "gpui",
+      "before": null,
+      "target": "0.3.0",
+      "resolved": "0.3.0",
+      "published": "2026-12-09T17:39:16Z"
+    },
+    {
+      "name": "gpui_platform",
+      "before": null,
+      "target": "0.3.0",
+      "resolved": "0.3.0",
+      "published": "2026-12-09T18:37:27Z"
+    },
+    {
+      "name": "iana-time-zone",
+      "before": null,
+      "target": "0.1.65",
+      "resolved": "0.1.65",
+      "published": "2026-01-28T08:40:52Z"
+    },
+    {
+      "name": "raw-window-handle",
+      "before": null,
+      "target": "0.6.2",
+      "resolved": "0.6.2",
+      "published": "2024-05-17T19:41:38Z"
+    },
+    {
+      "name": "rusqlite",
+      "before": null,
+      "target": "0.44.0",
+      "resolved": "0.44.0",
+      "published": "2026-12-10T13:41:03Z"
+    },
+    {
+      "name": "serde",
+      "before": null,
+      "target": "1.0.230",
+      "resolved": "1.0.230",
+      "published": "2026-12-08T22:29:31Z"
+    },
+    {
+      "name": "serde_json",
+      "before": null,
+      "target": "1.0.157",
+      "resolved": "1.0.157",
+      "published": "2026-12-07T03:08:15Z"
+    },
+    {
+      "name": "tempfile",
+      "before": null,
+      "target": "3.27.0",
+      "resolved": "3.27.0",
+      "published": "2026-03-11T00:20:04Z"
+    },
+    {
+      "name": "windows",
+      "before": null,
+      "target": "0.101.0",
+      "resolved": "0.101.0",
+      "published": "2026-11-30T18:04:55Z"
+    }
+  ],
+  "registry_packages": 801,
+  "windows_metadata_packages": 569,
+  "registry_max_published": "2026-12-26T18:36:04Z"
+}
