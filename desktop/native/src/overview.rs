@@ -4,6 +4,7 @@ use crate::{
     model::{LoadError, Summary},
     prefs::Preferences,
     readings::{cost, grouped},
+    scope::Scope,
     theme::Sky,
 };
 
@@ -164,15 +165,35 @@ fn message(message: &'static str) -> Div {
     )
 }
 
-fn body(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
+fn body(data: &Summary, applied: &Scope, prefs: Preferences, sky: Sky, compact: bool) -> Div {
     let scope = div()
         .flex()
         .flex_wrap()
         .items_center()
         .gap(px(16.))
         .text_color(rgb(sky.secondary))
-        .child(text!(prefs.tr("全部来源", "All sources")))
-        .child(text!(prefs.tr("全部时间", "All time")))
+        .child(text!(if applied.source.is_empty() {
+            prefs.tr("全部来源", "All sources").to_owned()
+        } else {
+            applied.source.clone()
+        }))
+        .child(text!(applied.period_label(prefs)))
+        .children(
+            [
+                (prefs.tr("模型", "Model"), &applied.model),
+                (prefs.tr("主机", "Host"), &applied.host_id),
+                (prefs.tr("项目", "Project"), &applied.project_hash),
+            ]
+            .into_iter()
+            .filter(|(_, value)| !value.is_empty())
+            .map(|(name, value)| {
+                div()
+                    .min_w_0()
+                    .max_w_full()
+                    .truncate()
+                    .child(text!(format!("{name} · {value}")))
+            }),
+        )
         .child(text!(format!(
             "{} · {}",
             prefs.tr("时区", "Time zone"),
@@ -191,10 +212,17 @@ fn body(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
             )))
         })
         .child(if data.events == 0 {
-            message(prefs.tr(
-                "还没有用量记录。同步后，选择“刷新”查看。",
-                "No usage recorded yet. Choose Refresh after syncing.",
-            ))
+            message(if applied.has_constraints() {
+                prefs.tr(
+                    "没有符合筛选条件的记录。",
+                    "No records match these filters.",
+                )
+            } else {
+                prefs.tr(
+                    "还没有用量记录。同步后，选择“刷新”查看。",
+                    "No usage recorded yet. Choose Refresh after syncing.",
+                )
+            })
         } else {
             totals(data, prefs, sky, compact)
         })
@@ -202,14 +230,32 @@ fn body(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
 
 pub fn render(
     data: Option<&Result<Summary, LoadError>>,
+    applied: &Scope,
     prefs: Preferences,
     sky: Sky,
     compact: bool,
 ) -> impl IntoElement + use<> {
     let content = match data {
         None => message(prefs.tr("正在读取本地用量…", "Reading local usage…")),
-        Some(Ok(data)) => body(data, prefs, sky, compact),
-        Some(Err(error)) => message(match error {
+        Some(Ok(data)) => body(data, applied, prefs, sky, compact),
+        Some(Err(error)) => message(error.message(prefs)),
+    };
+    div()
+        .id("data")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .child(content)
+}
+
+impl LoadError {
+    pub fn message(self, prefs: Preferences) -> &'static str {
+        match self {
+            LoadError::Changed => prefs.tr(
+                "读取期间数据已更改。请刷新。",
+                "Data changed during the read. Refresh to reload.",
+            ),
+            LoadError::Cancelled => prefs.tr("读取已取消。", "Read cancelled."),
             LoadError::TooNew => prefs.tr(
                 "此数据库需要更新版本的 llmusage。未写入数据。",
                 "This database requires a newer llmusage. No data was written.",
@@ -226,12 +272,6 @@ pub fn render(
                 "无法读取本地数据库。请检查文件和权限后刷新。",
                 "Cannot read the local database. Check the file and permissions, then refresh.",
             ),
-        }),
-    };
-    div()
-        .id("data")
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .child(content)
+        }
+    }
 }

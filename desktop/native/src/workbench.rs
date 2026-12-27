@@ -1,20 +1,35 @@
-use std::sync::Arc;
+mod field;
+mod filters;
+
+use std::{sync::Arc, time::Duration};
+
+use chrono::{DateTime, Utc};
+use filters::Editor;
 
 use async_channel::{Receiver, Sender};
 use gpui::{
-    App, Context, Div, FocusHandle, Font, FontWeight, KeyBinding, Role, Window, actions, div,
+    App, Context, Div, FocusHandle, Font, FontWeight, KeyBinding, Role, Task, Window, actions, div,
     prelude::*, px, rgb, text,
 };
 use llmusage::AppPaths;
 
 use crate::{
-    model::{self, LoadError, Summary},
+    model::{Cancel, LoadError, Reader, Summary},
     overview, platform,
-    prefs::Preferences,
+    prefs::{Preferences, Profile},
+    scope::Scope,
     theme::{self, Sky},
 };
 
-actions!(workbench, [Next, Previous, Refresh, Language, Theme]);
+actions!(
+    workbench,
+    [Next, Previous, Refresh, Language, Theme, Filters, Dismiss]
+);
+
+pub enum Save {
+    Appearance(Preferences),
+    Profile(Box<Profile>),
+}
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -23,6 +38,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-r", Refresh, None),
         KeyBinding::new("ctrl-l", Language, None),
         KeyBinding::new("ctrl-t", Theme, None),
+        KeyBinding::new("ctrl-f", Filters, None),
+        KeyBinding::new("escape", Dismiss, None),
     ]);
 }
 
@@ -32,6 +49,7 @@ enum Control {
     Refresh,
     Language,
     Theme,
+    Filters,
 }
 
 impl Control {
@@ -39,6 +57,7 @@ impl Control {
         match self {
             Self::Overview => prefs.tr("总览", "Overview"),
             Self::Refresh => prefs.tr("刷新", "Refresh"),
+            Self::Filters => prefs.tr("筛选", "Filters"),
             Self::Language => prefs.tr("English", "中文"),
             Self::Theme if prefs.light => prefs.tr("深色模式", "Dark mode"),
             Self::Theme => prefs.tr("浅色模式", "Light mode"),
@@ -55,18 +74,27 @@ impl Preferences {
 pub struct Workbench {
     paths: Arc<AppPaths>,
     prefs: Preferences,
-    save: Sender<Preferences>,
+    save: Sender<Save>,
     save_failed: bool,
+    scope: Scope,
+    cutoff: DateTime<Utc>,
+    auto_refresh_ms: u64,
+    timer: Option<Task<()>>,
+    editor: Option<Editor>,
+    reader: Reader,
+    generation: u64,
+    pending: Option<Cancel>,
     summary: Option<Result<Summary, LoadError>>,
-    focus: [FocusHandle; 4],
+    stale: Option<LoadError>,
+    focus: [FocusHandle; 5],
     font: Font,
 }
 
 impl Workbench {
     pub fn new(
         paths: Arc<AppPaths>,
-        prefs: Preferences,
-        save: Sender<Preferences>,
+        initial: Profile,
+        save: Sender<Save>,
         reports: Receiver<bool>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -76,10 +104,19 @@ impl Workbench {
         window.focus(&focus[0], cx);
         let mut view = Self {
             paths,
-            prefs,
+            prefs: initial.prefs,
             save,
             save_failed: false,
+            scope: initial.scope,
+            auto_refresh_ms: initial.auto_refresh_ms,
+            cutoff: Utc::now(),
+            timer: None,
+            editor: None,
+            reader: Reader::default(),
+            generation: 0,
+            pending: None,
             summary: None,
+            stale: None,
             focus,
             font: theme::body_font(),
         };
@@ -103,35 +140,114 @@ impl Workbench {
         view
     }
 
+    fn save(&mut self, change: Save) {
+        if !self.prefs.damaged && self.save.try_send(change).is_err() {
+            self.save_failed = true;
+        }
+    }
+
+    // Schedule from completion, not dispatch. No overlapping periodic reads,
+    // polling when disabled, or outstanding timer retaining a closed window.
+    fn schedule(&mut self, cx: &mut Context<Self>) {
+        self.timer = None;
+        if self.auto_refresh_ms == 0 || self.pending.is_some() {
+            return;
+        }
+        let pause = cx
+            .background_executor()
+            .timer(Duration::from_millis(self.auto_refresh_ms));
+        self.timer = Some(cx.spawn(async move |this, cx| {
+            pause.await;
+            let _ = this.update(cx, |view, cx| view.load(cx));
+        }));
+    }
+
     fn load(&mut self, cx: &mut Context<Self>) {
-        self.summary = None;
+        self.timer = None;
+        if let Some(previous) = self.pending.take() {
+            previous.cancel();
+        }
+        self.generation += 1;
+        let generation = self.generation;
+        let cancel = Cancel::default();
+        self.pending = Some(cancel.clone());
+        let reader = self.reader.clone();
         let paths = self.paths.clone();
-        let read = cx.background_spawn(async move { model::load(&paths) });
+        let scope = self.scope.clone();
+        let cutoff = self.cutoff;
+        let read =
+            cx.background_spawn(async move { reader.summary(&paths, &scope, cutoff, &cancel) });
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |view, cx| {
-                view.summary = Some(result);
+                if generation != view.generation {
+                    return;
+                }
+                view.pending = None;
+                if let Err(error) = &result
+                    && matches!(view.summary, Some(Ok(_)))
+                {
+                    view.stale = Some(*error);
+                } else {
+                    view.stale = None;
+                    view.summary = Some(result);
+                }
+                view.schedule(cx);
                 cx.notify();
             });
         })
         .detach();
+        cx.notify();
     }
 
-    fn activate(&mut self, control: Control, cx: &mut Context<Self>) {
+    fn apply(&mut self, scope: Scope, cadence: u64, cx: &mut Context<Self>) {
+        let changed = self.scope != scope;
+        self.scope = scope;
+        self.auto_refresh_ms = cadence;
+        self.save(Save::Profile(Box::new(Profile {
+            prefs: self.prefs,
+            scope: self.scope.clone(),
+            auto_refresh_ms: cadence,
+        })));
+        if changed {
+            self.summary = None;
+            self.stale = None;
+            self.load(cx);
+        } else {
+            self.schedule(cx);
+            cx.notify();
+        }
+    }
+
+    fn activate(&mut self, control: Control, window: &mut Window, cx: &mut Context<Self>) {
         match control {
-            Control::Overview | Control::Refresh => {
-                if self.summary.is_some() {
-                    self.load(cx);
-                    cx.notify();
+            Control::Filters => {
+                if self.editor.is_some() {
+                    self.close_editor(window, cx);
+                } else {
+                    self.open_editor(window, cx);
                 }
+                return;
+            }
+            Control::Overview => {
+                if self.editor.is_some() {
+                    self.close_editor(window, cx);
+                }
+                return;
+            }
+            Control::Refresh => {
+                self.cutoff = Utc::now();
+                if self.scope.preset != "all" {
+                    self.summary = None;
+                    self.stale = None;
+                }
+                self.load(cx);
                 return;
             }
             Control::Language => self.prefs.english = !self.prefs.english,
             Control::Theme => self.prefs.light = !self.prefs.light,
         }
-        if !self.prefs.damaged && self.save.force_send(self.prefs).is_err() {
-            self.save_failed = true;
-        }
+        self.save(Save::Appearance(self.prefs));
         cx.notify();
     }
 
@@ -143,6 +259,7 @@ impl Workbench {
             Control::Refresh => ("refresh", Some("Control+R")),
             Control::Language => ("language", Some("Control+L")),
             Control::Theme => ("theme", Some("Control+T")),
+            Control::Filters => ("filters", Some("Control+F")),
         };
         div()
             .id(id)
@@ -150,6 +267,9 @@ impl Workbench {
             .role(if selected { Role::Tab } else { Role::Button })
             .aria_label(label)
             .when_some(shortcut, |button, key| button.aria_keyshortcuts(key))
+            .when(control == Control::Filters, |button| {
+                button.aria_expanded(self.editor.is_some())
+            })
             .h(px(44.))
             .flex()
             .flex_shrink_0()
@@ -179,7 +299,7 @@ impl Workbench {
             .focus(move |style| style.border_color(rgb(sky.focus)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&this.focus[control as usize], cx);
-                this.activate(control, cx);
+                this.activate(control, window, cx);
             }))
             .child(label)
     }
@@ -213,6 +333,14 @@ impl Workbench {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(text!("llmusage")),
             )
+    }
+}
+
+impl Drop for Workbench {
+    fn drop(&mut self) {
+        if let Some(cancel) = self.pending.take() {
+            cancel.cancel();
+        }
     }
 }
 
@@ -280,7 +408,8 @@ impl Render for Workbench {
                     .gap(px(4.))
                     .child(self.button(Control::Refresh, sky, cx))
                     .child(self.button(Control::Language, sky, cx))
-                    .child(self.button(Control::Theme, sky, cx)),
+                    .child(self.button(Control::Theme, sky, cx))
+                    .child(self.button(Control::Filters, sky, cx)),
             );
         let content = div()
             .flex_1()
@@ -294,18 +423,60 @@ impl Render for Workbench {
             .gap(px(16.))
             .child(header)
             .when_some(notice, |body, message| body.child(text!(message)))
-            .child(overview::render(self.summary.as_ref(), prefs, sky, compact));
+            .when(self.editor.is_some(), |body| {
+                body.child(self.filter_editor(sky, cx))
+            })
+            .when(self.editor.is_none(), |body| {
+                let notice = if self.pending.is_some() && self.summary.is_some() {
+                    Some(prefs.tr("正在更新…", "Updating…").to_owned())
+                } else {
+                    self.stale.map(|error| {
+                        format!(
+                            "{} · {}",
+                            prefs.tr("显示上次结果", "Showing stale results"),
+                            error.message(prefs)
+                        )
+                    })
+                };
+                body.child(self.quick_ranges(sky, cx))
+                    .when_some(notice, |body, msg| {
+                        body.child(
+                            div()
+                                .id("refresh-status")
+                                .role(Role::Status)
+                                .aria_label(msg.clone())
+                                .child(text!(msg)),
+                        )
+                    })
+                    .child(overview::render(
+                        self.summary.as_ref(),
+                        &self.scope,
+                        prefs,
+                        sky,
+                        compact,
+                    ))
+            });
         div()
             .id("workbench")
             .role(Role::Application)
             .aria_label("llmusage")
             .on_action(cx.listener(|_, _: &Next, window, cx| window.focus_next(cx)))
             .on_action(cx.listener(|_, _: &Previous, window, cx| window.focus_prev(cx)))
-            .on_action(cx.listener(|view, _: &Refresh, _, cx| view.activate(Control::Refresh, cx)))
+            .on_action(cx.listener(|view, _: &Refresh, window, cx| {
+                view.activate(Control::Refresh, window, cx)
+            }))
+            .on_action(cx.listener(|view, _: &Language, window, cx| {
+                view.activate(Control::Language, window, cx)
+            }))
             .on_action(
-                cx.listener(|view, _: &Language, _, cx| view.activate(Control::Language, cx)),
+                cx.listener(|view, _: &Theme, window, cx| {
+                    view.activate(Control::Theme, window, cx)
+                }),
             )
-            .on_action(cx.listener(|view, _: &Theme, _, cx| view.activate(Control::Theme, cx)))
+            .on_action(cx.listener(|view, _: &Filters, window, cx| {
+                view.activate(Control::Filters, window, cx)
+            }))
+            .on_action(cx.listener(|view, _: &Dismiss, window, cx| view.dismiss(window, cx)))
             .size_full()
             .flex()
             .font(self.font.clone())
