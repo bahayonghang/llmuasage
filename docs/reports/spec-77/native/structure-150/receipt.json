@@ -1,0 +1,2473 @@
+{
+  "passed": true,
+  "windows": 26300,
+  "python": "3.14.11 (tags/v3.14.11:28de0e3, Dec  8 2026, 12:52:58) [MSC v.1944 64 bit (AMD64)]",
+  "lane": "structure",
+  "launches": [
+    {
+      "pid": 6812,
+      "hwnd": 59247714,
+      "dpi": 120,
+      "initial_client": [
+        1600,
+        1000
+      ],
+      "initial_outer": [
+        1618,
+        1047
+      ],
+      "verified_dpi": 144
+    },
+    {
+      "pid": 85076,
+      "hwnd": 109515504,
+      "dpi": 120,
+      "initial_client": [
+        1600,
+        1000
+      ],
+      "initial_outer": [
+        1618,
+        1047
+      ],
+      "verified_dpi": 144
+    },
+    {
+      "pid": 87656,
+      "hwnd": 31719964,
+      "dpi": 120,
+      "initial_client": [
+        1600,
+        1000
+      ],
+      "initial_outer": [
+        1618,
+        1047
+      ],
+      "verified_dpi": 144
+    },
+    {
+      "pid": 42272,
+      "hwnd": 39262020,
+      "dpi": 120,
+      "initial_client": [
+        1600,
+        1000
+      ],
+      "initial_outer": [
+        1618,
+        1047
+      ],
+      "verified_dpi": 144
+    },
+    {
+      "pid": 39452,
+      "hwnd": 233115570,
+      "dpi": 120,
+      "initial_client": [
+        1600,
+        1000
+      ],
+      "initial_outer": [
+        1618,
+        1047
+      ],
+      "verified_dpi": 144
+    }
+  ],
+  "steps": [
+    {
+      "step": "dark 1280",
+      "uia": [
+        {
+          "role": "ControlType.Window",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Pane",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "工作区",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Tab",
+          "name": "工作区",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.TabItem",
+          "name": "总览",
+          "focusable": true,
+          "focused": true,
+          "selected": true,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "总览",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "刷新",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "English",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "浅色模式",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "全部来源",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "全部时间",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "时区 · America/New_York",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "包含旧口径历史。数据已保留，未执行重建。",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Token 总量",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3,028",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "已知费用 · USD",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "$0.375 · 部分计价",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "已计价记录",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3 / 96",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "记录",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "96",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "会话",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "63",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Token 明细",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "输入",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "2,945",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "输出",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "34",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "缓存读取",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "42",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "缓存创建",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "6",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "推理输出",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "10",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        }
+      ]
+    },
+    {
+      "step": "dark 720",
+      "uia": [
+        {
+          "role": "ControlType.Window",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Pane",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "工作区",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Tab",
+          "name": "工作区",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.TabItem",
+          "name": "总览",
+          "focusable": true,
+          "focused": true,
+          "selected": true,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "总览",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "刷新",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "English",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "浅色模式",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "全部来源",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "全部时间",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "时区 · America/New_York",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "包含旧口径历史。数据已保留，未执行重建。",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Token 总量",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3,028",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "已知费用 · USD",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "$0.375 · 部分计价",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "已计价记录",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3 / 96",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "记录",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "96",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "会话",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "63",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Token 明细",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "输入",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "2,945",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "输出",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "34",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "缓存读取",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "42",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "缓存创建",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "6",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "推理输出",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "10",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        }
+      ]
+    },
+    {
+      "step": "dark 1600",
+      "uia": [
+        {
+          "role": "ControlType.Window",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Pane",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "工作区",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Tab",
+          "name": "工作区",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.TabItem",
+          "name": "总览",
+          "focusable": true,
+          "focused": true,
+          "selected": true,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "总览",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "刷新",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "English",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "浅色模式",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "全部来源",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "全部时间",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "时区 · America/New_York",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "包含旧口径历史。数据已保留，未执行重建。",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Token 总量",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3,028",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "已知费用 · USD",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "$0.375 · 部分计价",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "已计价记录",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3 / 96",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "记录",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "96",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "会话",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "63",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Token 明细",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "输入",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "2,945",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "输出",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "34",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "缓存读取",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "42",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "缓存创建",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "6",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "推理输出",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "10",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        }
+      ]
+    },
+    {
+      "step": "light 1280",
+      "uia": [
+        {
+          "role": "ControlType.Window",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Pane",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Workspace",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Tab",
+          "name": "Workspace",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.TabItem",
+          "name": "Overview",
+          "focusable": true,
+          "focused": true,
+          "selected": true,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Overview",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "Refresh",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "中文",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "Dark mode",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "All sources",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "All time",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Time zone · America/New_York",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Includes history using earlier token accounting. No data was rebuilt.",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Total tokens",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3,028",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Known cost · USD",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "$0.375 · Partial",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Priced records",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3 / 96",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Records",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "96",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Sessions",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "63",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Token details",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Input",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "2,945",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Output",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "34",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Cache read",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "42",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Cache creation",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "6",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Reasoning output",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "10",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        }
+      ]
+    },
+    {
+      "step": "light 720",
+      "uia": [
+        {
+          "role": "ControlType.Window",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Pane",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Workspace",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Tab",
+          "name": "Workspace",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.TabItem",
+          "name": "Overview",
+          "focusable": true,
+          "focused": true,
+          "selected": true,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Overview",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "Refresh",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "中文",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "Dark mode",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "All sources",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "All time",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Time zone · America/New_York",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Includes history using earlier token accounting. No data was rebuilt.",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Total tokens",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3,028",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Known cost · USD",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "$0.375 · Partial",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Priced records",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3 / 96",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Records",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "96",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Sessions",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "63",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Token details",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Input",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "2,945",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Output",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "34",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Cache read",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "42",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Cache creation",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "6",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Reasoning output",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "10",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        }
+      ]
+    },
+    {
+      "step": "light 1600",
+      "uia": [
+        {
+          "role": "ControlType.Window",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Pane",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Workspace",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Tab",
+          "name": "Workspace",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.TabItem",
+          "name": "Overview",
+          "focusable": true,
+          "focused": true,
+          "selected": true,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Overview",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "Refresh",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "中文",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "Dark mode",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "All sources",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "All time",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Time zone · America/New_York",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Includes history using earlier token accounting. No data was rebuilt.",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Total tokens",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3,028",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Known cost · USD",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "$0.375 · Partial",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Priced records",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3 / 96",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Records",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "96",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Sessions",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "63",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Token details",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Input",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "2,945",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Output",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "34",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Cache read",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "42",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Cache creation",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "6",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Reasoning output",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "10",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        }
+      ]
+    },
+    {
+      "step": "empty",
+      "uia": [
+        {
+          "role": "ControlType.Window",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Pane",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "工作区",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Tab",
+          "name": "工作区",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.TabItem",
+          "name": "总览",
+          "focusable": true,
+          "focused": true,
+          "selected": true,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "总览",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "刷新",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "English",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "浅色模式",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "无法读取偏好。原文件已保留，本次更改不会保存。",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "全部来源",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "全部时间",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "时区 · America/New_York",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.StatusBar",
+          "name": "还没有用量记录。同步后，选择“刷新”查看。",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        }
+      ]
+    },
+    {
+      "step": "newer",
+      "uia": [
+        {
+          "role": "ControlType.Window",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Pane",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "工作区",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Tab",
+          "name": "工作区",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.TabItem",
+          "name": "总览",
+          "focusable": true,
+          "focused": true,
+          "selected": true,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "总览",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "刷新",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "English",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "浅色模式",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "无法读取偏好。原文件已保留，本次更改不会保存。",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.StatusBar",
+          "name": "此数据库需要更新版本的 llmusage。未写入数据。",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        }
+      ]
+    },
+    {
+      "step": "unreadable",
+      "uia": [
+        {
+          "role": "ControlType.Window",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Pane",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "llmusage",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "工作区",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Tab",
+          "name": "工作区",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.TabItem",
+          "name": "总览",
+          "focusable": true,
+          "focused": true,
+          "selected": true,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "总览",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "刷新",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "English",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "浅色模式",
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "无法读取偏好。原文件已保留，本次更改不会保存。",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.StatusBar",
+          "name": "无法读取本地数据库。请检查文件和权限后刷新。",
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        }
+      ]
+    }
+  ],
+  "images": [
+    {
+      "file": "dark-1280x800.png",
+      "client_px": [
+        1920,
+        1200
+      ],
+      "mean_luma": 33.04382291666667,
+      "contrast": {
+        "text": 13.789,
+        "secondary": 7.298,
+        "input": 6.806,
+        "output": 7.064
+      },
+      "foreground_clear": false,
+      "dwm_backdrop": 2,
+      "dwm_dark_caption": 1
+    },
+    {
+      "file": "dark-720x800.png",
+      "client_px": [
+        1080,
+        1200
+      ],
+      "mean_luma": 33.90207407407407,
+      "contrast": {
+        "text": 13.789,
+        "secondary": 7.298,
+        "input": 6.806,
+        "output": 7.064
+      },
+      "foreground_clear": false,
+      "dwm_backdrop": 2,
+      "dwm_dark_caption": 1
+    },
+    {
+      "file": "dark-1600x800.png",
+      "client_px": [
+        2400,
+        1200
+      ],
+      "mean_luma": 32.98105833333333,
+      "contrast": {
+        "text": 13.789,
+        "secondary": 7.298,
+        "input": 6.806,
+        "output": 7.064
+      },
+      "foreground_clear": false,
+      "dwm_backdrop": 2,
+      "dwm_dark_caption": 1
+    },
+    {
+      "file": "light-1280x800.png",
+      "client_px": [
+        1920,
+        1200
+      ],
+      "mean_luma": 250.59524305555556,
+      "contrast": {
+        "text": 13.471,
+        "secondary": 5.498,
+        "input": 4.97,
+        "output": 4.792
+      },
+      "foreground_clear": false,
+      "dwm_backdrop": 2,
+      "dwm_dark_caption": 0
+    },
+    {
+      "file": "light-720x800.png",
+      "client_px": [
+        1080,
+        1200
+      ],
+      "mean_luma": 249.0293487654321,
+      "contrast": {
+        "text": 13.471,
+        "secondary": 5.498,
+        "input": 4.97,
+        "output": 4.792
+      },
+      "foreground_clear": false,
+      "dwm_backdrop": 2,
+      "dwm_dark_caption": 0
+    },
+    {
+      "file": "light-1600x800.png",
+      "client_px": [
+        2400,
+        1200
+      ],
+      "mean_luma": 251.1305277777778,
+      "contrast": {
+        "text": 13.471,
+        "secondary": 5.498,
+        "input": 4.97,
+        "output": 4.792
+      },
+      "foreground_clear": false,
+      "dwm_backdrop": 2,
+      "dwm_dark_caption": 0
+    }
+  ],
+  "requested_dpi": 144,
+  "input_sha256": "4d42762da9b96ce4d527e2e8f3117490898d9546c2f9de5c1122cb7d436b367a",
+  "exe_sha256": "bd5f44fcd24b80588120d0a0aed5df7dd91776d082bb236da7ddce05745878ee"
+}

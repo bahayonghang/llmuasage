@@ -213,6 +213,20 @@ def windows(pid):
     return matches
 
 
+def work_area(dpi):
+    # Read existing monitor settings only; never reconfigure the user's display.
+    query = ctypes.WinDLL('shcore').GetDpiForMonitor
+    query.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+    available = []
+    for monitor, _, _ in win32api.EnumDisplayMonitors():
+        x, y = ctypes.c_uint(), ctypes.c_uint()
+        if query(int(monitor), 0, ctypes.byref(x), ctypes.byref(y)) == 0:
+            available.append(x.value)
+            if x.value == y.value == dpi:
+                return win32api.GetMonitorInfo(monitor)['Work']
+    raise RuntimeError(f'No display at {dpi} DPI; connected monitors: {available}')
+
+
 class Window:
     def __init__(self, pid, env, out, receipt, cua_socket=None, *, interactive=True):
         self.interactive = interactive
@@ -279,6 +293,9 @@ class Window:
         def matches():
             nodes = self.snapshot()
             proof['uia'] = nodes
+            if self.interactive:
+                proof['foreground'] = self.active()
+                require(proof['foreground'], f'{step}: foreground lost; no further keyboard input')
             controls = [n for n in nodes if n['role'] in ('ControlType.TabItem', 'ControlType.Button')
                         and n['name'] in names]
             text = [n['name'] for n in nodes if not n['offscreen']]
@@ -286,8 +303,8 @@ class Window:
                     and all(n['focusable'] and n['enabled'] and not n['offscreen'] for n in controls)
                     and controls[0]['role'] == 'ControlType.TabItem' and controls[0]['selected'] is True
                     and all(n['role'] == 'ControlType.Button' for n in controls[1:])
-                    and (not self.interactive or (self.active() and
-                         [n['name'] for n in controls if n['focused']] == [names[focus]]))
+                    and (not self.interactive or
+                         [n['name'] for n in controls if n['focused']] == [names[focus]])
                     and any(name.startswith('Time zone · ' if english else '时区 · ') for name in text)
                     and all(value in text for value in expected))
 
@@ -334,6 +351,19 @@ class Window:
 
     def pixels(self, width):
         return round(width * self.dpi / 96), round(800 * self.dpi / 96)
+
+    def move_to_display(self, display):
+        if display is None:
+            return
+        dpi, (left, top, _, _) = display
+        if self.dpi != dpi:
+            self.check()
+            gui.SetWindowPos(self.hwnd, 0, left + 24, top + 24, 0, 0,
+                             wc.SWP_NOSIZE | wc.SWP_NOZORDER | wc.SWP_NOACTIVATE)
+            until('Window did not adopt monitor DPI', lambda: self.owned() and
+                  USER.GetDpiForWindow(self.hwnd) == dpi)
+            self.dpi = USER.GetDpiForWindow(self.hwnd)
+        self.receipt['launches'][-1]['verified_dpi'] = self.dpi
 
     def resize(self, width):
         self.check()
@@ -429,6 +459,7 @@ def structure(args, env, db, receipt):
             prefs.write_text(json.dumps({'locale': locale, 'theme': theme}), encoding='utf-8')
         with launch(args.exe, env) as pid:
             app = Window(pid, env, args.out, receipt, interactive=False)
+            app.move_to_display(args.display)
             for width in (1280, 720, 1600):
                 app.resize(width)
                 app.expect(f'{theme} {width}', None, english=locale == 'en', light=theme == 'light')
@@ -451,6 +482,7 @@ def structure(args, env, db, receipt):
         before = db.read_bytes() if db.exists() else None
         with launch(args.exe, env) as pid:
             app = Window(pid, env, args.out, receipt, interactive=False)
+            app.move_to_display(args.display)
             proof = {'step': scenario}
             receipt['steps'].append(proof)
 
@@ -471,8 +503,11 @@ def exercise(args, env, db, receipt):
         app = Window(pid, env, args.out, receipt, args.cua_socket)
         app.expect('First launch', 0)
         require(app.pixels(1280) in (app.size(), app.outer()), 'Expected initial 1280 x 800 window')
+        app.move_to_display(args.display)
         if app.size() != app.pixels(1280):
             app.resize(1280)
+        if args.display:
+            app.expect('Overview after display selection', 0)
         app.capture(1280, 'dark')
         app.maximize_restore()
         app.expect('Restored caption bounds', 0)
@@ -512,6 +547,7 @@ def exercise(args, env, db, receipt):
         app.close()
     with launch(args.exe, env) as pid:
         app = Window(pid, env, args.out, receipt, args.cua_socket)
+        app.move_to_display(args.display)
         app.expect('Saved locale and theme after clean restart', 0, english=True, light=True)
         app.close()
 
@@ -520,6 +556,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cua-socket', help='Optional existing Cua Driver pipe for initial foreground activation only')
     parser.add_argument('--structure-only', action='store_true', help='No foreground or input tests')
+    parser.add_argument('--scale', type=int, choices=[100, 125, 150],
+                        help='Require an attached monitor at this actual Windows display scale')
     for key in ('exe', 'db', 'out'):
         parser.add_argument('--' + key, type=lambda p: Path(p).resolve(), required=True)
     args = parser.parse_args()
@@ -532,6 +570,11 @@ def main():
                'launches': [], 'steps': [], 'images': []}
     try:
         require(USER.SetThreadDpiAwarenessContext(-4), 'Per-monitor DPI awareness unavailable')
+        args.display = None
+        if args.scale:
+            dpi = round(96 * args.scale / 100)
+            receipt['requested_dpi'] = dpi
+            args.display = dpi, work_area(dpi)
         with TemporaryDirectory(prefix='llmusage-81-') as root:
             env, db = prepare(args, Path(root), receipt)
             if args.structure_only:

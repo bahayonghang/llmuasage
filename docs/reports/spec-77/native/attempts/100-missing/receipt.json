@@ -1,0 +1,10 @@
+{
+  "passed": false,
+  "windows": 26300,
+  "python": "3.14.11 (tags/v3.14.11:28de0e3, Dec  8 2026, 12:52:58) [MSC v.1944 64 bit (AMD64)]",
+  "lane": "structure",
+  "launches": [],
+  "steps": [],
+  "images": [],
+  "requested_dpi": 96
+}
