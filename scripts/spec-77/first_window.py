@@ -51,7 +51,7 @@ def attribute(hwnd, key):
     return None
 
 
-def contrast(image, mode):
+def contrast(image, mode, *, series=True):
     # Check solid foreground pixels, not edge antialiasing or CSS declarations.
     palette = ('18212b e7edf3 a3afbd 233242 82c0ff 233527 7cd18f' if mode == 'dark' else
                'ffffff 24303a 5c6b76 ebf5ff 1f6cb0 ebf8ec 317a45')
@@ -69,6 +69,8 @@ def contrast(image, mode):
     ratios = {}
     for label, fg, bg in [('text', ink, sheet), ('secondary', muted, sheet),
                           ('input', blue, blue_wash), ('output', green, green_wash)]:
+        if not series and label in ('input', 'output') and not (fg in pixels and bg in pixels):
+            continue
         require(fg in pixels and bg in pixels, f'{label} palette missing in {mode} capture')
         low, high = sorted([light(fg), light(bg)])
         ratio = (high + .05) / (low + .05)
@@ -421,7 +423,7 @@ class Window:
               gui.GetWindowPlacement(self.hwnd)[1] == wc.SW_SHOWNORMAL)
         self.receipt['maximize_restore'] = True
 
-    def capture(self, width, mode):
+    def capture(self, width, mode, panel=None):
         self.check()
         w, h = self.pixels(width)
         require(self.size() == (w, h), f'Expected {w} x {h} client, got {self.size()}')
@@ -447,10 +449,11 @@ class Window:
         levels = ImageStat.Stat(image.convert('L'))
         require(levels.stddev[0] > 5, 'Blank window capture')
         require((levels.mean[0] > 128) == (mode == 'light'), f'Expected rendered {mode} theme')
-        name = f'{mode}-{width}x800.png'
+        prefix = f'{panel}-' if panel else ''
+        name = f'{prefix}{mode}-{width}x800.png'
         image.save(self.out / name)
         self.receipt['images'].append({'file': name, 'client_px': [w, h], 'mean_luma': levels.mean[0],
-                                       'contrast': contrast(image, mode),
+                                       'contrast': contrast(image, mode, series=panel is None),
                                        'foreground_clear': clear and self.unobscured(),
                                        'dwm_backdrop': backdrop, 'dwm_dark_caption': caption})
 

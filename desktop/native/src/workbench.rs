@@ -1,5 +1,6 @@
 mod field;
 mod filters;
+mod insights;
 
 use std::{sync::Arc, time::Duration};
 
@@ -15,7 +16,7 @@ use llmusage::AppPaths;
 
 use crate::{
     model::{Cancel, LoadError, Reader, Summary},
-    overview, platform,
+    platform,
     prefs::{Preferences, Profile},
     scope::Scope,
     theme::{self, Sky},
@@ -85,6 +86,7 @@ pub struct Workbench {
     generation: u64,
     pending: Option<Cancel>,
     summary: Option<Result<Summary, LoadError>>,
+    insights: insights::State,
     stale: Option<LoadError>,
     focus: [FocusHandle; 5],
     font: Font,
@@ -116,6 +118,7 @@ impl Workbench {
             generation: 0,
             pending: None,
             summary: None,
+            insights: insights::State::default(),
             stale: None,
             focus,
             font: theme::body_font(),
@@ -164,6 +167,7 @@ impl Workbench {
 
     fn load(&mut self, cx: &mut Context<Self>) {
         self.timer = None;
+        self.leave_insights();
         if let Some(previous) = self.pending.take() {
             previous.cancel();
         }
@@ -194,6 +198,9 @@ impl Workbench {
                 }
                 view.schedule(cx);
                 cx.notify();
+                if view.stale.is_none() && matches!(view.summary, Some(Ok(_))) {
+                    view.load_insights(false, cx);
+                }
             });
         })
         .detach();
@@ -338,6 +345,7 @@ impl Workbench {
 
 impl Drop for Workbench {
     fn drop(&mut self) {
+        self.leave_insights();
         if let Some(cancel) = self.pending.take() {
             cancel.cancel();
         }
@@ -448,13 +456,7 @@ impl Render for Workbench {
                                 .child(text!(msg)),
                         )
                     })
-                    .child(overview::render(
-                        self.summary.as_ref(),
-                        &self.scope,
-                        prefs,
-                        sky,
-                        compact,
-                    ))
+                    .child(self.render_insights(sky, compact, window, cx))
             });
         div()
             .id("workbench")

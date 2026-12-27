@@ -16,6 +16,7 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
 
 use crate::scope::Scope;
 
+pub(crate) mod insights;
 mod worker;
 pub use worker::Cancel;
 use worker::{Task, Workers};
@@ -34,6 +35,11 @@ pub struct Summary {
     pub cache_read: u64,
     pub cache_creation: u64,
     pub reasoning: u64,
+    pub separate_reasoning: u64,
+    pub unclassified: u64,
+    pub excess: u64,
+    pub cache_read_share: Option<f64>,
+    pub revision: String,
     pub priced: u64,
     pub cost: Option<f64>,
     pub timezone: String,
@@ -251,7 +257,13 @@ impl Reader {
                 None => read.legacy()?,
             };
             let dashboard = read.dashboard(resolved.window)?;
-            let summary = summarize(&dashboard, &resolved.filter, resolved.timezone, legacy)?;
+            let summary = summarize(
+                &dashboard,
+                &resolved.filter,
+                resolved.timezone,
+                legacy,
+                read.revision,
+            )?;
             Ok((summary, Some((read.revision.to_owned(), scope))))
         })?;
 
@@ -327,6 +339,7 @@ fn summarize(
     filter: &QueryFilter,
     timezone: String,
     legacy: bool,
+    revision: &str,
 ) -> Result<Summary, LoadError> {
     let totals = dashboard.statistics_summary(filter)?;
     let count = |value| u64::try_from(value).map_err(|_| LoadError::Failed);
@@ -339,6 +352,11 @@ fn summarize(
         cache_read: count(totals.cache_read_tokens)?,
         cache_creation: count(totals.cache_creation_tokens)?,
         reasoning: count(totals.reasoning_output_tokens)?,
+        separate_reasoning: count(totals.separate_reasoning_tokens)?,
+        unclassified: count(totals.unclassified_tokens)?,
+        excess: count(totals.excess_tokens)?,
+        cache_read_share: totals.cache_read_share,
+        revision: revision.to_owned(),
         priced: count(totals.priced_records)?,
         cost: totals.cost_usd,
         timezone,
@@ -462,7 +480,14 @@ mod tests {
                     ('c','claude','C','one','2026-12-27T08:26:08Z','',2,1,5,0,0,8,'','unpriced',99);",
         )?;
 
-        let summary = overview(&paths).unwrap();
+        let reader = Reader::default();
+        let cutoff = "2026-12-27T08:26:09Z".parse()?;
+        let read = || {
+            reader
+                .summary(&paths, &Scope::default(), cutoff, &Cancel::default())
+                .unwrap()
+        };
+        let summary = read();
         assert_eq!(
             (summary.events, summary.sessions, summary.tokens),
             (3, 2, 48)
@@ -472,8 +497,21 @@ mod tests {
             (13, 6, 3)
         );
         assert_eq!((summary.cache_read, summary.cache_creation), (21, 5));
+        assert_eq!(summary.cache_read_share, Some(21. / 39.));
+        assert_eq!(summary.separate_reasoning, 0);
+        assert_eq!((summary.unclassified, summary.excess), (3, 0));
         assert_eq!((summary.priced, summary.cost), (2, Some(0.125)));
         assert!(!summary.legacy);
+
+        // Opposing component errors must remain visible even if the net gap
+        // is zero. Zero-token records still belong to the sample.
+        store
+            .open_connection()?
+            .execute_batch("UPDATE usage_event SET total_tokens=0 WHERE event_key='b';")?;
+        let revised = read();
+        assert_eq!((revised.events, revised.tokens), (3, 45));
+        assert_eq!((revised.unclassified, revised.excess), (3, 3));
+        assert_ne!(summary.revision, revised.revision);
         Ok(())
     }
 }
