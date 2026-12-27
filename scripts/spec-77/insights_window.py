@@ -16,7 +16,8 @@ def reveal(win, name):
                 continue
             x, y = gui.ScreenToClient(win.hwnd, (round(item['x']), round(item['y'])))
             w, h = win.size()
-            if 0 < x < w and .3 * h < y < h:
+            # UIA exposes the unclipped bounds, including rows behind the sheet padding.
+            if 0 < x < w and .3 * h < y < .92 * h:
                 return items
         win.scroll(-3)
     raise RuntimeError(f'Cannot bring {name} into view')

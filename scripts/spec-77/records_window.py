@@ -1,6 +1,8 @@
 """Drive the five native #84 pages using a fresh copy of the sealed edge DB."""
 import json
 import runpy
+import sqlite3
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
@@ -39,7 +41,7 @@ def records(args, env, db, receipt):
     events = ordered_events()
     (db.parent / 'desktop.json').write_text(json.dumps({'range_preset': 'all', 'auto_refresh_ms': 0,
                                             'filter': {'timezone': 'UTC'}}), encoding='utf8')
-    with launch(args.exe, env) as pid:
+    with closing(sqlite3.connect(db)) as lock, launch(args.exe, env) as pid:
         win = ScopeWindow(pid, env, args.out, receipt)
         win.resize(720)
         win.see('Usage records tab is available', '用量记录', '3,028')
@@ -58,10 +60,15 @@ def records(args, env, db, receipt):
         win.press(wc.VK_SPACE)
         win.see('Space collapses', first, absent=['事件 ID · codex:boundary:3'])
         for page in range(1, 6):
+            if page == 2:
+                lock.execute('BEGIN IMMEDIATE')
             if page > 1:
                 win.click('下一页')
             status = f'第 {page} / 5 页 · {20 * page - 19}–{min(96, 20 * page)} / 96'
             win.see(status, total, status, absent=['下一页'] if page == 5 else [])
+            if page == 2:
+                # Once bootstrapped, a WAL writer must not block historical reads.
+                lock.rollback()
             verify_rows(win, page, events)
         win.capture(720, 'dark', 'last')
         change_one_token(db, 1)
@@ -73,6 +80,17 @@ def records(args, env, db, receipt):
         win.click('总览')
         win.see('Overview reads same commit', '3,029', '96')
         win.close()
+    with closing(sqlite3.connect(db)) as lock:
+        lock.execute('BEGIN IMMEDIATE')
+        with launch(args.exe, env) as pid:
+            win = ScopeWindow(pid, env, args.out, receipt)
+            win.see('Blocked bootstrap', '数据库正忙。请在写入完成后刷新。')
+            win.click('用量记录')
+            win.see('Records query fails independently', '重试', contains=['数据库正忙'])
+            lock.rollback()
+            win.click('重试')
+            win.see('Retry loads a complete page', '3,029 Token · 96 条记录 · 63 个会话', first)
+            win.close()
 
 
 if __name__ == '__main__':
