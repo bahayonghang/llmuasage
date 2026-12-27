@@ -1,4 +1,5 @@
 mod behavior;
+mod export;
 mod field;
 mod filters;
 mod insights;
@@ -38,6 +39,11 @@ actions!(
 pub enum Save {
     Appearance(Preferences),
     Profile(Box<Profile>),
+    Csv {
+        path: std::path::PathBuf,
+        bytes: Vec<u8>,
+        done: Sender<bool>,
+    },
 }
 
 pub fn bind_keys(cx: &mut App) {
@@ -86,6 +92,7 @@ pub struct Workbench {
     prefs: Preferences,
     save: Sender<Save>,
     save_failed: bool,
+    export: export::Export,
     scope: Scope,
     cutoff: DateTime<Utc>,
     auto_refresh_ms: u64,
@@ -135,6 +142,7 @@ impl Workbench {
             prefs: initial.prefs,
             save,
             save_failed: false,
+            export: export::Export::default(),
             scope: initial.scope,
             auto_refresh_ms: initial.auto_refresh_ms,
             cutoff: Utc::now(),
@@ -261,6 +269,7 @@ impl Workbench {
             auto_refresh_ms: cadence,
         })));
         if changed {
+            self.export.clear();
             self.summary = None;
             self.stale = None;
             self.load(cx);
@@ -288,6 +297,7 @@ impl Workbench {
             }
             Control::Refresh if self.page == Page::Quota => return self.load_quota(true, cx),
             Control::Refresh => {
+                self.export.clear();
                 self.cutoff = Utc::now();
                 if self.scope.preset != "all" {
                     self.summary = None;
@@ -296,7 +306,10 @@ impl Workbench {
                 self.reload(true, cx);
                 return;
             }
-            Control::Language => self.prefs.english = !self.prefs.english,
+            Control::Language => {
+                self.export.clear();
+                self.prefs.english = !self.prefs.english;
+            }
             Control::Theme => self.prefs.light = !self.prefs.light,
         }
         self.save(Save::Appearance(self.prefs));
@@ -437,6 +450,9 @@ impl Render for Workbench {
                     .child(self.button(Control::Theme, sky, cx))
                     .when(self.page != Page::Quota, |row| {
                         row.child(self.button(Control::Filters, sky, cx))
+                    })
+                    .when(self.can_export(), |row| {
+                        row.child(self.export_button(sky, cx))
                     }),
             );
         let content = div()
@@ -455,9 +471,11 @@ impl Render for Workbench {
                 body.child(self.filter_editor(sky, cx))
             })
             .when(self.editor.is_none(), |body| {
-                let body = body.when(self.page != Page::Quota, |body| {
-                    body.child(self.quick_ranges(sky, cx))
-                });
+                let body = body
+                    .when(self.page != Page::Quota, |body| {
+                        body.child(self.quick_ranges(sky, cx))
+                    })
+                    .when_some(self.export_notice(), |body, message| body.child(message));
                 let panel = match self.page {
                     Page::Overview => None,
                     Page::Records => Some(self.render_records(sky, compact, window, cx)),

@@ -61,6 +61,10 @@ fn start() -> anyhow::Result<()> {
             let result = match next {
                 Save::Appearance(prefs) => prefs::save_appearance(&profile, prefs),
                 Save::Profile(snapshot) => prefs::save(&profile, *snapshot),
+                Save::Csv { path, bytes, done } => {
+                    let _ = done.try_send(platform::csv::persist(&path, &bytes).is_ok());
+                    continue;
+                }
             };
             let _ = report.force_send(result.is_ok());
         }
@@ -90,7 +94,7 @@ fn start() -> anyhow::Result<()> {
     let imported = shutdown.shutdown();
     writer
         .join()
-        .map_err(|_| anyhow::anyhow!("Preference writer failed"))?;
+        .map_err(|_| anyhow::anyhow!("File writer failed"))?;
     imported
 }
 

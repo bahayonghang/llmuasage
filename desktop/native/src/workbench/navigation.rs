@@ -39,6 +39,7 @@ impl Page {
 
 impl Workbench {
     pub(super) fn leave_page(&mut self) {
+        self.export.clear();
         self.timer = None;
         match self.page {
             Page::Overview => {

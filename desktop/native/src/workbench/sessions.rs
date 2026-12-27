@@ -48,7 +48,7 @@ pub(super) struct State {
     expired: bool,
     week: Panel<Vec<HourOfWeekCell>>,
     validation: Panel<()>,
-    sort: TopSessionsSort,
+    pub(super) sort: TopSessionsSort,
     metric: charts::Metric,
     day: Option<usize>,
     cell: Option<usize>,
@@ -105,7 +105,10 @@ impl State {
 
 impl Workbench {
     pub(super) fn leave_sessions(&mut self) {
-        self.sessions = State::default();
+        self.sessions = State {
+            sort: self.sessions.sort,
+            ..State::default()
+        };
     }
 
     pub(super) fn load_sessions(&mut self, manual: bool, cx: &mut Context<Self>) {
@@ -153,6 +156,9 @@ impl Workbench {
     }
 
     fn sort_sessions(&mut self, sort: TopSessionsSort, cx: &mut Context<Self>) {
+        if self.sessions.sort != sort {
+            self.export.clear();
+        }
         self.sessions.sort = sort;
         self.session_read(
             |s| &mut s.ranking,

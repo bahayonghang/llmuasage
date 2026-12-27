@@ -17,6 +17,7 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
 use crate::scope::Scope;
 
 pub(crate) mod behavior;
+pub(crate) mod export;
 pub(crate) mod insights;
 pub(crate) mod quota;
 pub(crate) mod records;
@@ -35,6 +36,7 @@ const SUMMARY_LIMIT: usize = 8;
 pub struct Summary {
     pub events: u64,
     pub sessions: u64,
+    pub active_days: u64,
     pub tokens: u64,
     pub input: u64,
     pub output: u64,
@@ -373,6 +375,7 @@ fn summarize(
     Ok(Summary {
         events: count(totals.event_count)?,
         sessions: count(totals.session_count)?,
+        active_days: count(totals.active_days)?,
         tokens: count(totals.total_tokens)?,
         input: count(totals.input_tokens)?,
         output: count(totals.output_tokens)?,
