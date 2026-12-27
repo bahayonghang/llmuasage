@@ -26,9 +26,9 @@ pub(crate) mod timezone;
 mod top_sessions;
 
 pub use explorer::{
-    ExplorerDimension, ExplorerFilters, ExplorerGranularity, ExplorerMetric, ExplorerPayload,
-    ExplorerQuery, ExplorerRow, ExplorerSeriesPoint, ExplorerSupport, ExplorerTokenType,
-    ExplorerTotals,
+    ExplorerCoverage, ExplorerDimension, ExplorerFilters, ExplorerGranularity, ExplorerMetric,
+    ExplorerPayload, ExplorerPricing, ExplorerQuery, ExplorerReport, ExplorerRow,
+    ExplorerSeriesPoint, ExplorerSupport, ExplorerTokenType, ExplorerTotals,
 };
 use filter::WindowFilter;
 pub use filter::{QueryFilter, RecordScope, ReportTimezone, StatisticsWindow};

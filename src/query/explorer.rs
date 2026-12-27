@@ -216,6 +216,39 @@ pub struct ExplorerPayload {
     pub series: Vec<ExplorerSeriesPoint>,
 }
 
+/// Matching observations, after session and tool filters. Attribution counts
+/// shares (one per sibling call, or one for an event with no tool).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ExplorerCoverage {
+    pub samples: i64,
+    pub priced: i64,
+}
+
+/// Indexed like the report's ranking and series, including any Other row.
+#[derive(Debug, Default)]
+pub struct ExplorerPricing {
+    pub total: ExplorerCoverage,
+    pub rows: Vec<ExplorerCoverage>,
+    pub series: Vec<ExplorerCoverage>,
+}
+
+/// A single read version of a usage analysis, including observation counts.
+/// `pricing` is present only for supported cost queries.
+#[derive(Debug)]
+pub struct ExplorerReport {
+    pub payload: ExplorerPayload,
+    pub samples: i64,
+    pub pricing: Option<ExplorerPricing>,
+}
+
+impl Dashboard {
+    /// Like `explorer`, but distinguish zero from missing prices. Use events
+    /// rather than mixed-price rollups to qualify each group and time point.
+    pub fn explorer_with_coverage(&self, query: &ExplorerQuery) -> Result<ExplorerReport> {
+        self.with_read_snapshot(|| load_report(self, query, true))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ExplorerStrategy {
     Bucket,
@@ -238,6 +271,7 @@ impl ExplorerStrategy {
 #[derive(Debug, Clone)]
 struct CapabilityScope {
     support: ExplorerSupport,
+    events: i64,
     allowed_sources: Option<Vec<String>>,
 }
 
@@ -263,32 +297,44 @@ struct GroupSpec {
 }
 
 pub(super) fn load(dashboard: &Dashboard, query: &ExplorerQuery) -> Result<ExplorerPayload> {
+    Ok(load_report(dashboard, query, false)?.payload)
+}
+
+fn load_report(
+    dashboard: &Dashboard,
+    query: &ExplorerQuery,
+    coverage: bool,
+) -> Result<ExplorerReport> {
     let sanitized = sanitize_query(query);
     let query = WindowExplorerQuery {
         filter: dashboard.window.bind(&sanitized.filter),
         query: &sanitized,
     };
+    let empty = |support: ExplorerSupport| ExplorerReport {
+        payload: empty_payload(&query, support.clone(), support.reason),
+        samples: 0,
+        pricing: None,
+    };
     if let Some(reason) = unsupported_reason(&query) {
-        return Ok(empty_payload(
-            &query,
-            ExplorerSupport {
-                supported: false,
-                level: "unsupported".to_string(),
-                reason: Some(reason.clone()),
-                strategy: "none".to_string(),
-            },
-            Some(reason),
-        ));
+        return Ok(empty(ExplorerSupport {
+            supported: false,
+            level: "unsupported".to_string(),
+            reason: Some(reason),
+            strategy: "none".to_string(),
+        }));
     }
 
-    let strategy = choose_strategy(&query);
+    let priced = coverage && query.metric == ExplorerMetric::AttributedCostUsd;
+    let strategy = match choose_strategy(&query) {
+        ExplorerStrategy::Bucket if priced => ExplorerStrategy::Event,
+        strategy => strategy,
+    };
     let scope = capability_scope(&dashboard.conn, &query, strategy)?;
     if !scope.support.supported {
-        return Ok(empty_payload(
-            &query,
-            scope.support.clone(),
-            scope.support.reason.clone(),
-        ));
+        return Ok(empty(scope.support));
+    }
+    if priced {
+        return cost_report(&dashboard.conn, &query, scope, strategy);
     }
 
     let (all_rows, grand_total) = match strategy {
@@ -312,26 +358,35 @@ pub(super) fn load(dashboard: &Dashboard, query: &ExplorerQuery) -> Result<Explo
                 load_attribution_series(&dashboard.conn, &query, &scope)?
             }
         };
-        collapse_series(&all_series, &selected)
+        collapse_series(
+            all_series
+                .into_iter()
+                .map(|point| Ok((point, ExplorerCoverage::default()))),
+            &selected,
+            None,
+        )?
     };
 
-    let warning = if scope.support.level == "normalized" {
-        None
-    } else {
-        scope.support.reason.clone()
+    let samples = match strategy {
+        ExplorerStrategy::Turn => total as i64,
+        ExplorerStrategy::Attribution if coverage => {
+            let (sql, params) =
+                attribution_outer_sql(&query, &scope, "SELECT COUNT(*) FROM attributed_rows")?;
+            dashboard
+                .conn
+                .query_row(&sql, params_from_iter(params), |row| row.get(0))?
+        }
+        _ => scope.events,
     };
-
-    Ok(ExplorerPayload {
-        support: scope.support,
-        warning,
-        granularity: query.granularity,
-        metric: query.metric,
-        group_by: query.group_by,
-        limit: query.limit,
-        include_other: query.include_other,
-        totals: ExplorerTotals { value: total },
-        rows: selected,
-        series,
+    let warning = scope.support.reason.clone();
+    let mut payload = empty_payload(&query, scope.support, warning);
+    payload.totals.value = total;
+    payload.rows = selected;
+    payload.series = series;
+    Ok(ExplorerReport {
+        payload,
+        samples,
+        pricing: None,
     })
 }
 
@@ -422,6 +477,7 @@ fn capability_scope(
             };
             Ok(CapabilityScope {
                 support,
+                events: count,
                 allowed_sources: None,
             })
         }
@@ -444,6 +500,7 @@ fn capability_scope(
             };
             Ok(CapabilityScope {
                 support,
+                events: count,
                 allowed_sources: None,
             })
         }
@@ -484,6 +541,7 @@ fn behavior_scope(
                 reason: Some("No usage events match this filter.".to_string()),
                 strategy: strategy.as_str().to_string(),
             },
+            events: 0,
             allowed_sources: Some(Vec::new()),
         });
     }
@@ -532,6 +590,7 @@ fn behavior_scope(
 
     Ok(CapabilityScope {
         support,
+        events: event_count,
         allowed_sources: Some(allowed),
     })
 }
@@ -1036,6 +1095,7 @@ fn attribution_outer_sql(
                 e.session_id,
                 e.session_label,
                 e.event_at,
+                e.pricing_status,
                 COALESCE(e.cost_with_cache_usd, 0.0) AS attributed_cost_usd,
                 COALESCE(e.input_tokens, 0) AS input_tokens,
                 COALESCE(e.cache_read_tokens, 0) AS cache_read_tokens,
@@ -1085,6 +1145,7 @@ fn attribution_outer_sql(
                 tc.mcp_server,
                 1 AS is_tool,
                 1 AS call_count,
+                e.pricing_status,
                 e.attributed_cost_usd * (1.0 / etc.tool_count) AS attributed_cost_usd,
                 e.input_tokens * (1.0 / etc.tool_count) AS input_tokens,
                 e.cache_read_tokens * (1.0 / etc.tool_count) AS cache_read_tokens,
@@ -1113,6 +1174,7 @@ fn attribution_outer_sql(
                 NULL AS mcp_server,
                 0 AS is_tool,
                 0 AS call_count,
+                e.pricing_status,
                 e.attributed_cost_usd,
                 CAST(e.input_tokens AS REAL) AS input_tokens,
                 CAST(e.cache_read_tokens AS REAL) AS cache_read_tokens,
@@ -1143,6 +1205,146 @@ fn attribution_outer_sql(
         .cloned()
         .collect::<Vec<_>>();
     Ok((sql, params))
+}
+
+fn cost_report(
+    conn: &Connection,
+    query: &WindowExplorerQuery,
+    scope: CapabilityScope,
+    strategy: ExplorerStrategy,
+) -> Result<ExplorerReport> {
+    use super::statistics::PRICED;
+
+    // Both projections use the same attribution CTE as the public Web query:
+    // splitting happens before tool filters. Only known prices enter sums.
+    let attributed = strategy == ExplorerStrategy::Attribution;
+    let (spec, amount, time) = if attributed {
+        (
+            attribution_group_spec(query.group_by),
+            "a.attributed_cost_usd",
+            "a.occurred_at",
+        )
+    } else {
+        (
+            event_group_spec(query.group_by),
+            "e.cost_with_cache_usd",
+            "e.event_at",
+        )
+    };
+    let projection = |series: bool| {
+        let (bucket, by, totals, limit) = if series {
+            let bucket = bucket_expr(query.granularity, time, &query.filter);
+            (
+                format!("{bucket} AS bucket_key, "),
+                "bucket_key, ",
+                "",
+                String::new(),
+            )
+        } else {
+            (
+                String::new(),
+                "",
+                ", SUM(SUM(cost)) OVER (), SUM(COUNT(*)) OVER (), SUM(COUNT(cost)) OVER ()",
+                format!(" LIMIT {}", query.limit),
+            )
+        };
+        let aggregate = |source: &str, predicate: &str| {
+            format!(
+                "SELECT {bucket}group_key, group_label, COALESCE(SUM(cost), 0) AS metric_value,
+                    COUNT(*), COUNT(cost) {totals}
+             FROM (SELECT {} AS group_key, {} AS group_label, {time},
+                          CASE WHEN {PRICED} THEN {amount} END AS cost
+                   FROM {source} {predicate}) AS {}
+             GROUP BY {by}group_key, group_label
+             ORDER BY {by}metric_value DESC, group_label ASC {limit}",
+                spec.key_expr,
+                spec.label_expr,
+                if attributed { "a" } else { "e" }
+            )
+        };
+        if attributed {
+            attribution_outer_sql(query, &scope, &aggregate("attributed_rows a", ""))
+        } else {
+            let mut filter = query.filter.event_filter(Some("e"));
+            apply_session_filter(&mut filter, Some("e"), query.filters.session_id.as_deref());
+            Ok((
+                aggregate("usage_event e", &filter.where_sql()),
+                filter.into_params(),
+            ))
+        }
+    };
+
+    let mut pricing = ExplorerPricing::default();
+    let mut groups = Vec::new();
+    let mut total = 0.;
+    let (sql, params) = projection(false)?;
+    let mut stmt = conn.prepare(&sql)?;
+    let mut rows = stmt.query(params_from_iter(params))?;
+    while let Some(row) = rows.next()? {
+        if groups.is_empty() {
+            total = row.get::<_, Option<f64>>(5)?.unwrap_or_default();
+            pricing.total = ExplorerCoverage {
+                samples: row.get(6)?,
+                priced: row.get(7)?,
+            };
+        }
+        groups.push(GroupValue {
+            key: row.get(0)?,
+            label: row.get(1)?,
+            value: row.get(2)?,
+        });
+        pricing.rows.push(ExplorerCoverage {
+            samples: row.get(3)?,
+            priced: row.get(4)?,
+        });
+    }
+    let warning = scope.support.reason.clone();
+    let mut payload = empty_payload(query, scope.support.clone(), warning);
+    payload.totals.value = total;
+    payload.rows = select_rows(&groups, query.limit, false, total);
+    if query.include_other {
+        // A zero remainder may still represent free or unpriced observations.
+        let mut other = pricing.total;
+        for count in &pricing.rows {
+            other.samples -= count.samples;
+            other.priced -= count.priced;
+        }
+        if other.samples > 0 {
+            let value = (total - groups.iter().map(|g| g.value).sum::<f64>()).max(0.);
+            payload.rows.push(ExplorerRow {
+                key: OTHER_KEY.into(),
+                label: OTHER_LABEL.into(),
+                value,
+                share: share(value, total),
+                is_other: true,
+            });
+            pricing.rows.push(other);
+        }
+    }
+    if query.granularity != ExplorerGranularity::Total && !groups.is_empty() {
+        let (sql, params) = projection(true)?;
+        let mut stmt = conn.prepare(&sql)?;
+        let series = stmt.query_map(params_from_iter(params), |row| {
+            Ok((
+                SeriesValue {
+                    bucket: row.get(0)?,
+                    key: row.get(1)?,
+                    label: row.get(2)?,
+                    value: row.get(3)?,
+                },
+                ExplorerCoverage {
+                    samples: row.get(4)?,
+                    priced: row.get(5)?,
+                },
+            ))
+        })?;
+        payload.series = collapse_series(series, &payload.rows, Some(&mut pricing))?;
+    }
+    Ok(ExplorerReport {
+        payload,
+        samples: pricing.total.samples,
+        pricing: Some(pricing),
+    })
 }
 
 fn attribution_extra_filter(query: &WindowExplorerQuery) -> SqlFilter {
@@ -1360,31 +1562,30 @@ fn token_type_union_sql(
     rows: &[(&str, &str, &str)],
     bucket_expr: Option<&str>,
 ) -> String {
-    let selects = rows
+    // Expand each matching row into its token components after applying the
+    // scope once. Repeating the WHERE in every UNION arm also repeated every
+    // anonymous bind, making any filtered event projection fail.
+    let kinds = rows
         .iter()
-        .map(|(key, label, value_expr)| {
-            if let Some(bucket_expr) = bucket_expr {
-                format!(
-                    "SELECT {bucket_expr} AS bucket_key, '{key}' AS group_key, '{label}' AS group_label, {value_expr} AS metric_value FROM {from_clause} {where_sql}"
-                )
-            } else {
-                format!(
-                    "SELECT '{key}' AS group_key, '{label}' AS group_label, {value_expr} AS metric_value FROM {from_clause} {where_sql}"
-                )
-            }
-        })
+        .map(|(key, label, _)| format!("SELECT '{key}' AS kind_key, '{label}' AS kind_label"))
         .collect::<Vec<_>>()
         .join(" UNION ALL ");
-
-    if bucket_expr.is_some() {
-        format!(
-            "SELECT bucket_key, group_key, group_label, COALESCE(SUM(metric_value), 0.0) AS metric_value FROM ({selects}) token_rows GROUP BY bucket_key, group_key, group_label ORDER BY bucket_key ASC, metric_value DESC, group_label ASC"
-        )
-    } else {
-        format!(
-            "SELECT group_key, group_label, COALESCE(SUM(metric_value), 0.0) AS metric_value FROM ({selects}) token_rows GROUP BY group_key, group_label ORDER BY metric_value DESC, group_label ASC"
-        )
-    }
+    let values = rows
+        .iter()
+        .map(|(key, _, expr)| format!("WHEN '{key}' THEN {expr}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let (bucket, by) = match bucket_expr {
+        Some(expr) => (format!("{expr} AS bucket_key, "), "bucket_key, "),
+        None => (String::new(), ""),
+    };
+    format!(
+        "SELECT {bucket}kind_key AS group_key, kind_label AS group_label,
+                COALESCE(SUM(CASE kind_key {values} END), 0.0) AS metric_value
+         FROM {from_clause} CROSS JOIN ({kinds}) kinds {where_sql}
+         GROUP BY {by}group_key, group_label
+         ORDER BY {by}metric_value DESC, group_label ASC"
+    )
 }
 
 fn query_group_values(conn: &Connection, sql: &str, filter: &SqlFilter) -> Result<Vec<GroupValue>> {
@@ -1493,43 +1694,59 @@ fn select_rows(
 }
 
 fn collapse_series(
-    all_series: &[SeriesValue],
+    all_series: impl Iterator<Item = rusqlite::Result<(SeriesValue, ExplorerCoverage)>>,
     selected: &[ExplorerRow],
-) -> Vec<ExplorerSeriesPoint> {
-    if all_series.is_empty() {
-        return Vec::new();
-    }
-
+    mut pricing: Option<&mut ExplorerPricing>,
+) -> Result<Vec<ExplorerSeriesPoint>> {
     let selected_keys = selected
         .iter()
         .filter(|row| !row.is_other)
-        .map(|row| row.key.clone())
+        .map(|row| row.key.as_str())
         .collect::<BTreeSet<_>>();
     let include_other = selected.iter().any(|row| row.is_other);
-    let mut by_bucket_and_key: BTreeMap<(String, String), ExplorerSeriesPoint> = BTreeMap::new();
+    let mut by_bucket_and_key = BTreeMap::new();
 
-    for point in all_series {
-        let (key, label, is_other) = if selected_keys.contains(&point.key) {
-            (point.key.clone(), point.label.clone(), false)
+    for item in all_series {
+        let (point, coverage) = item?;
+        let (key, label, is_other) = if selected_keys.contains(point.key.as_str()) {
+            (point.key, point.label, false)
         } else if include_other {
             (OTHER_KEY.to_string(), OTHER_LABEL.to_string(), true)
         } else {
             continue;
         };
 
-        let entry = by_bucket_and_key
+        let (entry, counts) = by_bucket_and_key
             .entry((point.bucket.clone(), key.clone()))
-            .or_insert_with(|| ExplorerSeriesPoint {
-                bucket: point.bucket.clone(),
-                key,
-                label,
-                value: 0.0,
-                is_other,
+            .or_insert_with(|| {
+                (
+                    ExplorerSeriesPoint {
+                        bucket: point.bucket,
+                        key,
+                        label,
+                        value: 0.0,
+                        is_other,
+                    },
+                    ExplorerCoverage::default(),
+                )
             });
         entry.value += point.value;
+        counts.samples += coverage.samples;
+        counts.priced += coverage.priced;
     }
 
-    by_bucket_and_key.into_values().collect()
+    if let Some(pricing) = &mut pricing {
+        pricing.series.reserve(by_bucket_and_key.len());
+    }
+    Ok(by_bucket_and_key
+        .into_values()
+        .map(|(point, counts)| {
+            if let Some(pricing) = &mut pricing {
+                pricing.series.push(counts);
+            }
+            point
+        })
+        .collect())
 }
 
 fn empty_payload(
@@ -2184,6 +2401,7 @@ mod tests {
             ..ExplorerQuery::default()
         };
         let scope = CapabilityScope {
+            events: 1,
             support: ExplorerSupport {
                 supported: true,
                 level: "normalized".to_string(),

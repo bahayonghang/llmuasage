@@ -56,7 +56,10 @@ def run_once(args, work, row):
     side = row['side']
     cli = getattr(args, side)
     stress = args.profile == 'stress'
-    env = stage(args.workload, work, args.profile, sync=args.kind in ('sync', 'native'))
+    env = stage(args.workload, work, args.profile, sync=args.kind in ('sync', 'native', 'cli-sync'))
+    if args.kind == 'cli-sync':
+        probe.cli_sync(cli, work, env, 10 if stress else 1, row)
+        return
     if args.kind in ('native', 'web'):
         from window import measure
         measure(args, work, row, env, cli, private_tree, peak)
@@ -73,7 +76,7 @@ def run_once(args, work, row):
 def main(args):
     require(sys.platform == 'win32' and platform.machine() == 'AMD64', 'requires x64 Windows')
     require(args.rounds > 0 and (args.kind == 'query' or args.profile != 'edge'), 'unsupported run')
-    if args.kind != 'query':
+    if args.kind not in ('query', 'cli-sync'):
         require(args.isolated_guest, 'only on an authorized offline disposable Windows guest')
     if args.kind in ('native', 'web'):
         require(args.old_layout and (not args.new or args.new_layout), 'specify the calibration directories')
@@ -134,7 +137,7 @@ def main(args):
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('kind', choices=['query', 'sync', 'native', 'web'])
+    p.add_argument('kind', choices=['query', 'sync', 'cli-sync', 'native', 'web'])
     p.add_argument('profile', choices=['edge', 'main', 'stress'])
     p.add_argument('--rounds', type=int, required=True)
     p.add_argument('--machine', required=True, help='nonidentifying system tag')

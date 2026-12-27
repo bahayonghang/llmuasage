@@ -4,7 +4,11 @@ use std::{cmp::Ordering, collections::HashMap};
 use std::collections::BinaryHeap;
 
 use chrono::{DateTime, FixedOffset};
-use rusqlite::{params_from_iter, types::Value};
+use rusqlite::{
+    functions::{Aggregate, Context, FunctionFlags},
+    params_from_iter,
+    types::Value,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
@@ -119,6 +123,15 @@ pub(crate) fn load(
     let (sql, filter) = grouped_sql(query, dashboard.window, include_pricing, &identity);
     let mut params = filter.params().to_vec();
     let ranked_duration = include_pricing && query.sort == TopSessionsSort::Duration;
+    if ranked_duration {
+        // This aggregate belongs to the query, not Store's connection bootstrap.
+        dashboard.conn.create_aggregate_function(
+            "llmusage_active_minutes",
+            2,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DIRECTONLY,
+            ActiveMinutes,
+        )?;
+    }
     if ranked_duration || query.sort != TopSessionsSort::Duration {
         params.push(Value::Integer(i64::from(limit)));
     }
@@ -145,8 +158,7 @@ pub(crate) fn load(
 
     if ranked_duration {
         for row in &mut candidates {
-            row.span_minutes =
-                session_time_span(&[row.first_event_at.clone(), row.last_event_at.clone()]).0;
+            row.span_minutes = session_time_span(&[&row.first_event_at, &row.last_event_at]).0;
         }
         return Ok(candidates);
     }
@@ -173,7 +185,7 @@ pub(crate) fn load(
             row.last_event_at.clone_from(last);
         }
         let (span_minutes, active_minutes) = if event_times.is_empty() {
-            session_time_span(&[row.first_event_at.clone(), row.last_event_at.clone()])
+            session_time_span(&[&row.first_event_at, &row.last_event_at])
         } else {
             session_time_span(&event_times)
         };
@@ -256,21 +268,60 @@ fn ranked_duration_sql(identity: &str, input: &str) -> String {
     let instant = super::filter::utc_instant_sql("e.event_at");
     let reasoning = super::statistics::SEPARATE_REASONING;
     let (metrics, coverage) = grouped_metrics("e.separate_reasoning", true);
-    // The first 30 bytes of the min/max key are the UTC instant with nine fraction digits.
-    // Preserve the winning stored timestamps in the response.
-    format!("/* top_sessions_grouped */ WITH scoped AS MATERIALIZED (
+    // Stream one ordered projection into GROUP BY. Preserve the old window's
+    // accumulation order for SUM(cost) without copying whole rows through LAG.
+    // The 30-byte UTC key leaves the original spelling available for min/max.
+    format!("/* top_sessions_grouped */ WITH ordered AS (
         SELECT {identity} AS session_key, e.event_at, {instant} AS instant,
             e.session_label, e.project_label, e.source, e.total_tokens, e.output_tokens,
             {reasoning} AS separate_reasoning, e.cost_with_cache_usd, e.pricing_status
-        FROM {input}
-    ), adjacent AS (
-        SELECT *, LAG(instant) OVER (PARTITION BY session_key ORDER BY instant) AS previous FROM scoped
-    ), gaps AS (
-        SELECT *, (unixepoch(substr(instant,1,19)) - unixepoch(substr(previous,1,19))
-            - (substr(instant,21,9) < substr(previous,21,9))) / 60 AS minutes FROM adjacent
+        FROM {input} ORDER BY session_key, instant
     ) SELECT session_key, {metrics}, substr(MIN(instant || event_at),31), substr(MAX(instant || event_at),31),
-        {coverage}, SUM(CASE WHEN minutes BETWEEN 1 AND {ACTIVE_GAP_CAP_MINUTES} THEN minutes ELSE 0 END) AS active_minutes
-      FROM gaps e GROUP BY session_key ORDER BY active_minutes DESC, session_key ASC LIMIT ?")
+        {coverage}, llmusage_active_minutes(
+            unixepoch(substr(instant,1,19)), CAST(substr(instant,21,9) AS INTEGER) ORDER BY instant
+        ) AS active_minutes
+      FROM ordered e GROUP BY session_key ORDER BY active_minutes DESC, session_key ASC LIMIT ?")
+}
+
+struct ActiveMinutes;
+
+#[derive(Default)]
+struct Activity {
+    previous: Option<(i64, i64)>,
+    minutes: i64,
+}
+
+impl Aggregate<Activity, i64> for ActiveMinutes {
+    fn init(&self, _: &mut Context<'_>) -> rusqlite::Result<Activity> {
+        Ok(Activity::default())
+    }
+
+    fn step(&self, ctx: &mut Context<'_>, activity: &mut Activity) -> rusqlite::Result<()> {
+        let current = ctx.get::<Option<i64>>(0)?.zip(ctx.get::<Option<i64>>(1)?);
+        if let (Some((seconds, nanos)), Some((prev_seconds, prev_nanos))) =
+            (current, activity.previous)
+        {
+            // Borrow before truncating. A gap one nanosecond short of 31
+            // minutes contributes 30; exactly 31 contributes nothing.
+            let elapsed = seconds - prev_seconds - i64::from(nanos < prev_nanos);
+            activity.minutes += active_gap(elapsed / 60);
+        }
+        // A NULL instant breaks adjacency, just as LAG did.
+        activity.previous = current;
+        Ok(())
+    }
+
+    fn finalize(&self, _: &mut Context<'_>, activity: Option<Activity>) -> rusqlite::Result<i64> {
+        Ok(activity.map_or(0, |activity| activity.minutes))
+    }
+}
+
+fn active_gap(minutes: i64) -> i64 {
+    if (1..=ACTIVE_GAP_CAP_MINUTES).contains(&minutes) {
+        minutes
+    } else {
+        0
+    }
 }
 
 fn load_session_times(
@@ -460,24 +511,21 @@ fn select_top_accumulators(
     sessions
 }
 
-fn session_time_span(times: &[String]) -> (i64, i64) {
+fn session_time_span(times: &[impl AsRef<str>]) -> (i64, i64) {
     session_time_span_with(times, |raw| DateTime::parse_from_rfc3339(raw).ok())
 }
 
 fn session_time_span_with(
-    times: &[String],
+    times: &[impl AsRef<str>],
     mut parse: impl FnMut(&str) -> Option<DateTime<FixedOffset>>,
 ) -> (i64, i64) {
-    let first = times.first().and_then(|raw| parse(raw));
+    let first = times.first().and_then(|raw| parse(raw.as_ref()));
     let mut previous = first;
     let mut active = 0;
     for raw in times.iter().skip(1) {
-        let current = parse(raw);
+        let current = parse(raw.as_ref());
         if let (Some(next), Some(previous)) = (current.as_ref(), previous.as_ref()) {
-            let gap = (*next - *previous).num_minutes();
-            if gap > 0 && gap <= ACTIVE_GAP_CAP_MINUTES {
-                active += gap;
-            }
+            active += active_gap((*next - *previous).num_minutes());
         }
         previous = current;
     }
