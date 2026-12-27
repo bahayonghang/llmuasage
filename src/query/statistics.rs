@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::{Dashboard, QueryFilter, top_sessions::report_session_identity_sql};
-use crate::error::Result;
+use crate::{
+    domain::source_descriptor::registered_source_descriptors, error::Result, store::Store,
+};
 use rusqlite::{OptionalExtension, params_from_iter};
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +49,25 @@ impl Dashboard {
     /// Reads normalized events once. Resolve gaps on each event so surplus and deficit cannot cancel.
     pub fn statistics_summary(&self, filter: &QueryFilter) -> Result<StatisticsSummary> {
         self.record_summary(filter, &super::RecordScope::default())
+    }
+
+    /// Reads committed totals and the legacy-accounting disclosure in one SQLite
+    /// snapshot, even while a running sync is publishing additional shards.
+    pub fn statistics_summary_with_history(
+        &self,
+        filter: &QueryFilter,
+    ) -> Result<(StatisticsSummary, bool)> {
+        self.with_read_snapshot(|| {
+            let totals = self.statistics_summary(filter)?;
+            for source in registered_source_descriptors() {
+                if source.capabilities.parser
+                    && Store::has_legacy_token_accounting_in(&self.conn, source.kind)?
+                {
+                    return Ok((totals, true));
+                }
+            }
+            Ok((totals, false))
+        })
     }
 
     /// Same accounting as `statistics_summary`, restricted to the exact events in a

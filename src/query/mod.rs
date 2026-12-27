@@ -5,7 +5,6 @@ use rusqlite::{Connection, OptionalExtension, params_from_iter, types::Type};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    domain::source_descriptor::registered_source_descriptors,
     error::Result,
     models::ParseIssues,
     store::{RunRecord, Store},
@@ -138,25 +137,6 @@ impl Dashboard {
     pub fn with_statistics_window(mut self, window: StatisticsWindow) -> Self {
         self.window = window;
         self
-    }
-
-    /// Reads committed totals and the legacy-accounting disclosure in one SQLite
-    /// snapshot, even while a running sync is publishing additional shards.
-    pub fn statistics_summary_with_history(
-        &self,
-        filter: &QueryFilter,
-    ) -> Result<(StatisticsSummary, bool)> {
-        self.with_read_snapshot(|| {
-            let totals = self.statistics_summary(filter)?;
-            for source in registered_source_descriptors() {
-                if source.capabilities.parser
-                    && Store::has_legacy_token_accounting_in(&self.conn, source.kind)?
-                {
-                    return Ok((totals, true));
-                }
-            }
-            Ok((totals, false))
-        })
     }
 
     pub(crate) fn connection(&self) -> &Connection {
