@@ -291,25 +291,28 @@ impl Store {
 
     /// True when persisted rows predate the current token-accounting contract.
     pub fn has_legacy_token_accounting(&self, source: SourceKind) -> Result<bool> {
+        Self::has_legacy_token_accounting_in(&self.open_connection()?, source)
+    }
+
+    pub(crate) fn has_legacy_token_accounting_in(
+        conn: &rusqlite::Connection,
+        source: SourceKind,
+    ) -> Result<bool> {
         let current = expected_token_accounting_version(source);
-        let conn = self.open_connection()?;
-        let full = read_meta_value(&conn, &token_accounting_key(source))?;
+        let full = read_meta_value(conn, &token_accounting_key(source))?;
         if full.and_then(|value| value.parse().ok()) == Some(current)
             || (!source.is_antigravity()
-                && read_meta_value(&conn, &partial_accounting_key(source))?.as_deref()
+                && read_meta_value(conn, &partial_accounting_key(source))?.as_deref()
                     == Some(&current.to_string()))
         {
             return Ok(false);
         }
-        if source == SourceKind::Grok || source.is_antigravity() {
-            return Ok(self.host_source_event_count(super::LOCAL_HOST_ID, source)? > 0);
-        }
-        let rows: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM usage_event WHERE source = ?1",
-            [source.as_str()],
+        let local_only = source == SourceKind::Grok || source.is_antigravity();
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM usage_event WHERE source = ?1 AND (NOT ?2 OR host_id = ?3))",
+            rusqlite::params![source.as_str(), local_only, super::LOCAL_HOST_ID],
             |row| row.get(0),
-        )?;
-        Ok(rows > 0)
+        )?)
     }
 
     /// Grok attributes usage to session directories (its sidecars have separate paths).
