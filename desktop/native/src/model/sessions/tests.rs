@@ -115,6 +115,61 @@ fn ranked() -> anyhow::Result<(tempfile::TempDir, Arc<Sessions>)> {
 }
 
 #[test]
+fn initial_activity_replays_one_commit_before_pinning_the_other_panels() -> anyhow::Result<()> {
+    let (_home, sessions) = ranked()?;
+    let writer = Store::new(&sessions.paths)?.open_connection()?;
+    let cancel = Cancel::default();
+    let mut first = true;
+    let count = sessions.query(&cancel, Request::Projection, move |db, filter| {
+        let count = db.session_analysis(&filter)?.summary.event_count;
+        if std::mem::take(&mut first) {
+            writer.execute_batch("DELETE FROM usage_event WHERE session_id='a'")?;
+        }
+        Ok(count)
+    });
+    assert_eq!(count, Ok(4));
+    let rows = sessions.ranking(Sort::Tokens, &cancel).unwrap();
+    assert_eq!(rows[0].session_id, "codex:b");
+    assert_eq!(rows.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn two_commits_expire_the_initial_read_without_pinning_a_failed_attempt() -> anyhow::Result<()> {
+    let (_home, sessions) = ranked()?;
+    let writer = Store::new(&sessions.paths)?.open_connection()?;
+    let cancel = Cancel::default();
+    let count = sessions.query(&cancel, Request::Projection, move |db, filter| {
+        let count = db.session_analysis(&filter)?.summary.event_count;
+        writer.execute_batch(
+            "DELETE FROM usage_event WHERE event_key=(SELECT MIN(event_key) FROM usage_event)",
+        )?;
+        Ok(count)
+    });
+    assert_eq!(count, Err(LoadError::Changed));
+    assert_eq!(sessions.analysis(&cancel).unwrap().summary.event_count, 4);
+    Ok(())
+}
+
+#[test]
+fn a_sibling_finishing_during_the_read_prevents_rebasing_the_selection() -> anyhow::Result<()> {
+    let (_home, sessions) = ranked()?;
+    let writer = Store::new(&sessions.paths)?.open_connection()?;
+    let sibling = sessions.clone();
+    let cancel = Cancel::default();
+    let count = sessions.query(&cancel, Request::Projection, move |db, filter| {
+        let count = db.session_analysis(&filter)?.summary.event_count;
+        let rows = sibling.ranking(Sort::Tokens, &Cancel::default())?;
+        assert_eq!(rows[0].session_id, "codex:a");
+        writer.execute_batch("DELETE FROM usage_event WHERE session_id='a'")?;
+        Ok(count)
+    });
+    assert_eq!(count, Err(LoadError::Changed));
+    assert_eq!(sessions.check(&cancel), Err(LoadError::Changed));
+    Ok(())
+}
+
+#[test]
 fn duration_truncates_30m59s_before_applying_the_cap() -> anyhow::Result<()> {
     let (_home, sessions) = ranked()?;
     let rows = sessions
@@ -208,8 +263,13 @@ fn bucket_failure_does_not_turn_into_zero_activity_or_hide_the_ranking() -> anyh
         current.week(&Cancel::default()).unwrap_err(),
         LoadError::Failed
     );
+    // A failed panel must not pin the selection before any data was shown.
+    Store::new(&sessions.paths)?
+        .open_connection()?
+        .execute_batch("UPDATE usage_event SET total_tokens=7 WHERE session_id='c'")?;
     let rows = current.ranking(Sort::Cost, &Cancel::default()).unwrap();
     assert_eq!(rows[0].session_id, "codex:c");
+    assert_eq!(rows[0].total_tokens, 7);
     Ok(())
 }
 

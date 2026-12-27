@@ -42,8 +42,10 @@ impl Directory {
         }
     }
 
-    pub(super) fn idle(&self) -> bool {
-        self.request.loading.is_none() && self.error.is_none()
+    pub(super) fn refresh_step(&self) -> Option<Step> {
+        // Only explicit Retry repeats a failed move. Timers and completed
+        // syncs revalidate the displayed page, even after a failed read.
+        self.request.loading.is_none().then_some(Step::Current)
     }
 
     fn current_cursor(&self) -> Option<String> {
@@ -293,12 +295,16 @@ impl State {
                     .border_2()
                     .border_color(gpui::transparent_black())
                     .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-                    .focus(move |s| s.border_color(rgb(sky.focus)))
+                    .focus(move |s| sky.focus_outline(s))
                     .on_click(
                         cx.listener(move |view, _, window, cx| view.open_recent(index, window, cx)),
                     )
                     .child(div().min_w_0().truncate().child(title))
-                    .child(div().text_color(rgb(sky.secondary)).child(detail)),
+                    .child(
+                        div()
+                            .when(!sky.high_contrast, |el| el.text_color(rgb(sky.secondary)))
+                            .child(detail),
+                    ),
             );
         }
         body.child(list)
@@ -341,12 +347,27 @@ mod tests {
         let cancel = Cancel::default();
         let scroll = ScrollHandle::default();
         let mut d = Directory::new(true);
-        d.request.result = Some(sessions.recent(None, &cancel));
+        d.request.result = Some(Err(LoadError::Locked));
+        d.finish(&scroll);
+        assert!(matches!(d.refresh_step(), Some(Step::Current)));
+        assert!(d.current_cursor().is_none());
+        d.request.result = Some(sessions.recent(d.current_cursor(), &cancel));
         d.finish(&scroll);
         let next = d.page.as_ref().unwrap().next_cursor.clone().unwrap();
         d.step = Step::Next;
         d.request.result = Some(sessions.recent(Some(next), &cancel));
         d.finish(&scroll);
+
+        d.step = Step::Previous;
+        d.request.loading = Some(Arc::new(Cancel::default()));
+        assert!(d.refresh_step().is_none());
+        d.request.loading = None;
+        d.request.result = Some(Err(LoadError::Timeout));
+        d.finish(&scroll);
+        d.step = d.refresh_step().unwrap();
+        d.request.result = Some(sessions.recent(d.current_cursor(), &cancel));
+        d.finish(&scroll);
+        assert_eq!(d.starts.len(), 2);
 
         for changed in [false, true] {
             let row = d.drill(0).unwrap();

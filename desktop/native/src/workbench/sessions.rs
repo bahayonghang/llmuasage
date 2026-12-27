@@ -123,8 +123,8 @@ impl Workbench {
                 return;
             }
             if state.directory.active && state.members.is_none() {
-                if state.directory.idle() {
-                    self.read_recent(recent::Step::Current, cx);
+                if let Some(step) = state.directory.refresh_step() {
+                    self.read_recent(step, cx);
                 }
             } else if state.validation.loading.is_none() {
                 self.session_read(|s| &mut s.validation, Sessions::check, cx);

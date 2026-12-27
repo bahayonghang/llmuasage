@@ -12,6 +12,12 @@ use crate::{
     workbench::{filters::action, live_status},
 };
 
+const CHECK_ORDER: isize = 34;
+
+fn tab_order(recent: bool) -> isize {
+    35 + isize::from(recent)
+}
+
 pub(super) fn title(label: &'static str) -> Div {
     div()
         .text_size(px(16.))
@@ -226,7 +232,7 @@ impl Workbench {
                     p.tr("重试更新", "Retry update"),
                     p,
                     sky,
-                    38,
+                    CHECK_ORDER,
                 )
                 .on_click(cx.listener(|view, _, _, cx| view.load_sessions(false, cx))),
             );
@@ -246,7 +252,7 @@ impl Workbench {
                 action(
                     ("sessions-view", usize::from(recent)),
                     label,
-                    35 + isize::from(recent),
+                    tab_order(recent),
                     state.directory.active == recent,
                     sky,
                 )
@@ -441,7 +447,7 @@ impl State {
             .border_2()
             .border_color(gpui::transparent_black())
             .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-            .focus(move |s| s.border_color(rgb(sky.focus)))
+            .focus(move |s| sky.focus_outline(s))
             .on_click(cx.listener(move |view, _, window, cx| view.open_rank(index, window, cx)))
             .child(
                 div()
@@ -461,5 +467,16 @@ impl State {
                     .child(format!("{} {}", grouped(count), p.tr("条记录", "records")))
                     .child(div().text_right().child(fee)),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tab_reaches_retry_update_before_the_session_tabs() {
+        let orders = [CHECK_ORDER, tab_order(false), tab_order(true)];
+        assert!(orders.windows(2).all(|pair| pair[0] < pair[1]));
     }
 }

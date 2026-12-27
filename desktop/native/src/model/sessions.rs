@@ -9,12 +9,16 @@ use llmusage::{
     },
 };
 
-use super::{Cancel, LoadError, Reader, records::PAGE_SIZE};
+use super::{Cancel, LoadError, Read, Reader, records::PAGE_SIZE};
 use crate::scope::{Resolved, Scope};
 
-// All panels, sort requests and member cursors belong to one applied selection.
-// The first worker pins the database and resolved local zone. Other workers may
-// finish independently, but cannot append results from a different snapshot.
+enum Request {
+    Projection,
+    Bound,
+}
+
+// The first validated result pins the database and resolved local zone for
+// all panels, sort requests and member cursors in this selection.
 pub(crate) struct Sessions {
     reader: Reader,
     paths: Arc<AppPaths>,
@@ -48,10 +52,9 @@ impl Sessions {
             .scope
             .resolve(self.cutoff)
             .map_err(|_| LoadError::Failed)?;
-        let (revision, zone) = self
-            .version
-            .get_or_init(|| (current.to_owned(), resolved.timezone.clone()));
-        if revision != current || *zone != resolved.timezone {
+        if let Some((revision, zone)) = self.version.get()
+            && (revision != current || *zone != resolved.timezone)
+        {
             return Err(LoadError::Changed);
         }
         Ok(resolved)
@@ -67,21 +70,44 @@ impl Sessions {
     fn query<T: Send + 'static>(
         self: &Arc<Self>,
         cancel: &Cancel,
-        fetch: impl FnOnce(&Dashboard, QueryFilter) -> Result<T, LoadError> + Send + 'static,
+        request: Request,
+        mut fetch: impl FnMut(&Dashboard, QueryFilter) -> Result<T, LoadError> + Send + 'static,
     ) -> Result<T, LoadError> {
         let selected = self.clone();
-        self.reader.read(&self.paths, cancel, move |read| {
+        let unpinned = self.version.get().is_none();
+        let load = move |read: &Read<'_>| {
             let resolved = selected.resolve(read.revision)?;
-            fetch(&read.dashboard(resolved.window)?, resolved.filter)
-        })
+            let value = fetch(&read.dashboard(resolved.window)?, resolved.filter)?;
+            let version = unpinned.then(|| (read.revision.to_owned(), resolved.timezone));
+            Ok((value, version))
+        };
+        let (value, version) = match request {
+            Request::Projection if unpinned => {
+                self.reader.read_projection(&self.paths, cancel, load)
+            }
+            _ => self.reader.read(&self.paths, cancel, load),
+        }?;
+        // A sibling may have finished between resolve and the final revision
+        // check. Only publish if we won the pin or agree with its winner.
+        if let Some(version) = version
+            && let Err(other) = self.version.set(version)
+            && self.version.get() != Some(&other)
+        {
+            return Err(LoadError::Changed);
+        }
+        Ok(value)
     }
 
     pub fn analysis(self: &Arc<Self>, cancel: &Cancel) -> Result<SessionAnalysis, LoadError> {
-        self.query(cancel, |db, filter| Ok(db.session_analysis(&filter)?))
+        self.query(cancel, Request::Projection, |db, filter| {
+            Ok(db.session_analysis(&filter)?)
+        })
     }
 
     pub fn week(self: &Arc<Self>, cancel: &Cancel) -> Result<Vec<HourOfWeekCell>, LoadError> {
-        self.query(cancel, |db, filter| Ok(db.hour_of_week(&filter)?))
+        self.query(cancel, Request::Projection, |db, filter| {
+            Ok(db.hour_of_week(&filter)?)
+        })
     }
 
     pub fn recent(
@@ -89,7 +115,12 @@ impl Sessions {
         cursor: Option<String>,
         cancel: &Cancel,
     ) -> Result<RecentSessionPage, LoadError> {
-        self.query(cancel, move |db, filter| {
+        let request = if cursor.is_some() {
+            Request::Bound
+        } else {
+            Request::Projection
+        };
+        self.query(cancel, request, move |db, filter| {
             Ok(db.recent_sessions(
                 &filter,
                 &RecordScope::default(),
@@ -111,16 +142,14 @@ impl Sessions {
             return Err(LoadError::Failed);
         }
         let drill = RecordScope::parse(None, None, Some(&key)).map_err(|_| LoadError::Failed)?;
-        self.query(cancel, move |db, filter| {
-            Ok(db.record_logs(
-                &LogsQuery {
-                    filter,
-                    page_size: PAGE_SIZE,
-                    cursor,
-                    ..LogsQuery::default()
-                },
-                &drill,
-            )?)
+        let mut logs = LogsQuery {
+            page_size: PAGE_SIZE,
+            cursor,
+            ..LogsQuery::default()
+        };
+        self.query(cancel, Request::Bound, move |db, filter| {
+            logs.filter = filter;
+            Ok(db.record_logs(&logs, &drill)?)
         })
     }
 
@@ -129,7 +158,7 @@ impl Sessions {
         sort: TopSessionsSort,
         cancel: &Cancel,
     ) -> Result<Vec<TopSessionRow>, LoadError> {
-        self.query(cancel, move |db, filter| {
+        self.query(cancel, Request::Projection, move |db, filter| {
             Ok(db.ranked_sessions(&TopSessionsQuery {
                 filter,
                 sort,
