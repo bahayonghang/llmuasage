@@ -1,0 +1,338 @@
+use std::{
+    env, fs,
+    io::{BufRead, BufReader, Write},
+    net::{TcpListener, TcpStream},
+    path::Path,
+    process::Command,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use anyhow::Context;
+use llmusage::{
+    Fixture,
+    subscription::{DiagnosticHint, FetchContext, RemainingHint, UsageEndpoints},
+};
+
+use crate::model::{Cancel, LoadError, Reader};
+
+// The shared provider clients honor environment overrides. Never mutate the test
+// runner's environment, even when tests are run concurrently.
+fn isolated(test: fn() -> anyhow::Result<()>) -> anyhow::Result<()> {
+    const CHILD: &str = "LLMUSAGE_QUOTA_TEST";
+    let overrides = ["CODEX_HOME", "KIMI_CODE_HOME", "GROK_HOME", "XDG_DATA_HOME"];
+    let thread = std::thread::current();
+    let name = thread.name().unwrap();
+    if env::var(CHILD).as_deref() == Ok(name) {
+        assert!(overrides.iter().all(|key| env::var_os(key).is_none()));
+        assert_eq!(env::var("NO_PROXY").as_deref(), Ok("*"));
+        return test();
+    }
+    let exe = env::current_exe()?;
+    assert!(exe.is_file());
+    let home = tempfile::tempdir()?;
+    let mut child = Command::new(&exe);
+    for key in overrides {
+        child.env_remove(key);
+    }
+    let result = child
+        .args(["--exact", name, "--nocapture"])
+        .env(CHILD, name)
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .env("NO_PROXY", "*")
+        .output()
+        .with_context(|| format!("starting isolated quota test {name} with {}", exe.display()))?;
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        result.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    Ok(())
+}
+
+fn local(fixture: &Fixture, home: &Path, listener: &TcpListener) -> FetchContext {
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    FetchContext {
+        endpoints: UsageEndpoints {
+            claude_usage: format!("{base}/claude"),
+            codex_usage: format!("{base}/codex"),
+            grok_subscriptions: format!("{base}/plan"),
+            grok_task_usage: format!("{base}/grok"),
+            kimi_usage: format!("{base}/kimi"),
+        },
+        user_home: home.into(),
+        cache_path: Some(fixture.paths().subscription_cache_path()),
+        timeout: Duration::from_secs(2),
+    }
+}
+
+#[test]
+fn old_mtime_still_hits_legacy_cache_and_manual_refresh_checks_for_credentials()
+-> anyhow::Result<()> {
+    isolated(|| {
+        let runtime = Fixture::new()?;
+        let home = tempfile::tempdir()?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let ctx = local(&runtime, home.path(), &listener);
+        let cache = runtime.paths().subscription_cache_path();
+        let now = SystemTime::now();
+        fs::create_dir_all(cache.parent().unwrap())?;
+        fs::write(
+            &cache,
+            serde_json::json!({
+                "fetched_at": now.duration_since(UNIX_EPOCH)?.as_secs(),
+                "report": {"outputs": [{"provider":"Codex", "plan":"Plus", "metrics":[]}],
+                           "diagnostics": []}
+            })
+            .to_string(),
+        )?;
+        fs::File::options()
+            .write(true)
+            .open(&cache)?
+            .set_modified(now - Duration::from_secs(3600))?;
+        let reader = Reader::default();
+        let cancelled = Cancel::default();
+        cancelled.cancel();
+        assert!(matches!(
+            reader.quota(ctx.clone(), true, &cancelled),
+            Err(LoadError::Cancelled)
+        ));
+        let cached = reader
+            .quota(ctx.clone(), false, &Cancel::default())
+            .unwrap();
+        assert!(cached.outcome.cache_hit);
+        assert_eq!(
+            cached.outcome.report.outputs[0].plan.as_deref(),
+            Some("Plus")
+        );
+        let fresh = reader.quota(ctx, true, &Cancel::default()).unwrap();
+        assert!(!fresh.outcome.cache_hit);
+        assert!(fresh.outcome.report.outputs.is_empty());
+        assert!(fresh.outcome.report.diagnostics.is_empty());
+        listener.set_nonblocking(true)?;
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn leaving_during_a_live_check_never_publishes_the_cancelled_response() -> anyhow::Result<()> {
+    isolated(|| {
+        let runtime = Fixture::new()?;
+        let home = tempfile::tempdir()?;
+        fs::create_dir(home.path().join(".codex"))?;
+        fs::write(
+            home.path().join(".codex/auth.json"),
+            r#"{"tokens":{"access_token":"local"}}"#,
+        )?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let ctx = local(&runtime, home.path(), &listener);
+        let cache = runtime.paths().subscription_cache_path();
+        fs::create_dir_all(cache.parent().unwrap())?;
+        fs::write(
+            &cache,
+            serde_json::json!({
+                "fetched_at": SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+                "report": {"outputs": [{"provider":"Codex", "plan":"Original", "metrics":[]}],
+                           "diagnostics": []}
+            })
+            .to_string(),
+        )?;
+        let reader = Reader::default();
+        let cancel = Cancel::default();
+        let (send, receive) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let _ = send.send(listener.accept());
+        });
+        let active = reader.clone();
+        let request = ctx.clone();
+        let handle = cancel.clone();
+        let read = thread::spawn(move || active.quota(request, true, &handle));
+        let (stream, _) = receive.recv_timeout(Duration::from_secs(3))??;
+        stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line)?;
+        assert!(line.starts_with("GET /codex "));
+        cancel.cancel();
+        assert!(matches!(read.join().unwrap(), Err(LoadError::Cancelled)));
+        // Returning to Quota waits for the previous in-flight request to
+        // release its cache writer, not for an unresponsive endpoint.
+        let result = reader.quota(ctx, false, &Cancel::default()).unwrap();
+        assert!(result.outcome.cache_hit);
+        assert_eq!(
+            result.outcome.report.outputs[0].plan.as_deref(),
+            Some("Original")
+        );
+        Ok(())
+    })
+}
+
+fn providers(listener: TcpListener, hits: Arc<AtomicUsize>) -> std::io::Result<()> {
+    let mut stalled = Vec::new();
+    for stream in listener.incoming() {
+        let mut stream = stream?;
+        stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+        let mut input = BufReader::new(&stream);
+        let mut request = String::new();
+        input.read_line(&mut request)?;
+        let path = request.split_whitespace().nth(1).unwrap();
+        if path == "/stop" {
+            break;
+        }
+        for line in input.lines() {
+            if line?.is_empty() {
+                break;
+            }
+        }
+        hits.fetch_add(1, Ordering::SeqCst);
+        let (status, body) = match path {
+            "/codex" => (
+                "200 OK",
+                r#"{"plan_type":"plus","rate_limit":{"primary_window":{"used_percent":100},"secondary_window":{}}}"#,
+            ),
+            "/claude" => ("429 Too Many Requests", "{}"),
+            "/kimi" => ("200 OK", r#"{"usage":{"limit":"100","remaining":"34"}}"#),
+            "/plan" => (
+                "200 OK",
+                r#"{"subscriptions":[{"status":"active","tier":"TIER_PRO"}]}"#,
+            ),
+            "/grok" => ("200 OK", r#"{"usage":0,"limit":40,"frequentLimit":12}"#),
+            "/timeout" => {
+                stalled.push(stream);
+                continue;
+            }
+            "/unavailable" => ("503 Service Unavailable", "{}"),
+            other => panic!("unexpected request: {other}"),
+        };
+        write!(
+            stream,
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn live_partial_failure_expiry_corruption_and_timeout_leave_credentials_intact()
+-> anyhow::Result<()> {
+    isolated(|| {
+        let runtime = Fixture::new()?;
+        let home = tempfile::tempdir()?;
+        let credentials = [
+            (".codex/auth.json", r#"{"tokens":{"access_token":"local"}}"#),
+            (
+                ".claude/.credentials.json",
+                r#"{"claudeAiOauth":{"accessToken":"local"}}"#,
+            ),
+            (
+                ".kimi-code/credentials/kimi-code.json",
+                r#"{"access_token":"local"}"#,
+            ),
+            (".grok/auth.json", r#"{"auth.x.ai":{"key":"local"}}"#),
+        ];
+        for (path, bytes) in credentials {
+            let file = home.path().join(path);
+            fs::create_dir_all(file.parent().unwrap())?;
+            fs::write(file, bytes)?;
+        }
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        let hits = Arc::new(AtomicUsize::new(0));
+        let mut ctx = local(&runtime, home.path(), &listener);
+        let counter = hits.clone();
+        let server = thread::spawn(move || providers(listener, counter));
+        let cache = runtime.paths().subscription_cache_path();
+        fs::create_dir_all(cache.parent().unwrap())?;
+        let reader = Reader::default();
+        let read = |ctx: &FetchContext, manual| {
+            reader
+                .quota(ctx.clone(), manual, &Cancel::default())
+                .unwrap()
+        };
+        fs::write(
+            &cache,
+            r#"{"fetched_at":1,"report":{"outputs":[],"diagnostics":[]}}"#,
+        )?;
+        let live = read(&ctx, false);
+        assert!(!live.outcome.cache_hit);
+        let report = &live.outcome.report;
+        assert_eq!(report.diagnostics.len(), 1);
+        assert_eq!(report.diagnostics[0].provider, "Claude");
+        assert_eq!(
+            live.diagnostic(0),
+            Some(&DiagnosticHint::Http { status: 429 })
+        );
+        let providers: Vec<_> = report.outputs.iter().map(|o| o.provider.as_str()).collect();
+        assert_eq!(providers, ["Kimi", "Grok Build", "Codex"]);
+        assert_eq!(report.outputs[0].metrics[0].remaining_percent, 34.);
+        assert_eq!(report.outputs[2].metrics[0].remaining_percent, 0.);
+        assert_eq!(hits.load(Ordering::SeqCst), 5);
+        let cached = read(&ctx, false);
+        assert!(cached.outcome.cache_hit);
+        assert_eq!(cached.outcome.report, *report);
+        for fetch in [&live, &cached] {
+            assert_eq!(
+                fetch.metric(1, 0).unwrap().remaining,
+                Some(RemainingHint::Rounded {
+                    remaining: 40.,
+                    limit: 40.
+                })
+            );
+            assert_eq!(fetch.metric(2, 0).unwrap().remaining, None);
+            for index in [1, 2] {
+                assert_eq!(
+                    fetch.metric(index, 1).unwrap().remaining,
+                    Some(RemainingHint::Unknown)
+                );
+            }
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 5);
+        fs::write(&cache, "{")?;
+        assert!(!read(&ctx, false).outcome.cache_hit);
+        assert_eq!(hits.load(Ordering::SeqCst), 10);
+
+        let working = ctx.clone();
+        let unavailable = format!("http://{addr}/unavailable");
+        ctx.endpoints = UsageEndpoints {
+            claude_usage: format!("http://{addr}/timeout"),
+            codex_usage: unavailable.clone(),
+            grok_task_usage: unavailable.clone(),
+            grok_subscriptions: unavailable.clone(),
+            kimi_usage: unavailable,
+        };
+        ctx.timeout = Duration::from_millis(500);
+        let failed = read(&ctx, true);
+        assert!(!failed.outcome.cache_hit);
+        assert!(failed.outcome.report.outputs.is_empty());
+        assert_eq!(failed.outcome.report.diagnostics.len(), 4);
+        assert_eq!(failed.diagnostic(0), Some(&DiagnosticHint::Timeout));
+        assert_eq!(
+            failed.diagnostic(3),
+            Some(&DiagnosticHint::Http { status: 503 })
+        );
+        let cached = read(&ctx, false);
+        assert!(cached.outcome.cache_hit);
+        assert_eq!(cached.diagnostic(0), Some(&DiagnosticHint::Timeout));
+        assert_eq!(hits.load(Ordering::SeqCst), 15);
+        let retry = read(&working, true);
+        assert!(!retry.outcome.cache_hit);
+        assert_eq!(retry.outcome.report, *report);
+        assert_eq!(hits.load(Ordering::SeqCst), 20);
+        TcpStream::connect(addr)?.write_all(b"GET /stop HTTP/1.1\r\n\r\n")?;
+        server.join().unwrap()?;
+        for (path, bytes) in credentials {
+            assert_eq!(fs::read(home.path().join(path))?, bytes.as_bytes());
+        }
+        Ok(())
+    })
+}

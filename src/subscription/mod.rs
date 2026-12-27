@@ -9,9 +9,8 @@ mod kimi;
 mod presentation;
 mod types;
 
-pub(crate) use presentation::{
-    DiagnosticHint, MetricHint, QuotaPresentationHints, RemainingHint, WindowHint,
-};
+pub(crate) use presentation::QuotaPresentationHints;
+pub use presentation::{DiagnosticHint, MetricHint, RemainingHint, WindowHint};
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -73,12 +72,27 @@ pub async fn fetch_all(ctx: &FetchContext, bypass_cache: bool) -> UsageFetchOutc
     fetch_all_with_presentation(ctx, bypass_cache).await.outcome
 }
 
-pub(crate) struct QuotaFetchOutcome {
+/// Subscription report with optional language-neutral display metadata.
+/// Indices refer to the unmodified report. Legacy caches may lack metadata.
+pub struct QuotaFetchOutcome {
     pub outcome: UsageFetchOutcome,
-    pub presentation: QuotaPresentationHints,
+    pub(crate) presentation: QuotaPresentationHints,
 }
 
-pub(crate) async fn fetch_all_with_presentation(
+impl QuotaFetchOutcome {
+    /// Original units and window identity for an output's metric, if available.
+    pub fn metric(&self, output: usize, metric: usize) -> Option<&MetricHint> {
+        self.presentation.metrics.get(output)?.get(metric)
+    }
+
+    /// Classified error without a credential, endpoint URL or raw response.
+    pub fn diagnostic(&self, index: usize) -> Option<&DiagnosticHint> {
+        self.presentation.diagnostics.get(index)?.as_ref()
+    }
+}
+
+/// Like [`fetch_all`], retaining validated hints for localized presentation.
+pub async fn fetch_all_with_presentation(
     ctx: &FetchContext,
     bypass_cache: bool,
 ) -> QuotaFetchOutcome {

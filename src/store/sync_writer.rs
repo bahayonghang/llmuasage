@@ -255,6 +255,7 @@ impl Store {
             raw_archive_enabled,
             pricing_catalog,
             provider_index,
+            resume_candidates: Vec::new(),
             collect_sink: None,
         })
     }
@@ -275,6 +276,7 @@ impl Store {
             raw_archive_enabled: false,
             pricing_catalog: PricingCatalog::embedded().clone(),
             provider_index: None,
+            resume_candidates: Vec::new(),
             collect_sink: Some(Box::new(on_shard)),
         })
     }
@@ -1108,26 +1110,37 @@ impl SyncRunWriter {
             Self::migrate_omp_split_if_needed_tx(&tx, shard.source, &host_id, &run_started_at)
         )?;
 
-        match grok_commit {
-            Some(GrokCommit::Rebuild(_)) => {
-                reset_for_source_tx(&tx, SourceKind::Grok, LOCAL_HOST_ID)?
-            }
-            Some(GrokCommit::Window) if !shard.events.is_empty() => {
-                // Make the provenance inseparable from the first local rows. A
-                // window must never relabel pre-existing markerless history.
-                tx.execute(
-                    "INSERT INTO meta(key, value) SELECT ?1, ?2
-                     WHERE NOT EXISTS (SELECT 1 FROM usage_event WHERE source='grok' AND host_id='local')
-                       AND NOT EXISTS (SELECT 1 FROM meta WHERE key=?3 AND value=?2)
-                     ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                    rusqlite::params![
-                        super::schema::GROK_WINDOW_VERSION,
-                        super::expected_token_accounting_version(SourceKind::Grok).to_string(),
-                        token_accounting_key_for_host(LOCAL_HOST_ID, SourceKind::Grok),
-                    ],
-                )?;
-            }
-            _ => {}
+        let candidate = if host_id == LOCAL_HOST_ID
+            && !shard.events.is_empty()
+            && !shard.source.is_antigravity()
+        {
+            self.resume_candidates
+                .iter()
+                .position(|s| *s == shard.source)
+        } else {
+            None
+        };
+        if let Some(GrokCommit::Rebuild(_)) = grok_commit {
+            reset_for_source_tx(&tx, SourceKind::Grok, LOCAL_HOST_ID)?;
+        } else if candidate.is_some()
+            || (matches!(grok_commit, Some(GrokCommit::Window)) && !shard.events.is_empty())
+        {
+            // Check *before* resets or inserts under the same generation fence.
+            // An interrupted first import is resumable, not a full certificate.
+            // Never vouch for rows that already existed, even if reset below.
+            tx.execute(
+                "INSERT INTO meta(key, value) SELECT ?1, ?2
+                 WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key=?3 AND value=?2)
+                   AND NOT EXISTS (SELECT 1 FROM usage_event WHERE source=?4
+                                   AND (?4 <> 'grok' OR host_id='local'))
+                 ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                rusqlite::params![
+                    super::schema::partial_accounting_key(shard.source),
+                    super::expected_token_accounting_version(shard.source).to_string(),
+                    token_accounting_key_for_host(LOCAL_HOST_ID, shard.source),
+                    shard.source.as_str(),
+                ],
+            )?;
         }
         let mut stats = Self::apply_shard_tx(
             &tx,
@@ -1152,6 +1165,9 @@ impl SyncRunWriter {
         }
         writer_stage!("fence_after", permit.validate_in_transaction(&tx))?;
         writer_stage!("commit", tx.commit())?;
+        if let Some(index) = candidate {
+            self.resume_candidates.swap_remove(index);
+        }
 
         stats.files_seen = shard.seen_file_paths.len();
         let elapsed = started.elapsed();

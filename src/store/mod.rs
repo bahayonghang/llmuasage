@@ -769,6 +769,8 @@ pub struct SyncRunWriter {
     raw_archive_enabled: bool,
     pricing_catalog: PricingCatalog,
     provider_index: Option<crate::domain::provider_map::ProviderIndex>,
+    // Ordinary engine imports only, never arbitrary Store or remote shards.
+    pub(crate) resume_candidates: Vec<SourceKind>,
     collect_sink: Option<Box<dyn FnMut(SyncShard) -> crate::error::Result<()> + Send>>,
 }
 

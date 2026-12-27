@@ -1,8 +1,12 @@
+mod behavior;
 mod field;
 mod filters;
 mod insights;
 mod navigation;
+mod quota;
 mod records;
+pub(crate) mod status;
+mod usage;
 
 use std::{sync::Arc, time::Duration};
 
@@ -92,6 +96,10 @@ pub struct Workbench {
     summary: Option<Result<Summary, LoadError>>,
     insights: insights::State,
     records: records::State,
+    behavior: behavior::State,
+    usage: usage::State,
+    status: status::State,
+    quota: quota::State,
     page: Page,
     tabs: [FocusHandle; Page::ALL.len()],
     folded: bool,
@@ -106,6 +114,7 @@ impl Workbench {
         initial: Profile,
         save: Sender<Save>,
         reports: Receiver<bool>,
+        sync: status::SyncLife,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -133,6 +142,10 @@ impl Workbench {
             summary: None,
             insights: insights::State::default(),
             records: records::State::default(),
+            behavior: behavior::State::default(),
+            usage: usage::State::default(),
+            status: status::State::new(sync),
+            quota: quota::State::default(),
             page: Page::Overview,
             tabs,
             folded: false,
@@ -170,7 +183,7 @@ impl Workbench {
     // polling when disabled, or outstanding timer retaining a closed window.
     fn schedule(&mut self, cx: &mut Context<Self>) {
         self.timer = None;
-        if self.auto_refresh_ms == 0 || self.pending.is_some() {
+        if self.page == Page::Quota || self.auto_refresh_ms == 0 || self.pending.is_some() {
             return;
         }
         let pause = cx
@@ -199,8 +212,14 @@ impl Workbench {
         let paths = self.paths.clone();
         let scope = self.scope.clone();
         let cutoff = self.cutoff;
-        let read =
-            cx.background_spawn(async move { reader.summary(&paths, &scope, cutoff, &cancel) });
+        let importing = self.syncing();
+        let read = cx.background_spawn(async move {
+            if importing {
+                reader.import_summary(&paths, scope, cutoff, &cancel)
+            } else {
+                reader.summary(&paths, &scope, cutoff, &cancel)
+            }
+        });
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |view, cx| {
@@ -218,7 +237,7 @@ impl Workbench {
                 }
                 view.schedule(cx);
                 cx.notify();
-                if view.stale.is_none() && matches!(view.summary, Some(Ok(_))) {
+                if !importing && view.stale.is_none() && matches!(view.summary, Some(Ok(_))) {
                     view.load_insights(false, cx);
                 }
             });
@@ -248,6 +267,7 @@ impl Workbench {
 
     fn activate(&mut self, control: Control, window: &mut Window, cx: &mut Context<Self>) {
         match control {
+            Control::Filters if self.page == Page::Quota => return,
             Control::Filters => {
                 if self.editor.is_some() {
                     self.close_editor(window, cx);
@@ -261,6 +281,7 @@ impl Workbench {
                 cx.notify();
                 return;
             }
+            Control::Refresh if self.page == Page::Quota => return self.load_quota(true, cx),
             Control::Refresh => {
                 self.cutoff = Utc::now();
                 if self.scope.preset != "all" {
@@ -351,6 +372,7 @@ impl Workbench {
 
 impl Drop for Workbench {
     fn drop(&mut self) {
+        self.stop_sync();
         self.leave_page();
     }
 }
@@ -403,10 +425,14 @@ impl Render for Workbench {
                     .flex()
                     .items_center()
                     .gap(px(4.))
+                    .flex_wrap()
+                    .child(self.sync_button(sky, cx))
                     .child(self.button(Control::Refresh, sky, cx))
                     .child(self.button(Control::Language, sky, cx))
                     .child(self.button(Control::Theme, sky, cx))
-                    .child(self.button(Control::Filters, sky, cx)),
+                    .when(self.page != Page::Quota, |row| {
+                        row.child(self.button(Control::Filters, sky, cx))
+                    }),
             );
         let content = div()
             .flex_1()
@@ -424,13 +450,23 @@ impl Render for Workbench {
                 body.child(self.filter_editor(sky, cx))
             })
             .when(self.editor.is_none(), |body| {
-                let body = body.child(self.quick_ranges(sky, cx));
+                let body = body.when(self.page != Page::Quota, |body| {
+                    body.child(self.quick_ranges(sky, cx))
+                });
                 let panel = match self.page {
                     Page::Overview => None,
                     Page::Records => Some(self.render_records(sky, compact, window, cx)),
+                    Page::Behavior => Some(self.render_behavior(sky, compact, window, cx)),
+                    Page::Usage => Some(self.render_usage(sky, compact, window, cx)),
+                    Page::Status => Some(self.render_status(sky, compact, window, cx)),
+                    Page::Quota => Some(self.render_quota(sky, compact, window, cx)),
                 };
                 if let Some(panel) = panel {
-                    return body.child(self.applied_scope(sky)).child(panel);
+                    return body
+                        .when(self.page != Page::Quota, |body| {
+                            body.child(self.applied_scope(sky))
+                        })
+                        .child(panel);
                 }
                 let notice = if self.pending.is_some() && self.summary.is_some() {
                     Some(prefs.tr("正在更新…", "Updating…").to_owned())

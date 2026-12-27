@@ -106,7 +106,8 @@ $items = foreach ($node in $nodes) {
     $c = $node.Cached
     if ($c.ProcessId -ne __PID__) { throw 'Unexpected UIA process' }
     $selected = $null
-    if ($c.ControlType -eq [System.Windows.Automation.ControlType]::TabItem) {
+    if ($c.ControlType -eq [System.Windows.Automation.ControlType]::TabItem -or
+        $c.ControlType -eq [System.Windows.Automation.ControlType]::ListItem) {
         $selected = $node.GetCachedPropertyValue([System.Windows.Automation.SelectionItemPattern]::IsSelectedProperty)
     }
     [ordered]@{role=$c.ControlType.ProgrammaticName; name=$c.Name;

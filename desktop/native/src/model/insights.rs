@@ -41,7 +41,9 @@ impl Reader {
     ) -> Result<Insights, LoadError> {
         self.read(paths, cancel, move |read| {
             let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
-            if summary.revision != read.revision || summary.timezone != resolved.timezone {
+            if summary.revision.as_deref() != Some(read.revision)
+                || summary.timezone != resolved.timezone
+            {
                 return Err(LoadError::Changed);
             }
             let dashboard = read.dashboard(resolved.window)?;
