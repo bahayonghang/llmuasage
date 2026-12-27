@@ -147,7 +147,9 @@ fn two_commits_expire_the_initial_read_without_pinning_a_failed_attempt() -> any
         Ok(count)
     });
     assert_eq!(count, Err(LoadError::Changed));
+    assert_eq!(sessions.check(&cancel), Err(LoadError::Changed));
     assert_eq!(sessions.analysis(&cancel).unwrap().summary.event_count, 4);
+    assert_eq!(sessions.check(&cancel), Ok(()));
     Ok(())
 }
 

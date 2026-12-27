@@ -61,6 +61,8 @@ impl Sessions {
     }
 
     pub fn check(self: &Arc<Self>, cancel: &Cancel) -> Result<(), LoadError> {
+        // A failed first load left no snapshot to validate. Refresh must retry it.
+        self.version.get().ok_or(LoadError::Changed)?;
         let selected = self.clone();
         self.reader.read(&self.paths, cancel, move |read| {
             selected.resolve(read.revision).map(|_| ())
