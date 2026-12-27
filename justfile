@@ -38,6 +38,18 @@ desktop-check:
 
 alias desktop-test := desktop-check
 
+# Check the independent Windows GPUI candidate without changing the release path.
+[windows]
+native-check:
+    cargo +1.100.1 fmt --manifest-path desktop/native/Cargo.toml -- --check
+    cargo +1.100.1 clippy --locked --all-targets --manifest-path desktop/native/Cargo.toml -- -D warnings
+    cargo +1.100.1 test --locked --manifest-path desktop/native/Cargo.toml -- --test-threads=1
+
+# Build the standalone candidate. Does not install or launch it.
+[windows]
+native-build:
+    cargo +1.100.1 build --release --locked --manifest-path desktop/native/Cargo.toml
+
 # Build the unsigned Windows NSIS installer.
 desktop-build:
     npm --prefix desktop install

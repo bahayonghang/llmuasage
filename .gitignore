@@ -20,6 +20,7 @@ ref/
 /desktop/node_modules/
 /desktop/dist/
 /desktop/src-tauri/target/
+/desktop/native/target/
 /desktop/src-tauri/gen/
 
 # Added by docs workflow
