@@ -47,7 +47,7 @@ impl AppPaths {
     /// Builds the runtime layout for an explicit llmusage root directory.
     ///
     /// This bypasses `LLMUSAGE_HOME` and is the preferred entrypoint for tests
-    /// and Tauri adapters that need per-profile isolation.
+    /// and desktop adapters that need per-profile isolation.
     pub fn with_root(root_dir: PathBuf) -> Result<Self> {
         Ok(Self::from_root(root_dir))
     }

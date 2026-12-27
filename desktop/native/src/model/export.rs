@@ -213,7 +213,7 @@ fn number(csv: &mut String, value: f64) {
         csv.push('0');
         return;
     }
-    // Use the same shortest, ties-to-even digits as JSON sent to the WebView.
+    // Match the shortest, ties-to-even digits used by the browser's JSON export.
     // A nonfinite amount would have crossed IPC as null (an empty cell).
     let Some(number) = serde_json::Number::from_f64(value.abs()) else {
         return;

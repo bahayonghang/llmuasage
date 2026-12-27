@@ -1,4 +1,4 @@
-/* Sky roles are also imported by the desktop entry point. Source and heat scales retain their identities. */
+/* Sky roles correspond to the native desktop palette. Source and heat scales retain their identities. */
 :root,
 [data-theme='light'] {
   --field-start: #e8f3ff;

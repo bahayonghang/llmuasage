@@ -244,7 +244,7 @@ pub struct SourceSyncStatus {
 pub enum HolderKind {
     /// Interactive/manual CLI command such as `llmusage sync`.
     Cli,
-    /// Library/Tauri/HTTP job caller.
+    /// Library, desktop or HTTP job caller.
     Library,
     /// Historical tool-hook value retained for persisted worker-lock rows.
     Hook,
