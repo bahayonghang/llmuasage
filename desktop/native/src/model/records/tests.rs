@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "matrix.rs"]
+mod matrix;
+
 // The event identities, times, ties and accounting cases in spec-69-accounting.py.
 // Insert oldest/newest out of order; expected order below is not a sort of the input.
 fn edge() -> anyhow::Result<(tempfile::TempDir, AppPaths)> {
@@ -17,7 +20,7 @@ fn edge() -> anyhow::Result<(tempfile::TempDir, AppPaths)> {
          ('codex:exact','codex','gpt-5',' shared ','2026-11-01T05:15:00Z',60,40,0,30,10,130,'static',0.125,'','','local','north',NULL),
          ('codex:second-hour','codex','gpt-5','shared','2026-11-01T06:15:00Z',0,0,3,0,0,5,'unpriced',0,'','','local','north',NULL),
          ('claude:same-id','claude','sonnet','shared','2026-11-01T06:15:00Z',0,0,0,0,0,0,'snapshot',0,'','','lab','south',NULL),
-         ('omp:with-path','omp','routed','  ','2026-11-01T06:45:00Z',1,2,3,4,0,9,'source_reported',0.25,'','','local','','stable-path');",
+         ('omp:with-path','omp','=synthetic,\"routed\"','  ','2026-11-01T06:45:00Z',1,2,3,4,0,9,'source_reported',0.25,'','','local','','stable-path');",
     )?;
     {
         let mut insert = tx.prepare(
@@ -41,7 +44,7 @@ fn edge() -> anyhow::Result<(tempfile::TempDir, AppPaths)> {
         insert.execute((
             "single-event-fallback",
             "opencode",
-            "model-name-".repeat(12),
+            format!("long-{}", "model-name-".repeat(12)),
             None::<&str>,
             "2026-11-01T08:00:00Z",
             1,
@@ -85,12 +88,23 @@ fn edge() -> anyhow::Result<(tempfile::TempDir, AppPaths)> {
             ))?;
         }
     }
+    tx.execute_batch(
+        "UPDATE usage_event SET hour_start=substr(event_at,1,14) ||
+            CASE WHEN substr(event_at,15,2)<'30' THEN '00' ELSE '30' END || ':00Z';
+         INSERT INTO usage_bucket_30m(host_id, source, model, hour_start, project_hash,
+             input_tokens, cache_read_tokens, cache_creation_tokens, output_tokens,
+             reasoning_output_tokens, total_tokens, event_count, updated_at)
+         SELECT host_id, source, model, hour_start, project_hash, SUM(input_tokens),
+             SUM(cache_read_tokens), SUM(cache_creation_tokens), SUM(output_tokens),
+             SUM(reasoning_output_tokens), SUM(total_tokens), COUNT(*), ''
+         FROM usage_event GROUP BY host_id, source, model, hour_start, project_hash;",
+    )?;
     tx.commit()?;
     Ok((home, paths))
 }
 
 fn first(scope: Scope) -> Request {
-    Request::First(scope, "2026-11-02T06:07:13Z".parse().unwrap())
+    Request::First(scope, "2026-11-02T06:07:13Z".parse().unwrap(), Drill::default())
 }
 
 #[test]
@@ -203,6 +217,108 @@ fn precise_rolling_cutoff_and_all_dimensions_apply_to_rows_and_totals() -> anyho
         assert!(empty.rows.is_empty());
         assert_eq!(empty.position.selection.totals.event_count, 0);
     }
+    Ok(())
+}
+
+#[test]
+fn repeated_hour_keeps_its_exact_members_after_a_named_drill() -> anyhow::Result<()> {
+    let (_home, paths) = edge()?;
+    let scope = Scope {
+        preset: "today".into(),
+        timezone: "America/New_York".into(),
+        ..Scope::default()
+    };
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let page = reader
+        .records(
+            &paths,
+            Request::First(scope.clone(), "2026-11-01T17:00:00Z".parse()?, Drill::default()),
+            &cancel,
+        )
+        .unwrap();
+    let parent = &page.position.selection;
+    let chart = reader
+        .record_chart(&paths, parent.clone(), Chart::default(), &cancel)
+        .unwrap();
+    let first_hour = &chart.periods[1];
+    let second_hour = &chart.periods[2];
+    assert_eq!(first_hour.label, "2026-11-01T01:00:00-04:00");
+    assert_eq!(second_hour.label, "2026-11-01T01:00:00-05:00");
+    let period = parent.period(second_hour).unwrap();
+    let subset = reader
+        .records(&paths, Request::Drill(parent.clone(), period), &cancel)
+        .unwrap();
+    let hour = &subset.position.selection;
+    assert_eq!(hour.scope, scope);
+    assert_eq!(hour.cutoff, parent.cutoff);
+    assert_eq!((hour.totals.event_count, hour.totals.total_tokens), (5, 17));
+    assert_eq!((hour.totals.priced_records, hour.totals.cost_usd), (2, Some(0.25)));
+    assert!(hour.period(first_hour).is_none());
+    let named = hour.named(StatisticsSplit::Source, "codex").unwrap();
+    let child = reader
+        .records(&paths, Request::Drill(hour.clone(), named), &cancel)
+        .unwrap();
+    let selection = &child.position.selection;
+    assert_eq!(selection.scope, scope);
+    assert_eq!((selection.totals.total_tokens, selection.totals.session_count), (8, 2));
+    assert_eq!(selection.totals.cost_usd, None);
+    assert_eq!(
+        child.rows.iter().map(|r| r.event_key.as_str()).collect::<Vec<_>>(),
+        ["codex:second-hour", "codex:boundary:1", "codex:boundary:0"]
+    );
+    assert!(selection.named(StatisticsSplit::Source, "claude").is_none());
+    assert!(selection.named(StatisticsSplit::Model, "  ").is_none());
+    assert_eq!(
+        reader.record_archive(&paths, selection.clone(), "codex:exact".into(), &cancel),
+        Err(LoadError::Changed)
+    );
+    let db = llmusage::Store::new(&paths)?.open_connection()?;
+    db.execute("UPDATE usage_event SET total_tokens=11 WHERE event_key='omp:with-path'", [])?;
+    assert!(matches!(
+        reader.record_chart(&paths, selection.clone(), Chart::default(), &cancel),
+        Err(LoadError::Changed)
+    ));
+    Ok(())
+}
+
+#[test]
+fn calendar_limits_to_one_year_and_intersects_rolling_and_empty_days() -> anyhow::Result<()> {
+    let (_home, paths) = edge()?;
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let mut scope = Scope {
+        timezone: "America/New_York".into(),
+        ..Scope::default()
+    };
+    let all = reader.records(&paths, first(scope.clone()), &cancel).unwrap();
+    let selection = &all.position.selection;
+    let calendar = reader
+        .record_calendar(&paths, selection.clone(), &cancel)
+        .unwrap();
+    assert_eq!(calendar.days.len(), 365);
+    assert_eq!(calendar.days[0].date, "2025-11-03");
+    assert_eq!(calendar.days[364].date, "2026-11-02");
+    assert_eq!(calendar.days[363].total_tokens, 3014);
+    assert!(calendar.day(365).is_none());
+    assert!(calendar.day(0).is_none());
+
+    scope.preset = "rolling24h".into();
+    let rolling = reader.records(&paths, first(scope), &cancel).unwrap();
+    let selection = &rolling.position.selection;
+    let calendar = reader
+        .record_calendar(&paths, selection.clone(), &cancel)
+        .unwrap();
+    assert_eq!(calendar.days.len(), 2);
+    assert_eq!(calendar.days[0].total_tokens, 2882);
+    assert_eq!(calendar.days[1].total_tokens, 5);
+    let day = reader
+        .records(&paths, Request::Drill(selection.clone(), calendar.day(1).unwrap()), &cancel)
+        .unwrap();
+    assert_eq!(day.rows[0].event_key, "codex:boundary:2");
+    assert_eq!(day.rows[1].event_key, "codex:cross:3");
+    assert_eq!(day.position.selection.totals.event_count, 2);
+    assert_eq!(day.position.selection.cutoff, selection.cutoff);
     Ok(())
 }
 
