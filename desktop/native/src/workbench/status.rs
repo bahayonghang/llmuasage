@@ -192,7 +192,7 @@ impl Workbench {
                             return;
                         }
                         *current = phase;
-                        if terminal {
+                        if terminal && view.page != Page::Quota {
                             view.load(cx);
                         }
                         cx.notify();

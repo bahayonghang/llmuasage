@@ -9,15 +9,17 @@ pub(super) enum Page {
     Behavior,
     Usage,
     Status,
+    Quota,
 }
 
 impl Page {
-    pub(super) const ALL: [Self; 5] = [
+    pub(super) const ALL: [Self; 6] = [
         Self::Overview,
         Self::Records,
         Self::Behavior,
         Self::Usage,
         Self::Status,
+        Self::Quota,
     ];
 
     pub(super) fn label(self, p: Preferences) -> &'static str {
@@ -27,6 +29,7 @@ impl Page {
             Self::Behavior => p.tr("行为分析", "Behavior analysis"),
             Self::Usage => p.tr("用量分析", "Usage analysis"),
             Self::Status => p.tr("运行状态", "Status"),
+            Self::Quota => p.tr("额度", "Quota"),
         }
     }
 }
@@ -48,6 +51,7 @@ impl Workbench {
             Page::Behavior => self.leave_behavior(),
             Page::Usage => self.leave_usage(),
             Page::Status => self.leave_status(),
+            Page::Quota => self.leave_quota(),
         }
     }
 
@@ -70,8 +74,9 @@ impl Workbench {
             Page::Behavior => self.load_behavior(manual, cx),
             Page::Usage => self.load_usage(manual, cx),
             Page::Status => self.load_status(manual, cx),
+            Page::Quota => self.load_quota(manual, cx),
         }
-        if self.page != Page::Overview {
+        if !matches!(self.page, Page::Overview | Page::Quota) {
             self.schedule(cx);
         }
     }
@@ -125,7 +130,7 @@ impl Workbench {
         for page in Page::ALL {
             let group = match page {
                 Page::Overview => Some(p.tr("工作区", "Workspace")),
-                Page::Records | Page::Usage => None,
+                Page::Records | Page::Usage | Page::Quota => None,
                 Page::Behavior => Some(p.tr("分析", "Analysis")),
                 Page::Status => Some(p.tr("运行", "Operations")),
             };
@@ -136,7 +141,7 @@ impl Workbench {
                         .mb(px(8.))
                         .px(px(12.))
                         .text_color(rgb(sky.secondary))
-                        .child(text!(group)),
+                        .child(text!(id = group, group)),
                 );
             }
             tabs = tabs.child(self.tab(page, sky, cx));
