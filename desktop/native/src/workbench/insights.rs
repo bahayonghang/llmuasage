@@ -1,0 +1,370 @@
+mod trend;
+
+use std::sync::Arc;
+
+use gpui::{
+    AnyElement, Context, Div, FocusHandle, FontWeight, Role, ScrollAnchor, ScrollHandle,
+    Subscription, Window, div, prelude::*, px, rgb, text,
+};
+use llmusage::{SourceKind, query::StatisticsRank};
+
+use super::{Workbench, filters::action};
+use crate::{
+    model::{Cancel, LoadError, insights::Insights},
+    overview,
+    prefs::Preferences,
+    readings::grouped,
+    scope::Scope,
+    theme::Sky,
+};
+
+#[derive(Default)]
+pub(super) struct State {
+    pending: Option<Arc<Cancel>>,
+    data: Option<Result<Insights, LoadError>>,
+    cursor: usize,
+    scroll: ScrollHandle,
+    controls: Option<Box<[Target; 11]>>,
+    restore: Option<(Dimension, String, usize)>,
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        if let Some(cancel) = &self.pending {
+            cancel.cancel();
+        }
+    }
+}
+
+// One chart followed by the five possible named rows in each ranking. Keep
+// keyboard targets stable across language, theme and data refreshes.
+struct Target {
+    focus: FocusHandle,
+    anchor: ScrollAnchor,
+    _reveal: Subscription,
+}
+
+impl Target {
+    fn new(
+        index: usize,
+        scroll: &ScrollHandle,
+        window: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) -> Self {
+        let focus = cx
+            .focus_handle()
+            .tab_index(40 + index as isize)
+            .tab_stop(true);
+        let anchor = ScrollAnchor::for_handle(scroll.clone());
+        let reveal = anchor.clone();
+        let subscription = cx.on_focus(&focus, window, move |_, window, cx| {
+            if window.last_input_was_keyboard() {
+                reveal.scroll_to(window, cx);
+                window.on_next_frame(|window, _| window.refresh());
+            }
+        });
+        Self {
+            focus,
+            anchor,
+            _reveal: subscription,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Dimension {
+    Source,
+    Model,
+}
+
+impl Dimension {
+    fn key(self, scope: &mut Scope) -> &mut String {
+        match self {
+            Self::Source => &mut scope.source,
+            Self::Model => &mut scope.model,
+        }
+    }
+
+    fn label(self, active: bool, prefs: Preferences) -> &'static str {
+        match (self, active) {
+            (Self::Source, false) => prefs.tr("筛选来源", "Filter source"),
+            (Self::Source, true) => prefs.tr("清除来源", "Clear source"),
+            (Self::Model, false) => prefs.tr("筛选模型", "Filter model"),
+            (Self::Model, true) => prefs.tr("清除模型", "Clear model"),
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn leave_insights(&mut self) {
+        self.insights.restore = None;
+        if let Some(cancel) = self.insights.pending.take() {
+            cancel.cancel();
+        }
+        self.insights.data = None;
+    }
+
+    pub(super) fn load_insights(&mut self, manual: bool, cx: &mut Context<Self>) {
+        if manual {
+            self.leave_insights();
+        }
+        let Some(Ok(summary)) = &self.summary else {
+            return;
+        };
+        if summary.events == 0 {
+            return;
+        }
+        let reader = self.reader.clone();
+        let paths = self.paths.clone();
+        let scope = self.scope.clone();
+        let cutoff = self.cutoff;
+        let cancel = Arc::new(Cancel::default());
+        self.insights.pending = Some(cancel.clone());
+        let task = cancel.clone();
+        let summary = summary.clone();
+        let read =
+            cx.background_spawn(
+                async move { reader.insights(&paths, scope, cutoff, summary, &task) },
+            );
+        cx.spawn(async move |this, cx| {
+            let result = read.await;
+            let _ = this.update(cx, |view, cx| {
+                let state = &mut view.insights;
+                if !state
+                    .pending
+                    .as_ref()
+                    .is_some_and(|current| Arc::ptr_eq(current, &cancel))
+                {
+                    return;
+                }
+                state.pending = None;
+                if let Ok(data) = &result {
+                    state.cursor = state.cursor.min(data.bands.len() - 1);
+                }
+                state.data = Some(result);
+                cx.notify();
+            });
+        })
+        .detach();
+        if manual {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn render_insights(
+        &mut self,
+        sky: Sky,
+        compact: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.prefs;
+        let stack = compact || window.viewport_size().width < px(1060.);
+        let summary = overview::render(self.summary.as_ref(), &self.scope, p, sky, stack)
+            .track_scroll(&self.insights.scroll);
+        let content = div()
+            .mt(px(20.))
+            .pt(px(16.))
+            .border_t_1()
+            .border_color(rgb(sky.divider));
+        let section =
+            match &self.insights.data {
+                None if self.insights.pending.is_some() => {
+                    let label = p.tr("正在读取趋势和排行…", "Loading trend and rankings…");
+                    content.child(
+                        div()
+                            .id("trend-loading")
+                            .role(Role::Status)
+                            .aria_label(label)
+                            .child(label),
+                    )
+                }
+                None => return summary.into_any_element(),
+                Some(Err(error)) => {
+                    let changed = *error == LoadError::Changed;
+                    let retry = if changed {
+                        p.tr("重新读取总览", "Reload overview")
+                    } else {
+                        p.tr("重试趋势和排行", "Retry trend and rankings")
+                    };
+                    let reason = format!(
+                        "{} · {}",
+                        p.tr("趋势和排行不可用", "Trend and rankings unavailable"),
+                        error.message(p)
+                    );
+                    content
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(12.))
+                        .items_center()
+                        .child(
+                            div()
+                                .id("trend-error")
+                                .role(Role::Status)
+                                .aria_label(reason.clone())
+                                .child(text!(reason)),
+                        )
+                        .child(action("retry-insights", retry, 40, false, sky).on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                if changed {
+                                    // A distribution cannot be appended to a different snapshot.
+                                    view.load(cx);
+                                } else {
+                                    view.load_insights(true, cx);
+                                }
+                            }),
+                        ))
+                }
+                Some(Ok(data)) => {
+                    let targets = self.insights.controls.get_or_insert_with(|| {
+                        Box::new(std::array::from_fn(|index| {
+                            Target::new(index, &self.insights.scroll, window, cx)
+                        }))
+                    });
+                    // Filtering moves a named row to the first slot. Clearing it
+                    // can put the same row back anywhere among the five leaders.
+                    if let Some((dimension, key, old)) = self.insights.restore.take()
+                        && targets[old].focus.is_focused(window)
+                    {
+                        let (start, rows) = match dimension {
+                            Dimension::Source => (1, &data.sources),
+                            Dimension::Model => (6, &data.models),
+                        };
+                        let next = rows
+                            .iter()
+                            .position(|row| row.name.as_ref() == Some(&key))
+                            .map_or(0, |i| start + i);
+                        window.focus(&targets[next].focus, cx);
+                    }
+                    let plot = trend::chart(data, self.insights.cursor, &targets[0], p, sky, cx);
+                    let rankings = div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(16.))
+                        .min_w_0()
+                        .when(!stack, |col| col.w(gpui::relative(0.4)))
+                        .child(self.ranking(Dimension::Source, &data.sources, sky, cx))
+                        .child(self.ranking(Dimension::Model, &data.models, sky, cx));
+                    content
+                        .flex()
+                        .gap(px(24.))
+                        .when(stack, |row| row.flex_col())
+                        .child(div().min_w_0().when(!stack, |col| col.flex_1()).child(plot))
+                        .child(rankings)
+                }
+            };
+        summary.child(section).into_any_element()
+    }
+
+    fn ranking(
+        &self,
+        dimension: Dimension,
+        rows: &[StatisticsRank],
+        sky: Sky,
+        cx: &Context<Self>,
+    ) -> Div {
+        let p = self.prefs;
+        let (start, title, other, current) = match dimension {
+            Dimension::Source => (
+                1,
+                p.tr("来源", "Sources"),
+                p.tr("其余来源", "Other sources"),
+                &self.scope.source,
+            ),
+            Dimension::Model => (
+                6,
+                p.tr("模型", "Models"),
+                p.tr("其余模型", "Other models"),
+                &self.scope.model,
+            ),
+        };
+        let controls = self.insights.controls.as_ref().unwrap();
+        let mut list = div().flex().flex_col().child(
+            div()
+                .flex()
+                .justify_between()
+                .px(px(8.))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(16.))
+                        .child(text!(title)),
+                )
+                .child(div().text_color(rgb(sky.secondary)).child("Token")),
+        );
+        for (index, row) in rows.iter().enumerate() {
+            let value = div()
+                .font_family("Consolas")
+                .flex_shrink_0()
+                .child(text!(grouped(row.metrics.total_tokens as u64)));
+            let line = div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .min_h(px(44.))
+                .px(px(8.));
+            let Some(name) = row.name.as_ref().filter(|name| {
+                !name.is_empty()
+                    && name.trim() == *name
+                    && (matches!(dimension, Dimension::Model)
+                        || SourceKind::parse_id(name).is_some())
+            }) else {
+                // Historical identifiers outside today's source registry and the
+                // synthetic remainder cannot be applied as an exact Scope.
+                let label = match row.name.as_deref() {
+                    None => other,
+                    Some("") => p.tr("未命名", "Unnamed"),
+                    Some(name) => name,
+                };
+                list = list.child(
+                    line.text_color(rgb(sky.secondary))
+                        .child(div().flex_1().min_w_0().child(text!(label.to_owned())))
+                        .child(value),
+                );
+                continue;
+            };
+            let active = current == name;
+            let label = format!("{} · {name}", dimension.label(active, p));
+            let target = &controls[start + index];
+            let key = name.clone();
+            list = list.child(
+                line.id(("rank", start + index))
+                    .track_focus(&target.focus)
+                    .anchor_scroll(Some(target.anchor.clone()))
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .aria_value(format!(
+                        "{} Token",
+                        grouped(row.metrics.total_tokens as u64)
+                    ))
+                    .border_2()
+                    .border_color(gpui::transparent_black())
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .when(active, |row| {
+                        row.bg(rgb(sky.input_wash))
+                            .text_color(rgb(sky.input))
+                            .child(text!(p.tr("清除", "Clear")))
+                    })
+                    .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+                    .active(move |s| s.bg(rgb(sky.rail)))
+                    .focus(move |s| s.border_color(rgb(sky.focus)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        let mut scope = view.scope.clone();
+                        let selected = dimension.key(&mut scope);
+                        if active {
+                            selected.clear();
+                        } else {
+                            selected.clone_from(&key);
+                        }
+                        view.insights.cursor = 0;
+                        view.apply(scope, view.auto_refresh_ms, cx);
+                        view.insights.restore = Some((dimension, key.clone(), start + index));
+                    }))
+                    .child(div().flex_1().min_w_0().child(text!(name.clone())))
+                    .child(value),
+            );
+        }
+        list
+    }
+}
