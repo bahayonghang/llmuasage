@@ -21,6 +21,19 @@
 
 [共享 Rust 入口测量](../hotspots/README.md) 单独记录打开连接和取得结果的时间，不与下述 HTTP 或画面耗时混用。
 
+## 外部保留的第二次构建
+
+首次构建的托管 `target` 链接后来找不到产物。上述摘要和原始样本保持不变。用相同产品源码、工具链和锁文件，把 `CARGO_TARGET_DIR` 指向托管缓存之外的独立目录，分别重新构建桌面和 CLI。四份前端资源与首次构建逐字节相同，可执行文件的 SHA-256 不同。没有把重建产物当成首次测量用过的文件。
+
+| 重建文件 | SHA-256 |
+| --- | --- |
+| `llmusage_2.2.0_x64-setup.exe` | `9ff6beb3ce33fc43ad087e8765f8267859b9f878541614e8d4c95824d8daceab` |
+| `llmusage-desktop.exe` | `9059234540ad10d5909065497af4434dabf4cd54c9e5f67668898af74260a6b1` |
+| `llmusage.exe` | `c91c983780ad0db813e1efc57fbd83165c7249662df66483a1d41e243ba67a47` |
+| `spec77_hotspots.exe` | `b6d7f8e18c6a2ae6d8dc6ac56104360d3b8c2b3f1275daa91a9869b9f46bf941` |
+
+本次 CLI 与测量程序一同执行 `cargo build --locked --release --bin llmusage --example spec77_hotspots`。停止其他构建后，按同一封存输入和命令重新运行 `edge-rebuild/` 一轮、`main-rebuild/` 和 `stress-rebuild/` 各 20 轮，均通过对账。主负载 HTTP 排行 p95 为 154.68 ms，服务端 153.85 ms，最大未压缩响应 17,691 字节。压力排行 p95 为 1,163.73 ms，进程树采样峰值 103,194,624 字节。另见 `../hotspots/rebuild-rust-20.jsonl`，直接 Rust 入口摘要、排行、最近第二页 p95 分别为 42.80、137.35、53.58 ms。两次都是旧版，不能比较为优化收益。两组数据不混用，也不以第二次结果抹去首次的 400 ms 超限。
+
 ## 冻结输入
 
 [生成器和工作负载校验记录](workload.json) 来自 Windows 11 x64、Python 3.14.7、SQLite 3.50.4 上的旧版 Release 示例。三份合成库的事件及桶合计已核对。按独立 SQL 排序，主库和压力库的活跃分钟首位均为 `claude:range-0-1`，320 Token、15 分钟。最近首位均为 `opencode:range-59-23`，400 Token。前 20 条事件键、排行前十和最近前两页均与独立预期相符。同步输入实含 32,768 个不同请求，复制后的初始库与主库逐字节一致，两个回环响应与缓存正文一致。这些是输入检查，不代表应用已执行同步。
