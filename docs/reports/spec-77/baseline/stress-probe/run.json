@@ -1,0 +1,26 @@
+{
+  "revision": "1f0dfe753a006e40626b34a974e43c29b3b10538",
+  "as_of": "2026-12-03T12:00:00Z",
+  "os": "Windows-11-10.0.26300-SP0",
+  "machine": "local-win11",
+  "python": "3.14.7",
+  "psutil": "7.2.2",
+  "workload_sha256": "39c89e30a8f5fe47df165a9e53265e79018570e8feff1d2ad443adab19a466fa",
+  "binaries": {
+    "old": {
+      "cli": "d8eaa90fc4a85cc78dde14590f7feb33d1204ff742d302d4d66291734e061cc9"
+    }
+  },
+  "kind": "query",
+  "profile": "stress",
+  "rounds": 1,
+  "scripts": {
+    "compare.py": "37471e126b43f17b007baf29ff12107f2c3e15d386b232e41157e1dd050bdede",
+    "installed.py": "ec453894316546edeaa65304c607eb7b47091163a6903fd348c78d57c4d8251c",
+    "probe.py": "dd3b9df9c972a3424ca94d4b51d6ae4f0ff85147c12ff005c2bfb071185d792f",
+    "replay.py": "e3763d05b99a599131912a0f38f6d32f2a4061f9f49093c2d87c15ade33ef04c",
+    "test_replay.py": "29062fb2a5b0d39d130ad0c169e35d3b60ec2cedf2911cb2cbbb6db4b8244cdc",
+    "window.py": "2debca0b659f172c43f5a51cdc826a3d5ec8e08579e2a35a6ed9b5664d1e0a46",
+    "workload.py": "f1cbfe36b737ccf9d189637c87b4046be2ff453ea1e7cf9b36b0ca98df22567f"
+  }
+}
