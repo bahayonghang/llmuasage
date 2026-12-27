@@ -1,9 +1,9 @@
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, EntityInputHandler,
-    FocusHandle, KeyDownEvent, MouseButton, Pixels, Point, Role, ShapedLine, TextRun,
-    UTF16Selection, Window, canvas, div, fill, point, prelude::*, px, rgb, size,
+    App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, Entity,
+    EntityInputHandler, FocusHandle, KeyDownEvent, MouseButton, Pixels, Point, Role, ShapedLine,
+    TextRun, UTF16Selection, Window, canvas, div, fill, point, prelude::*, px, rgb, size,
 };
 
 use crate::theme::Sky;
@@ -15,7 +15,6 @@ pub(super) struct Field {
     pub focus: FocusHandle,
     label: &'static str,
     hint: &'static str,
-    sky: Sky,
     anchor: usize,
     cursor: usize,
     mark: Option<Range<usize>>,
@@ -23,9 +22,15 @@ pub(super) struct Field {
 }
 
 impl Field {
-    pub fn new(value: String, label: &'static str, hint: &'static str, sky: Sky, cx: &App) -> Self {
+    pub fn new(
+        value: String,
+        label: &'static str,
+        hint: &'static str,
+        order: isize,
+        cx: &App,
+    ) -> Self {
         Self {
-            focus: cx.focus_handle().tab_index(10).tab_stop(true),
+            focus: cx.focus_handle().tab_index(order).tab_stop(true),
             cursor: value.len(),
             anchor: 0,
             mark: None,
@@ -33,8 +38,14 @@ impl Field {
             value,
             label,
             hint,
-            sky,
         }
+    }
+
+    pub fn view(field: &Entity<Self>, sky: Sky) -> impl IntoElement + use<> {
+        gpui::ViewElement::new(FieldView {
+            field: field.clone(),
+            sky,
+        })
     }
 
     fn selection(&self) -> Range<usize> {
@@ -240,17 +251,27 @@ impl EntityInputHandler for Field {
     }
 }
 
-impl Render for Field {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+struct FieldView {
+    field: Entity<Field>,
+    sky: Sky,
+}
+
+impl gpui::View for FieldView {
+    fn entity_id(&self) -> Option<gpui::EntityId> {
+        Some(self.field.entity_id())
+    }
+
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let sky = self.sky;
-        let entity = cx.entity();
+        let entity = self.field;
+        let field = entity.read(cx);
         div()
             .id("edit-value")
             .role(Role::TextInput)
-            .aria_label(self.label)
-            .aria_value(self.value.clone())
-            .aria_placeholder(self.hint)
-            .track_focus(&self.focus)
+            .aria_label(field.label)
+            .aria_value(field.value.clone())
+            .aria_placeholder(field.hint)
+            .track_focus(&field.focus)
             .cursor(CursorStyle::IBeam)
             .w_full()
             .h(px(44.))
@@ -262,10 +283,10 @@ impl Render for Field {
             .border_2()
             .border_color(rgb(sky.secondary))
             .focus(move |s| s.border_color(rgb(sky.focus)))
-            .on_key_down(cx.listener(Self::key))
+            .on_key_down(window.listener_for(&entity, Field::key))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                window.listener_for(&entity, |this, event: &gpui::MouseDownEvent, window, cx| {
                     window.focus(&this.focus, cx);
                     if let Some((origin, line)) = &this.layout {
                         this.cursor = line

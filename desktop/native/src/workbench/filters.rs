@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    Context, Div, Entity, FontWeight, Role, SharedString, Subscription, Window, div, prelude::*,
-    px, rgb, text,
+    App, Context, Div, Entity, FocusHandle, FontWeight, Role, SharedString, Subscription,
+    WeakFocusHandle, Window, div, prelude::*, px, rgb, text,
 };
 
 use super::{Control, Workbench, field::Field};
@@ -21,6 +21,25 @@ const PERIODS: [(&str, &str, &str); 6] = [
     ("all", "全部", "All"),
     ("custom", "自定义", "Custom"),
 ];
+
+// Ranges and the value picker replace each other below the same toolbar.
+const FIRST_BODY: isize = 16;
+
+fn range_order(index: usize) -> isize {
+    FIRST_BODY + index as isize
+}
+
+pub(super) struct RangeFocus([FocusHandle; PERIODS.len()]);
+
+impl RangeFocus {
+    pub(super) fn new(cx: &App) -> Self {
+        Self(std::array::from_fn(|index| {
+            cx.focus_handle()
+                .tab_index(range_order(index))
+                .tab_stop(true)
+        }))
+    }
+}
 
 impl Scope {
     fn select(&mut self, preset: &str) {
@@ -75,6 +94,20 @@ enum Dimension {
 }
 
 impl Dimension {
+    const ALL: [Self; 7] = [
+        Self::Since,
+        Self::Until,
+        Self::Source,
+        Self::Model,
+        Self::Host,
+        Self::Project,
+        Self::Zone,
+    ];
+
+    fn order(self) -> isize {
+        FIRST_BODY + PERIODS.len() as isize + self as isize
+    }
+
     fn label(self, p: Preferences) -> &'static str {
         match self {
             Self::Since => p.tr("开始日期", "From"),
@@ -115,6 +148,8 @@ struct Picker {
 }
 
 pub(super) struct Editor {
+    invoker: WeakFocusHandle,
+    triggers: [FocusHandle; Dimension::ALL.len()],
     draft: Scope,
     cadence: u64,
     loading: Arc<Cancel>,
@@ -166,8 +201,18 @@ pub(super) fn action(
 
 impl Workbench {
     pub(super) fn open_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let filters = &self.focus[Control::Filters as usize];
+        let invoker = window.focused(cx).as_ref().unwrap_or(filters).downgrade();
+        window.focus(filters, cx);
+        self.start_editor(invoker, cx);
+    }
+
+    fn start_editor(&mut self, invoker: WeakFocusHandle, cx: &mut Context<Self>) {
         let loading = Arc::new(Cancel::default());
         self.editor = Some(Editor {
+            invoker,
+            triggers: Dimension::ALL
+                .map(|dim| cx.focus_handle().tab_index(dim.order()).tab_stop(true)),
             draft: self.scope.clone(),
             cadence: self.auto_refresh_ms,
             loading: loading.clone(),
@@ -191,26 +236,23 @@ impl Workbench {
             });
         })
         .detach();
-        window.focus(&self.focus[Control::Filters as usize], cx);
         cx.notify();
     }
 
     pub(super) fn close_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.editor = None;
-        window.focus(&self.focus[Control::Filters as usize], cx);
-        cx.notify();
+        if let Some(editor) = self.editor.take() {
+            let invoker = editor.invoker.upgrade();
+            let filters = &self.focus[Control::Filters as usize];
+            window.focus(invoker.as_ref().unwrap_or(filters), cx);
+            cx.notify();
+        }
     }
 
     pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(editor) = &mut self.editor {
-            if editor.picker.take().is_none() {
-                self.close_editor(window, cx);
-            } else {
-                window.focus(&self.focus[Control::Filters as usize], cx);
-                cx.notify();
-            }
-        } else {
-            cx.propagate();
+        match &self.editor {
+            Some(editor) if editor.picker.is_some() => self.close_picker(None, window, cx),
+            Some(_) => self.close_editor(window, cx),
+            None => cx.propagate(),
         }
     }
 
@@ -227,13 +269,16 @@ impl Workbench {
                 action(
                     id,
                     p.tr(zh, en),
-                    10 + idx as isize,
+                    range_order(idx),
                     id == selected.preset,
                     sky,
                 )
+                .track_focus(&self.range_focus.0[idx])
                 .on_click(cx.listener(move |view, _, window, cx| {
                     if id == "custom" && view.editor.is_none() {
-                        view.open_editor(window, cx);
+                        let trigger = &view.range_focus.0[idx];
+                        window.focus(trigger, cx);
+                        view.start_editor(trigger.downgrade(), cx);
                     }
                     if let Some(editor) = &mut view.editor {
                         editor.draft.select(id);
@@ -248,13 +293,7 @@ impl Workbench {
             }))
     }
 
-    fn edit_value(
-        &mut self,
-        dimension: Dimension,
-        sky: Sky,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn edit_value(&mut self, dimension: Dimension, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = &mut self.editor else {
             return;
         };
@@ -266,7 +305,8 @@ impl Workbench {
                 .tr("搜索或输入精确值", "Search or enter exact value"),
         };
         let value = dimension.key()(&mut editor.draft).clone();
-        let field = cx.new(|cx| Field::new(value, dimension.label(self.prefs), hint, sky, cx));
+        let label = dimension.label(self.prefs);
+        let field = cx.new(|cx| Field::new(value, label, hint, FIRST_BODY, cx));
         let observe = cx.observe(&field, |_, _, cx| cx.notify());
         let focus = field.read(cx).focus.clone();
         window.focus(&focus, cx);
@@ -278,13 +318,15 @@ impl Workbench {
         cx.notify();
     }
 
-    fn choose(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn close_picker(&mut self, value: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(editor) = &mut self.editor
             && let Some(picker) = editor.picker.take()
         {
-            *picker.dimension.key()(&mut editor.draft) = value.to_owned();
-            editor.invalid = None;
-            window.focus(&self.focus[Control::Filters as usize], cx);
+            if let Some(value) = value {
+                *picker.dimension.key()(&mut editor.draft) = value.to_owned();
+                editor.invalid = None;
+            }
+            window.focus(&editor.triggers[picker.dimension as usize], cx);
             cx.notify();
         }
     }
@@ -321,12 +363,18 @@ impl Workbench {
                         } else {
                             format!("{label} · {key}")
                         };
-                        action(("choice", idx), name, 20 + idx as isize, input == *key, sky)
-                            .w_full()
-                            .justify_start()
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.choose(&value, window, cx)
-                            }))
+                        action(
+                            ("choice", idx),
+                            name,
+                            FIRST_BODY + 4 + idx as isize,
+                            input == *key,
+                            sky,
+                        )
+                        .w_full()
+                        .justify_start()
+                        .on_click(cx.listener(
+                            move |view, _, window, cx| view.close_picker(Some(&value), window, cx),
+                        ))
                     }),
             );
         div()
@@ -336,34 +384,37 @@ impl Workbench {
             .flex_col()
             .gap(px(12.))
             .child(text!(dimension.label(p)))
-            .child(picker.field.clone())
+            .child(Field::view(&picker.field, sky))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap(px(8.))
                     .child(
-                        action("set", p.tr("使用此值", "Use value"), 11, true, sky).on_click(
-                            cx.listener(move |view, _, window, cx| view.choose(&input, window, cx)),
-                        ),
+                        action(
+                            "set",
+                            p.tr("使用此值", "Use value"),
+                            FIRST_BODY + 1,
+                            true,
+                            sky,
+                        )
+                        .on_click(cx.listener(
+                            move |view, _, window, cx| view.close_picker(Some(&input), window, cx),
+                        )),
                     )
                     .child(
-                        action("unset", p.tr("清空", "Clear"), 12, false, sky).on_click(
-                            cx.listener(move |view, _, window, cx| {
-                                view.choose(
-                                    if matches!(dimension, Dimension::Zone) {
-                                        "local"
-                                    } else {
-                                        ""
-                                    },
-                                    window,
-                                    cx,
-                                )
-                            }),
-                        ),
+                        action("unset", p.tr("清空", "Clear"), FIRST_BODY + 2, false, sky)
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                let value = if matches!(dimension, Dimension::Zone) {
+                                    "local"
+                                } else {
+                                    ""
+                                };
+                                view.close_picker(Some(value), window, cx)
+                            })),
                     )
                     .child(
-                        action("go-back", p.tr("返回", "Back"), 13, false, sky)
+                        action("go-back", p.tr("返回", "Back"), FIRST_BODY + 3, false, sky)
                             .on_click(cx.listener(|view, _, window, cx| view.dismiss(window, cx))),
                     ),
             )
@@ -389,12 +440,11 @@ impl Workbench {
         let ranges = self.quick_ranges(sky, cx);
         let p = self.prefs;
         let editor = self.editor.as_mut().expect("open filter editor");
-        let options = editor.options.as_ref().and_then(|o| o.as_ref().ok());
         if let Some(picker) = &editor.picker {
+            let options = editor.options.as_ref().and_then(|o| o.as_ref().ok());
             return Self::render_picker(p, picker, options, sky, cx);
         }
         let mut fields = div().flex().flex_col().gap(px(8.));
-        let mut row = 0;
         for [left, right] in [
             [Dimension::Since, Dimension::Until],
             [Dimension::Source, Dimension::Model],
@@ -405,16 +455,7 @@ impl Workbench {
             }
             let mut pair = div().flex().gap(px(12.)).w_full();
             for dim in [left, right] {
-                pair = pair.child(dimension_button(
-                    dim,
-                    &mut editor.draft,
-                    options,
-                    p,
-                    sky,
-                    20 + row,
-                    cx,
-                ));
-                row += 1;
+                pair = pair.child(dimension_button(dim, editor, p, sky, cx));
             }
             fields = fields.child(pair);
         }
@@ -454,15 +495,7 @@ impl Workbench {
                 .flex()
                 .gap(px(12.))
                 .w_full()
-                .child(dimension_button(
-                    Dimension::Zone,
-                    &mut editor.draft,
-                    None,
-                    p,
-                    sky,
-                    30,
-                    cx,
-                ))
+                .child(dimension_button(Dimension::Zone, editor, p, sky, cx))
                 .child(auto),
         );
         let status = match editor.options.as_ref() {
@@ -560,18 +593,19 @@ impl Workbench {
 
 fn dimension_button(
     dim: Dimension,
-    scope: &mut Scope,
-    options: Option<&Options>,
+    editor: &mut Editor,
     p: Preferences,
     sky: Sky,
-    index: isize,
     cx: &Context<Workbench>,
 ) -> Div {
-    let value = dim.key()(scope);
+    let value = dim.key()(&mut editor.draft);
     let label = if value.is_empty() {
         p.tr("不限", "Any")
     } else {
-        options
+        editor
+            .options
+            .as_ref()
+            .and_then(|o| o.as_ref().ok())
             .and_then(|opts| dim.options(opts).iter().find(|(key, _)| key == value))
             .map_or(value.as_str(), |(_, label)| label.as_str())
     };
@@ -584,19 +618,46 @@ fn dimension_button(
         .child(text!(dim.label(p)))
         .child(
             action(
-                ("dimension", index as usize),
+                ("dimension", dim as usize),
                 label.to_owned(),
-                index,
+                dim.order(),
                 false,
                 sky,
             )
+            .track_focus(&editor.triggers[dim as usize])
             .w_full()
             .justify_start()
             .aria_label(format!("{} · {}", dim.label(p), label))
             .bg(rgb(sky.sheet))
             .border_color(rgb(sky.secondary))
-            .on_click(
-                cx.listener(move |view, _, window, cx| view.edit_value(dim, sky, window, cx)),
-            ),
+            .on_click(cx.listener(move |view, _, window, cx| view.edit_value(dim, window, cx))),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tab_from_export_reaches_every_range_before_page_or_editor_controls() {
+        // Export is last in the header; Usage and Status start their controls at 30.
+        let mut previous = 15;
+        for (index, (id, _, _)) in PERIODS.iter().enumerate() {
+            let order = range_order(index);
+            assert!(previous < order && order < 30, "{id}");
+            previous = order;
+        }
+        for dim in [
+            Dimension::Since,
+            Dimension::Until,
+            Dimension::Source,
+            Dimension::Model,
+            Dimension::Host,
+            Dimension::Project,
+            Dimension::Zone,
+        ] {
+            assert!(previous < dim.order() && dim.order() < 31);
+            previous = dim.order();
+        }
+    }
 }

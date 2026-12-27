@@ -181,13 +181,7 @@ pub(super) struct Picker {
 }
 
 impl Workbench {
-    fn open_usage_picker(
-        &mut self,
-        setting: Setting,
-        sky: Sky,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn open_usage_picker(&mut self, setting: Setting, window: &mut Window, cx: &mut Context<Self>) {
         if self
             .usage
             .picker
@@ -213,9 +207,13 @@ impl Workbench {
                 p.tr("输入精确值", "Enter exact value")
             };
             let field = cx.new(|cx| {
-                let mut field = Field::new(setting.value(q, p), setting.label(p), hint, sky, cx);
-                field.focus = field.focus.tab_index(setting.order() + 1);
-                field
+                Field::new(
+                    setting.value(q, p),
+                    setting.label(p),
+                    hint,
+                    setting.order() + 1,
+                    cx,
+                )
             });
             window.focus(&field.read(cx).focus.clone(), cx);
             picker.field = Some(field);
@@ -305,7 +303,7 @@ impl Workbench {
                                     cx.stop_propagation();
                                 }
                             }))
-                            .child(field.clone()),
+                            .child(Field::view(field, sky)),
                     )
                     .when(picker.invalid, |panel| {
                         panel.child(status(p.tr(
@@ -465,14 +463,14 @@ impl Workbench {
                             .on_key_down(cx.listener(
                                 move |view, event: &KeyDownEvent, window, cx| {
                                     if event.keystroke.key == "down" && !open {
-                                        view.open_usage_picker(setting, sky, window, cx);
+                                        view.open_usage_picker(setting, window, cx);
                                         cx.stop_propagation();
                                     }
                                 },
                             ))
                             .on_click(cx.listener(
                                 move |view, _, window, cx| {
-                                    view.open_usage_picker(setting, sky, window, cx)
+                                    view.open_usage_picker(setting, window, cx)
                                 },
                             )),
                         )

@@ -114,6 +114,7 @@ pub struct Workbench {
     folded: bool,
     stale: Option<LoadError>,
     focus: [FocusHandle; 5],
+    range_focus: filters::RangeFocus,
     font: Font,
 }
 
@@ -180,6 +181,7 @@ impl Workbench {
             folded: false,
             stale: None,
             focus,
+            range_focus: filters::RangeFocus::new(cx),
             font: theme::body_font(),
         };
         cx.spawn(async move |this, cx| {
