@@ -1,0 +1,416 @@
+{
+  "passed": false,
+  "windows": 26300,
+  "lane": "private-desktop",
+  "launches": [
+    {
+      "pid": 16464,
+      "hwnd": 50267638,
+      "dpi": 120,
+      "initial_client": [
+        1600,
+        1000
+      ],
+      "initial_outer": [
+        1618,
+        1047
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "step": "25-hour custom date restored",
+      "uia": [
+        {
+          "role": "ControlType.Window",
+          "name": "llmusage",
+          "x": 930,
+          "y": 690.5,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Pane",
+          "name": "llmusage",
+          "x": 930,
+          "y": 705,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "llmusage",
+          "x": 585.5,
+          "y": 277,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "工作区",
+          "x": 577.5,
+          "y": 360,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Tab",
+          "name": "工作区",
+          "x": 577.5,
+          "y": 412.5,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.TabItem",
+          "name": "总览",
+          "x": 577.5,
+          "y": 412.5,
+          "focusable": true,
+          "focused": true,
+          "selected": true,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "总览",
+          "x": 725,
+          "y": 267,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "刷新",
+          "x": 1107.5,
+          "y": 267.5,
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "English",
+          "x": 1191.5,
+          "y": 267.5,
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Button",
+          "name": "浅色模式",
+          "x": 1293,
+          "y": 267.5,
+          "focusable": true,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "全部来源",
+          "x": 730,
+          "y": 330,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "全部时间",
+          "x": 820,
+          "y": 330,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "时区 · America/New_York",
+          "x": 972.5,
+          "y": 330,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "包含旧口径历史。数据已保留，未执行重建。",
+          "x": 1020,
+          "y": 421,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Token 总量",
+          "x": 852.5,
+          "y": 481,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3,028",
+          "x": 852.5,
+          "y": 533.5,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "已知费用 · USD",
+          "x": 1187.5,
+          "y": 481,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "$0.375 · 部分计价",
+          "x": 1187.5,
+          "y": 523.5,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "已计价记录",
+          "x": 1074,
+          "y": 566,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "3 / 96",
+          "x": 1311.5,
+          "y": 566,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "记录",
+          "x": 712.5,
+          "y": 621,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "96",
+          "x": 998.5,
+          "y": 621,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "会话",
+          "x": 1047.5,
+          "y": 621,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "63",
+          "x": 1333.5,
+          "y": 621,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "Token 明细",
+          "x": 1020,
+          "y": 702,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "输入",
+          "x": 852.5,
+          "y": 777,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "2,945",
+          "x": 852.5,
+          "y": 822,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "输出",
+          "x": 1187.5,
+          "y": 777,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "34",
+          "x": 1187.5,
+          "y": 822,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "缓存读取",
+          "x": 730,
+          "y": 902,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "42",
+          "x": 1333.5,
+          "y": 902,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "缓存创建",
+          "x": 730,
+          "y": 947,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "6",
+          "x": 1339,
+          "y": 947,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "推理输出",
+          "x": 730,
+          "y": 992,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        },
+        {
+          "role": "ControlType.Text",
+          "name": "10",
+          "x": 1333.5,
+          "y": 992,
+          "focusable": false,
+          "focused": false,
+          "selected": null,
+          "enabled": true,
+          "offscreen": false
+        }
+      ]
+    }
+  ],
+  "images": [],
+  "input_sha256": "4d42762da9b96ce4d527e2e8f3117490898d9546c2f9de5c1122cb7d436b367a",
+  "exe_sha256": "bd5f44fcd24b80588120d0a0aed5df7dd91776d082bb236da7ddce05745878ee",
+  "error": "TimeoutError: 25-hour custom date restored: expected ('3,014', '92', '时区 · America/New_York'), excluded ['3,028']"
+}

@@ -5,6 +5,7 @@ mod overview;
 mod platform;
 mod prefs;
 mod readings;
+mod scope;
 mod theme;
 mod workbench;
 
@@ -13,7 +14,7 @@ use std::sync::Arc;
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use llmusage::AppPaths;
 use platform::Instance;
-use workbench::Workbench;
+use workbench::{Save, Workbench};
 
 fn options(cx: &App) -> WindowOptions {
     let preferred = size(px(1280.), px(800.));
@@ -49,15 +50,19 @@ fn start() -> anyhow::Result<()> {
         return Ok(());
     };
     let initial = prefs::load(&paths);
-    // A single writer orders replacements. Pending changes are complete snapshots,
-    // so only the newest one must survive a burst or an immediate window close.
-    let (save, changes) = async_channel::bounded(1);
+    // Appearance-only changes must merge with the latest on-disk filters;
+    // never drop an earlier scope update when a theme change follows it.
+    let (save, changes) = async_channel::unbounded();
     let (report, results) = async_channel::bounded(1);
     let flush = save.clone();
     let profile = paths.clone();
     let writer = std::thread::Builder::new().spawn(move || {
         while let Ok(next) = changes.recv_blocking() {
-            let _ = report.force_send(prefs::save(&profile, next).is_ok());
+            let result = match next {
+                Save::Appearance(prefs) => prefs::save_appearance(&profile, prefs),
+                Save::Profile(snapshot) => prefs::save(&profile, *snapshot),
+            };
+            let _ = report.force_send(result.is_ok());
         }
     })?;
     gpui_platform::application().run(move |cx| {

@@ -1,0 +1,268 @@
+use std::{sync::mpsc, thread};
+
+use super::*;
+use llmusage::{Fixture, SeedEvent};
+use rusqlite::ffi;
+
+fn cutoff() -> DateTime<Utc> {
+    "2026-05-08T01:00:00Z".parse().unwrap()
+}
+
+#[test]
+fn cancelled_request_does_not_initialize_a_profile() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let paths = AppPaths::with_root(temp.path().join("new-profile"))?;
+    let cancel = Cancel::default();
+    cancel.cancel();
+    let reader = Reader::default();
+    let result = reader.summary(&paths, &Scope::default(), cutoff(), &cancel);
+    assert_eq!(result.unwrap_err(), LoadError::Cancelled);
+    assert!(!paths.db_path.try_exists()?);
+    Ok(())
+}
+
+#[test]
+fn replacement_read_can_finish_before_cancelled_work_settles() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_event(SeedEvent::default())?;
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let (ready, started) = mpsc::sync_channel(1);
+    let (release, resume) = mpsc::sync_channel(1);
+    let (finished, settled) = mpsc::sync_channel(1);
+    let previous = thread::spawn({
+        let reader = reader.clone();
+        let paths = fixture.paths().clone();
+        let cancel = cancel.clone();
+        move || {
+            reader.read(&paths, &cancel, move |request| {
+                let dashboard = request.dashboard(Default::default())?;
+                let totals = dashboard.statistics_summary(&QueryFilter::default())?;
+                drop(dashboard);
+                ready.send(totals.total_tokens).unwrap();
+                resume.recv_timeout(LOAD_TIMEOUT).unwrap();
+                finished.send(()).unwrap();
+                Ok(totals.total_tokens)
+            })
+        }
+    });
+
+    assert_eq!(started.recv_timeout(LOAD_TIMEOUT)?, 1);
+    cancel.cancel();
+    assert_eq!(previous.join().unwrap(), Err(LoadError::Cancelled));
+    fixture
+        .store()
+        .open_connection()?
+        .execute_batch("UPDATE usage_event SET total_tokens=27")?;
+    let current = || {
+        reader
+            .summary(
+                fixture.paths(),
+                &Scope::default(),
+                cutoff(),
+                &Cancel::default(),
+            )
+            .unwrap()
+            .tokens
+    };
+    assert_eq!(current(), 27);
+    release.send(())?;
+    settled.recv_timeout(LOAD_TIMEOUT)?;
+    assert_eq!(current(), 27);
+    Ok(())
+}
+
+#[test]
+fn changing_scope_or_clock_never_relabels_a_previous_summary() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_event(SeedEvent::default())?;
+    fixture.seed_event(SeedEvent {
+        event_key: "next",
+        model: "other",
+        event_at: "2026-05-08T01:00:00Z",
+        input_tokens: 11,
+        total_tokens: 11,
+        ..Default::default()
+    })?;
+    let reader = Reader::default();
+    let read = |scope: &Scope, clock| {
+        reader
+            .summary(fixture.paths(), scope, clock, &Cancel::default())
+            .unwrap()
+            .tokens
+    };
+    let mut scope = Scope {
+        preset: "rolling24h".into(),
+        timezone: "UTC".into(),
+        ..Default::default()
+    };
+    assert_eq!(read(&scope, cutoff()), 1);
+    let later = cutoff() + chrono::Duration::seconds(1);
+    assert_eq!(read(&scope, later), 12);
+    scope.model = "other".into();
+    assert_eq!(read(&scope, later), 11);
+    assert_eq!(read(&scope, cutoff()), 0);
+    scope.model.clear();
+    assert_eq!(read(&scope, cutoff()), 1);
+    Ok(())
+}
+
+#[test]
+fn retries_observe_external_commits_and_reject_newer_schema_even_when_warm() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_event(SeedEvent::default())?;
+    let reader = Reader::default();
+    let read = || {
+        reader
+            .summary(
+                fixture.paths(),
+                &Scope::default(),
+                cutoff(),
+                &Cancel::default(),
+            )
+            .map(|s| s.tokens)
+    };
+    let db = fixture.store().open_connection()?;
+    assert_eq!(read(), Ok(1));
+    db.execute_batch("BEGIN; UPDATE usage_event SET total_tokens=17;")?;
+    assert_eq!(read(), Ok(1));
+    db.execute_batch("COMMIT")?;
+    assert_eq!(read(), Ok(17));
+    db.execute_batch("UPDATE usage_event SET total_tokens=-1")?;
+    assert_eq!(read(), Err(LoadError::Failed));
+    db.execute_batch("UPDATE usage_event SET total_tokens=9")?;
+    assert_eq!(read(), Ok(9));
+    db.execute_batch("UPDATE meta SET value='999999' WHERE key='schema_version'")?;
+    assert_eq!(read(), Err(LoadError::TooNew));
+    assert_eq!(
+        reader
+            .options(fixture.paths(), &Cancel::default())
+            .unwrap_err(),
+        LoadError::TooNew
+    );
+    Ok(())
+}
+
+#[test]
+fn options_follow_buckets_without_changing_authoritative_event_totals() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_event(SeedEvent::default())?;
+    let reader = Reader::default();
+    let options = || reader.options(fixture.paths(), &Cancel::default()).unwrap();
+    let initial = options();
+    assert_eq!(initial.sources, [("codex".into(), "Codex".into())]);
+    assert_eq!(initial.models, [("gpt-5".into(), "gpt-5".into())]);
+    assert_eq!(initial.hosts, [("local".into(), "local".into())]);
+    assert_eq!(
+        initial.projects,
+        [("project-test".into(), "Project Test".into())]
+    );
+
+    let writer = fixture.store().open_connection()?;
+    let changed = reader.read(fixture.paths(), &Cancel::default(), move |request| {
+        let dashboard = request.dashboard(Default::default())?;
+        let rows = dashboard.model_breakdown(&QueryFilter::default())?;
+        writer.execute_batch(
+            "UPDATE usage_bucket_30m SET model='new-model', project_label='', total_tokens=37",
+        )?;
+        Ok(rows)
+    });
+    assert_eq!(changed.unwrap_err(), LoadError::Changed);
+    let updated = options();
+    assert_eq!(updated.models, [("new-model".into(), "new-model".into())]);
+    assert_eq!(
+        updated.projects,
+        [("project-test".into(), "project-test".into())]
+    );
+    let summary = reader
+        .summary(
+            fixture.paths(),
+            &Scope::default(),
+            cutoff(),
+            &Cancel::default(),
+        )
+        .unwrap();
+    assert_eq!(summary.tokens, 1);
+    Ok(())
+}
+
+// rusqlite's optional backup wrapper isn't enabled. Exercise the SQLite online
+// backup API directly rather than copying a live database without its WAL.
+fn backup(source: &Connection, target: &mut Connection) {
+    // SAFETY: distinct live, exclusively controlled connections; the backup is
+    // finalized before either handle can be used again, including on step error.
+    unsafe {
+        let backup = ffi::sqlite3_backup_init(
+            target.handle(),
+            c"main".as_ptr(),
+            source.handle(),
+            c"main".as_ptr(),
+        );
+        assert!(!backup.is_null());
+        let step = ffi::sqlite3_backup_step(backup, -1);
+        let finish = ffi::sqlite3_backup_finish(backup);
+        assert_eq!(step, ffi::SQLITE_DONE);
+        assert_eq!(finish, ffi::SQLITE_OK);
+    }
+}
+
+#[test]
+fn online_restore_with_the_same_database_id_and_revision_invalidates_results() -> anyhow::Result<()>
+{
+    let fixture = Fixture::new()?;
+    fixture.seed_event(SeedEvent::default())?;
+    let mut db = fixture.store().open_connection()?;
+    let mut image = Connection::open(fixture.paths().backups_dir.join("image.db"))?;
+    backup(&db, &mut image);
+    // Two histories branching at the same revision, with one update each.
+    db.execute_batch("UPDATE usage_event SET total_tokens=8")?;
+    image.execute_batch("UPDATE usage_event SET total_tokens=42")?;
+    let reader = Reader::default();
+    let read = || {
+        reader
+            .summary(
+                fixture.paths(),
+                &Scope::default(),
+                cutoff(),
+                &Cancel::default(),
+            )
+            .unwrap()
+            .tokens
+    };
+    assert_eq!(read(), 8);
+    backup(&image, &mut db);
+    assert_eq!(read(), 42);
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn replacing_the_profile_at_the_same_path_cannot_reuse_a_summary() -> anyhow::Result<()> {
+    let first = Fixture::new()?;
+    first.seed_event(SeedEvent::default())?;
+    let replacement = Fixture::new()?;
+    let mut second = replacement.store().open_connection()?;
+    backup(&first.store().open_connection()?, &mut second);
+    first
+        .store()
+        .open_connection()?
+        .execute_batch("UPDATE usage_event SET total_tokens=17")?;
+    second.execute_batch("UPDATE usage_event SET total_tokens=26")?;
+    // Windows denies unlinking an open SQLite file. Retarget its directory
+    // junction instead, as in the shared UsageRevisionObserver contract.
+    let temp = tempfile::tempdir()?;
+    let paths = AppPaths::with_root(temp.path().join("profile"))?;
+    let reader = Reader::default();
+    for (fixture, expected) in [(&first, 17), (&replacement, 26)] {
+        let output = std::process::Command::new("cmd")
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(&paths.root_dir)
+            .arg(&fixture.paths().root_dir)
+            .output()?;
+        anyhow::ensure!(output.status.success(), "fixture junction: {output:?}");
+        let result = reader.summary(&paths, &Scope::default(), cutoff(), &Cancel::default());
+        std::fs::remove_dir(&paths.root_dir)?;
+        assert_eq!(result.unwrap().tokens, expected);
+    }
+    Ok(())
+}

@@ -1,12 +1,18 @@
-use std::{collections::BTreeMap, fmt, fs, io::ErrorKind, path::Path};
+use std::{borrow::Cow, collections::BTreeMap, fmt, fs, io::ErrorKind, path::Path};
 
 use anyhow::{Result, ensure};
-use chrono::NaiveDate;
 use llmusage::{
-    AppPaths, ReportTimezone, SourceKind, integrations::write_file_atomic, query::StatisticsWindow,
+    AppPaths,
+    integrations::{recover_and_cleanup_residue, write_file_atomic},
+    query::StatisticsWindow,
 };
-use serde::de::{Deserialize, Deserializer, Error, MapAccess, Visitor};
-use serde_json::value::RawValue;
+use serde::{
+    Serialize,
+    de::{DeserializeOwned, Deserializer, Error, MapAccess, Visitor},
+};
+use serde_json::value::{RawValue, to_raw_value};
+
+use crate::scope::Scope;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Preferences {
@@ -15,9 +21,16 @@ pub struct Preferences {
     pub damaged: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Profile {
+    pub prefs: Preferences,
+    pub scope: Scope,
+    pub auto_refresh_ms: u64,
+}
+
 // Keep unowned values verbatim, including nested filters and large numeric IDs.
 // A normal map deserializer would silently discard duplicate keys on save.
-type Document<'a> = BTreeMap<String, &'a RawValue>;
+type Document<'a> = BTreeMap<String, Cow<'a, RawValue>>;
 
 struct UniqueFields;
 
@@ -30,8 +43,8 @@ impl<'de> Visitor<'de> for UniqueFields {
 
     fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
         let mut fields = BTreeMap::new();
-        while let Some((name, value)) = map.next_entry()? {
-            if fields.insert(name, value).is_some() {
+        while let Some((name, value)) = map.next_entry::<String, &RawValue>()? {
+            if fields.insert(name, Cow::Borrowed(value)).is_some() {
                 return Err(M::Error::custom("duplicate preference"));
             }
         }
@@ -46,15 +59,27 @@ fn object(bytes: &[u8]) -> Result<Document<'_>> {
     Ok(fields)
 }
 
-fn field<'a, T: Deserialize<'a>>(document: &Document<'a>, key: &str) -> Result<Option<T>> {
+fn field<T: DeserializeOwned>(document: &Document<'_>, key: &str) -> Result<Option<T>> {
     document
         .get(key)
-        .map(|&raw| serde_json::from_str(raw.get()))
+        .map(|raw| serde_json::from_str(raw.get()))
         .transpose()
         .map_err(Into::into)
 }
 
+fn set(document: &mut Document<'_>, key: &str, value: impl Serialize) -> Result<()> {
+    document.insert(key.into(), Cow::Owned(to_raw_value(&value)?));
+    Ok(())
+}
+
 fn read(path: &Path) -> Result<Option<Vec<u8>>> {
+    // Recover before merging keys, not after the new document has been built.
+    if path
+        .with_file_name(".desktop.json.llmusage-pending")
+        .try_exists()?
+    {
+        recover_and_cleanup_residue(path)?;
+    }
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
@@ -62,115 +87,168 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>> {
     }
 }
 
-// Match the legacy DTO's accepted filters without rewriting or applying them.
-fn validate_filter(filter: &Document<'_>) -> Result<()> {
-    let text = |key| field::<Option<String>>(filter, key).map(Option::flatten);
-    for key in [
-        "start_at",
-        "end_at",
-        "canonical_session",
-        "model",
-        "project_hash",
-        "host_id",
-    ] {
-        text(key)?;
+fn validate_refresh(ms: u64) -> Result<()> {
+    ensure!(
+        matches!(ms, 0 | 30_000 | 60_000),
+        "invalid refresh interval"
+    );
+    Ok(())
+}
+
+fn decode<'a>(document: &'a Document<'_>) -> Result<(Profile, Document<'a>)> {
+    let locale = field::<String>(document, "locale")?;
+    let theme = field::<String>(document, "theme")?;
+    ensure!(matches!(locale.as_deref(), None | Some("zh" | "en")));
+    ensure!(matches!(theme.as_deref(), None | Some("dark" | "light")));
+    let auto_refresh_ms = field(document, "auto_refresh_ms")?.unwrap_or(0);
+    validate_refresh(auto_refresh_ms)?;
+    if let Some(window) = field::<String>(document, "window")? {
+        ensure!(matches!(window.trim(), "day" | "week" | "month" | "all"));
     }
-    let nonempty =
-        |key| -> Result<Option<String>> { Ok(text(key)?.filter(|value| !value.trim().is_empty())) };
-    if let Some(source) = nonempty("source")? {
-        ensure!(
-            SourceKind::parse_id(source.trim()).is_some(),
-            "invalid source"
-        );
-    }
-    if let Some(zone) = nonempty("timezone")? {
-        let zone = zone.trim();
-        ensure!(
-            zone.eq_ignore_ascii_case("utc")
-                || zone.eq_ignore_ascii_case("local")
-                || zone == "Z"
-                || zone.parse().map(ReportTimezone::Iana).is_ok(),
-            "invalid timezone"
-        );
-    }
-    let date = |key| -> Result<Option<NaiveDate>> {
-        Ok(nonempty(key)?
-            .map(|value| NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d"))
-            .transpose()?)
+    let filter = match document.get("filter") {
+        Some(raw) => object(raw.get().as_bytes())?,
+        None => Document::new(),
     };
-    if let (Some(since), Some(until)) = (date("since")?, date("until")?) {
-        ensure!(since <= until, "invalid date range");
+    let text = |key| field::<Option<String>>(&filter, key).map(Option::flatten);
+    // Old FilterDto may contain transient query fields. Check their wire types,
+    // but never restore the previous drill, selected session or cutoff.
+    for key in ["start_at", "end_at", "canonical_session"] {
+        text(key)?;
     }
     let range = text("range")?;
     let as_of = text("as_of")?;
     if range.is_some() {
         StatisticsWindow::parse(range.as_deref(), as_of.as_deref()).map_err(anyhow::Error::msg)?;
     }
-    Ok(())
+    let value = |key| -> Result<String> {
+        let value = text(key)?.unwrap_or_default();
+        let trimmed = value.trim();
+        Ok(if trimmed.len() == value.len() {
+            value
+        } else {
+            trimmed.to_owned()
+        })
+    };
+    let mut scope = Scope {
+        preset: field(document, "range_preset")?.unwrap_or_else(|| "all".into()),
+        since: value("since")?,
+        until: value("until")?,
+        source: value("source")?,
+        model: value("model")?,
+        host_id: value("host_id")?,
+        project_hash: value("project_hash")?,
+        timezone: value("timezone")?,
+    };
+    if scope.timezone.is_empty() {
+        scope.timezone = "local".into();
+    }
+    scope.validate()?;
+    if scope.preset != "custom" {
+        scope.since.clear();
+        scope.until.clear();
+    }
+    let profile = Profile {
+        prefs: Preferences {
+            english: locale.as_deref() == Some("en"),
+            light: theme.as_deref() == Some("light"),
+            damaged: false,
+        },
+        scope,
+        auto_refresh_ms,
+    };
+    Ok((profile, filter))
 }
 
-fn decode(document: &Document<'_>) -> Result<Preferences> {
-    let locale = field::<String>(document, "locale")?;
-    let theme = field::<String>(document, "theme")?;
-    ensure!(matches!(locale.as_deref(), None | Some("zh" | "en")));
-    ensure!(matches!(theme.as_deref(), None | Some("dark" | "light")));
-    ensure!(matches!(
-        field::<u64>(document, "auto_refresh_ms")?,
-        None | Some(0 | 30_000 | 60_000)
-    ));
-    if let Some(window) = field::<String>(document, "window")? {
-        ensure!(matches!(window.trim(), "day" | "week" | "month" | "all"));
-    }
-    if let Some(range) = field::<String>(document, "range_preset")? {
-        ensure!(matches!(
-            range.as_str(),
-            "today" | "rolling24h" | "1d" | "7d" | "30d" | "all" | "custom"
-        ));
-    }
-    if let Some(raw) = document.get("filter") {
-        validate_filter(&object(raw.get().as_bytes())?)?;
-    }
-    Ok(Preferences {
-        english: locale.as_deref() == Some("en"),
-        light: theme.as_deref() == Some("light"),
-        damaged: false,
-    })
-}
-
-pub fn load(paths: &AppPaths) -> Preferences {
+pub fn load(paths: &AppPaths) -> Profile {
     read(&paths.root_dir.join("desktop.json"))
-        .and_then(|bytes| decode(&object(bytes.as_deref().unwrap_or(b"{}"))?))
-        .unwrap_or(Preferences {
-            damaged: true,
-            ..Preferences::default()
+        .and_then(|bytes| {
+            let document = object(bytes.as_deref().unwrap_or(b"{}"))?;
+            Ok(decode(&document)?.0)
+        })
+        .unwrap_or_else(|_| Profile {
+            prefs: Preferences {
+                damaged: true,
+                ..Preferences::default()
+            },
+            ..Profile::default()
         })
 }
 
-pub fn save(paths: &AppPaths, prefs: Preferences) -> Result<()> {
+pub fn save(paths: &AppPaths, profile: Profile) -> Result<()> {
+    write(
+        paths,
+        profile.prefs,
+        Some((profile.scope, profile.auto_refresh_ms)),
+    )
+}
+
+pub fn save_appearance(paths: &AppPaths, prefs: Preferences) -> Result<()> {
+    write(paths, prefs, None)
+}
+
+fn strip_transient(document: &mut Document<'_>) {
+    for key in [
+        "page",
+        "cursor",
+        "session",
+        "session_id",
+        "canonical_session",
+        "start_at",
+        "end_at",
+        "as_of",
+        "hide_email",
+        "show_email",
+        "email_visible",
+    ] {
+        document.remove(key);
+    }
+}
+
+fn write(paths: &AppPaths, prefs: Preferences, applied: Option<(Scope, u64)>) -> Result<()> {
     ensure!(!prefs.damaged, "cannot save damaged desktop preferences");
     let path = paths.root_dir.join("desktop.json");
     let bytes = read(&path)?;
     let mut document = object(bytes.as_deref().unwrap_or(b"{}"))?;
-    decode(&document)?;
-    let locale = if prefs.english { r#""en""# } else { r#""zh""# };
-    let theme = if prefs.light {
-        r#""light""#
-    } else {
-        r#""dark""#
-    };
-    document.insert("locale".into(), serde_json::from_str(locale)?);
-    document.insert("theme".into(), serde_json::from_str(theme)?);
-    // Older profiles may omit keys that the Tauri PrefsDto requires on rollback.
-    for (key, default) in [
-        ("auto_refresh_ms", "0"),
-        ("filter", "{}"),
-        ("window", r#""all""#),
-        ("range_preset", r#""all""#),
-    ] {
-        if !document.contains_key(key) {
-            document.insert(key.into(), serde_json::from_str(default)?);
+    let (previous, mut filter) = decode(&document)?;
+    let update_scope = applied.is_some();
+    let (scope, refresh) = applied.unwrap_or((previous.scope, previous.auto_refresh_ms));
+    strip_transient(&mut filter);
+    filter.remove("range");
+    if update_scope {
+        validate_refresh(refresh)?;
+        for (key, value) in [
+            ("source", &scope.source),
+            ("model", &scope.model),
+            ("host_id", &scope.host_id),
+            ("project_hash", &scope.project_hash),
+            ("timezone", &scope.timezone),
+            ("since", &scope.since),
+            ("until", &scope.until),
+        ] {
+            let value = value.trim();
+            if value.is_empty() || (key == "timezone" && value == "local") {
+                filter.remove(key);
+            } else {
+                set(&mut filter, key, value)?;
+            }
         }
     }
+    if scope.preset != "custom" {
+        filter.remove("since");
+        filter.remove("until");
+    }
+    let encoded = to_raw_value(&filter)?;
+    strip_transient(&mut document);
+    document.insert("filter".into(), Cow::Owned(encoded));
+    if update_scope || !document.contains_key("window") {
+        set(&mut document, "window", scope.validate()?.trend_window)?;
+    }
+    let locale = if prefs.english { "en" } else { "zh" };
+    let theme = if prefs.light { "light" } else { "dark" };
+    set(&mut document, "locale", locale)?;
+    set(&mut document, "theme", theme)?;
+    set(&mut document, "auto_refresh_ms", refresh)?;
+    set(&mut document, "range_preset", &scope.preset)?;
     write_file_atomic(&path, serde_json::to_vec_pretty(&document)?)
 }
 
@@ -182,7 +260,8 @@ mod tests {
     use serde_json::{Value, json};
     use tempfile::tempdir;
 
-    use super::{Preferences, load, save};
+    use super::{Preferences, Profile, load, save, save_appearance};
+    use crate::scope::Scope;
 
     #[test]
     fn damaged_profiles_are_read_only_even_after_a_clean_start() -> anyhow::Result<()> {
@@ -204,6 +283,8 @@ mod tests {
             br#"{"range_preset":"7years"}"#,
             br#"{"filter":null}"#,
             br#"{"filter":{"project_hash":3}}"#,
+            br#"{"filter":{"model":"one","model":"two"}}"#,
+            br#"{"filter":{"as_of":12}}"#,
             br#"{"filter":{"since":"2026-02-30"}}"#,
             br#"{"filter":{"since":"2026-03-02","until":"2026-03-01"}}"#,
             br#"{"filter":{"source":"unrecognized"}}"#,
@@ -212,9 +293,10 @@ mod tests {
         ];
         for &bytes in invalid {
             fs::write(&file, bytes)?;
-            let prefs = load(&paths);
+            let prefs = load(&paths).prefs;
             assert!(prefs.damaged && !prefs.english && !prefs.light, "{bytes:?}");
-            assert!(save(&paths, clean).is_err());
+            assert!(save(&paths, clean.clone()).is_err());
+            assert!(save_appearance(&paths, clean.prefs).is_err());
             assert_eq!(fs::read(&file)?, bytes);
         }
         Ok(())
@@ -225,10 +307,10 @@ mod tests {
         let home = tempdir()?;
         let paths = AppPaths::with_root(home.path().join("profile"))?;
         let file = paths.root_dir.join("desktop.json");
-        let prefs = load(&paths);
-        assert!(!prefs.english && !prefs.light && !prefs.damaged);
+        let profile = load(&paths);
+        assert_eq!(profile, Profile::default());
         assert!(!paths.root_dir.exists());
-        save(&paths, prefs)?;
+        save(&paths, profile)?;
         let fresh = json!({
             "theme": "dark", "locale": "zh", "filter": {}, "auto_refresh_ms": 0,
             "window": "all", "range_preset": "all"
@@ -236,16 +318,18 @@ mod tests {
         assert_eq!(serde_json::from_slice::<Value>(&fs::read(&file)?)?, fresh);
 
         fs::write(&file, br#"{"locale":"en","filter":{"host_id":"desk"}}"#)?;
-        let mut prefs = load(&paths);
+        let mut profile = load(&paths);
+        let prefs = profile.prefs;
         assert!(prefs.english && !prefs.light && !prefs.damaged);
-        prefs.light = true;
-        save(&paths, prefs)?;
+        assert_eq!(profile.scope.host_id, "desk");
+        profile.prefs.light = true;
+        save(&paths, profile.clone())?;
         let upgraded = json!({
             "theme": "light", "locale": "en", "filter": {"host_id": "desk"},
             "auto_refresh_ms": 0, "window": "all", "range_preset": "all"
         });
         assert_eq!(serde_json::from_slice::<Value>(&fs::read(file)?)?, upgraded);
-        assert_eq!(load(&paths), prefs);
+        assert_eq!(load(&paths), profile);
         Ok(())
     }
 
@@ -259,15 +343,162 @@ mod tests {
         let original = r#"{"theme":"light","future_id":123456789012345678901234567890}"#;
         fs::write(&file, original)?;
         let mut reader = fs::File::open(&file)?;
-        let mut prefs = load(&paths);
+        let mut profile = load(&paths);
+        let prefs = profile.prefs;
         assert!(prefs.light && !prefs.english && !prefs.damaged);
-        prefs.light = false;
-        save(&paths, prefs)?;
+        profile.prefs.light = false;
+        save(&paths, profile.clone())?;
         let mut previous = String::new();
         reader.read_to_string(&mut previous)?;
         assert_eq!(previous, original);
         assert!(fs::read_to_string(&file)?.contains("123456789012345678901234567890"));
-        assert_eq!(load(&paths), prefs);
+        assert_eq!(load(&paths), profile);
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_range_reopens_with_fresh_clock_and_persists_only_applied_fields() -> anyhow::Result<()>
+    {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        fs::write(
+            &file,
+            r#"{
+                "locale":"en","theme":"light","window":"day","auto_refresh_ms":30000,
+                "range_preset":"1d","filter":{
+                    "source":"codex","model":" A ","host_id":"desk","project_hash":"abc",
+                    "timezone":"America/New_York","since":"2024-01-01","until":"2024-01-02",
+                    "range":"rolling24h","as_of":"2024-01-03T02:00:00Z",
+                    "start_at":"2024-01-01T00:00:00Z","end_at":"2024-01-02T00:00:00Z",
+                    "canonical_session":"codex:old","future":{"id":123456789012345678901234567890}
+                }
+            }"#,
+        )?;
+        let mut profile = load(&paths);
+        assert!(!profile.prefs.damaged && profile.prefs.english && profile.prefs.light);
+        assert_eq!(profile.auto_refresh_ms, 30_000);
+        assert_eq!(profile.scope.preset, "1d");
+        assert!(profile.scope.since.is_empty() && profile.scope.until.is_empty());
+        let cutoff = "2026-03-09T03:30:00Z".parse()?;
+        let selected = profile.scope.resolve(cutoff)?;
+        assert_eq!(selected.window.as_of(), Some(cutoff));
+        assert_eq!(selected.window.rolling_bounds(), None);
+        assert_eq!(selected.filter.since, Some("2026-03-07".parse()?));
+        assert_eq!(selected.filter.until, Some("2026-03-08".parse()?));
+        assert_eq!(selected.filter.source, Some(llmusage::SourceKind::Codex));
+        assert_eq!(selected.filter.model.as_deref(), Some("A"));
+        assert_eq!(selected.filter.host_id.as_deref(), Some("desk"));
+        assert_eq!(selected.filter.project_hash.as_deref(), Some("abc"));
+
+        profile.scope.preset = "custom".into();
+        profile.scope.since = "2026-02-20".into();
+        profile.scope.until = "2026-03-02".into();
+        profile.auto_refresh_ms = 60_000;
+        save(&paths, profile.clone())?;
+        let saved = fs::read_to_string(&file)?;
+        assert!(saved.contains("123456789012345678901234567890"));
+        let dto: Value = serde_json::from_str(&saved)?;
+        assert_eq!(dto["window"], "week");
+        assert_eq!(dto["range_preset"], "custom");
+        assert_eq!(dto["filter"]["until"], "2026-03-02");
+        for key in ["range", "as_of", "canonical_session", "start_at", "end_at"] {
+            assert!(dto["filter"].get(key).is_none(), "{key}");
+        }
+        assert_eq!(load(&paths), profile);
+
+        profile.scope = Scope {
+            preset: "rolling24h".into(),
+            ..Scope::default()
+        };
+        profile.auto_refresh_ms = 0;
+        save(&paths, profile.clone())?;
+        let saved = fs::read_to_string(&file)?;
+        assert!(saved.contains("123456789012345678901234567890"));
+        let dto: Value = serde_json::from_str(&saved)?;
+        assert_eq!(dto["window"], "day");
+        assert_eq!(dto["range_preset"], "rolling24h");
+        assert_eq!(dto["filter"].as_object().unwrap().len(), 1);
+        assert!(dto["filter"]["future"]["id"].is_number());
+        assert_eq!(load(&paths), profile);
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_updates_and_damaged_sessions_cannot_replace_a_good_profile() -> anyhow::Result<()> {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        fs::write(&file, b"invalid")?;
+        let damaged = load(&paths);
+        let original = br#"{"locale":"en","theme":"light"}"#;
+        fs::write(&file, original)?;
+        assert!(save_appearance(&paths, damaged.prefs).is_err());
+        assert!(save(&paths, damaged).is_err());
+        let mut profile = load(&paths);
+        profile.auto_refresh_ms = 10;
+        assert!(save(&paths, profile.clone()).is_err());
+        profile.auto_refresh_ms = 0;
+        profile.scope.preset = "custom".into();
+        profile.scope.since = "2026-02-29".into();
+        assert!(save(&paths, profile).is_err());
+        assert_eq!(fs::read(file)?, original);
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_save_recovers_before_merging_an_appearance_change() -> anyhow::Result<()> {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        // A replacement landed but the writer never committed it.
+        fs::write(&file, br#"{"range_preset":"today"}"#)?;
+        fs::write(
+            home.path().join(".desktop.json.llmusage-recovery"),
+            br#"{"range_preset":"30d","view":{"future":7}}"#,
+        )?;
+        fs::write(
+            home.path().join(".desktop.json.llmusage-pending"),
+            b"present\n",
+        )?;
+        let profile = load(&paths);
+        assert_eq!(profile.scope.preset, "30d");
+        save_appearance(
+            &paths,
+            Preferences {
+                light: true,
+                ..profile.prefs
+            },
+        )?;
+        let dto: Value = serde_json::from_slice(&fs::read(file)?)?;
+        assert_eq!(dto["theme"], "light");
+        assert_eq!(dto["range_preset"], "30d");
+        assert_eq!(dto["window"], "month");
+        assert_eq!(dto["view"], json!({"future": 7}));
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn blocked_windows_replacement_leaves_the_original_readable() -> anyhow::Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        let original = br#"{"locale":"en","range_preset":"today"}"#;
+        fs::write(&file, original)?;
+        // An ordinary reader that does not share delete prevents ReplaceFileW.
+        let reader = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&file)?;
+        assert!(save(&paths, Profile::default()).is_err());
+        assert_eq!(fs::read(&file)?, original);
+        drop(reader);
+        assert_eq!(load(&paths).scope.preset, "today");
+        save(&paths, Profile::default())?;
+        assert_eq!(load(&paths), Profile::default());
         Ok(())
     }
 
@@ -281,15 +512,17 @@ mod tests {
             "window": "week", "range_preset": "7d",
             "filter": {"source": "codex", "timezone": "Asia/Shanghai", "model": null,
                        "future": [true, "custom"]},
-            "layout": {"sidebar": 240}
+            "layout": {"sidebar": 240},
+            "page": 4, "cursor": "next", "hide_email": false,
+            "session_id": "temporary"
         });
         fs::write(&file, serde_json::to_vec(&document)?)?;
-        let prefs = load(&paths);
+        let prefs = load(&paths).prefs;
         assert!(prefs.english && prefs.light && !prefs.damaged);
 
         document["filter"]["model"] = json!("updated");
         fs::write(&file, serde_json::to_vec(&document)?)?;
-        save(
+        save_appearance(
             &paths,
             Preferences {
                 english: false,
@@ -299,6 +532,9 @@ mod tests {
         )?;
         document["locale"] = json!("zh");
         document["theme"] = json!("dark");
+        for key in ["page", "cursor", "hide_email", "session_id"] {
+            document.as_object_mut().unwrap().remove(key);
+        }
         assert_eq!(serde_json::from_slice::<Value>(&fs::read(file)?)?, document);
         Ok(())
     }
