@@ -129,7 +129,7 @@ impl Drop for Editor {
     }
 }
 
-fn action(
+pub(super) fn action(
     id: impl Into<gpui::ElementId>,
     label: impl Into<SharedString>,
     order: isize,

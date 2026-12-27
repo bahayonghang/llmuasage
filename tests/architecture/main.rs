@@ -247,7 +247,12 @@ fn is_commands_dependency(segments: &[String]) -> bool {
 }
 
 fn is_query_dependency(segments: &[String]) -> bool {
-    matches!(segments, [root, layer, ..] if root == "crate" && layer == "query")
+    // Store's SQLite helpers must not pull ranking policy back through the
+    // public façade, even when an import renames the Dashboard.
+    matches!(segments, [root, layer, ..] if root == "crate" && matches!(
+        layer.as_str(),
+        "query" | "Dashboard" | "TopSessionRow" | "TopSessionsQuery" | "TopSessionsSort"
+    ))
 }
 
 fn is_query_forbidden_dependency(segments: &[String]) -> bool {
@@ -839,6 +844,27 @@ fn store_query_fixtures_cover_supported_path_forms() {
         assert!(
             violation.file.ends_with(name),
             "fixture {name} must report its source file: {violation:?}"
+        );
+    }
+}
+
+#[test]
+fn store_cannot_import_session_ranking_via_the_root_facade() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/architecture/fixtures/store_query_facade.rs");
+    let violations = violations_in(&fixture, &["crate", "store"], is_query_dependency)
+        .expect("parse store ranking fixture");
+    for target in [
+        "crate::Dashboard",
+        "crate::TopSessionRow",
+        "crate::TopSessionsQuery",
+        "crate::TopSessionsSort",
+    ] {
+        assert!(
+            violations
+                .iter()
+                .any(|violation| violation.target == target),
+            "missing {target}: {violations:?}"
         );
     }
 }
