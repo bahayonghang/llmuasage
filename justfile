@@ -50,6 +50,20 @@ native-check:
 native-build:
     cargo +1.100.1 build --release --locked --manifest-path desktop/native/Cargo.toml
 
+# Package the native candidate only. Never install or launch it.
+[windows]
+native-package: native-build
+    python -B scripts/spec-77/package.py
+
+# Install one hash-pinned candidate in a disposable offline Windows guest only.
+[windows]
+[positional-arguments]
+[script("powershell.exe", "-NoLogo", "-NoProfile", "-File")]
+native-install confirmation setup sha256:
+    $ErrorActionPreference = "Stop"
+    python -B scripts/spec-77/package_guest.py @args
+    exit $LASTEXITCODE
+
 # Build the unsigned Windows NSIS installer.
 desktop-build:
     npm --prefix desktop install
