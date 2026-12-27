@@ -188,12 +188,19 @@ fn providers(listener: TcpListener, hits: Arc<AtomicUsize>) -> std::io::Result<(
         if path == "/stop" {
             break;
         }
+        let mut stalled_credential = false;
         for line in input.lines() {
-            if line?.is_empty() {
+            let line = line?;
+            if line.is_empty() {
                 break;
             }
+            stalled_credential |= line.eq_ignore_ascii_case("authorization: Bearer stall-grok");
         }
         hits.fetch_add(1, Ordering::SeqCst);
+        if path == "/timeout" || stalled_credential {
+            stalled.push(stream);
+            continue;
+        }
         let (status, body) = match path {
             "/codex" => (
                 "200 OK",
@@ -206,10 +213,6 @@ fn providers(listener: TcpListener, hits: Arc<AtomicUsize>) -> std::io::Result<(
                 r#"{"subscriptions":[{"status":"active","tier":"TIER_PRO"}]}"#,
             ),
             "/grok" => ("200 OK", r#"{"usage":0,"limit":40,"frequentLimit":12}"#),
-            "/timeout" => {
-                stalled.push(stream);
-                continue;
-            }
             "/unavailable" => ("503 Service Unavailable", "{}"),
             other => panic!("unexpected request: {other}"),
         };
@@ -220,6 +223,83 @@ fn providers(listener: TcpListener, hits: Arc<AtomicUsize>) -> std::io::Result<(
         )?;
     }
     Ok(())
+}
+
+#[test]
+fn grok_credential_retries_cannot_discard_other_providers() -> anyhow::Result<()> {
+    isolated(|| {
+        let runtime = Fixture::new()?;
+        let home = tempfile::tempdir()?;
+        let credentials = [
+            (
+                ".claude/.credentials.json",
+                r#"{"claudeAiOauth":{"accessToken":"local"}}"#,
+            ),
+            (
+                ".kimi-code/credentials/kimi-code.json",
+                r#"{"access_token":"local"}"#,
+            ),
+            (
+                ".grok/auth.json",
+                r#"{"auth.x.ai":{"key":"stall-grok"},"fallback":{"key":"fast-grok"}}"#,
+            ),
+        ];
+        for (path, bytes) in credentials {
+            let file = home.path().join(path);
+            fs::create_dir_all(file.parent().unwrap())?;
+            fs::write(file, bytes)?;
+        }
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        let mut ctx = local(&runtime, home.path(), &listener);
+        ctx.timeout = Duration::from_millis(500);
+        let server = thread::spawn(move || providers(listener, Arc::default()));
+        let reader = Reader::default();
+        let live = reader.quota(ctx.clone(), true, &Cancel::default()).unwrap();
+        let cached = reader
+            .quota(ctx.clone(), false, &Cancel::default())
+            .unwrap();
+        assert!(!live.outcome.cache_hit);
+        assert!(cached.outcome.cache_hit);
+        assert_eq!(cached.outcome.report, live.outcome.report);
+        for fetch in [&live, &cached] {
+            let report = &fetch.outcome.report;
+            assert_eq!(report.outputs.len(), 1);
+            assert_eq!(report.outputs[0].provider, "Kimi");
+            assert_eq!(
+                fetch.metric(0, 0).unwrap().remaining,
+                Some(RemainingHint::Integer {
+                    remaining: 34,
+                    limit: 100
+                })
+            );
+            assert_eq!(report.diagnostics.len(), 2);
+            assert_eq!(report.diagnostics[0].provider, "Claude");
+            assert_eq!(
+                fetch.diagnostic(0),
+                Some(&DiagnosticHint::Http { status: 429 })
+            );
+            assert_eq!(report.diagnostics[1].provider, "Grok Build");
+            assert_eq!(fetch.diagnostic(1), Some(&DiagnosticHint::Timeout));
+        }
+        let cache = fs::read_to_string(runtime.paths().subscription_cache_path())?;
+        assert!(!cache.contains("stall-grok") && !cache.contains("fast-grok"));
+
+        // Without the desktop deadline, the same credentials can still fall
+        // back to the second account after both first-account requests time out.
+        let result = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(llmusage::subscription::fetch_all(&ctx, true));
+        assert_eq!(result.report.outputs[1].provider, "Grok Build");
+        assert_eq!(result.report.outputs[1].plan.as_deref(), Some("Pro"));
+        TcpStream::connect(addr)?.write_all(b"GET /stop HTTP/1.1\r\n\r\n")?;
+        server.join().unwrap()?;
+        for (path, bytes) in credentials {
+            assert_eq!(fs::read(home.path().join(path))?, bytes.as_bytes());
+        }
+        Ok(())
+    })
 }
 
 #[test]

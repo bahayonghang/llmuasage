@@ -2,14 +2,15 @@
 
 ## 1. Scope / Trigger
 
-Apply this contract when changing `src/subscription/`, the dash Usage quota
-surface, or the Usage sync overlay.
+Apply this contract when changing `src/subscription/`, the dash or native desktop
+quota surface, or the Usage sync overlay.
 
 ## 2. Signatures
 
 ```text
 FetchContext { endpoints, user_home, cache_path, timeout }
 fetch_all(&ctx, bypass_cache) -> UsageFetchOutcome
+fetch_all_with_provider_deadline(&ctx, bypass_cache, deadline: Instant) -> QuotaFetchOutcome
 UsageFetchOutcome { report, cache_hit }
 UsageFetchReport { outputs, diagnostics }
 ```
@@ -28,7 +29,7 @@ UsageFetchReport { outputs, diagnostics }
   File mtime is not a cache-hit signal.
 - `UsageFetchOutcome.cache_hit` is true only when `cache::load` succeeds on the
   `bypass_cache=false` path. Live fetch and `bypass_cache=true` set
-  `cache_hit=false`. Desktop `QuotaResponse.cache_hit` copies that field.
+  `cache_hit=false`. The native page reads `QuotaFetchOutcome.outcome.cache_hit`.
 - `fetch_all` in v1.2.0 returned `UsageFetchReport`. The `UsageFetchOutcome`
   return type is a public breaking change versus baseline tag `v1.2.0`
   (`9b7a6f3dec12764222891c2d8f5aeb42db7bd490`). The user approved the 2.0.0
@@ -39,8 +40,15 @@ UsageFetchReport { outputs, diagnostics }
   signal): Claude Code, Codex, Grok Build, Kimi Code, OMP.
 - Public `UsageFetchReport`, output/metric/diagnostic structs and
   `UsageFetchOutcome` retain their existing fields, values and signatures.
-  Private `fetch_all_with_presentation` shares the same core and returns the
-  original outcome plus neutral `QuotaPresentationHints` for TUI rendering.
+  The TUI's crate-private `fetch_all_with_presentation` and the desktop's public
+  `fetch_all_with_provider_deadline` share the same core. The independent GPUI
+  crate needs public `QuotaFetchOutcome` accessors `metric` and `diagnostic` for
+  localization; the hints collection and its cache representation stay private.
+- Desktop sets one absolute monotonic deadline before worker admission:
+  twice the request timeout, capped at 18 seconds (normally 16). Bound each
+  provider independently across all credentials and requests. Preserve other
+  providers' results on timeout. This precedes the 20-second worker deadline
+  and does not change the TUI's per-request limits.
 - Private cache documents may add optional `presentation` metadata beside
   `fetched_at` and the unchanged `report`. This is an explicit private-format
   compatibility extension: old readers ignore it and old caches still load.
@@ -66,8 +74,9 @@ UsageFetchReport { outputs, diagnostics }
 
 ## 4. Validation
 
-- Fetcher tests cover success, HTTP 4xx diagnostics, missing credentials, and
-  unchanged credential bytes.
+- Fetcher tests cover success, HTTP 4xx diagnostics, missing credentials,
+  unchanged credential bytes, and retaining a successful provider alongside
+  a stalled multi-credential provider on both live and cached desktop reads.
 - Cache provenance tests cover expired `fetched_at` (live, `cache_hit=false`),
   corrupt JSON (not `cache_hit=true`), fresh `fetched_at` with old mtime
   (`cache_hit=true`, no endpoint call), and `bypass_cache=true` (live, false).

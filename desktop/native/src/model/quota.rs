@@ -1,6 +1,9 @@
-use std::{sync::Mutex, time::Duration};
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
-use llmusage::subscription::{FetchContext, QuotaFetchOutcome, fetch_all_with_presentation};
+use llmusage::subscription::{FetchContext, QuotaFetchOutcome, fetch_all_with_provider_deadline};
 
 use super::{Cancel, LoadError, Reader};
 
@@ -13,13 +16,19 @@ impl Reader {
         manual: bool,
         cancel: &Cancel,
     ) -> Result<QuotaFetchOutcome, LoadError> {
-        // Grok can issue two sequential requests; the other providers run
-        // concurrently. Let their own timeouts return per-provider diagnostics.
-        const DEADLINE: Duration = Duration::from_secs(20);
+        // Allow two sequential Grok requests, not two more per credential.
+        // Start before permit acquisition and leave time to publish the cache
+        // and return the partial report before the worker itself times out.
+        const WORKER_TIMEOUT: Duration = Duration::from_secs(20);
+        let provider_budget = context
+            .timeout
+            .saturating_mul(2)
+            .min(WORKER_TIMEOUT - Duration::from_secs(2));
+        let deadline = Instant::now() + provider_budget;
         // One desktop profile per process. Even if a previous visit was
         // cancelled during cache I/O, its write cannot overtake the next one.
         static FETCH: Mutex<()> = Mutex::new(());
-        self.workers.run(cancel, DEADLINE, move |task| {
+        self.workers.run(cancel, WORKER_TIMEOUT, move |task| {
             let _exclusive = FETCH.lock().map_err(|_| LoadError::Failed)?;
             task.check()?;
             tokio::runtime::Builder::new_current_thread()
@@ -27,7 +36,7 @@ impl Reader {
                 .build()?
                 .block_on(async {
                     tokio::select! {
-                        report = fetch_all_with_presentation(&context, manual) => Ok(report),
+                        report = fetch_all_with_provider_deadline(&context, manual, deadline) => Ok(report),
                         error = async {
                             loop {
                                 tokio::time::sleep(Duration::from_millis(25)).await;

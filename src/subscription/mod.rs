@@ -13,7 +13,7 @@ pub(crate) use presentation::QuotaPresentationHints;
 pub use presentation::{DiagnosticHint, MetricHint, RemainingHint, WindowHint};
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub use types::{
     UsageAccount, UsageFetchDiagnostic, UsageFetchDiagnosticSeverity, UsageFetchReport,
@@ -92,9 +92,28 @@ impl QuotaFetchOutcome {
 }
 
 /// Like [`fetch_all`], retaining validated hints for localized presentation.
-pub async fn fetch_all_with_presentation(
+pub(crate) async fn fetch_all_with_presentation(
     ctx: &FetchContext,
     bypass_cache: bool,
+) -> QuotaFetchOutcome {
+    fetch(ctx, bypass_cache, None).await
+}
+
+/// Like [`fetch_all_with_presentation`], but bound each live provider's entire
+/// credential and request sequence by `deadline`. Expiry contributes a timeout
+/// diagnostic for that provider without discarding completed results.
+pub async fn fetch_all_with_provider_deadline(
+    ctx: &FetchContext,
+    bypass_cache: bool,
+    deadline: Instant,
+) -> QuotaFetchOutcome {
+    fetch(ctx, bypass_cache, Some(deadline)).await
+}
+
+async fn fetch(
+    ctx: &FetchContext,
+    bypass_cache: bool,
+    deadline: Option<Instant>,
 ) -> QuotaFetchOutcome {
     if !bypass_cache
         && let Some(path) = &ctx.cache_path
@@ -109,7 +128,7 @@ pub async fn fetch_all_with_presentation(
         };
     }
 
-    let (report, presentation) = fetch_live(ctx).await;
+    let (report, presentation) = fetch_live(ctx, deadline).await;
     if let Some(path) = &ctx.cache_path {
         cache::save_with_presentation(path, &report, &presentation);
     }
@@ -122,32 +141,41 @@ pub async fn fetch_all_with_presentation(
     }
 }
 
-async fn fetch_live(ctx: &FetchContext) -> (UsageFetchReport, QuotaPresentationHints) {
-    let home = ctx.user_home.clone();
-    let endpoints = ctx.endpoints.clone();
-    let timeout = ctx.timeout;
-
-    let claude = maybe_fetch("Claude", claude::has_credentials(&home), {
-        let home = home.clone();
-        let url = endpoints.claude_usage.clone();
-        async move { claude::fetch(&home, &url, timeout).await }
-    });
-    let kimi = maybe_fetch("Kimi", kimi::has_credentials(&home), {
-        let home = home.clone();
-        let url = endpoints.kimi_usage.clone();
-        async move { kimi::fetch(&home, &url, timeout).await }
-    });
-    let grok = maybe_fetch("Grok Build", grok::has_credentials(&home), {
-        let home = home.clone();
-        let subscriptions = endpoints.grok_subscriptions.clone();
-        let tasks = endpoints.grok_task_usage.clone();
-        async move { grok::fetch(&home, &subscriptions, &tasks, timeout).await }
-    });
-    let codex = maybe_fetch("Codex", codex::has_credentials(&home), {
-        let home = home.clone();
-        let url = endpoints.codex_usage.clone();
-        async move { codex::fetch(&home, &url, timeout).await }
-    });
+async fn fetch_live(
+    ctx: &FetchContext,
+    deadline: Option<Instant>,
+) -> (UsageFetchReport, QuotaPresentationHints) {
+    let home = &ctx.user_home;
+    let endpoints = &ctx.endpoints;
+    let claude = maybe_fetch(
+        "Claude",
+        claude::has_credentials(home),
+        deadline,
+        claude::fetch(home, &endpoints.claude_usage, ctx.timeout),
+    );
+    let kimi = maybe_fetch(
+        "Kimi",
+        kimi::has_credentials(home),
+        deadline,
+        kimi::fetch(home, &endpoints.kimi_usage, ctx.timeout),
+    );
+    let grok = maybe_fetch(
+        "Grok Build",
+        grok::has_credentials(home),
+        deadline,
+        grok::fetch(
+            home,
+            &endpoints.grok_subscriptions,
+            &endpoints.grok_task_usage,
+            ctx.timeout,
+        ),
+    );
+    let codex = maybe_fetch(
+        "Codex",
+        codex::has_credentials(home),
+        deadline,
+        codex::fetch(home, &endpoints.codex_usage, ctx.timeout),
+    );
 
     let (claude, kimi, grok, codex) = tokio::join!(claude, kimi, grok, codex);
     let mut report = UsageFetchReport::default();
@@ -164,6 +192,7 @@ async fn fetch_live(ctx: &FetchContext) -> (UsageFetchReport, QuotaPresentationH
 async fn maybe_fetch<Fut>(
     provider: &'static str,
     enabled: bool,
+    deadline: Option<Instant>,
     fetch: Fut,
 ) -> (UsageFetchReport, QuotaPresentationHints)
 where
@@ -175,8 +204,20 @@ where
             QuotaPresentationHints::default(),
         );
     }
+    let result = if let Some(deadline) = deadline {
+        tokio::time::timeout_at(deadline.into(), fetch)
+            .await
+            .unwrap_or_else(|_| {
+                Err(presentation::error(
+                    format!("{provider} usage request timed out"),
+                    DiagnosticHint::Timeout,
+                ))
+            })
+    } else {
+        fetch.await
+    };
     let mut hints = QuotaPresentationHints::default();
-    let report = match fetch.await {
+    let report = match result {
         Ok((output, metrics)) => {
             hints.metrics.push(metrics);
             UsageFetchReport {
