@@ -3,6 +3,8 @@ version: alpha
 name: llmusage Airy Glass
 description: "Sky glass surfaces and readable measurements for the local usage dashboard and Windows desktop app."
 colors:
+  surface: "#FFFFFF"
+  surface-dark: "#18212B"
   field-start: "#E8F3FF"
   field-end: "#E5F3E7"
   blob-start: "#D2E7FE"
@@ -190,6 +192,42 @@ Controls support default, hover, keyboard focus, pressed, selected and disabled 
 Use 8, 12, 16 and 24px for common gaps. Align related values within a row and let sparse sections size to content. Keep the 720px narrow navigation arrangement and 44px touch controls. At phone width, stack groups and allow wide tables to scroll locally. Verify the desktop app at its 1280 × 800 initial size and the dashboard at 1440px and a phone width. Check wide desktop when changing the content rail.
 
 Both clients use the same role values. The Rust-served dashboard and snapshot bundle use embedded assets. The React/Tauri app resolves styles locally and keeps its existing IPC boundary. Web uses a saved theme or system preference. Desktop restores its preference and defaults to dark. Keep filters, bilingual labels, snapshot availability and public aggregate restrictions in their respective clients.
+
+## Windows GPUI workbench
+
+The native candidate shares Sky semantics, not the Web stylesheet or Tauri's
+card layout. Use one Rust palette. The window field, opaque content sheet and
+flat inset wells separate depth; do not frame each row. Keep one emphasis per
+page: on Overview it is the normal-weight Token total. Show the applied scope
+and priced fraction beside the readings. Label both series, not just their
+colours. Use the following opaque light / dark pairs:
+
+| Role | Light ink on surface | Dark ink on surface |
+| --- | --- | --- |
+| Body | `#24303A` on `#FFFFFF` | `#E7EDF3` on `#18212B` |
+| Secondary | `#5C6B76` on `#FFFFFF` | `#A3AFBD` on `#18212B` |
+| Input / focus | `#1F6CB0` on `#EBF5FF` | `#82C0FF` on `#233242` |
+| Output | `#317A45` on `#EBF8EC` | `#7CD18F` on `#233527` |
+
+Use Segoe UI with Microsoft YaHei UI and symbol fallbacks, and tabular
+readings. Body is 14 px on 24 px; titles are 16 or 24 px semibold, primary
+readings 36 px regular. Work on a 4 px grid: 8 px within a group, 16–32 px
+between groups, 44 px action targets. Keep the native caption and resizing.
+Start at 1280 × 800 within the work area. At 720 × 800 keep the current page
+and action names visible, compact the rail and stack plots above rankings.
+
+Pin the identity above three navigation groups: Overview, Usage records and
+Sessions; Behavior and Usage analysis; Status and Quota. Add destinations
+only when functional. Mark selection with shape and text. Tab and Shift+Tab
+follow visual order; Enter and Space activate. A 2 px or thicker focus outline
+is distinct from selection. Return focus to the invoker after dismissal.
+
+Use a solid field on Windows 10. On Windows 11, use Mica only on verified
+support with transparency enabled. Unknown capabilities, errors or disabled
+transparency mean solid fill; high contrast uses system colours and explicit
+shapes. Keep all plot and popup surfaces opaque. Check final composite ratios
+(4.5:1 text, 3:1 large type, essential graphics and controls). Switch immediately
+without decorative animation or continuous frame requests.
 
 ## Contrast reference
 
