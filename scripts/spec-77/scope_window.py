@@ -113,7 +113,10 @@ class ScopeWindow(Window):
 
     def click(self, name, nodes=None):
         self.check()
-        node, = [n for n in (nodes or self.snapshot()) if n['name'] == name and n['enabled']
+        self.post_click(name, nodes or self.snapshot())
+
+    def post_click(self, name, nodes):
+        node, = [n for n in nodes if n['name'] == name and n['enabled']
                  and not n['offscreen'] and n['role'] in ('ControlType.Button', 'ControlType.TabItem',
                                                            'ControlType.ListItem')]
         x, y = gui.ScreenToClient(self.hwnd, (round(node['x']), round(node['y'])))
