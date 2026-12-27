@@ -1,0 +1,490 @@
+use gpui::{FontWeight, relative};
+use llmusage::query::{
+    ExplorerCoverage, ExplorerDimension as Group, ExplorerGranularity as Period,
+    ExplorerMetric as Metric, ExplorerPayload, ExplorerReport, ExplorerTokenType as Token,
+};
+
+use super::{controls::Choice, *};
+use crate::readings::{cost, grouped};
+
+const PAGE_SIZE: usize = 8;
+
+fn number(value: f64, price: Option<ExplorerCoverage>, p: Preferences) -> String {
+    if let Some(price) = price {
+        return cost(
+            Some(value),
+            price.priced as u64,
+            price.samples as u64,
+            p.english,
+        );
+    }
+    if value.fract() == 0. {
+        grouped(value as u64)
+    } else {
+        // Attribution can split a single token between sibling calls.
+        value.to_string()
+    }
+}
+
+fn reason(payload: &ExplorerPayload, p: Preferences) -> Option<String> {
+    let support = &payload.support;
+    let message = support.reason.as_deref().or(payload.warning.as_deref())?;
+    if p.english {
+        let state = match support.level.as_str() {
+            "degraded" if support.supported => "Partial data",
+            "degraded" => "Missing observations",
+            "no_data" => "No data",
+            "unsupported" => "Unsupported",
+            _ => return Some(message.into()),
+        };
+        return Some(format!("{state} · {message}"));
+    }
+    match support.level.as_str() {
+        "unsupported" if message.starts_with("token_type filters") => {
+            Some("按 Token 类型筛选仅支持“Token 总量”指标。".into())
+        }
+        "unsupported" => Some("按 Token 类型分组仅支持“Token 总量”指标。".into()),
+        "no_data" => Some("没有符合这些条件的用量记录。".into()),
+        "degraded" => {
+            let names = message
+                .rsplit_once(": ")
+                .map(|(_, names)| names.trim_end_matches('.'))
+                .unwrap_or(message);
+            let fact = if support.strategy == "turn" {
+                "轮次"
+            } else {
+                "工具归因"
+            };
+            Some(if support.supported {
+                format!("部分数据 · 已排除缺少{fact}明细的来源：{names}。")
+            } else {
+                format!("无法分析 · 以下来源缺少{fact}明细：{names}。")
+            })
+        }
+        _ => Some(message.into()),
+    }
+}
+
+// GPUI cannot break all unspaced identifiers at their column boundary. Keep
+// the original in the accessible name and fold only the visual text.
+fn folded(label: &str) -> String {
+    let mut result = String::with_capacity(label.len());
+    let mut width = 0;
+    for c in label.chars() {
+        let units = if c.is_ascii() { 1 } else { 2 };
+        if width + units > 28 {
+            result.push('\n');
+            width = 0;
+        }
+        result.push(c);
+        width += units;
+    }
+    result
+}
+
+fn group_name(group: Group, label: &str, key: &str, other: bool, p: Preferences) -> String {
+    if other {
+        return p.tr("其他", "Other").into();
+    }
+    if group == Group::TokenType
+        && let Some(token) = Token::parse(key)
+    {
+        return Choice::Token(Some(token)).label(p).into();
+    }
+    match (group, key) {
+        (Group::Tool | Group::ToolKind, "(non-tool)") | (Group::IsTool, "non_tool") => {
+            p.tr("非工具", "Non-tool").into()
+        }
+        (Group::IsTool, "tool") => p.tr("工具", "Tool").into(),
+        _ if label.is_empty() => key.into(),
+        _ if key != label && !key.is_empty() => format!("{label} · {key}"),
+        _ => label.into(),
+    }
+}
+
+struct Plot<'a> {
+    report: &'a ExplorerReport,
+    series: bool,
+    peak: f64,
+    sky: Sky,
+    prefs: Preferences,
+}
+
+impl Plot<'_> {
+    fn row(&self, index: usize, order: isize) -> impl IntoElement + use<> {
+        let p = self.prefs;
+        let sky = self.sky;
+        let data = &self.report.payload;
+        let (name, value, key, price, tag) = if self.series {
+            let point = &data.series[index];
+            (
+                group_name(data.group_by, &point.label, &point.key, point.is_other, p),
+                point.value,
+                &point.key,
+                self.report.pricing.as_ref().map(|v| v.series[index]),
+                point.bucket.clone(),
+            )
+        } else {
+            let row = &data.rows[index];
+            let tag = if data.totals.value > 0.
+                && self
+                    .report
+                    .pricing
+                    .as_ref()
+                    .is_none_or(|v| v.rows[index].priced > 0)
+            {
+                format!("{} · {:.2}%", index + 1, row.share * 100.)
+            } else {
+                (index + 1).to_string()
+            };
+            (
+                group_name(data.group_by, &row.label, &row.key, row.is_other, p),
+                row.value,
+                &row.key,
+                self.report.pricing.as_ref().map(|v| v.rows[index]),
+                tag,
+            )
+        };
+        let (ink, wash) = match (data.group_by, key.as_str()) {
+            (Group::TokenType, "input") => (sky.input, sky.input_wash),
+            (Group::TokenType, "output") => (sky.output, sky.output_wash),
+            _ => (sky.ink, sky.rail),
+        };
+        let display = number(value, price, p);
+        let id = if self.series {
+            "usage-point"
+        } else {
+            "usage-rank"
+        };
+        div()
+            .id((id, index))
+            .tab_index(order)
+            .role(Role::Group)
+            .aria_label(format!("{tag} · {name} · {display}"))
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .focus(move |s| s.border_color(rgb(sky.focus)))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .p(px(4.))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .justify_between()
+                    .child(div().text_color(rgb(sky.secondary)).child(text!(tag)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(180.))
+                            .text_right()
+                            .font_family("Consolas")
+                            .child(text!(display)),
+                    ),
+            )
+            .child(div().child(text!(folded(&name))))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(4.))
+                    .bg(rgb(wash))
+                    .when(value > 0., |bar| {
+                        bar.child(
+                            div()
+                                .h_full()
+                                .w(relative((value / self.peak) as f32))
+                                .bg(rgb(ink)),
+                        )
+                    }),
+            )
+    }
+
+    fn render(&self, view: &Workbench, cx: &Context<Workbench>) -> Div {
+        let p = self.prefs;
+        let data = &self.report.payload;
+        let sky = self.sky;
+        let slot = usize::from(!self.series);
+        let count = if self.series {
+            data.series.len()
+        } else {
+            data.rows.len()
+        };
+        let pages = count.div_ceil(PAGE_SIZE);
+        let page = view.usage.pages[slot].min(pages.saturating_sub(1));
+        let start = page * PAGE_SIZE;
+        let base = 140 + slot as isize * 20;
+        let section = if self.series {
+            p.tr("时间序列", "Time series")
+        } else {
+            p.tr("排行", "Ranking")
+        };
+        let title = format!(
+            "{section} · {}",
+            if self.series {
+                Choice::Period(data.granularity)
+            } else {
+                Choice::Group(data.group_by)
+            }
+            .label(p)
+        );
+        let mut plot = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(text!(title)),
+            )
+            .child(
+                div()
+                    .text_color(rgb(sky.secondary))
+                    .child(text!(Choice::Metric(data.metric).label(p))),
+            );
+        if count == 0 {
+            return plot.child(text!(if data.granularity == Period::Total {
+                p.tr(
+                    "总计不含序列。选择按日、周或月查看趋势。",
+                    "Total has no series. Choose daily, weekly or monthly.",
+                )
+            } else {
+                p.tr("此范围没有序列点。", "No points in this range.")
+            }));
+        }
+        if self.peak > 0. {
+            let peak = if self.report.pricing.is_some() {
+                format!("${}", self.peak)
+            } else {
+                number(self.peak, None, p)
+            };
+            plot = plot.child(div().text_color(rgb(sky.secondary)).child(text!(format!(
+                "{} · 0 → {peak}",
+                p.tr("条形刻度", "Bar scale")
+            ))));
+        }
+        if pages > 1 {
+            let button = |forward: bool| {
+                let label = if forward {
+                    p.tr("下一页", "Next")
+                } else {
+                    p.tr("上一页", "Previous")
+                };
+                let enabled = if forward { page + 1 < pages } else { page > 0 };
+                let id = slot * 2 + usize::from(forward);
+                if !enabled {
+                    return div()
+                        .h(px(44.))
+                        .flex()
+                        .items_center()
+                        .text_color(rgb(sky.secondary))
+                        .child(text!(label))
+                        .into_any_element();
+                }
+                action(
+                    ("usage-page", id),
+                    label,
+                    base + isize::from(forward),
+                    false,
+                    sky,
+                )
+                .aria_label(format!("{section} · {label}"))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.usage.pages[slot] = if forward { page + 1 } else { page - 1 };
+                    cx.notify();
+                }))
+                .into_any_element()
+            };
+            plot = plot.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(button(false))
+                    .child(text!(format!("{} / {pages}", page + 1)))
+                    .child(button(true)),
+            );
+        }
+        plot.children(
+            (start..(start + PAGE_SIZE).min(count))
+                .enumerate()
+                .map(|(i, index)| self.row(index, base + 2 + i as isize)),
+        )
+    }
+}
+
+impl Workbench {
+    pub(super) fn usage_results(
+        &self,
+        usage: &Usage,
+        sky: Sky,
+        narrow: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let p = self.prefs;
+        let report = &usage.report;
+        let data = &report.payload;
+        let mut body = div().flex().flex_col().gap(px(12.));
+        let scope = &self.scope;
+        let source = if scope.source.is_empty() {
+            p.tr("全部来源", "All sources")
+        } else {
+            &scope.source
+        };
+        body = body.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(8.))
+                .text_color(rgb(sky.secondary))
+                .child(text!(format!(
+                    "{source} · {} · {}",
+                    scope.period_label(p),
+                    usage.timezone
+                )))
+                .children(
+                    [
+                        (p.tr("模型", "Model"), &scope.model),
+                        (p.tr("主机", "Host"), &scope.host_id),
+                        (p.tr("项目", "Project"), &scope.project_hash),
+                    ]
+                    .into_iter()
+                    .filter(|(_, value)| !value.is_empty())
+                    .map(|(label, value)| {
+                        div().child(text!(format!("{label} · {}", folded(value))))
+                    }),
+                ),
+        );
+        if let Some(message) = reason(data, p) {
+            body = body.child(status(message));
+        }
+        if !data.support.supported {
+            if data.support.level == "unsupported" {
+                body = body.child(
+                    div().flex().child(
+                        action(
+                            "usage-use-tokens",
+                            p.tr("改用 Token 总量", "Use total tokens"),
+                            130,
+                            false,
+                            sky,
+                        )
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            view.close_usage_picker(window, cx);
+                            view.usage.query.metric = Metric::TotalTokens;
+                            window.focus(&view.usage.triggers[0], cx);
+                            view.rerun_usage(cx);
+                        })),
+                    ),
+                );
+            }
+            return body;
+        }
+        if report.samples == 0 || data.rows.is_empty() {
+            return body.child(status(p.tr(
+                "没有匹配的分析数据。请检查会话、工具或范围条件。",
+                "No matching observations. Check the session, tool or range.",
+            )));
+        }
+        let total = number(
+            data.totals.value,
+            report.pricing.as_ref().map(|v| v.total),
+            p,
+        );
+        let samples = match data.support.strategy.as_str() {
+            "attribution" => p.tr("归因份额", "Attribution shares"),
+            "turn" => p.tr("轮次", "Turns"),
+            _ => p.tr("记录", "Records"),
+        };
+        let coverage = if let Some(pricing) = &report.pricing {
+            format!(
+                "{samples} · {} {} / {}",
+                p.tr("已计价", "Priced"),
+                grouped(pricing.total.priced as u64),
+                grouped(report.samples as u64)
+            )
+        } else {
+            format!("{samples} · {}", grouped(report.samples as u64))
+        };
+        body = body.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(16.))
+                .items_center()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(text!(format!(
+                            "{} · {}",
+                            p.tr("总计", "Total"),
+                            Choice::Metric(data.metric).label(p)
+                        )))
+                        .child(
+                            div()
+                                .text_size(px(if total.chars().count() > 18 { 24. } else { 36. }))
+                                .line_height(px(44.))
+                                .child(text!(total)),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(text!(coverage))
+                        .when(report.samples < 3, |col| {
+                            col.child(text!(
+                                p.tr("样本较少 · 不足 3 项", "Small sample · fewer than 3")
+                            ))
+                        }),
+                ),
+        );
+        if let Some(pricing) = &report.pricing
+            && pricing.total.priced > 0
+            && pricing.total.priced < report.samples
+        {
+            body = body.child(text!(p.tr(
+                "仅已计价的金额参与汇总和占比计算。",
+                "Totals and shares include only known prices."
+            )));
+        }
+        if data.support.strategy == "attribution" {
+            body = body.child(text!(p.tr("费用和 Token 在同一记录的工具调用间均分，再按工具筛选。没有工具调用的记录全部归入非工具项。", "Cost and tokens are split equally among sibling calls before filtering. Events without calls count as non-tool.")));
+        }
+        if data.group_by == Group::TokenType {
+            body = body.child(text!(p.tr("此分组显示全部 Token 类型，推理输出单列，分项之和可能与记录总量不同。", "This grouping shows all token types. Reasoning is shown separately, so the component sum may differ from recorded totals.")));
+        }
+        if matches!(data.metric, Metric::Sessions | Metric::Turns) {
+            body = body.child(text!(p.tr(
+                "总计为各组之和。同一会话或轮次可能出现在多个组或时段。",
+                "Totals sum the groups. Sessions or turns may appear in several groups or periods."
+            )));
+        }
+        let plot = |series, peak| {
+            Plot {
+                report,
+                series,
+                peak,
+                sky,
+                prefs: p,
+            }
+            .render(self, cx)
+        };
+        body.child(
+            div()
+                .flex()
+                .gap(px(24.))
+                .when(narrow, |row| row.flex_col())
+                .child(plot(true, usage.series_peak))
+                .child(plot(false, usage.rank_peak)),
+        )
+    }
+}
