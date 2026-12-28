@@ -512,6 +512,7 @@ impl Render for Workbench {
         sky.metrics = metrics;
         sky.numbers = self.numbers;
         let chrome = sky.chrome(appearance.mica);
+        self.recover_preview_focus(window, cx);
         self.reveal.update(window, cx, metrics);
         let root = self.root_element(chrome, window, cx);
         if self.settings.is_some() {

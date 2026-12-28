@@ -1,6 +1,6 @@
 use std::{fmt::Write, time::Instant};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use llmusage::{
     AppPaths, Dashboard,
     query::{TopSessionsQuery, TopSessionsSort},
@@ -14,6 +14,9 @@ use crate::scope::{Resolved, Scope};
 pub(crate) struct CsvReport {
     pub bytes: Vec<u8>,
     pub revision: String,
+    pub since: Option<NaiveDate>,
+    pub until: Option<NaiveDate>,
+    pub timezone: String,
     pub tokens: u64,
     pub priced: u64,
     pub events: u64,
@@ -37,6 +40,7 @@ impl Reader {
             let db = read.dashboard(resolved.window)?;
             let totals = Totals::load(read, &db, &scope, cutoff, &resolved)?;
             let filter = resolved.filter;
+            let (since, until) = (filter.since, filter.until);
             let mut csv = totals.csv(english);
 
             read.task.check()?;
@@ -106,6 +110,9 @@ impl Reader {
             Ok(CsvReport {
                 bytes: csv.into_bytes(),
                 revision: read.revision.to_owned(),
+                since,
+                until,
+                timezone: resolved.timezone,
                 tokens: totals.tokens,
                 priced: totals.priced,
                 events: totals.requests,

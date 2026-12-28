@@ -224,6 +224,55 @@ fn unknown_summary_price_and_share_are_zero_but_sessions_keep_machine_cost_and_i
 }
 
 #[test]
+fn csv_days_use_the_applied_cutoff_after_local_midnight() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    for (key, at, tokens) in [
+        ("yesterday", "2026-05-08T03:58:00Z", 7),
+        ("today", "2026-05-08T04:00:00Z", 11),
+    ] {
+        fixture.seed_event(SeedEvent {
+            event_key: key,
+            event_at: at,
+            total_tokens: tokens,
+            ..SeedEvent::default()
+        })?;
+    }
+    let reader = Reader::default();
+    let scope = Scope {
+        preset: "today".into(),
+        timezone: "America/New_York".into(),
+        ..Scope::default()
+    };
+    let export = |cutoff| {
+        reader
+            .export_csv(
+                fixture.paths(),
+                &scope,
+                cutoff,
+                TopSessionsSort::Tokens,
+                true,
+                &Cancel::default(),
+            )
+            .unwrap()
+    };
+    let previous = "2026-05-08T03:59:00Z".parse()?;
+    let next = "2026-05-08T04:01:00Z".parse()?;
+    let before = export(previous);
+    for (at, day, tokens) in [(next, "2026-05-08", 11), (previous, "2026-05-07", 7)] {
+        let report = export(at);
+        assert_eq!(report.since, Some(day.parse()?));
+        assert_eq!(report.until, report.since);
+        assert_eq!(report.timezone, "America/New_York");
+        assert_eq!(report.tokens, tokens);
+        assert!(std::str::from_utf8(&report.bytes)?.contains(&format!("\r\n{day},{tokens},")));
+        if at == previous {
+            assert_eq!(before.bytes, report.bytes);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn preview_and_bytes_share_a_revision_without_rounding_the_reading() -> anyhow::Result<()> {
     let fixture = Fixture::new()?;
     fixture.seed_event(SeedEvent {

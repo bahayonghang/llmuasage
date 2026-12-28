@@ -68,6 +68,24 @@ impl Export {
         self.notice = None;
     }
 
+    pub(super) fn preview(&self) -> Option<&CsvReport> {
+        self.report.as_ref()
+    }
+
+    fn finish(&mut self, notice: Notice) {
+        self.pending = None;
+        self.report = None;
+        self.notice = Some(notice);
+    }
+
+    fn receive_write(&mut self, request: &Arc<Cancel>, saved: bool) -> bool {
+        if !self.current(request) {
+            return false;
+        }
+        self.finish(if saved { Notice::Saved } else { Notice::Write });
+        true
+    }
+
     fn current(&self, request: &Arc<Cancel>) -> bool {
         self.pending
             .as_ref()
@@ -85,6 +103,18 @@ impl Workbench {
         self.export.save.is_focused(window)
             || self.export.cancel.is_focused(window)
             || (self.page == Page::Overview && self.scope_focus.is_focused(window))
+    }
+
+    // A read can finish on a background task without an active Window borrow.
+    // Reconcile focus before the next frame unmounts the temporary tab stops.
+    pub(super) fn recover_preview_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.is_none()
+            && self.can_export()
+            && !self.export.previewing()
+            && self.preview_has_focus(window)
+        {
+            window.focus(&self.export_focus, cx);
+        }
     }
 
     // A panel replaces the preview. Its persistent tab stops can still upgrade
@@ -145,7 +175,7 @@ impl Workbench {
         }
         self.export.clear();
         self.finish_export(Notice::Cancelled, cx);
-        window.focus(&self.export_focus, cx);
+        self.recover_preview_focus(window, cx);
         true
     }
 
@@ -227,9 +257,7 @@ impl Workbench {
     }
 
     fn finish_export(&mut self, notice: Notice, cx: &mut Context<Self>) {
-        self.export.pending = None;
-        self.export.report = None;
-        self.export.notice = Some(notice);
+        self.export.finish(notice);
         cx.notify();
     }
 
@@ -331,10 +359,45 @@ impl Workbench {
             };
             let saved = matches!(written.recv().await, Ok(true));
             let _ = this.update(cx, |view, cx| {
-                if view.export.current(&request) {
-                    view.finish_export(if saved { Notice::Saved } else { Notice::Write }, cx);
+                if view.export.receive_write(&request, saved) {
+                    cx.notify();
                 }
             });
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_delayed_write_receipt_never_settles_a_later_selection() {
+        for success in [true, false] {
+            let old = Arc::new(Cancel::default());
+            let mut export = Export {
+                pending: Some(old.clone()),
+                notice: Some(Notice::Writing),
+                ..Export::default()
+            };
+            // Changing the selection after handoff leaves the original writer running.
+            export.clear();
+            assert!(!export.receive_write(&old, success));
+            assert!(export.notice.is_none());
+
+            let new = Arc::new(Cancel::default());
+            export.pending = Some(new.clone());
+            export.notice = Some(Notice::Writing);
+            assert!(!export.receive_write(&old, success));
+            assert!(export.current(&new));
+            assert!(matches!(export.notice, Some(Notice::Writing)));
+            assert!(export.receive_write(&new, !success));
+            assert!(export.pending.is_none());
+            assert!(!export.receive_write(&old, success));
+            assert!(matches!(
+                (success, export.notice),
+                (true, Some(Notice::Write)) | (false, Some(Notice::Saved))
+            ));
+        }
     }
 }
