@@ -7,6 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
+import win32api
 import win32con as wc
 import win32file
 import win32gui as gui
@@ -24,6 +25,16 @@ class SettingsWindow(ShellWindow, QuotaWindow):
         sleep(.12)
         super().click(name, nodes)
         sleep(.14)
+
+    def hover(self, target):
+        self.check()
+        node, = [n for n in self.snapshot() if n["id"] == target and not n["offscreen"]]
+        point = gui.ScreenToClient(self.hwnd, (round(node["x"]), round(node["y"])))
+        x, y = point
+        width, height = self.size()
+        require(self.owned() and 0 <= x < width and 0 <= y < height, "Hover outside test window")
+        gui.PostMessage(self.hwnd, wc.WM_MOUSEMOVE, 0, win32api.MAKELONG(*point))
+        sleep(.2)
 
     def ctrl(self, letter):
         with self.hold(wc.VK_CONTROL, wc.VK_LCONTROL):
@@ -84,6 +95,63 @@ def opened(args, env, receipt):
             win.private_input(args.desktop, theme, "auto")
             yield win
             win.close()
+
+
+def return_paths(args, env, db, receipt):
+    failures = []
+    with opened(args, env, receipt) as win:
+        for page, expected in (("行为分析", "已计价记录 · 3 / 96"), ("用量分析", "$0.375"),
+                               ("运行状态", "工作锁可用")):
+            win.click(page)
+            win.see(f"{page} loaded", contains=[expected])
+            change_one_token(db, 1)
+            win.click("设置")
+            win.key(wc.VK_ESCAPE)
+            try:
+                win.see(f"{page} stale before Settings", "重新加载")
+            except TimeoutError:
+                failures.append(page)
+            else:
+                win.click("重新加载")
+                win.see(f"{page} new revision", contains=[expected], absent=["重新加载"])
+                win.click("设置")
+                win.key(wc.VK_ESCAPE)
+                win.see(f"{page} unchanged", contains=[expected], absent=["重新加载"])
+            change_one_token(db, -1)
+        win.click("总览")
+        win.click("筛选")
+        for command in ("清除筛选", "取消", "应用"):
+            for _ in range(1 + sum(bool(n["focusable"]) for n in win.snapshot())):
+                win.key(wc.VK_TAB)
+                if any(n["focused"] and n["name"] == command for n in win.snapshot()):
+                    break
+            else:
+                raise RuntimeError(f"Cannot tab to {command}")
+            win.ctrl(",")
+            win.focus(f"Settings from {command}", "settings-back")
+            win.key(wc.VK_ESCAPE)
+            nodes = win.see(f"Return to {command}", command)
+            if not any(n["focused"] and n["name"] == command for n in nodes):
+                failures.append(command)
+        win.click("取消")
+        win.ctrl(",")
+        win.focus("Wide keyboard Back", "settings-back")
+        win.capture(1280, "dark", "back-keyboard")
+        win.hover("settings-back")
+        win.capture(1280, "dark", "back-hover")
+        for width in (1280, 720):
+            win.layout(width)
+            win.ctrl("F")
+            win.enter("深色")
+            win.see(f"Theme result {width}", contains=["主题 · Ctrl+T"])
+            win.hover("clear-search")
+            win.capture(width, "dark", "clear-hover")
+            win.key(wc.VK_TAB)
+            win.focus(f"Keyboard Clear {width}", "clear-search")
+            win.capture(width, "dark", "clear-keyboard")
+            win.key(wc.VK_RETURN)
+            win.focus(f"Cleared {width}", "edit-value")
+    require(not failures, f"Lost revision or focus: {failures}")
 
 
 def exercise(args, env, db, receipt):
@@ -299,7 +367,9 @@ def main():
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--legacy", type=lambda p: Path(p).resolve(), help="Isolated #99 native Release")
-    parser.add_argument("--timer", action="store_true", help="Exercise two real 30 s intervals")
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--returns", action="store_true", help="Exercise stale reports and editor focus")
+    checks.add_argument("--timer", action="store_true", help="Exercise two real 30 s intervals")
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not args.desktop:
@@ -319,7 +389,10 @@ def main():
             receipt["input_sha256"] = digest(db)
             anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
             try:
-                exercise(args, env, db, receipt)
+                if args.returns:
+                    return_paths(args, env, db, receipt)
+                else:
+                    exercise(args, env, db, receipt)
             finally:
                 gui.DestroyWindow(anchor)
         receipt["passed"] = True
