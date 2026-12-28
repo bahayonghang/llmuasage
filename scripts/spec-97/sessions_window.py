@@ -436,12 +436,90 @@ def enlarged(args, env, db, receipt):
     require(not failures, ", ".join(failures))
 
 
+class ContrastWindow(ReadingWindow):
+    """Read only the private test client with an injected black/white palette."""
+    def capture(self, width, mode, panel=None):
+        from PIL import Image
+        from status_window import pixels
+
+        self.check()
+        require(not self.interactive and self.size() == self.pixels(width), "Wrong private sample")
+        with pixels(self) as read:
+            frame = Image.frombytes("RGB", self.size(), read().tobytes(), "raw", "BGRX")
+        levels = frame.convert("L").histogram()
+        require(min(levels[0], levels[255]) > 500 and (levels[255] > levels[0]) == (mode == "light"),
+                "Expected the injected monochrome palette")
+        path = self.out / f"{panel}-{mode}-{width}x800.png"
+        require(not path.exists(), "Repeated contrast sample")
+        frame.save(path)
+        self.receipt["images"].append(dict(file=path.name, sha256=digest(path), client_px=self.size(),
+            foreground_clear=False, step_count=len(self.receipt["steps"])))
+
+    def check_row(self, name, key, mode):
+        from PIL import Image
+        ids = self.shot(name, 1280, mode)
+        node = ids[key]
+        visible(ids.values(), key, "recent-list" if key.startswith("recent") else "sessions-page")
+        x, y = gui.ScreenToClient(self.hwnd, (round(node["left"]), round(node["y"])))
+        w, h = round(node["width"]), round(node["height"] / 2)
+        proof = self.receipt["images"][-1]
+        with Image.open(self.out / proof["file"]) as shot:
+            frame = shot.convert("L")
+        # All four text regions must independently contain both colors.
+        # Exclude the outline, shadows and central gutter from each measurement.
+        proof["labels"] = []
+        for left, right in [(x + 10, x + w//2 - 10), (x + w//2 + 10, x + w - 10)]:
+            for top, bottom in [(y - h + 7, y - 2), (y + 2, y + h - 7)]:
+                box = left, top, right, bottom
+                levels = frame.crop(box).histogram()
+                proof["labels"].append(dict(box=box, black=levels[0], white=levels[255]))
+                require(min(levels[0], levels[255]) >= 5, f"Missing row text in {name} {mode} {box}")
+                if name.endswith("-hover"):
+                    require((levels[255] > levels[0]) == (mode == "dark"), "Missing hover fill")
+        return node
+
+
+def contrast(args, env, db, receipt):
+    receipt["simulated_contrast"] = True
+    for mode in ("dark", "light"):
+        save(db.parent / "desktop.json", dict(locale="zh", theme=mode, backdrop="solid",
+             auto_refresh_ms=0, range_preset="all", filter={"timezone": "UTC"}))
+        with launch(args.exe, env) as pid:
+            win = ContrastWindow(pid, env, args.out, receipt)
+            with win.observer():
+                win.layout(1280)
+                receipt["dpi"] = win.dpi
+                win.see("Initial overview", "3,028")
+                win.private_input(args.desktop, mode, "solid")
+                win.click("会话")
+                for panel, key in [("rank", "session-rank-0"), ("recent", "recent-session-0")]:
+                    if panel == "recent":
+                        win.click("最近会话")
+                        win.see("First page", "第 1 页 · 20 个会话")
+                    else:
+                        win.see("First rank", contains=["打开会话 1 · "])
+                    win.hover(key)
+                    row = win.check_row(panel + "-hover", key, mode)
+                    win.click(row["name"])
+                    win.see("Members", contains=["成员记录 · 第 "])
+                    win.key(wc.VK_ESCAPE)
+                    win.focus("Return with stationary mouse", key, row["name"])
+                    win.check_row(panel + "-return", key, mode)
+                    win.ctrl(",")
+                    win.focus("Settings", "settings-back")
+                    win.key(wc.VK_ESCAPE)
+                    win.focus("Dismiss settings with stationary mouse", key, row["name"])
+                    win.check_row(panel + "-settings", key, mode)
+                win.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--case", default="changed-rank", choices=[
-        "changed-rank", "layout", "directory", "narrow", "main", "stress", "wide", "targets", "enlarged"])
+        "changed-rank", "layout", "directory", "narrow", "main", "stress", "wide",
+        "targets", "enlarged", "contrast"])
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not args.desktop:
@@ -464,7 +542,7 @@ def main():
             try:
                 scenario = {"changed-rank": changed_rank, "layout": layout,
                             "directory": directory, "narrow": narrow,
-                            "targets": chart_targets, "enlarged": enlarged}
+                            "targets": chart_targets, "enlarged": enlarged, "contrast": contrast}
                 scenario.get(args.case, large)(args, env, db, receipt)
             finally:
                 gui.DestroyWindow(anchor)
