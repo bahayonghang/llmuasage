@@ -133,12 +133,13 @@ fn a_retry_cannot_relabel_another_range_or_mix_revisions() -> anyhow::Result<()>
     let mut state = State::default();
     let section = Section::Tools;
     let (old_id, old) = state.start(section);
-    let delayed = read(section, &old);
+    let delayed = read(section, &old).unwrap();
+    assert!(matches!(delayed.report, Ok(Report::Tools(_))));
     state.clear();
     fixture.seed_event(SeedEvent::default())?;
     let (new_id, fresh) = state.start(section);
     state.finish(section, new_id, read(section, &fresh));
-    state.finish(section, old_id, delayed);
+    state.finish(section, old_id, Ok(delayed));
     assert_eq!(state.status(section), Status::Limited);
     fixture.seed_event(SeedEvent {
         event_key: "new",
@@ -210,6 +211,7 @@ fn failed_retry_after_commit_cannot_leave_old_suggestions_or_comparison() -> any
         Finish::Updated
     ));
     assert_eq!(state.revision(), first);
+    assert_eq!(state.status(Section::Suggestions), Status::NoTurns);
     assert_eq!(state.status(Section::Compare), Status::TooFew);
     let (id, cancel) = state.start(Section::Tools);
     fixture.seed_event(SeedEvent {
@@ -230,6 +232,10 @@ fn failed_retry_after_commit_cannot_leave_old_suggestions_or_comparison() -> any
         let (id, token) = state.start(section);
         state.finish(section, id, read(section, &token));
     }
+    assert!(matches!(
+        state.report(Section::Suggestions),
+        Some(Report::Suggestions(_))
+    ));
     assert_eq!(state.status(Section::Compare), Status::LowSample);
     Ok(())
 }
@@ -242,7 +248,8 @@ fn parallel_sections_with_different_revisions_request_one_coherent_reload() -> a
     let mut state = State::default();
     for (attempt, key) in ["first-change", "second-change"].into_iter().enumerate() {
         let (old_id, old_token) = state.start(Section::Suggestions);
-        let old = read(Section::Suggestions, &old_token);
+        let old = read(Section::Suggestions, &old_token).unwrap();
+        assert!(matches!(old.report, Ok(Report::Suggestions(_))));
         fixture.seed_event(SeedEvent {
             event_key: key,
             model: "other",
@@ -250,7 +257,8 @@ fn parallel_sections_with_different_revisions_request_one_coherent_reload() -> a
         })?;
         let (id, token) = state.start(Section::Compare);
         state.finish(Section::Compare, id, read(Section::Compare, &token));
-        let effect = state.finish(Section::Suggestions, old_id, old);
+        assert_eq!(state.status(Section::Compare), Status::LowSample);
+        let effect = state.finish(Section::Suggestions, old_id, Ok(old));
         if attempt == 0 {
             assert!(matches!(effect, Finish::ReloadAll));
             assert!(state.revision().is_none());

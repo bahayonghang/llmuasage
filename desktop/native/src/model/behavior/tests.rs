@@ -179,16 +179,18 @@ fn suggestions_preserve_the_detector_evidence_and_do_not_clean_up() -> anyhow::R
         (second.id.as_str(), second.estimated_savings_tokens),
         ("session_outlier", 60)
     );
-    let Report::Tools(tools) = after.report.unwrap() else {
-        panic!("expected tools");
-    };
-    assert_eq!(
-        (
-            tools.breakdown[0].calls,
-            tools.breakdown[0].estimated_cost_usd
-        ),
-        (3, 1.5)
-    );
+    for report in [before.report, after.report] {
+        let Report::Tools(tools) = report.unwrap() else {
+            panic!("expected tools");
+        };
+        let [row] = tools.breakdown.as_slice() else {
+            panic!("expected one tool group");
+        };
+        assert_eq!(
+            (row.tool_name.as_str(), row.calls, row.estimated_cost_usd),
+            ("edit", 3, 1.5)
+        );
+    }
     Ok(())
 }
 
@@ -259,6 +261,13 @@ fn invalid_tool_metadata_is_retryable_without_losing_turn_or_core_results() -> a
     };
     let fresh = Cancel::default();
     let turns = run(Section::Activity, &fresh).unwrap();
+    let Report::Activity(activity) = turns.report.unwrap() else {
+        panic!("expected activity despite malformed tool metadata");
+    };
+    let [row] = activity.breakdown.as_slice() else {
+        panic!("expected one activity category");
+    };
+    assert_eq!((row.turns, row.total_tokens), (1, 80));
     assert_eq!(
         run(Section::Tools, &fresh).unwrap().report.unwrap_err(),
         LoadError::Failed
