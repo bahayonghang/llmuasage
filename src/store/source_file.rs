@@ -227,6 +227,52 @@ impl<'a> SourceFileStore<'a> {
         })
     }
 
+    /// A changed discovery root is not evidence of deletion. Restrict the
+    /// local sweep to absent files under the directories actually visited.
+    pub(crate) fn sweep_local(
+        &self,
+        source: SourceKind,
+        roots: &[std::path::PathBuf],
+        started: &str,
+    ) -> Result<usize> {
+        if self.store.emit_only() || roots.is_empty() {
+            return Ok(0);
+        }
+        let conn = self.store.open_connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT file_path FROM source_file WHERE source=?1 AND host_id='local'
+               AND state='live' AND (last_seen_at IS NULL OR last_seen_at < ?2)",
+        )?;
+        let paths = stmt.query_map(params![source.as_str(), started], |row| {
+            row.get::<_, String>(0)
+        })?;
+        let mut missing = Vec::new();
+        for row in paths {
+            let path = row?;
+            if roots.iter().any(|root| Path::new(&path).starts_with(root))
+                && matches!(std::fs::metadata(&path), Err(e) if e.kind()==std::io::ErrorKind::NotFound)
+            {
+                missing.push(path);
+            }
+        }
+        if missing.is_empty() {
+            return Ok(0);
+        }
+        self.store.write_transaction(|tx| {
+            let mut update = tx.prepare(
+                "UPDATE source_file SET state='missing', last_state_change_at=?4
+                WHERE source=?1 AND host_id='local' AND file_path=?2 AND state='live'
+                AND (last_seen_at IS NULL OR last_seen_at < ?3)",
+            )?;
+            let mut changed = 0;
+            let now = now_utc();
+            for path in &missing {
+                changed += update.execute(params![source.as_str(), path, started, now])?;
+            }
+            Ok(changed)
+        })
+    }
+
     /// Marks all candidate files enumerated for this source as observed before
     /// running the missing sweep.
     ///
