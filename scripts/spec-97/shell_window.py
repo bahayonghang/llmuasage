@@ -3,17 +3,25 @@
 Never switches desktops or injects global input. WM_* probes exercise owned
 windows only. Real foreground Mica, Snap and keyboard input are separate checks.
 """
+import argparse
+import ctypes
+from contextlib import contextmanager
+import json
+import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import sys
 from time import sleep
 
 import win32api
 import win32con as wc
 import win32gui as gui
+import win32process
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "spec-77"))
-from first_window import launch, require, until
-from scope_window import ScopeWindow, main
+from first_window import USER, check_exe, launch, require, until, windows as owned_windows
+from scope_window import ScopeWindow, assert_private, private_desktop
+from workload import check_folders, digest, isolate, save
 
 
 class ShellWindow(ScopeWindow):
@@ -23,6 +31,28 @@ class ShellWindow(ScopeWindow):
                       .replace("'Name','ControlType'", "'Name','AutomationId','AcceleratorKey','ControlType'")
                       .replace("name=$c.Name;", """name=$c.Name; id=$c.AutomationId; key=$c.AcceleratorKey;
                          width=$c.BoundingRectangle.Width; height=$c.BoundingRectangle.Height;"""))
+
+    @contextmanager
+    def hold(self, modifier, left):
+        # Attach only two owned input queues on our private, non-input desktop.
+        self.check()
+        caller = win32api.GetCurrentThreadId()
+        gui.PeekMessage(0, 0, 0, 0)
+        win32process.AttachThreadInput(caller, self.thread, True)
+        try:
+            require(gui.GetFocus() == self.hwnd, "Wrong private focus target")
+            state = (ctypes.c_ubyte * 256)()
+            require(USER.GetKeyboardState(state), "Cannot read private input state")
+            held = (ctypes.c_ubyte * 256)(*state)
+            held[modifier] |= 128
+            held[left] |= 128
+            require(USER.SetKeyboardState(held), "Cannot set modifier")
+            try:
+                yield
+            finally:
+                require(USER.SetKeyboardState(state), "Cannot restore private input state")
+        finally:
+            win32process.AttachThreadInput(caller, self.thread, False)
 
     def hit(self, x, y, expected):
         require(self.owned(), "Wrong target")
@@ -41,6 +71,42 @@ class ShellWindow(ScopeWindow):
                         code, position)
         gui.PostMessage(self.hwnd, wc.WM_NCLBUTTONUP, code, position)
 
+    def system_menu(self, keyboard):
+        self.check()
+        def menu():
+            return any(gui.IsWindowVisible(h) and gui.GetClassName(h) == "#32768"
+                       for h in owned_windows(self.app.pid))
+
+        require(not menu(), "Stale popup before system menu")
+        if keyboard:
+            with self.hold(wc.VK_MENU, wc.VK_LMENU):
+                flags = 1 | (win32api.MapVirtualKey(wc.VK_SPACE, 0) << 16) | (1 << 29)
+                gui.PostMessage(self.hwnd, wc.WM_SYSKEYDOWN, wc.VK_SPACE, flags)
+                gui.PostMessage(self.hwnd, wc.WM_SYSKEYUP, wc.VK_SPACE, flags | 0xC0000000)
+                until("Alt+Space menu", menu, timeout=3)
+        else:
+            point = self.hit(300, 16, wc.HTCAPTION)
+            gui.PostMessage(self.hwnd, wc.WM_NCRBUTTONDOWN, wc.HTCAPTION, point)
+            gui.PostMessage(self.hwnd, wc.WM_NCRBUTTONUP, wc.HTCAPTION, point)
+            until("Caption menu", menu, timeout=3)
+        gui.PostMessage(self.hwnd, wc.WM_CANCELMODE, 0, 0)
+        until("Popup did not close", lambda: not menu(), timeout=3)
+        self.receipt.setdefault("menus", []).append("Alt+Space" if keyboard else "right click")
+
+    def invoke(self, control):
+        self.check()
+        script = self.query.split("# A refresh")[0] + """
+$key = [System.Windows.Automation.AutomationElement]::AutomationIdProperty
+$condition = [System.Windows.Automation.PropertyCondition]::new($key, '__CONTROL__')
+$nodes = $element.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
+if ($nodes.Count -ne 1) { throw 'Nonunique AutomationId' }
+$button = $nodes[0]
+$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+""".replace("__CONTROL__", control)
+        subprocess.run([self.ps, "-NoProfile", "-NonInteractive", "-Command", script],
+                       cwd=self.env["USERPROFILE"], env=self.env, check=True, timeout=8,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+
     def layout(self, width, height=800):
         self.check()
         w, h = round(width * self.dpi / 96), round(height * self.dpi / 96)
@@ -50,6 +116,99 @@ class ShellWindow(ScopeWindow):
                          wc.SWP_NOMOVE | wc.SWP_NOZORDER | wc.SWP_NOACTIVATE)
         until("Client did not resize", lambda: self.size() == (w, h))
         sleep(.2)
+
+
+PAGES = ("总览", "用量记录", "会话", "行为分析", "用量分析", "运行状态", "额度")
+
+
+def navigation(win):
+    def check_tabs(step, folded, page):
+        nodes = win.see(step, *PAGES)
+        tabs = [n for n in nodes if n["role"] == "ControlType.TabItem" and n["name"] in PAGES]
+        require(tuple(n["name"] for n in tabs) == PAGES, "Lost or duplicate destinations")
+        require([n["name"] for n in tabs if n["selected"]] == [page], f"{step}: unexpected selection")
+        ids = [n["id"] for n in nodes if n["id"]]
+        require(len(ids) == len(set(ids)), f"{step}: conflicting UIA IDs")
+        for item in tabs:
+            require(item["id"] and item["focusable"] and item["enabled"], "Inaccessible navigation")
+            width = item["width"] * 96 / win.dpi
+            require(item["height"] * 96 / win.dpi >= 44, "Short navigation row")
+            require((44 <= width <= 56 if folded else 200 <= width <= 232), "Wrong rail width")
+        return nodes
+
+    check_tabs("expanded", False, "总览")
+    win.press(wc.VK_TAB)
+    nodes = check_tabs("Tab keeps Overview", False, "总览")
+    require([n["name"] for n in nodes if n["focused"]] == ["用量记录"], "Unexpected Tab target")
+    with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+        win.press(wc.VK_TAB)
+        nodes = check_tabs("Shift+Tab keeps Overview", False, "总览")
+        require([n["id"] for n in nodes if n["focused"]] == ["nav-overview"], "Unexpected reverse Tab")
+    win.press(wc.VK_TAB)
+    win.press(wc.VK_RETURN)
+    check_tabs("Enter opens records", False, "用量记录")
+    win.click("收起导航")
+    check_tabs("manual icon rail", True, "用量记录")
+    win.click("展开导航")
+    check_tabs("restore expanded rail", False, "用量记录")
+    win.layout(720)
+    nodes = check_tabs("narrow", True, "用量记录")
+    win.click("总览", nodes)
+    win.see("Overview from narrow rail", "3,028")
+    win.capture(720, "dark", "rail")
+    win.layout(668, 480)
+    check_tabs("minimum", True, "总览")
+    for _ in range(6):
+        win.press(wc.VK_TAB)
+        sleep(.08)
+    sleep(.4)
+    nodes = check_tabs("last tab in short rail", True, "总览")
+    item, = [n for n in nodes if n["focused"]]
+    rail, = [n for n in nodes if n["id"] == "navigation"]
+    from first_window import GET_BITS
+    from PIL import Image
+    w, h = win.size()
+    dc = gui.GetWindowDC(win.hwnd)
+    target = gui.CreateCompatibleDC(dc)
+    bmp = gui.CreateCompatibleBitmap(dc, w, h)
+    previous = gui.SelectObject(target, bmp)
+    try:
+        data = ctypes.create_string_buffer(w*h*4)
+        require(USER.PrintWindow(win.hwnd, target, 3), "No window pixels")
+        GET_BITS(int(bmp), len(data), data)
+        image = Image.frombytes("RGB", (w, h), data, "raw", "BGRX")
+        image.save(win.out / "minimum.png")
+    finally:
+        gui.SelectObject(target, previous)
+        gui.DeleteObject(bmp)
+        gui.DeleteDC(target)
+        gui.ReleaseDC(win.hwnd, dc)
+    require(item["id"] == "nav-quota"
+            and item["y"] + item["height"] / 2 <= rail["y"] + rail["height"] / 2 + 1,
+            "Keyboard focus was clipped")
+    win.scroll(8, .04, .5)
+    sleep(.2)
+    win.click("用量记录")
+    check_tabs("minimum navigation", True, "用量记录")
+    win.layout(1280)
+    win.click("总览")
+    win.see("restored", "3,028")
+    win.click("English")
+    win.see("English", "Overview", "Usage records", "Behavior analysis", "Light mode", "中文",
+            "Sync idle", "Sync", "Filters", "Refresh", "Export CSV", "Maximize", "Close")
+    win.click("Light mode")
+    win.see("live theme", "Dark mode", "3,028")
+    win.capture(1280, "light", "overview")
+    win.layout(720)
+    win.click("Usage records")
+    win.see("English narrow", "Usage records", "Filters", "Export CSV")
+    win.capture(720, "light", "records")
+    win.click("Overview")
+    win.see("English overview", "3,028")
+    win.layout(1280)
+    win.click("Dark mode")
+    win.click("中文")
+    win.see("return to Chinese", "浅色模式", "总览", "3,028")
 
 
 def exercise(args, env, db, receipt):
@@ -65,6 +224,7 @@ def exercise(args, env, db, receipt):
         for name in ("最小化", "最大化", "关闭"):
             button, = [n for n in nodes if n["role"] == "ControlType.Button" and n["name"] == name]
             require(button["focusable"] and button["enabled"], f"Inaccessible {name}")
+        navigation(win)
         win.nonclient(1211, 16, wc.HTMAXBUTTON)
         win.see("maximize once", "还原", absent=["最大化"])
         require(gui.GetWindowPlacement(win.hwnd)[1] == wc.SW_SHOWMAXIMIZED, "Not maximized")
@@ -78,7 +238,80 @@ def exercise(args, env, db, receipt):
         until("Second invocation did not wake original HWND", win.owned)
         win.see("single instance", "最大化", "3,028")
         win.nonclient(1257, 16, wc.HTCLOSE)
+    prefs = db.parent / "desktop.json"
+    document = json.loads(prefs.read_bytes())
+    document["backdrop"] = "solid"
+    prefs.write_text(json.dumps(document), encoding="utf-8")
+    with launch(args.exe, env) as pid:
+        win = ShellWindow(pid, env, args.out, receipt)
+        win.layout(1280)
+        win.see("explicit solid", "浅色模式", "3,028")
+        win.capture(1280, "dark", "solid")
+        win.click("浅色模式")
+        win.see("solid remains after switch", "深色模式")
+        win.capture(1280, "light", "solid")
+        win.invoke("caption-maximize")
+        win.see("UIA maximize", "还原")
+        win.invoke("caption-maximize")
+        win.see("UIA restore", "最大化")
+        win.system_menu(False)
+        win.system_menu(True)
+        win.close()
+
+
+def fixture(db, work):
+    # #98 rebuilds the edge fixture from source. Validate its own seal, not
+    # the bytes of an older SQLite file from a different environment.
+    manifest = json.loads((db.parents[1] / "manifest.json").read_bytes())
+    require(manifest["revision"] == "22f0ef8dcc6e771af838dcc1ff44a2c94aa38ae9"
+            and manifest["expected"]["edge"]["all"]["tokens"] == 3028
+            and manifest["sha256"]["edge/llmusage.db"] == digest(db), "Unknown fixture")
+    env = isolate(work / "profile")
+    check_folders(env)
+    home = Path(env["LLMUSAGE_HOME"])
+    for key in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "OPENCODE_CONFIG_DIR"):
+        (home / key).mkdir()
+        env[key] = str(home / key)
+    target = home / "llmusage.db"
+    target.write_bytes(db.read_bytes())
+    require(digest(target) == manifest["sha256"]["edge/llmusage.db"], "Input changed")
+    return env, target
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("exe", "db", "out"):
+        parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--desktop", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if not args.desktop:
+        status = private_desktop()
+        if status and (args.out / "receipt.json").exists():
+            print(json.loads((args.out / "receipt.json").read_bytes()).get("error"))
+        return status
+    assert_private(args.desktop)
+    check_exe(args.exe)
+    require(USER.SetThreadDpiAwarenessContext(-4), "No per-monitor DPI support")
+    args.out.mkdir(parents=True, exist_ok=False)
+    receipt = dict(passed=False, windows=sys.getwindowsversion().build, lane="private-desktop",
+                   launches=[], steps=[], images=[], exe_sha256=digest(args.exe))
+    try:
+        with TemporaryDirectory() as work:
+            env, db = fixture(args.db, Path(work))
+            receipt["input_sha256"] = digest(db)
+            anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
+            try:
+                exercise(args, env, db, receipt)
+            finally:
+                gui.DestroyWindow(anchor)
+        receipt["passed"] = True
+    except Exception as error:
+        receipt["error"] = f"{type(error).__name__}: {error}"
+        raise
+    finally:
+        save(args.out / "receipt.json", receipt)
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(exercise, __doc__))
+    sys.exit(main())

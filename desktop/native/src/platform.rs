@@ -30,11 +30,12 @@ use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingl
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetPropW, IsIconic, IsWindowVisible, RemovePropW,
-    SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETHIGHCONTRAST, SW_RESTORE, SW_SHOWNOACTIVATE,
-    SendMessageTimeoutW, SetForegroundWindow, SetPropW, ShowWindow, ShowWindowAsync,
-    SystemParametersInfoW, WM_ACTIVATE, WM_APP, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY,
-    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED,
+    EnumWindows, GetForegroundWindow, GetPropW, GetSystemMenu, HTCAPTION, IsIconic,
+    IsWindowVisible, PostMessageW, RemovePropW, SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETHIGHCONTRAST,
+    SW_RESTORE, SW_SHOWNOACTIVATE, SendMessageTimeoutW, SetForegroundWindow, SetPropW, ShowWindow,
+    ShowWindowAsync, SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+    WM_ACTIVATE, WM_APP, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY, WM_NCRBUTTONDOWN, WM_NCRBUTTONUP,
+    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_SYSCOMMAND, WM_THEMECHANGED,
 };
 use windows::core::{BOOL, HSTRING, IInspectable, Owned, PCWSTR};
 
@@ -258,6 +259,32 @@ unsafe extern "system" fn window_proc(
     _: usize,
 ) -> LRESULT {
     match message {
+        // With an extended client area DefWindowProc may re-test the
+        // pointer against the absent OS caption and discard WM_CONTEXTMENU.
+        // Own just the caption gesture and let Windows supply the menu.
+        WM_NCRBUTTONDOWN if wparam.0 == HTCAPTION as usize => return LRESULT(0),
+        WM_NCRBUTTONUP if wparam.0 == HTCAPTION as usize => unsafe {
+            let menu = GetSystemMenu(hwnd, false);
+            if !menu.0.is_null() {
+                let x = i32::from(lparam.0 as i16);
+                let y = i32::from((lparam.0 >> 16) as i16);
+                // TPM_RETURNCMD returns a command id through BOOL, or zero
+                // on cancel. Send exactly one native command after dismissal.
+                let id = TrackPopupMenu(
+                    menu,
+                    TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                    x,
+                    y,
+                    None,
+                    hwnd,
+                    None,
+                );
+                if id.0 != 0 {
+                    let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(id.0 as usize), lparam);
+                }
+                return LRESULT(0);
+            }
+        },
         SAVE_CSV => {
             if let Some(send) = window_state(hwnd).and_then(|state| state.csv.take())
                 && !send.is_closed()
