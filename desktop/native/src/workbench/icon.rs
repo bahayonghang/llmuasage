@@ -2,7 +2,7 @@
 //! so no system icon font, downloaded assets or fallback glyphs are needed.
 use gpui::{IntoElement, PathBuilder, Styled, canvas, point, px};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Icon {
     Minimize,
     Maximize,
@@ -16,7 +16,9 @@ pub(super) enum Icon {
     Usage,
     Status,
     Quota,
+    Idle,
     Sync,
+    Stopping,
     Done,
     Warning,
     Waiting,
@@ -84,6 +86,25 @@ impl Icon {
                 ],
                 &[(8, 12), (12, 7)],
             ],
+            Self::Idle => &[
+                &[
+                    (1, 9),
+                    (2, 5),
+                    (5, 2),
+                    (9, 1),
+                    (13, 2),
+                    (16, 5),
+                    (17, 9),
+                    (16, 13),
+                    (13, 16),
+                    (9, 17),
+                    (5, 16),
+                    (2, 13),
+                    (1, 9),
+                ],
+                &[(9, 5), (9, 9), (12, 11)],
+            ],
+            Self::Stopping => &[&[(3, 3), (15, 3), (15, 15), (3, 15), (3, 3)]],
             Self::Sync => &[
                 &[(2, 8), (3, 5), (6, 3), (11, 3), (15, 6)],
                 &[(15, 2), (15, 6), (11, 6)],

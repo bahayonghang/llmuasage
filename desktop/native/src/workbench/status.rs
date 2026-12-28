@@ -79,6 +79,18 @@ impl Drop for State {
 }
 
 impl Phase {
+    fn progress(&self, p: Preferences) -> (&'static str, Icon) {
+        match self {
+            Phase::Idle => (p.tr("同步空闲", "Sync idle"), Icon::Idle),
+            Phase::Waiting(_) => (p.tr("等待同步", "Sync waiting"), Icon::Waiting),
+            Phase::Cancelling => (p.tr("正在取消同步", "Sync stopping"), Icon::Stopping),
+            Phase::Completed { .. } => (p.tr("同步完成", "Sync complete"), Icon::Done),
+            Phase::Failed(_) => (p.tr("同步出错", "Sync error"), Icon::Warning),
+            Phase::Cancelled => (p.tr("同步已取消", "Sync cancelled"), Icon::Close),
+            _ => (p.tr("正在同步", "Sync running"), Icon::Sync),
+        }
+    }
+
     fn active(&self) -> bool {
         !matches!(self, Self::Idle) && !self.terminal()
     }
@@ -115,16 +127,7 @@ impl Workbench {
     // Project the same phase that drives the status center, including
     // updates received after the user leaves that page. Never start a job here.
     pub(super) fn progress(&self) -> (&'static str, Icon) {
-        let p = self.prefs;
-        match &self.status.phase {
-            Phase::Idle => (p.tr("同步空闲", "Sync idle"), Icon::Sync),
-            Phase::Waiting(_) => (p.tr("等待同步", "Sync waiting"), Icon::Waiting),
-            Phase::Cancelling => (p.tr("正在取消同步", "Sync stopping"), Icon::Waiting),
-            Phase::Completed { .. } => (p.tr("同步完成", "Sync complete"), Icon::Done),
-            Phase::Failed(_) => (p.tr("同步出错", "Sync error"), Icon::Warning),
-            Phase::Cancelled => (p.tr("同步已取消", "Sync cancelled"), Icon::Close),
-            _ => (p.tr("正在同步", "Sync running"), Icon::Sync),
-        }
+        self.status.phase.progress(self.prefs)
     }
 
     pub(super) fn sync_button(&self, chrome: Chrome, cx: &Context<Self>) -> AnyElement {
@@ -469,5 +472,34 @@ impl Workbench {
                 "同步只按来源和预设天数导入，不受模型、项目、主机或自定义日期限制。旧口径来源会跳过，历史保留，不执行重建。",
                 "Only source and preset lookback affect sync. Model, project, host and custom dates do not restrict imports. Legacy sources are skipped without rebuilding history.",
             ))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_sync_status_has_distinct_icons_even_without_a_caption() {
+        let phases = [
+            Phase::Idle,
+            Phase::Waiting(None),
+            Phase::Acquired,
+            Phase::Cancelling,
+            Phase::Completed {
+                seen: 1,
+                inserted: 1,
+                stored: 1,
+            },
+            Phase::Cancelled,
+            Phase::Failed(LoadError::Failed),
+        ];
+        for (i, phase) in phases.iter().enumerate() {
+            let (label, icon) = phase.progress(Preferences::default());
+            for earlier in &phases[..i] {
+                let (other_label, other_icon) = earlier.progress(Preferences::default());
+                assert_ne!(icon, other_icon, "{label} and {other_label}");
+            }
+        }
     }
 }
