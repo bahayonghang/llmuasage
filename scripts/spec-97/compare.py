@@ -372,6 +372,11 @@ def rust_contract(oracles):
             for profile in PROFILES for name in READS}
 
 
+def check_devices(rust, windows):
+    require({r["device"] for r in rust} == {w["device"] for w in windows}
+            and len({r["device"] for r in rust}) == 1, "Rust/window device mismatch")
+
+
 def main():
     import argparse
 
@@ -398,11 +403,10 @@ def main():
     candidate = {key: value for key, value in vars(args).items() if key.startswith("candidate_")}
     require(args.base_probe or not any(candidate.values()), "paired measurement requires --base-probe")
     require(not args.base_probe or args.stress_diagnosis, "--base-probe requires --stress-diagnosis")
-    frozen = json.loads(args.frozen.read_bytes())
-    if args.scope != "rust" and (args.stress_diagnosis or
-                                 frozen["release"]["desktop"] == original_protocol()["release"]["desktop"]):
-        frozen = frozen_protocol(args.frozen)
+    frozen = frozen_protocol(args.frozen)
+    if args.scope != "rust":
         require(args.stress_diagnosis, "missing --stress-diagnosis archive")
+        require(args.base_probe, "window comparison requires --base-probe")
     require(frozen["revision"] == REVISION and frozen["budget"] == BUDGET, "protocol mismatch")
     hotspot = tuple(frozen["hotspot"])
     require(hotspot == slowest(frozen["reads"]), "hotspot changed")
@@ -416,16 +420,15 @@ def main():
     if args.scope in ("all", "windows"):
         require(args.windows, "--windows samples required")
         cases = {(p, name): case for p, group in frozen["window"].items() for name, case in group.items()}
-        probes = {"base_probe": args.base_probe, **candidate} if args.base_probe else None
+        probes = {"base_probe": args.base_probe, **candidate}
         windows = read_rows(args.windows)
         summary["windows"] = compare(windows, cases, hotspot, paired=paired,
                                      evidence_root=args.windows.parent,
                                      baseline_exe=frozen["release"]["desktop"],
                                      stress_diagnosis=args.stress_diagnosis, probes=probes)
-        if probes:
-            summary["probes"] = summary["windows"].pop("probes")
+        summary["probes"] = summary["windows"].pop("probes")
         if args.scope == "all":
-            require(rust[0]["device"] == windows[0]["device"], "Rust/window device mismatch")
+            check_devices(rust, windows)
     save(args.output, summary)
     print(f"verified {args.scope}, paired={paired}")
     if args.stress_diagnosis:

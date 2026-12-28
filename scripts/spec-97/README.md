@@ -8,8 +8,6 @@ S=scripts/spec-97
 F=docs/reports/spec-97/98.json
 python -B "$S/check_baseline.py"
 python -B "$S/compare.py" "$F" "$E/98/read-check.json" --scope rust --baseline-only --rust "$E/98/base/samples.jsonl"
-python -B "$S/compare.py" "$F" "$E/98/window-check.json" --scope windows --baseline-only --windows "$E/98/scenarios.jsonl" --stress-diagnosis "$E"
-python -B "$S/compare.py" "$F" "$E/116/paired.json" --rust "$E/116/pair/samples.jsonl" --windows "$E/116/scenarios.jsonl" --stress-diagnosis "$E"
 ```
 
 `check_baseline.py` 在临时目录导出固定修订 `22f0ef8` 的桌面源码和 #77 驱动，再复制本次检出的 #98 脚本和冻结协议。这样即使候选移动了输入处理，仍可按原始位置测试探针。已归档证据默认来自同级 `llmusage-spec-97-evidence`，也可设置 `SPEC97_EVIDENCE`。未提供必要档案时，相关测试会显示跳过，不能作为基线验收。
@@ -18,7 +16,7 @@ python -B "$S/compare.py" "$F" "$E/116/paired.json" --rust "$E/116/pair/samples.
 
 ## 双侧测量探针
 
-默认模式沿用原程序的回执，拒绝带测量探针的记录。只有显式传入 `--base-probe` 才启用双侧测量。空闲、内存和 CPU 仍取未加探针的 Release，其他窗口计时只接受相应修订的测量程序。每条非空闲记录须有同一目录下的 `pm.json`、`pm.log`、`pm.csv` 及 `sandbox/user/.llmusage/spec97.tsv`。在事件文件的 `capture_sha256` 中按文件名记录前三个文件的字节摘要，TSV 对应回执的 `trace_sha256`。比较器用原始跟踪重算输入送达、查询、布局、绘制和实际显示时刻。
+所有命令行比较均校验冻结协议的文件摘要。窗口比较必须指定 `--base-probe` 和 `--stress-diagnosis`，双侧比较还需提供候选的构建摘要和测量目录。空闲、内存和 CPU 仍取未加探针的 Release，其他窗口计时只接受相应修订的测量程序。每条非空闲记录须有同一目录下的 `pm.json`、`pm.log`、`pm.csv` 及 `sandbox/user/.llmusage/spec97.tsv`。在事件文件的 `capture_sha256` 中按文件名记录前三个文件的字节摘要，TSV 对应回执的 `trace_sha256`。比较器用原始跟踪重算输入送达、查询、布局、绘制和实际显示时刻。
 
 ```bash
 python -B "$S/compare.py" "$F" "$E/98/measured.json" --scope windows --baseline-only --windows "$E/98/scenarios.jsonl" --stress-diagnosis "$E" --base-probe "$E/probes/b05"

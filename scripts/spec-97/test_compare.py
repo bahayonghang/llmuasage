@@ -203,7 +203,7 @@ class ComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "evidence"):
             self.check(rows, contract, hotspot)
 
-    def test_cli_limits_relative_evidence_to_the_sample_directory(self):
+    def test_cli_rejects_replacement_manifest_or_missing_display_archive(self):
         script = Path(__file__).resolve().with_name("compare.py")
         frozen = deepcopy(self.frozen)
         rows, contract, _ = self.dataset()
@@ -233,25 +233,30 @@ class ComparisonTests(unittest.TestCase):
                 check=False,
             )
 
-        result = run(output, "--scope", "windows")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            json.loads(output.read_bytes())["windows"]["stress"]["records.next"]["base"]["n"], 20
-        )
-        rust = self.root / "synthetic-rust.jsonl"
-        with rust.open("w", encoding="utf8") as file:
-            for profile, reads in frozen["oracles"].items():
-                for name, oracle in reads.items():
-                    for sample in self.cases[0][:40]:
-                        file.write(
-                            json.dumps(
-                                dict(sample, device="other", profile=profile, scenario=name, oracle=oracle)
-                            )
-                            + "\n"
-                        )
-        mixed = self.root / "mixed.json"
-        self.assertIn("Rust/window device mismatch", run(mixed, "--rust", str(rust)).stderr)
-        self.assertFalse(mixed.exists())
+        # A fabricated protocol (even with internally consistent samples) is never official.
+        for scope in ("windows", "rust", "all"):
+            with self.subTest(scope=scope):
+                result = run(output, "--scope", scope)
+                self.assertIn("original #98 protocol", result.stderr)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+
+        source = Path(__file__).resolve().parents[2] / "docs/reports/spec-97/98.json"
+        manifest.write_bytes(source.read_bytes())
+        result = run(output, "--scope", "windows", "--stress-diagnosis", str(self.root))
+        self.assertIn("window comparison requires --base-probe", result.stderr)
+        self.assertFalse(output.exists())
+
+    def test_relative_evidence_and_cross_surface_device_matching(self):
+        from compare import check_devices
+
+        rows, contract, hotspot = self.dataset()
+        rust, rows = rows[:40], rows[40:80]
+        check_devices(rust, rows)
+        with self.assertRaisesRegex(ValueError, "Rust/window device mismatch"):
+            check_devices([dict(r, device="other") for r in rust], rows)
+        contract = {("stress", "records.next"): contract["stress", "records.next"]}
+        self.assertEqual(self.check(rows, contract, hotspot)["stress"]["records.next"]["base"]["n"], 20)
         path = rows[0]["evidence"]
         for bad in [
             "NO_SUCH.json",
@@ -263,10 +268,8 @@ class ComparisonTests(unittest.TestCase):
             "data:ads.json",
         ]:
             rows[0]["evidence"] = bad
-            with self.subTest(name=bad):
-                destination = self.root / "unexpected.json"
-                self.assertNotEqual(run(destination, "--scope", "windows").returncode, 0)
-                self.assertFalse(destination.exists())
+            with self.subTest(name=bad), self.assertRaises(ValueError):
+                self.check(rows, contract, hotspot)
 
     def test_same_action_may_not_count_twice_even_when_resealed(self):
         rows, contract, hotspot = self.dataset()
