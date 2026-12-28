@@ -24,10 +24,8 @@ pub fn split_remote_command(command: &str) -> Vec<String> {
 pub fn validate_ssh_target(ssh_target: &str) -> Result<()> {
     if ssh_target.starts_with('-') {
         return Err(LlmusageError::ConfigInvalid {
-            detail: format!(
-                "ssh_target {ssh_target:?} must not start with '-'; \
-                 OpenSSH would treat it as an option"
-            ),
+            detail: "ssh_target must not start with '-'. OpenSSH would treat it as an option"
+                .into(),
         });
     }
     let value = ssh_target.strip_prefix("ssh://").unwrap_or(ssh_target);
@@ -127,7 +125,9 @@ fn ssh_command(args: &[String]) -> Command {
             "-T",
         ])
         .args(args)
-        .stdin(Stdio::null());
+        .stdin(Stdio::null())
+        // SSH diagnostics may include the destination, usernames and local key paths.
+        .stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -193,16 +193,19 @@ impl RemoteCommandRunner for SshOperation {
     }
 }
 
+fn ssh_diagnostic(success: bool) -> String {
+    if success {
+        String::new()
+    } else {
+        "Check SSH trust, authentication and the remote installation. / 请检查 SSH 信任、认证与远端安装。".into()
+    }
+}
+
 fn run_command(args: &[String], operation: &SshOperation) -> Result<CommandOutput> {
     operation.check()?;
-    let mut child = ssh_command(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
+    let mut child = ssh_command(args).stdout(Stdio::piped()).spawn()?;
     let mut stdout = child.stdout.take().expect("piped stdout");
-    let mut stderr = child.stderr.take().expect("piped stderr");
     let out = thread::spawn(move || read_truncated(&mut stdout, STDERR_LIMIT));
-    let err = thread::spawn(move || read_truncated(&mut stderr, STDERR_LIMIT));
     loop {
         let status = operation
             .check()
@@ -213,11 +216,11 @@ fn run_command(args: &[String], operation: &SshOperation) -> Result<CommandOutpu
                 let _ = child.wait();
                 return Err(error);
             }
-            Ok(Some(status)) if out.is_finished() && err.is_finished() => {
+            Ok(Some(status)) if out.is_finished() => {
                 return Ok(CommandOutput {
                     status: status.code().unwrap_or(1),
                     stdout: out.join().unwrap_or_default(),
-                    stderr: err.join().unwrap_or_default(),
+                    stderr: ssh_diagnostic(status.success()),
                 });
             }
             _ => thread::sleep(Duration::from_millis(20)),
@@ -270,7 +273,6 @@ impl Default for SshShardSource {
 struct SshShardSession {
     child: std::process::Child,
     stdout: BufReader<std::process::ChildStdout>,
-    stderr: thread::JoinHandle<String>,
 }
 
 impl ShardSession for SshShardSession {
@@ -281,11 +283,10 @@ impl ShardSession for SshShardSession {
     fn finish(mut self: Box<Self>) -> Result<CommandOutput> {
         drop(self.stdout);
         let status = self.child.wait().map_err(LlmusageError::from)?;
-        let stderr = self.stderr.join().unwrap_or_default();
         Ok(CommandOutput {
             status: status.code().unwrap_or(1),
             stdout: String::new(),
-            stderr,
+            stderr: ssh_diagnostic(status.success()),
         })
     }
 }
@@ -313,7 +314,6 @@ impl ShardSource for SshShardSource {
         let args = ssh_args(self.connect_timeout_secs, ssh_target, &remote_argv)?;
         let mut child = ssh_command(&args)
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
             .spawn()
             .map_err(|source| LlmusageError::ConfigInvalid {
                 detail: format!("failed to spawn ssh: {source}"),
@@ -324,20 +324,9 @@ impl ShardSource for SshShardSource {
             .ok_or_else(|| LlmusageError::ConfigInvalid {
                 detail: "ssh stdout was not piped".to_string(),
             })?;
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| LlmusageError::ConfigInvalid {
-                detail: "ssh stderr was not piped".to_string(),
-            })?;
-        let stderr = thread::spawn(move || {
-            let mut reader = stderr;
-            read_truncated(&mut reader, STDERR_LIMIT)
-        });
         Ok(Box::new(SshShardSession {
             child,
             stdout: BufReader::new(stdout),
-            stderr,
         }))
     }
 }

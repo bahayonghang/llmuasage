@@ -802,7 +802,22 @@ fn host_edits_reject_stale_identity_but_preserve_unrelated_grants() -> Result<()
     assert!(!policy.host_enabled(&replaced));
     assert_eq!(fresh.remove(lab), Err(HostIssue::Changed));
     assert_eq!(fresh.set_enabled(lab, false), Err(HostIssue::Changed));
-    assert!(SharedPolicy::load(&app.paths)?.host_enabled(&replaced));
+    let granted = SharedPolicy::load(&app.paths)?;
+    assert!(granted.host_enabled(&replaced));
+    ManagedHosts::load(&app.paths)
+        .unwrap()
+        .set_enabled(&replaced, false)
+        .unwrap();
+    let disabled = SharedPolicy::load(&app.paths)?;
+    ManagedHosts::load(&app.paths)
+        .unwrap()
+        .remove(&replaced)
+        .unwrap();
+    let restored = register_remote_host(&store, "lab", "new.invalid", "llmusage", &accepted())?;
+    assert_ne!(host_identity(&replaced), host_identity(&restored));
+    assert!(!granted.host_enabled(&restored));
+    assert!(!disabled.host_enabled(&restored));
+    assert!(SharedPolicy::load(&app.paths)?.host_enabled(&restored));
     assert!(
         fresh
             .remove(&store.hosts().get_by_label("local")?.unwrap())
