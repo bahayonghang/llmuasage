@@ -35,6 +35,12 @@ read-only snapshot of the host table, including when the map is absent.
 After acquiring the worker lock, intersect with the current registrations.
 A new or replaced registration can first participate in the next job.
 
+## SSH lifecycle (#111)
+
+Read the registry locally. Connection tests run only the version probe and protocol handshake. Saving repeats both under the worker lock. Registration inserts into a fenced transaction before publishing the identity grant. A policy failure rolls back the insert. An interrupted final commit can leave only a grant for an absent registration, which cannot authorize another identity. Removal revokes the grant and retires the registration. On failure after revocation the surviving row remains disabled. Recheck the displayed identity for every edit. The first SSH edit preserves other active legacy hosts.
+
+On removal, retain a digest of the label, destination and command in SQLite `meta` under `retired_ssh_destination.<host_id>`. Reuse a label with retained data only for the matching destination. An unproven or changed destination needs another label. Start a fresh registration identity with an empty watermark and a new explicit grant. Failed imports record an error and leave the last successful contact unchanged.
+
 ## Access and compatibility
 
 Call `SharedPolicy::load` and submit only dirty `PolicyChange` values to

@@ -20,6 +20,14 @@ With no policy, all registered parsers participate. This example selects two loc
 
 An empty `sources.enabled` array disables **local scans**. SSH is independent. Omitting `ssh.hosts` retains the existing behavior of contacting registered hosts. An explicit map requires matching enabled registrations. A queued job can only contact identities already allowed when it was submitted and still registered when it starts. SQLite owns registration and watermarks. For all fields, bounds and identity checks see [ADR 0019](../adr/0019-runtime-policy).
 
+## Manage SSH hosts
+
+In Windows **Settings → SSH**, enter a unique label and an SSH alias or `user@host`. Keep passwords and private keys out of both fields. The system SSH client needs working non-interactive authentication, a trusted host key, and a compatible remote installation. Configure those separately. Opening Settings and searching only read local state.
+
+**Test connection** checks the remote version and shard protocol. It leaves registrations, policy, watermarks and usage untouched. Editing either field invalidates the result. **Save host** checks the connection again before registering and enabling it. If a sync is running, wait for it to finish, reload and retry. Reload after an external edit. Cancel or retry a failed check without changing the list.
+
+Disable a host to skip it in future bulk imports. Confirm **Remove** to forget it while retaining history. Use another label for a changed target or a label with unverifiable history. Registering the same destination again starts with a fresh grant and an empty watermark. Replayed events still deduplicate by host and source.
+
 ## Change a location
 
 Choose **Folder** or, for OpenCode, **File**. Press **Esc** in the Windows picker to cancel without saving. Settings show only the selection type or count.

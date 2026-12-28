@@ -119,6 +119,8 @@ llmusage export html --out .\llmusage-report
 
 Report commands are read-only SQLite queries; run `llmusage sync` when the database is stale.
 
+In Windows **Settings → SSH**, test a destination, then save it to enable imports. `llmusage remote list` shows the shared selection. Both `sync` and `remote sync` skip disabled hosts. `remote sync --host devbox` opts in for one run. Removing a registration keeps its usage history.
+
 ## Reports
 
 `daily`, `weekly`, `monthly`, and `session` use the shared coding-agent report shape. Daily, weekly, and monthly human tables show aggregate and per-source rows, with labels following the selected language; session shows source rows. CLI JSON uses camelCase fields, and `--by-agent` adds the nested source rows to JSON. `weekly` groups by the Monday that starts each week. `--locale` retains its report compatibility values; it does not select interface language or change number formatting.

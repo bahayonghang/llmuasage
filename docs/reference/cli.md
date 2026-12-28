@@ -232,6 +232,10 @@ llmusage remote sync --host <label>
 
 Registers, lists, removes, or imports SSH remote hosts. `add` probes `ssh <target> <command> --version` and `remote handshake` before it writes a host row. `remote sync` imports shards only; it does not run local parsers. `llmusage sync` includes every enabled registered SSH host after the local driver.
 
+`remote list` shows enablement, last successful contact, watermark and status. Both bulk commands skip disabled hosts. `remote sync --host <label>` explicitly includes that one registration for this invocation. A local recent-days window has no effect on an SSH pull, which resumes from that host’s watermark.
+
+Use [SSH settings](./sync-policy#manage-ssh-hosts) to test, enable or disable hosts. `remote add` enables a host on success. `remote remove` keeps imported history. Choose a new label if a different destination still has usage history under the old one. Only the existing explicit `--delete-usage --yes` pair deletes that host’s imported records when removing it.
+
 ## Status and diagnostics
 
 ### `llmusage status`
