@@ -249,6 +249,7 @@ impl Workbench {
                         cx.listener(|view, _, window, cx| view.navigate(Page::Status, window, cx)),
                     ),
             )
+            .child(self.sync_button(chrome, folded, cx))
     }
 
     pub(super) fn applied_scope(&self, sky: Sky) -> impl IntoElement + use<> {
