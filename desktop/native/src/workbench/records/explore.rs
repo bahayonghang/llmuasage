@@ -275,10 +275,10 @@ impl Explorer {
         window.focus(&self.controls[self.panel.mode as usize], cx);
     }
 
-    pub(super) fn mode_focused(&self, window: &Window) -> bool {
-        self.controls
-            .get(self.panel.mode as usize)
-            .is_some_and(|f| f.is_focused(window))
+    pub(super) fn result_focused(&self, window: &Window) -> bool {
+        // The drill breadcrumb (index 8) survives both empty and failed reads.
+        self.controls.iter().take(8).any(|f| f.is_focused(window))
+            || self.targets.iter().any(|t| t.focus.is_focused(window))
     }
 
     pub(super) fn controls(

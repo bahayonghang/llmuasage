@@ -170,14 +170,20 @@ impl Workbench {
             content = content.child(state.breadcrumbs(p, sky, cx));
         }
         let Some(page) = &state.page else {
-            if !state.explorer.show_rows() || state.explorer.mode_focused(window) {
-                // Keep the focused tab mounted during an asynchronous undo or retry.
-                content = content.child(state.explorer.controls(state.navigating(), p, sky, cx));
+            // During undo and reload the disabled tab holds focus only until
+            // a page or a retry action arrives. Never expose live tabs without rows.
+            if state.result_focused(window) || state.retry.is_focused(window) {
+                if state.navigating() {
+                    state.explorer.focus_mode(window, cx);
+                    content = content.child(state.explorer.controls(true, p, sky, cx));
+                } else if state.error.is_some() {
+                    window.focus(state.retry.handle(39, cx), cx);
+                }
             }
             return content.into_any_element();
         };
         if page.rows.is_empty() {
-            if state.explorer.mode_focused(window) {
+            if state.result_focused(window) {
                 window.focus(&self.scope_focus, cx);
             }
             let message = if self.scope.has_constraints() || !state.trail.is_empty() {
@@ -314,6 +320,13 @@ impl Workbench {
 }
 
 impl State {
+    fn result_focused(&self, window: &Window) -> bool {
+        self.explorer.result_focused(window)
+            || self.previous.is_focused(window)
+            || self.next.is_focused(window)
+            || self.focus.iter().any(|(row, _)| row.is_focused(window))
+    }
+
     fn page_controls(
         &self,
         page: &RecordPage,
