@@ -177,6 +177,29 @@ mod tests {
     }
 
     #[test]
+    fn quota_failures_distinguish_login_expiry_limits_and_missing_usage() {
+        use DiagnosticHint::{Http, MissingCredentials, NoUsage, Timeout};
+        for english in [false, true] {
+            let p = Preferences {
+                english,
+                ..Default::default()
+            };
+            for (hint, visible) in [
+                (MissingCredentials, p.tr("请先登录", "Sign in first")),
+                (Http { status: 401 }, p.tr("登录已失效", "Sign in again")),
+                (Http { status: 403 }, p.tr("登录已失效", "Sign in again")),
+                (Http { status: 429 }, p.tr("请求受限", "Rate limited")),
+                (Http { status: 503 }, p.tr("请求失败", "Request failed")),
+                (Timeout, p.tr("请求超时", "Request timed out")),
+                (NoUsage, p.tr("未返回用量", "No usage")),
+            ] {
+                assert!(failure(Some(&hint), p).contains(visible));
+            }
+            assert_eq!(failure(None, p), p.tr("无法读取额度", "Quota unavailable"));
+        }
+    }
+
+    #[test]
     fn untrusted_labels_do_not_reveal_addresses_or_remove_units() {
         let zh = Preferences::default();
         let mut metric = UsageMetric {
