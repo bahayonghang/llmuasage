@@ -11,7 +11,7 @@ use crate::{
     model::records::{Calendar, Chart, Selection},
     prefs::Preferences,
     theme::Sky,
-    workbench::filters::action,
+    workbench::{controls::Unavailable, filters::action},
 };
 
 #[path = "plot.rs"]
@@ -240,6 +240,7 @@ impl Explorer {
 
     pub(super) fn controls(
         &mut self,
+        busy: bool,
         p: Preferences,
         sky: Sky,
         cx: &mut Context<Workbench>,
@@ -252,18 +253,43 @@ impl Explorer {
                 })
                 .collect();
         }
-        let mut row = div().flex().flex_wrap().gap(px(8.));
-        for (index, name) in [
-            p.tr("事件明细", "Events"),
-            p.tr("趋势与排行", "Trend and ranks"),
-            p.tr("活动日历", "Calendar"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            row = row.child(self.control(index, name, self.panel.mode as usize == index, sky, cx));
-        }
-        row
+        div().flex().flex_wrap().child(
+            div()
+                .id("records-tabs")
+                .role(gpui::Role::TabList)
+                .aria_label(p.tr("记录视图", "Records view"))
+                .flex()
+                .gap(px(4.))
+                .children(
+                    [
+                        p.tr("事件明细", "Events"),
+                        p.tr("趋势与排行", "Trend and ranks"),
+                        p.tr("活动日历", "Calendar"),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, name)| {
+                        let id = ["events-tab", "trend-tab", "calendar-tab"][index];
+                        let tab = sky
+                            .selection(
+                                id,
+                                name,
+                                gpui::Role::Tab,
+                                self.panel.mode as usize == index,
+                                busy,
+                            )
+                            .track_focus(&self.controls[index].clone().tab_stop(!busy));
+                        if busy {
+                            Unavailable(tab, true).into_any_element()
+                        } else {
+                            tab.on_click(cx.listener(move |this, _, window, cx| {
+                                this.record_control(index, window, cx)
+                            }))
+                            .into_any_element()
+                        }
+                    }),
+                ),
+        )
     }
 
     fn control(

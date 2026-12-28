@@ -1,0 +1,179 @@
+//! Controls on the opaque reading sheet. They share the shell's Sky roles.
+use gpui::{
+    App, Bounds, Div, Element, ElementId, FontWeight, GlobalElementId, InspectorElementId,
+    LayoutId, Pixels, Role, Stateful, Window, accesskit, canvas, div, fill, prelude::*, px, rgb,
+};
+
+use super::Sky;
+
+impl Sky {
+    pub(super) fn section(self, title: &'static str) -> Stateful<Div> {
+        div()
+            .id(title)
+            .role(Role::Heading)
+            .aria_level(2)
+            .aria_label(title)
+            .text_size(px(16.))
+            .line_height(px(24.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(self.ink))
+            .child(title)
+    }
+
+    pub(super) fn selection(
+        self,
+        id: &'static str,
+        name: &'static str,
+        role: Role,
+        selected: bool,
+        busy: bool,
+    ) -> Stateful<Div> {
+        let tab = role == Role::Tab;
+        let active = (self.input, self.input_wash);
+        let neutral = (self.ink, self.rail);
+        let (hover_ink, hover_fill) = if selected { neutral } else { active };
+        let (press_ink, press_fill) = if selected { active } else { neutral };
+        div()
+            .id(id)
+            .accessibility_id(id)
+            .role(role)
+            .aria_label(name)
+            .when(tab, |el| el.aria_selected(selected))
+            .when(!tab, |el| el.aria_toggled(selected.into()))
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .h(px(44.))
+            .min_w(px(44.))
+            .px(px(8.))
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .rounded(px(4.))
+            .when(selected, |el| {
+                el.font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(self.input))
+                    .when(!tab || self.high_contrast, |el| el.bg(rgb(self.input_wash)))
+            })
+            .when(busy, |el| {
+                el.text_color(rgb(self.secondary)).cursor_not_allowed()
+            })
+            .when(!busy, |el| {
+                el.hover(move |s| s.bg(rgb(hover_fill)).text_color(rgb(hover_ink)))
+                    .active(move |s| {
+                        s.bg(rgb(press_fill))
+                            .text_color(rgb(press_ink))
+                            .border_color(rgb(self.focus))
+                    })
+            })
+            .focus(move |s| self.focus_outline(s))
+            .child(name)
+            .when(selected && (tab || self.high_contrast), |el| {
+                el.child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, _, window, _| {
+                            window.paint_quad(
+                                fill(bounds, window.text_style().color).corner_radii(px(2.)),
+                            );
+                        },
+                    )
+                    .absolute()
+                    .h(px(3.))
+                    .bottom(px(4.))
+                    .when(tab, |line| line.left(px(8.)).right(px(8.)))
+                    .when(!tab, |line| line.w(px(12.))),
+                )
+            })
+    }
+
+    pub(super) fn primary(
+        self,
+        id: &'static str,
+        label: &'static str,
+        order: isize,
+    ) -> Stateful<Div> {
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(label)
+            .accessibility_id(id)
+            .tab_index(order)
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .min_w(px(44.))
+            .h(px(44.))
+            .px(px(12.))
+            .bg(rgb(self.input))
+            .text_color(rgb(self.input_wash))
+            .rounded(px(4.))
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .hover(move |s| s.bg(rgb(self.ink)).text_color(rgb(self.sheet)))
+            .active(move |s| s.bg(rgb(self.input_wash)).text_color(rgb(self.input)))
+            .focus(move |s| self.focus_outline(s.bg(rgb(self.sheet)).text_color(rgb(self.ink))))
+            .child(label)
+    }
+}
+
+// GPUI 0.3.0 exposes neither disabled nor busy on Div. Preserve the exact
+// painted bounds and ID. Busy controls keep existing focus but cannot activate.
+pub(super) struct Unavailable(pub Stateful<Div>, pub bool);
+
+impl Element for Unavailable {
+    type RequestLayoutState = <Stateful<Div> as Element>::RequestLayoutState;
+    type PrepaintState = <Stateful<Div> as Element>::PrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        Element::id(&self.0)
+    }
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        self.0.source_location()
+    }
+    fn a11y_role(&self) -> Option<Role> {
+        Element::a11y_role(&self.0).or(Some(Role::Button))
+    }
+    fn write_a11y_info(&self, node: &mut accesskit::Node) {
+        self.0.write_a11y_info(node);
+        node.set_disabled();
+        if self.1 {
+            node.set_busy();
+        }
+    }
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        self.0.request_layout(id, inspector, window, cx)
+    }
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        state: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.0.prepaint(id, inspector, bounds, state, window, cx)
+    }
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        state: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.0
+            .paint(id, inspector, bounds, state, prepaint, window, cx);
+    }
+}

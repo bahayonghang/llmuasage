@@ -261,9 +261,10 @@ impl Workbench {
                         cx.listener(|view, _, window, cx| view.navigate(Page::Status, window, cx)),
                     ),
             )
+            .child(self.sync_button(chrome, folded, cx))
     }
 
-    pub(super) fn applied_scope(&self, sky: Sky) -> impl IntoElement + use<> {
+    pub(super) fn applied_scope(&self, sky: Sky, cx: &Context<Self>) -> impl IntoElement + use<> {
         use std::fmt::Write;
         let p = self.prefs;
         let s = &self.scope;
@@ -297,12 +298,42 @@ impl Workbench {
         }
         div()
             .id("applied-scope")
-            .flex_shrink_0()
+            .role(Role::Group)
+            .accessibility_id("applied-scope")
+            .aria_label(p.tr(
+                "已应用范围，左右方向键滚动",
+                "Applied scope, arrow keys to scroll",
+            ))
+            .tab_index(super::filters::scope_order())
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .rounded(px(4.))
+            .focus(move |style| sky.focus_outline(style))
+            .min_h(px(44.))
+            .flex()
+            .items_center()
+            .max_w_full()
+            .flex_shrink(1.)
             .min_w_0()
             .overflow_x_scroll()
+            .track_scroll(&self.scope_scroll)
+            .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| {
+                let scroll = &view.scope_scroll;
+                let mut offset = scroll.offset();
+                match event.keystroke.key.as_str() {
+                    "left" => offset.x += px(80.),
+                    "right" => offset.x -= px(80.),
+                    "home" => offset.x = px(0.),
+                    "end" => offset.x = -scroll.max_offset().x,
+                    _ => return,
+                }
+                scroll.set_offset(offset);
+                cx.stop_propagation();
+                cx.notify();
+            }))
             .whitespace_nowrap()
             .text_color(rgb(sky.secondary))
-            .child(text!(label))
+            .child(div().flex_shrink_0().px(px(8.)).child(text!(label)))
     }
 }
 

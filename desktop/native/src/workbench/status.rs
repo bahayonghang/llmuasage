@@ -134,25 +134,50 @@ impl Workbench {
         self.status.phase.progress(self.prefs)
     }
 
-    pub(super) fn sync_button(&self, chrome: Chrome, cx: &Context<Self>) -> AnyElement {
-        self.import_button(false, chrome, cx)
+    pub(super) fn sync_button(
+        &self,
+        chrome: Chrome,
+        folded: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        self.import_button(false, folded, chrome, cx)
     }
 
-    fn import_button(&self, center: bool, chrome: Chrome, cx: &Context<Self>) -> AnyElement {
-        let sky = chrome.sky;
+    pub(super) fn sync_focused(&self, window: &Window) -> bool {
+        self.status
+            .toolbar_focus
+            .get()
+            .is_some_and(|focus| focus.is_focused(window))
+    }
+
+    pub(super) fn sync_label(&self) -> &'static str {
+        self.import_label(false)
+    }
+
+    fn import_label(&self, center: bool) -> &'static str {
         let p = self.prefs;
-        let phase = &self.status.phase;
-        let cancel = phase.active();
-        let label = match phase {
+        match self.status.phase {
             Phase::Cancelling => p.tr("取消中", "Stopping"),
-            _ if cancel && center => p.tr("取消同步", "Cancel sync"),
-            _ if cancel => p.tr("取消", "Cancel"),
+            _ if self.syncing() && center => p.tr("取消同步", "Cancel sync"),
+            _ if self.syncing() => p.tr("取消", "Cancel"),
             _ if center => p.tr("立即同步", "Sync now"),
             Phase::Failed(_) => p.tr("重试同步", "Retry sync"),
             Phase::Cancelled => p.tr("继续同步", "Resume"),
             Phase::Completed { .. } => p.tr("再次同步", "Sync again"),
             _ => p.tr("同步", "Sync"),
-        };
+        }
+    }
+
+    fn import_button(
+        &self,
+        center: bool,
+        folded: bool,
+        chrome: Chrome,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let sky = chrome.sky;
+        let cancel = self.syncing();
+        let label = self.import_label(center);
         let (id, order, focus) = if center {
             ("sync-center-action", 40, &self.status.center_focus)
         } else {
@@ -172,9 +197,15 @@ impl Workbench {
                 id,
                 label,
                 if cancel { Icon::Close } else { Icon::Sync },
-                false,
+                folded,
             )
             .track_focus(&focus)
+            .when(!center && !folded, |row| row.justify_start().px(px(12.)))
+            .when(folded, |button| {
+                button.on_hover(cx.listener(|view, hovered, _, cx| {
+                    view.set_hint(super::Slot::Sync, *hovered, cx)
+                }))
+            })
             .when(center, |button| {
                 button.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
             })
@@ -364,7 +395,7 @@ impl Workbench {
                         .child(text!(label)),
                 );
             if state.section == Section::Sync {
-                line = line.child(self.import_button(true, sky.chrome(false), cx));
+                line = line.child(self.import_button(true, false, sky.chrome(false), cx));
             }
             content = content.child(line);
         }

@@ -133,7 +133,6 @@ impl Workbench {
             .into_iter()
             .filter_map(|slot| -> Option<AnyElement> {
                 Some(match slot {
-                    Slot::Sync => self.sync_button(chrome, cx),
                     Slot::Control(Control::Filters) if self.page == Page::Quota => return None,
                     Slot::Control(control) => self
                         .command(control, chrome, compact, cx)
@@ -152,7 +151,7 @@ impl Workbench {
             .pt(px(4.))
             .px(px(8.))
             .gap(px(8.))
-            .when(available < px(620.), |row| row.flex_col().items_start())
+            .when(available < px(552.), |row| row.flex_col().items_start())
             .child(chrome.heading(self.page.label(self.prefs)))
             .child(
                 div()
@@ -186,6 +185,7 @@ impl Workbench {
             return match self.hint {
                 Some(Slot::Destination(page)) if folded => Some(page.label(self.prefs)),
                 Some(Slot::Progress) if folded => Some(self.progress().0),
+                Some(Slot::Sync) if folded => Some(self.sync_label()),
                 Some(Slot::Control(control)) => Some(control.label(self.prefs, folded)),
                 _ => None,
             };
@@ -195,6 +195,9 @@ impl Workbench {
                 if self.tabs[page as usize].is_focused(window) {
                     return Some(page.label(self.prefs));
                 }
+            }
+            if self.sync_focused(window) {
+                return Some(self.sync_label());
             }
             if self.progress_focus.is_focused(window) {
                 return Some(self.progress().0);

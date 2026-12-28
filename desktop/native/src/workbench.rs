@@ -1,5 +1,6 @@
 mod behavior;
 mod caption;
+mod controls;
 mod export;
 mod field;
 mod filters;
@@ -153,6 +154,7 @@ pub struct Workbench {
     tabs: [FocusHandle; Page::ALL.len()],
     folded: Option<bool>,
     nav_scroll: gpui::ScrollHandle,
+    scope_scroll: gpui::ScrollHandle,
     last_tab: Option<(usize, bool, gpui::Pixels)>,
     hint: Option<Slot>,
     progress_focus: FocusHandle,
@@ -222,6 +224,7 @@ impl Workbench {
             tabs,
             folded: None,
             nav_scroll: gpui::ScrollHandle::new(),
+            scope_scroll: gpui::ScrollHandle::new(),
             last_tab: None,
             hint: None,
             progress_focus,
@@ -344,6 +347,7 @@ impl Workbench {
             vec![Edit::Filters(self.scope.clone())],
         ));
         if changed {
+            self.scope_scroll.set_offset(Default::default());
             self.export.clear();
             self.summary = None;
             self.stale = None;
@@ -538,7 +542,21 @@ impl Render for Workbench {
             .when(self.editor.is_none(), |body| {
                 let body = body
                     .when(self.page != Page::Quota, |body| {
-                        body.child(self.quick_ranges(sky, cx))
+                        let ranges = self.quick_ranges(sky, cx);
+                        if self.page == Page::Records {
+                            body.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .flex_shrink_0()
+                                    .gap(px(8.))
+                                    .when(compact, |row| row.flex_col().items_start())
+                                    .child(ranges)
+                                    .child(self.applied_scope(sky, cx)),
+                            )
+                        } else {
+                            body.child(ranges)
+                        }
                     })
                     .when_some(self.export_notice(), |body, message| body.child(message));
                 let panel = match self.page {
@@ -552,8 +570,8 @@ impl Render for Workbench {
                 };
                 if let Some(panel) = panel {
                     return body
-                        .when(self.page != Page::Quota, |body| {
-                            body.child(self.applied_scope(sky))
+                        .when(!matches!(self.page, Page::Quota | Page::Records), |body| {
+                            body.child(self.applied_scope(sky, cx))
                         })
                         .child(panel);
                 }

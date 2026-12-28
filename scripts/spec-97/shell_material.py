@@ -171,7 +171,8 @@ def shell_contrast(image, theme, backdrop, dpi, *, hovered=False, active=True):
         selected_ink = ink if hovered and name != "focus" else blue
         check(name, rect, selected_ink, (19, 155), (4, 155), minimum, selected=True)
     check("destination", (47, 186, 138, 210), ink, (43, 198), (4, 198), 4.5)
-    check("sync-status", (20, 754, 42, 778), ink, (15, 766), (4, 766), 3.)
+    check("sync-status", (20, 702, 42, 726), ink, (15, 714), (4, 714), 3.)
+    check("sync-action", (20, 754, 42, 778), ink, (15, 766), (4, 766), 3.)
     return results
 
 

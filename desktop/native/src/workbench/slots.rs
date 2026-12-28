@@ -14,8 +14,7 @@ pub(super) enum Slot {
 }
 
 impl Slot {
-    pub(super) const COMMANDS: [Self; 4] = [
-        Self::Sync,
+    pub(super) const COMMANDS: [Self; 3] = [
         Self::Control(Control::Refresh),
         Self::Control(Control::Filters),
         Self::Export,
@@ -28,7 +27,7 @@ impl Slot {
             .chain([Self::Control(Control::Rail)])
             .chain(Page::ALL.map(Self::Destination))
             .chain([Self::Control(Control::Settings)])
-            .chain([Self::Progress])
+            .chain([Self::Progress, Self::Sync])
             .chain(Self::COMMANDS)
             .chain([Self::Body])
             .position(|slot| slot == self)
