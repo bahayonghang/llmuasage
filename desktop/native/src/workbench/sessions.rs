@@ -77,6 +77,8 @@ const PERIOD: usize = ROW + 10;
 const METRIC: usize = PERIOD + 2;
 const DAY: usize = METRIC + 3;
 const WEEK: usize = DAY + 1;
+const PROJECTS: usize = WEEK + 1;
+const MODELS: usize = PROJECTS + 1;
 
 struct Target {
     focus: FocusHandle,
@@ -137,7 +139,7 @@ impl State {
         let count = if self.directory.active {
             crate::model::records::PAGE_SIZE as usize
         } else {
-            WEEK + 1
+            MODELS + 1
         };
         for index in self.targets.len()..count {
             let focus = cx

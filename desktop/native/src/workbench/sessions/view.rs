@@ -1,9 +1,10 @@
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Role, Stateful, Window, div, prelude::*, px, rgb, text,
+    AnyElement, Context, Div, FontWeight, KeyDownEvent, Role, Stateful, Window, div, prelude::*,
+    px, rgb, text,
 };
 use llmusage::query::{SessionAnalysis, SessionGroup, TopSessionRow, TopSessionsSort as Sort};
 
-use super::{PERIOD, ROW, SORT, State, Workbench};
+use super::{MODELS, PERIOD, PROJECTS, ROW, SORT, State, Target, Workbench};
 use crate::{
     model::LoadError,
     prefs::Preferences,
@@ -69,19 +70,10 @@ impl PageButton {
             return bind(sky.chrome(false).button(id, label, icon, true)).into_any_element();
         }
         Unavailable(
-            div()
-                .id(id)
-                .accessibility_id(id)
-                .aria_label(label)
-                .h(sky.metrics.target())
-                .min_w(sky.metrics.target())
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .justify_center()
+            sky.chrome(false)
+                .button_frame(id, label, icon, true)
                 .cursor_not_allowed()
-                .text_color(rgb(sky.secondary))
-                .child(icon.draw()),
+                .text_color(rgb(sky.secondary)),
             self.busy,
         )
         .into_any_element()
@@ -132,7 +124,7 @@ fn totals(data: &SessionAnalysis, p: Preferences, sky: Sky) -> Div {
         .child(live_status("session-cache", cache).text_color(rgb(sky.secondary)))
 }
 
-fn groups(rows: &[SessionGroup], model: bool, p: Preferences, sky: Sky) -> Div {
+fn groups(rows: &[SessionGroup], model: bool, target: &Target, p: Preferences, sky: Sky) -> Div {
     let (heading, other, unknown) = if model {
         (
             p.tr("模型", "Models"),
@@ -200,7 +192,26 @@ fn groups(rows: &[SessionGroup], model: bool, p: Preferences, sky: Sky) -> Div {
                 ),
         );
     }
-    list
+    let id = if model {
+        "session-models"
+    } else {
+        "session-projects"
+    };
+    div().min_w_0().child(
+        list.id(id)
+            .accessibility_id(id)
+            .role(Role::Group)
+            .aria_label(heading)
+            .aria_keyshortcuts("ArrowUp ArrowDown PageUp PageDown")
+            .track_focus(&target.focus)
+            .anchor_scroll(Some(target.anchor.clone()))
+            .min_h(sky.metrics.target())
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .rounded(px(8.))
+            .p(sky.metrics.gap(4.))
+            .focus(move |s| sky.focus_outline(s)),
+    )
 }
 
 fn pair(left: Div, right: Div, stack: bool) -> Div {
@@ -219,6 +230,29 @@ fn pair(left: Div, right: Div, stack: bool) -> Div {
                 .when(!stack, |el| el.flex_1())
                 .when(stack, |el| el.w_full()),
         )
+}
+
+pub(super) fn scroll_sessions(
+    view: &mut Workbench,
+    event: &KeyDownEvent,
+    _: &mut Window,
+    cx: &mut Context<Workbench>,
+) {
+    // At high magnification a single focused item can exceed the viewport.
+    // Overlap successive pages so a line across the edge remains legible.
+    let scroll = &view.sessions.scroll;
+    let mut offset = scroll.offset();
+    let page = scroll.bounds().size.height * 0.75;
+    match event.keystroke.key.as_str() {
+        "up" => offset.y += px(48.),
+        "down" => offset.y -= px(48.),
+        "pageup" => offset.y += page,
+        "pagedown" => offset.y -= page,
+        _ => return,
+    }
+    scroll.set_offset(offset);
+    cx.stop_propagation();
+    cx.notify();
 }
 
 impl Workbench {
@@ -355,7 +389,8 @@ impl Workbench {
             .min_h_0()
             .gap(sky.metrics.gap(16.))
             .overflow_y_scroll()
-            .track_scroll(&state.scroll);
+            .track_scroll(&state.scroll)
+            .on_key_down(cx.listener(scroll_sessions));
         let stack = compact || window.viewport_size().width < sky.metrics.text(1216.);
         page = match &state.analysis.result {
             None => page.child(live_status(
@@ -381,18 +416,54 @@ impl Workbench {
             Some(Ok(data)) => page.child(totals(data, p, sky)),
         };
         let ranks = state.ranks(p, sky, cx);
-        let mut activity = section()
-            .gap(sky.metrics.gap(16.))
-            .child(state.charts(p, sky, cx));
+        page = page.child(pair(ranks, state.charts(p, sky, cx), stack));
         if let Some(Ok(data)) = &state.analysis.result
             && data.summary.event_count > 0
         {
-            activity = activity
-                .child(groups(&data.projects, false, p, sky))
-                .child(groups(&data.models, true, p, sky));
+            page = page.child(pair(
+                groups(&data.projects, false, &state.targets[PROJECTS], p, sky),
+                groups(&data.models, true, &state.targets[MODELS], p, sky),
+                stack,
+            ));
         }
-        body.child(page.child(pair(ranks, activity, stack)))
-            .into_any_element()
+        body.child(page).into_any_element()
+    }
+}
+
+impl Target {
+    pub(super) fn row(
+        &self,
+        id: &'static str,
+        index: usize,
+        key: String,
+        label: String,
+        sky: Sky,
+    ) -> Stateful<Div> {
+        div()
+            .id((id, index))
+            .accessibility_id(format!("{id}-{index}"))
+            .aria_value(key)
+            .role(Role::Button)
+            .aria_label(label)
+            .track_focus(&self.focus)
+            .anchor_scroll(Some(self.anchor.clone()))
+            .flex()
+            .flex_col()
+            .min_h(sky.metrics.row())
+            .min_w_0()
+            .px(px(8.))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .rounded(px(8.))
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+            .active(move |s| {
+                s.bg(rgb(sky.rail))
+                    .text_color(rgb(sky.ink))
+                    .border_color(rgb(sky.focus))
+            })
+            .focus(move |s| sky.focus_outline(s))
     }
 }
 
@@ -566,31 +637,9 @@ impl State {
             "{} {number} · {source} · {name} · {value} · {fee}",
             p.tr("打开会话", "Open session")
         );
-        div()
-            .id(("session-rank", index))
-            .accessibility_id(format!("session-rank-{index}"))
-            .aria_value(row.session_id.clone())
-            .role(Role::Button)
-            .aria_label(label)
-            .track_focus(&target.focus)
-            .anchor_scroll(Some(target.anchor.clone()))
-            .flex()
-            .flex_col()
-            .min_h(sky.metrics.row())
-            .min_w_0()
-            .px(px(8.))
+        target
+            .row("session-rank", index, row.session_id.clone(), label, sky)
             .py(sky.metrics.gap(2.))
-            .cursor_pointer()
-            .rounded(px(8.))
-            .border_2()
-            .border_color(gpui::transparent_black())
-            .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-            .active(move |s| {
-                s.bg(rgb(sky.rail))
-                    .text_color(rgb(sky.ink))
-                    .border_color(rgb(sky.focus))
-            })
-            .focus(move |s| sky.focus_outline(s))
             .on_click(cx.listener(move |view, _, window, cx| view.open_rank(index, window, cx)))
             .child(
                 div()

@@ -11,7 +11,7 @@ use super::{
 use crate::{
     model::records::PAGE_SIZE,
     prefs::Preferences,
-    readings::{cost, grouped},
+    readings::grouped,
     theme::Sky,
     workbench::{Dismiss, filters::action, live_status},
 };
@@ -253,12 +253,12 @@ impl Members {
             );
         for (index, row) in rows.iter().enumerate() {
             let ordinal = (page - 1) * PAGE_SIZE as usize + index + 1;
-            let amount = cost(
-                Some(row.cost_with_cache_usd),
-                u64::from(row.pricing_status != "unpriced"),
-                1,
-                p.english,
-            );
+            let amount = if row.pricing_status == "unpriced" {
+                p.tr("未计价", "Unpriced").to_owned()
+            } else {
+                // A bound such as "<$0.00000001" belongs in summaries only.
+                format!("{} USD", row.cost_with_cache_usd)
+            };
             let reading = format!(
                 "{ordinal}. {} · {} {} · {amount} · {}",
                 row.source,

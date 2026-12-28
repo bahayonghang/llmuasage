@@ -3,7 +3,7 @@ use llmusage::query::{RecentSession, RecentSessionPage};
 
 use super::{
     Panel, State, Workbench,
-    view::{PageButton, retry},
+    view::{PageButton, retry, scroll_sessions},
 };
 use crate::{
     model::{LoadError, records::PAGE_SIZE},
@@ -242,7 +242,8 @@ impl State {
             .flex()
             .flex_col()
             .overflow_y_scroll()
-            .track_scroll(&self.scroll);
+            .track_scroll(&self.scroll)
+            .on_key_down(cx.listener(scroll_sessions));
         for (index, row) in page.rows.iter().enumerate() {
             let target = &self.targets[index];
             let ordinal = (number - 1) * PAGE_SIZE as usize + index + 1;
@@ -296,33 +297,10 @@ impl State {
                 None => format!("{open} {ordinal} · {key} · {detail}"),
             };
             list = list.child(
-                div()
-                    .id(("recent-session", index))
-                    .accessibility_id(format!("recent-session-{index}"))
-                    .aria_value(key.clone())
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .track_focus(&target.focus)
-                    .anchor_scroll(Some(target.anchor.clone()))
-                    .flex()
-                    .flex_col()
-                    .flex_shrink_0()
-                    .min_h(sky.metrics.row())
-                    .min_w_0()
-                    .px(px(8.))
+                target
+                    .row("recent-session", index, key.clone(), label, sky)
                     .py(sky.metrics.gap(4.))
                     .gap(sky.metrics.gap(4.))
-                    .cursor_pointer()
-                    .rounded(px(8.))
-                    .border_2()
-                    .border_color(gpui::transparent_black())
-                    .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-                    .active(move |s| {
-                        s.bg(rgb(sky.rail))
-                            .text_color(rgb(sky.ink))
-                            .border_color(rgb(sky.focus))
-                    })
-                    .focus(move |s| sky.focus_outline(s))
                     .on_click(
                         cx.listener(move |view, _, window, cx| view.open_recent(index, window, cx)),
                     )

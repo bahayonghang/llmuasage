@@ -1,7 +1,4 @@
-use gpui::{
-    ClickEvent, Context, Div, KeyDownEvent, MouseButton, Role, Stateful, div, prelude::*, px,
-    relative, rgb,
-};
+use gpui::{Context, Div, KeyDownEvent, Role, Stateful, div, prelude::*, px, relative, rgb};
 use llmusage::query::{HourOfWeekCell, SessionAnalysis, SessionDay};
 
 use super::{
@@ -58,15 +55,6 @@ impl Plot {
         }
     }
 
-    fn hit(self, index: usize, cx: &Context<Workbench>) -> Div {
-        div().flex_1().min_w_0().h_full().on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |view, _, _, cx| {
-                self.select(index, view, cx);
-            }),
-        )
-    }
-
     fn control(
         self,
         state: &State,
@@ -89,7 +77,7 @@ impl Plot {
             .role(Role::Button)
             .aria_label(label)
             .aria_value(value.to_owned())
-            .aria_keyshortcuts("ArrowLeft ArrowRight ArrowUp ArrowDown Home End")
+            .aria_keyshortcuts("ArrowLeft ArrowRight ArrowUp ArrowDown Home End PageUp PageDown")
             .flex()
             .flex_col()
             .gap(px(8.))
@@ -116,13 +104,12 @@ impl Plot {
                 cx.stop_propagation();
                 self.select(next, view, cx);
             }))
-            .on_click(cx.listener(move |view, e, window, cx| {
-                if matches!(e, ClickEvent::Keyboard(_)) {
-                    let current = self.cursor(&mut view.sessions).unwrap_or(n - 1);
-                    self.select((current + 1) % n, view, cx);
-                } else {
-                    window.focus(&view.sessions.targets[slot].focus, cx);
-                }
+            // Keep one full-size target across every bar and hour cell.
+            // Pointer and keyboard activation both advance one step.
+            .on_click(cx.listener(move |view, _, window, cx| {
+                window.focus(&view.sessions.targets[slot].focus, cx);
+                let current = self.cursor(&mut view.sessions).unwrap_or(n - 1);
+                self.select((current + 1) % n, view, cx);
             }))
     }
 }
@@ -179,8 +166,10 @@ impl State {
             let count = self.metric.value(day);
             let style = sky.day_bar(i == index);
             bars = bars.child(
-                Plot::Daily
-                    .hit(i, cx)
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
                     .relative()
                     .flex()
                     .items_end()
@@ -210,9 +199,9 @@ impl State {
         }
         let heading = p.tr("日期与读数", "Date and value");
         let hint = if p.english {
-            format!("Last {n} active dates · Arrow keys to inspect")
+            format!("Last {n} active dates · Click for next date or use arrows")
         } else {
-            format!("最近 {n} 个活跃日期 · 方向键查看")
+            format!("最近 {n} 个活跃日期 · 点击看下一日，方向键切换")
         };
         let plot = Plot::Daily
             .control(self, heading, &value, n, sky, cx)
@@ -317,8 +306,8 @@ impl State {
             )
             .child(live_status("week-readout", value))
             .child(div().text_color(rgb(sky.secondary)).child(p.tr(
-                "柱高表示 Token · 方向键查看日期和小时",
-                "Bar height: tokens · Arrow keys: day and hour",
+                "柱高表示 Token · 点击看下一小时，方向键切换",
+                "Height in tokens · Click for next hour or use arrows",
             )))
             .child(
                 div()
@@ -334,8 +323,10 @@ impl State {
             for (h, cell) in row.iter().enumerate() {
                 let i = d * 24 + h;
                 line = line.child(
-                    Plot::Weekly
-                        .hit(i, cx)
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
                         .flex()
                         .items_end()
                         .justify_center()
