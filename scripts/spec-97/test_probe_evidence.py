@@ -198,7 +198,8 @@ class BuildSelectionTests(unittest.TestCase):
     def test_idle_needs_unmodified_builds_and_both_sides_need_the_same_driver(self):
         for side in ("base", "candidate"):
             original = self.builds[side]["idle"]
-            self.replay(side, "idle", original, False)
+            with self.assertRaisesRegex(ValueError, "snapshot"):
+                self.replay(side, "idle", original, False)
             for exe, enabled, driver in [
                 (original, True, "d" * 64),
                 (self.builds[side]["measured"], False, "d" * 64),
@@ -206,7 +207,7 @@ class BuildSelectionTests(unittest.TestCase):
             ]:
                 with (
                     self.subTest(side=side, enabled=enabled, exe=exe),
-                    self.assertRaises(ValueError),
+                    self.assertRaisesRegex(ValueError, "measurement mode|replay driver|replay build"),
                 ):
                     self.replay(side, "idle", exe, enabled, driver)
 
@@ -281,7 +282,13 @@ complete 18""".replace(" ", "\t"),
             )
             evidence = Evidence(self.root, "b" * 64, self.builds)
             if delay == "0.97":
-                evidence.check(row, cases[key])
+                # Presentation can be correct while all UIA archives are missing.
+                from frame_probe.timing import verify_sample
+
+                raw = json.loads((self.root / row["evidence"]).read_bytes())
+                verify_sample(folder, raw, json.loads((folder / "receipt.json").read_bytes()))
+                with self.assertRaisesRegex(ValueError, "snapshot"):
+                    evidence.check(row, cases[key])
             else:
                 with self.assertRaisesRegex(ValueError, "display endpoints"):
                     evidence.check(row, cases[key])

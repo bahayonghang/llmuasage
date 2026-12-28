@@ -218,7 +218,14 @@ def check_idle(raw, row, receipt, trace):
 
 
 class Evidence:
-    def __init__(self, root, baseline, probes=None):
+    def __init__(self, root, baseline, probes=None, *, fixtures=None):
+        self.snapshots = None
+        if probes:
+            from compare import original_protocol
+            from frame_probe.snapshots import SnapshotAudit
+
+            stamp = original_protocol()["raw_sha256"]["98/fixtures/manifest.json"]
+            self.snapshots = SnapshotAudit(fixtures, stamp)
         self.probes = probes
         self.root = Path(root).resolve(strict=True) if root is not None else None
         self.seen = set()
@@ -296,6 +303,8 @@ class Evidence:
                     require(observed_sync(folder, receipt, raw) == raw["result"], "wrong sync result")
                 verify_sample(folder, raw, receipt)
             start, end = check_timings(raw, row["metrics"], receipt, measured=bool(self.probes))
+        if self.snapshots and not row["scenario"].startswith("sync."):
+            self.snapshots.check(folder, receipt, raw)
         key = row["profile"], row["scenario"]
         require(self.last.get(key, 0) < start, "reused or out-of-order action")
         self.last[key] = end

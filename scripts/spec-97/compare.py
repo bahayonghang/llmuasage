@@ -311,7 +311,8 @@ def compare(rows, contract, hotspot, *, paired=True, evidence_root=None, baselin
                 and all(case == frozen["window"].get(p, {}).get(name)
                         for (p, name), case in contract.items()), "wrong #98 stress protocol")
         failure = review_stress_diagnosis(stress_diagnosis)
-    evidence = Evidence(evidence_root, baseline_exe, probes)
+    fixtures = stress_diagnosis / "98/fixtures" if probes else None
+    evidence = Evidence(evidence_root, baseline_exe, probes, fixtures=fixtures)
     result = {"probes": probes} if probes else {}
     groups = defaultdict(list)
     for row in rows:
