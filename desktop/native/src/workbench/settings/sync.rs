@@ -185,7 +185,7 @@ impl Workbench {
                             div()
                                 .id(("sync-hint", i))
                                 .role(gpui::Role::Label)
-                                .aria_label(hint)
+                                .aria_value(hint)
                                 .text_color(rgb(sky.secondary))
                                 .child(hint),
                         )

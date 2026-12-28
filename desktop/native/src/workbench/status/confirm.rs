@@ -128,7 +128,7 @@ impl Workbench {
                 .id(id)
                 .flex_shrink_0()
                 .role(gpui::Role::Label)
-                .aria_label(text.clone())
+                .aria_value(text.clone())
                 .child(text)
         };
         body = body.child(label("sync-notice", p.tr(
