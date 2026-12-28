@@ -28,6 +28,8 @@ In Windows **Settings → SSH**, enter a unique label and an SSH alias or `user@
 
 Disable a host to skip it in future bulk imports. Confirm **Remove** to forget it while retaining history. Use another label for a changed target or a label with unverifiable history. Registering the same destination again starts with a fresh grant and an empty watermark. Replayed events still deduplicate by host and source. A missing last successful contact means that no success can be verified. Earlier clients also timestamped failures.
 
+After rolling back to an older client, use a new label for any host whose history you cannot verify. Older clients can change registrations without checking who owns the data. When no history remains, a new registration discards stale accounting markers for that label. If an import stops partway through, the previous host’s markers cannot certify the partial data.
+
 ## Change a location
 
 Choose **Folder** or, for OpenCode, **File**. Press **Esc** in the Windows picker to cancel without saving. Settings show only the selection type or count.
