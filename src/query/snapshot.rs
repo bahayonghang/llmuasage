@@ -178,6 +178,50 @@ impl Dashboard {
         logs::load(self, query, scope)
     }
 
+    /// A committed first page and its exact totals while an import writes.
+    /// The observer must also guard opening this dashboard. Compare the returned
+    /// token with the one taken before open. Never rebase an existing cursor.
+    /// None means a race while pinning the view or a database replacement.
+    pub fn record_first_snapshot(
+        &self,
+        filter: &QueryFilter,
+        scope: &RecordScope,
+        page_size: u32,
+        observer: &crate::store::UsageRevisionObserver,
+    ) -> Result<Option<(StatisticsSummary, LogsPage, String)>> {
+        let before = observer.database_fence(&self.store)?;
+        let result = self.with_read_snapshot(|| {
+            // BEGIN DEFERRED does not pin a WAL snapshot until its first read.
+            // Bracket that read, not the entire scan, with the same observer.
+            if crate::store::read_usage_revision(&self.conn)? != before.logical
+                || observer
+                    .observe_runtime(&self.store)?
+                    .statistics_revision
+                    .as_ref()
+                    != Some(&before.revision)
+            {
+                return Ok(None);
+            }
+            let summary = self.record_summary(filter, scope)?;
+            #[cfg(test)]
+            self.fire_snapshot_section_hooks()?;
+            let logs = self.record_logs(
+                &LogsQuery {
+                    filter: filter.clone(),
+                    page_size,
+                    ..LogsQuery::default()
+                },
+                scope,
+            )?;
+            Ok(Some((summary, logs, before.revision.clone())))
+        })?;
+        let after = observer.database_fence(&self.store)?;
+        if !before.matches(&after) {
+            return Ok(None);
+        }
+        Ok(result)
+    }
+
     /// Loads a stable, server-ranked Top Sessions list.
     pub fn top_sessions(&self, query: &TopSessionsQuery) -> Result<Vec<TopSessionRow>> {
         top_sessions::load(self, query, false)

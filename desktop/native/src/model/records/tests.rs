@@ -453,6 +453,19 @@ fn history_and_archive_reject_a_moved_revision_until_restart() -> anyhow::Result
     let newest = reader
         .records(&paths, first(Scope::default()), &cancel)
         .unwrap();
+    let importing = reader
+        .import_records(&paths, first(Scope::default()), &cancel)
+        .unwrap();
+    assert_eq!(importing.rows.len(), 20);
+    assert_eq!(
+        importing.position.selection.totals.total_tokens,
+        newest.position.selection.totals.total_tokens
+    );
+    let active = importing.next().unwrap();
+    let next = reader
+        .import_records(&paths, Request::At(active.clone()), &cancel)
+        .unwrap();
+    assert_eq!(next.rows[0].event_key, "codex:tied:38:00");
     let historical = newest.next().unwrap();
     let second = reader
         .records(&paths, Request::At(historical.clone()), &cancel)
@@ -480,6 +493,10 @@ fn history_and_archive_reject_a_moved_revision_until_restart() -> anyhow::Result
         reader.check_records(&paths, historical.selection.clone(), &cancel),
         Err(LoadError::Changed)
     );
+    assert!(matches!(
+        reader.import_records(&paths, Request::At(active), &cancel),
+        Err(LoadError::Changed)
+    ));
     for at in [newest.position, historical, second.next().unwrap()] {
         assert!(matches!(
             reader.records(&paths, Request::At(at), &cancel),

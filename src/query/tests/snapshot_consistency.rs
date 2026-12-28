@@ -1,3 +1,32 @@
+#[test]
+fn record_first_snapshot_pins_counts_rows_and_cursor_before_concurrent_commit() -> Result<()> {
+    let fixture = Fixture::new()?;
+    seed_recent_event(&fixture, "codex:active:base", 40)?;
+    let dashboard = Dashboard::open(fixture.store())?;
+    let observer = crate::store::UsageRevisionObserver::default();
+    let before = observer.observe(fixture.store())?;
+    let scope = crate::query::RecordScope::default();
+    let filter = QueryFilter::default();
+    let hook = super::snapshot::set_snapshot_section_barrier(move || {
+        seed_recent_event(&fixture, "codex:active:extra", 400).unwrap();
+    });
+    let (summary, logs, token) = dashboard
+        .record_first_snapshot(&filter, &scope, 1, &observer)?
+        .unwrap();
+    drop(hook);
+    assert_eq!(token, before);
+    assert_eq!((summary.event_count, summary.total_tokens), (1, 40));
+    assert_eq!(logs.records[0].total_tokens, 40);
+    assert!(logs.next_cursor.is_none());
+    let (summary, logs, token) = dashboard
+        .record_first_snapshot(&filter, &scope, 1, &observer)?
+        .unwrap();
+    assert_ne!(token, before);
+    assert_eq!((summary.event_count, summary.total_tokens), (2, 440));
+    assert!(logs.next_cursor.is_some());
+    Ok(())
+}
+
 fn seed_recent_event(fixture: &Fixture, event_key: &str, tokens: i64) -> Result<()> {
     let event_at = crate::util::now_utc();
     fixture.seed_event(SeedEvent {

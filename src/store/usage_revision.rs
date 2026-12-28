@@ -44,7 +44,40 @@ impl ObservedDatabase {
     }
 }
 
+pub(crate) struct DatabaseFence {
+    pub(crate) revision: String,
+    pub(crate) logical: (String, i64),
+    generation: u64,
+    file: u64,
+    schema: u32,
+}
+
+impl DatabaseFence {
+    pub(crate) fn matches(&self, other: &Self) -> bool {
+        self.generation == other.generation
+            && self.file == other.file
+            && self.logical.0 == other.logical.0
+            && self.schema == other.schema
+    }
+}
+
 impl UsageRevisionObserver {
+    /// Track changes of database separately from commits within that database.
+    /// Generation advances on path replacement or observer reconnection.
+    pub(crate) fn database_fence(&self, store: &Store) -> Result<DatabaseFence> {
+        self.read(store, |reader| {
+            let tx = reader.connection.unchecked_transaction()?;
+            let schema = super::read_schema_version(&tx)?;
+            Ok(DatabaseFence {
+                revision: reader.revision()?,
+                logical: read_usage_revision(&tx)?,
+                generation: reader.generation,
+                file: reader.file,
+                schema,
+            })
+        })
+    }
+
     /// Detects both replacement of the database file and writes on other connections.
     pub fn observe(&self, store: &Store) -> Result<String> {
         self.read(store, ObservedDatabase::revision)
@@ -154,9 +187,21 @@ mod tests {
         let store = Store::new(&paths)?;
         let observer = UsageRevisionObserver::default();
         let initial = observer.observe(&store)?;
+        let dashboard = crate::Dashboard::open(&store)?;
         std::fs::remove_dir(&alias)?;
         point_to(&second.store().paths.root_dir)?;
         let next = observer.observe(&store)?;
+        // A caller may have opened its Dashboard before the first observation.
+        let stale = dashboard.record_first_snapshot(
+            &Default::default(),
+            &Default::default(),
+            20,
+            &UsageRevisionObserver::default(),
+        )?;
+        assert!(
+            stale.is_none(),
+            "a different database cannot relabel an open connection"
+        );
         std::fs::remove_dir(&alias)?;
         assert_ne!(initial, next);
         assert!(next.starts_with(&read_usage_revision(&second.store().open_connection()?)?.0));

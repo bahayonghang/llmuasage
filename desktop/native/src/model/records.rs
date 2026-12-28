@@ -189,6 +189,70 @@ impl Page {
 }
 
 impl Reader {
+    /// Only a fresh, independent first page can start a new snapshot.
+    /// Existing selections and their cursors keep the ordinary revision fence.
+    pub(crate) fn import_records(
+        &self,
+        paths: &AppPaths,
+        request: Request,
+        cancel: &Cancel,
+    ) -> Result<Page, LoadError> {
+        let Request::First(scope, cutoff, drill) = request else {
+            return self.records(paths, request, cancel);
+        };
+        let paths = paths.clone();
+        let state = self.state.clone();
+        self.workers
+            .run_with(cancel, Budget::foreground(LOAD_TIMEOUT), move |task| {
+                let mut resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
+                drill.apply(&mut resolved.filter);
+                for _ in 0..2 {
+                    let mut store = llmusage::Store::new(&paths)?;
+                    state.prepare(&mut store, task)?;
+                    let before = state.revision(&store)?;
+                    let read = super::Read {
+                        store: &store,
+                        task,
+                        revision: &before,
+                        state: &state,
+                    };
+                    let dashboard = read.dashboard(resolved.window)?;
+                    let Some((totals, logs, revision)) = dashboard.record_first_snapshot(
+                        &resolved.filter,
+                        &drill.exact,
+                        PAGE_SIZE,
+                        &state.observer,
+                    )?
+                    else {
+                        continue;
+                    };
+                    task.check()?;
+                    if paths.db_path.canonicalize()? != store.paths.db_path {
+                        return Err(LoadError::Changed);
+                    }
+                    if revision == before {
+                        let selection = Arc::new(Selection {
+                            scope,
+                            cutoff,
+                            drill,
+                            totals,
+                            revision,
+                            timezone: resolved.filter.timezone,
+                        });
+                        return Ok(Page {
+                            position: Position {
+                                selection,
+                                cursor: None,
+                            },
+                            rows: logs.records,
+                            next_cursor: logs.next_cursor,
+                        });
+                    }
+                }
+                Err(LoadError::Changed)
+            })
+    }
+
     pub(crate) fn records(
         &self,
         paths: &AppPaths,
