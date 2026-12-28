@@ -40,6 +40,14 @@ When you switch OpenCode or ZCode databases, sync rereads the selected window an
 | `zcode` | Home containing `cli/db/db.sqlite` | `ZCODE_HOME` |
 | `antigravity`, `antigravity_ide`, `antigravity_app` | One shared Gemini home under the `antigravity` key, with individual switches | `GEMINI_CLI_HOME` |
 
+## Quota
+
+Windows **Settings → Quota** and the terminal **Usage** panel share this profile. Claude, Kimi, Grok Build and Codex start enabled. Each switch controls credential discovery, network requests and whether a reading can appear. Viewing settings never checks credentials. Turning a provider back on requires a fresh check on the quota page. Leave the page to hide a temporarily revealed address.
+
+Choose 1, 5, 10 or 30 minutes, 1 hour or 24 hours. **Restore default** resets just the lifetime to 5 minutes. The shared `quota.ttl_seconds` accepts whole seconds from 60 through 86400. An age equal to the limit is a hit. Future, invalid and older timestamps miss. `quota.providers` uses boolean keys `claude`, `kimi`, `grok` and `codex`. Use the switches to update the corresponding `quota.revisions` counters safely.
+
+After a conflicting edit, reload before changing the same field. A damaged policy blocks checks until repaired. Older binaries ignore the switches. Before rolling back, close both clients and keep the private cache outside the profile. Avoid opening quota in an older client if any provider must remain disabled.
+
 ## Overrides and recovery
 
 `llmusage sync --source codex` selects only Codex for this run even if disabled. `--recent-days` and `--parallelism` override only those fields. With no saved values, the window is unbounded and parallelism is automatic. A saved window also prevents interactive loss confirmation. An explicit `--rebuild` keeps its own scope and existing [recovery safeguards](../guide/first-sync#rebuild-safely). Restore the original files and verify the selected location before repair.
