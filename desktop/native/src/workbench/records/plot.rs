@@ -99,7 +99,7 @@ impl View<'_, '_> {
         let base = div()
             .id(("record-mark", slot))
             .aria_label(name)
-            .min_h(px(44.))
+            .min_h(self.sky.metrics.target())
             .min_w_0()
             .px(px(8.))
             .border_2()
@@ -178,7 +178,7 @@ impl View<'_, '_> {
             let mut bar = div()
                 .flex()
                 .w_full()
-                .h(px(12.))
+                .h(self.sky.metrics.px(12.))
                 .bg(rgb(self.sky.rail))
                 .overflow_hidden();
             let mut parts = div().flex().flex_wrap().gap_x(px(12.)).min_w_0();
@@ -309,7 +309,7 @@ impl View<'_, '_> {
             let mut cell = self
                 .item(slot, title, Mark::Day(key.clone()), calendar.day(index))
                 .flex_1()
-                .min_w(px(44.))
+                .min_w(self.sky.metrics.target())
                 .px(px(0.))
                 .flex()
                 .flex_col()

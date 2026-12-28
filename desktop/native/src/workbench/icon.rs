@@ -35,11 +35,45 @@ pub(super) enum Icon {
     Back,
     Up,
     Material,
+    Reading,
+    Family,
+    Size,
+    Scale,
+    Density,
 }
 
 impl Icon {
     fn lines(self) -> &'static [&'static [(u8, u8)]] {
         match self {
+            Self::Reading => &[
+                &[
+                    (2, 3),
+                    (6, 3),
+                    (9, 5),
+                    (12, 3),
+                    (16, 3),
+                    (16, 14),
+                    (12, 14),
+                    (9, 16),
+                    (6, 14),
+                    (2, 14),
+                    (2, 3),
+                ],
+                &[(9, 5), (9, 16)],
+            ],
+            Self::Family => &[&[(2, 15), (8, 3), (14, 15)], &[(4, 11), (12, 11)]],
+            Self::Size => &[
+                &[(2, 4), (12, 4)],
+                &[(7, 4), (7, 15)],
+                &[(11, 9), (16, 9)],
+                &[(14, 9), (14, 15)],
+            ],
+            Self::Scale => &[
+                &[(3, 8), (3, 3), (8, 3)],
+                &[(10, 15), (15, 15), (15, 10)],
+                &[(3, 3), (15, 15)],
+            ],
+            Self::Density => &[&[(2, 4), (16, 4)], &[(2, 9), (16, 9)], &[(2, 14), (16, 14)]],
             Self::Settings => &[
                 &[(2, 5), (6, 5)],
                 &[(10, 5), (16, 5)],
@@ -225,13 +259,19 @@ impl Icon {
     }
 
     pub(super) fn draw(self) -> impl IntoElement {
+        self.sized(px(18.))
+    }
+
+    pub(super) fn sized(self, diameter: gpui::Pixels) -> impl IntoElement {
         canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
-                let mut path = PathBuilder::stroke(px(1.4));
+                let ratio = f32::from(diameter) / 18.;
+                let mut path = PathBuilder::stroke(px(1.4 * ratio));
                 for line in self.lines() {
                     for (i, &(x, y)) in line.iter().enumerate() {
-                        let point = bounds.origin + point(px(x.into()), px(y.into()));
+                        let point = bounds.origin
+                            + point(px(f32::from(x) * ratio), px(f32::from(y) * ratio));
                         if i == 0 {
                             path.move_to(point);
                         } else {
@@ -244,7 +284,7 @@ impl Icon {
                 }
             },
         )
-        .size(px(18.))
+        .size(diameter)
         .flex_shrink_0()
     }
 }

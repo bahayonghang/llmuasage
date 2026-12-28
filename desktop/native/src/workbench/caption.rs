@@ -97,6 +97,8 @@ impl Workbench {
         // the native buttons even when the work area reaches minimum width.
         div()
             .h(px(48.))
+            .text_size(px(14.))
+            .line_height(px(24.))
             .flex_shrink_0()
             .flex()
             .text_color(rgb(if active { sky.ink } else { chrome.secondary }))

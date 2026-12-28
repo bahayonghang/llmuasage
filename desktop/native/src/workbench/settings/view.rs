@@ -71,8 +71,9 @@ impl Pane {
                         if event.keystroke.key == "enter"
                             && !field.composing()
                             && pane.searching(cx)
-                            && let Some(row) =
-                                Row::ALL.into_iter().find(|row| row.matches(&field.value))
+                            && let Some(row) = Row::ALL
+                                .into_iter()
+                                .find(|row| view.matches_setting(*row, &field.value))
                         {
                             view.reveal_setting(row, window, cx);
                             cx.stop_propagation();
@@ -105,8 +106,8 @@ impl Pane {
             .flex()
             .flex_col()
             .flex_shrink_0()
-            .w(px(if narrow { 56. } else { 232. }))
-            .px(px(if narrow { 4. } else { 8. }))
+            .w(chrome.sky.metrics.rail(narrow))
+            .px(chrome.sky.metrics.px(if narrow { 4. } else { 8. }))
             .pt(px(4.))
             .gap(px(8.))
             .border_r_1()
@@ -135,7 +136,7 @@ impl Pane {
                                 .rounded(px(4.))
                                 .px(px(8.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(16.))
+                                .text_size(crate::theme::type_size(16.))
                                 .child(text!(p.tr("设置", "Settings"))),
                         )
                     }),
@@ -253,7 +254,9 @@ impl Workbench {
         let p = self.prefs;
         let sky = chrome.sky;
         let pane = self.settings.as_ref().unwrap();
-        let narrow = window.viewport_size().width <= px(760.);
+        let width = window.viewport_size().width;
+        let narrow = sky.metrics.narrow(width);
+        let stack = width - sky.metrics.rail(narrow) < sky.metrics.text(540.);
         let searching = pane.searching(cx);
         let query = &pane.search.read(cx).value;
         let title = if searching {
@@ -265,12 +268,12 @@ impl Workbench {
             .into_iter()
             .filter(|r| {
                 if searching {
-                    r.matches(query)
+                    self.matches_setting(*r, query)
                 } else {
                     r.category() == pane.category
                 }
             })
-            .map(|row| self.setting_row(row, appearance, sky, cx))
+            .map(|row| self.setting_row(row, appearance, sky, stack, cx))
             .collect::<Vec<_>>();
         let scroll = if searching {
             &pane.results
@@ -280,6 +283,8 @@ impl Workbench {
         let list = div()
             .id("settings-list")
             .accessibility_id("settings-list")
+            .role(Role::Group)
+            .aria_label(p.tr("设置选项", "Settings options"))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -299,16 +304,45 @@ impl Workbench {
             .flex_col()
             .flex_1()
             .min_w_0()
-            .max_w(px(980.))
+            .max_w(sky.metrics.px(980.))
             .gap(px(12.))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .flex_shrink_0()
-                    .h(px(48.))
-                    .gap(px(16.))
+                    .min_h(sky.metrics.target().max(px(48.)))
+                    .gap(px(12.))
+                    .justify_between()
+                    .when(
+                        stack
+                            && narrow
+                            && (pane.show_search
+                                || searching
+                                || pane.search.read(cx).focus.is_focused(window)),
+                        |el| el.flex_col().items_start(),
+                    )
                     .child(chrome.heading(title))
+                    .when(
+                        !searching
+                            && pane.category == Category::Reading
+                            && !(narrow && pane.show_search),
+                        |el| {
+                            el.child(
+                                chrome
+                                    .button(
+                                        "reading-reset",
+                                        p.tr("恢复阅读默认值", "Reset reading"),
+                                        Icon::Refresh,
+                                        false,
+                                    )
+                                    .track_focus(&pane.reset)
+                                    .on_click(cx.listener(|view, _, window, cx| {
+                                        view.reset_reading(window, cx)
+                                    })),
+                            )
+                        },
+                    )
                     .when(
                         narrow
                             && (pane.show_search
@@ -317,7 +351,8 @@ impl Workbench {
                         |el| {
                             el.child(
                                 div()
-                                    .flex_1()
+                                    .when(stack, |el| el.w_full())
+                                    .when(!stack, |el| el.flex_1())
                                     .min_w_0()
                                     .child(pane.search_bar(chrome, p, cx)),
                             )
@@ -349,18 +384,36 @@ impl Workbench {
             .child(detail)
     }
 
-    fn setting_row(&self, row: Row, actual: Appearance, sky: Sky, cx: &Context<Self>) -> Div {
+    fn setting_row(
+        &self,
+        row: Row,
+        actual: Appearance,
+        sky: Sky,
+        stack: bool,
+        cx: &Context<Self>,
+    ) -> Div {
         let pane = self.settings.as_ref().unwrap();
         let p = self.prefs;
         let searching = pane.searching(cx);
         let expanded = !searching && pane.expanded == Some(row);
         let highlighted = pane.jump == Some(row) && pane.highlight.is_some();
-        let choices = row.choices(p);
-        let current = row.selection(p, self.auto_refresh_ms);
+        let (choices, pages) = if !expanded {
+            (Vec::new(), 0)
+        } else if row == Row::Family {
+            self.font_options(pane, cx)
+        } else {
+            (row.choices(p), 0)
+        };
         let (id, icon) = row.identity();
         let title = row.title(p);
         let description = row.description(p);
-        let summary = choices[current];
+        let summary = row.summary(p, self.auto_refresh_ms, &self.reading);
+        let value = if searching {
+            row.category().label(p).to_owned()
+        } else {
+            summary.clone()
+        };
+        let below = stack || row == Row::Family;
         let header = div()
             .id(id)
             .group("setting-row")
@@ -381,8 +434,8 @@ impl Workbench {
             .flex()
             .items_center()
             .gap(px(12.))
-            .p(px(12.))
-            .min_h(px(64.))
+            .p(sky.metrics.gap(12.))
+            .min_h(sky.metrics.px(64.).max(px(64.)))
             .rounded(px(6.))
             .cursor_pointer()
             .border_2()
@@ -402,6 +455,7 @@ impl Workbench {
                         div()
                             .flex()
                             .gap(px(12.))
+                            .flex_wrap()
                             .items_center()
                             .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                             .when_some(row.shortcut(), |el, (key, _)| el.child(key)),
@@ -414,41 +468,59 @@ impl Workbench {
                             })
                             .child(description),
                     )
+                    .when(below, |el| el.child(div().child(value.clone())))
+                    .when(
+                        row == Row::Family
+                            && !searching
+                            && !expanded
+                            && !self
+                                .font
+                                .family
+                                .as_ref()
+                                .eq_ignore_ascii_case(&self.reading.family),
+                        |el| {
+                            el.child(text!(format!(
+                                "{} {}",
+                                p.tr("字体不可用，暂用", "Font unavailable. Using"),
+                                self.font.family
+                            )))
+                        },
+                    )
                     .when(row == Row::Material && !searching, |el| {
                         el.child(material_status(p, actual))
                     }),
             )
             .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
-            .child(if searching {
-                row.category().label(p)
-            } else {
-                summary
-            })
+            .when(!below, |el| el.child(value))
             .child(if expanded { Icon::Up } else { Icon::Down }.draw());
         div()
-            .mb(px(12.))
+            .mb(sky.metrics.gap(12.))
             .when(highlighted, |el| {
                 el.rounded(px(8.)).border_2().border_color(rgb(sky.focus))
             })
             .child(header)
             .when(expanded, |el| {
-                el.child(
+                el.when(row.category() == Category::Reading, |el| {
+                    el.child(self.reading_preview(sky))
+                })
+                .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
-                        .gap(px(8.))
-                        .pl(px(44.))
+                        .gap(sky.metrics.gap(8.))
+                        .when(!stack, |el| el.pl(sky.metrics.target()))
                         .py(px(8.))
                         .border_t_1()
                         .border_color(rgb(sky.divider))
                         .children(choices.into_iter().enumerate().map(|(i, choice)| {
-                            let selected = i == current;
+                            let selected = choice == summary;
                             let name = format!("{id}-{i}");
                             div()
                                 .id((id, i))
                                 .accessibility_id(name)
                                 .role(Role::RadioButton)
-                                .aria_label(choice)
+                                .aria_label(choice.clone())
                                 .aria_toggled(if selected {
                                     Toggled::True
                                 } else {
@@ -459,8 +531,10 @@ impl Workbench {
                                 .items_center()
                                 .justify_center()
                                 .cursor_pointer()
-                                .h(px(44.))
-                                .min_w(px(64.))
+                                .flex_shrink_0()
+                                .max_w_full()
+                                .min_h(sky.metrics.target())
+                                .min_w(sky.metrics.target().max(px(64.)))
                                 .px(px(12.))
                                 .rounded(px(6.))
                                 .border_2()
@@ -469,7 +543,7 @@ impl Workbench {
                                     el.bg(rgb(sky.input_wash))
                                         .text_color(rgb(sky.input))
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .child(Icon::Done.draw())
+                                        .child(Icon::Done.sized(sky.metrics.px(18.)))
                                         .gap(px(4.))
                                 })
                                 .hover(move |s| {
@@ -477,12 +551,15 @@ impl Workbench {
                                 })
                                 .active(move |s| s.border_color(rgb(sky.focus)))
                                 .focus(move |s| sky.focus_outline(s))
-                                .child(choice)
+                                .child(choice.clone())
                                 .on_click(cx.listener(move |view, _, window, cx| {
-                                    view.choose(row, i, window, cx)
+                                    view.choose(row, i, &choice, window, cx)
                                 }))
                         })),
                 )
+                .when(row == Row::Family, |el| {
+                    el.child(self.font_pager(pages, sky, cx))
+                })
             })
     }
 }

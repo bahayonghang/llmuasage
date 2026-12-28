@@ -20,7 +20,7 @@ fn tab_order(recent: bool) -> isize {
 
 pub(super) fn title(label: &'static str) -> Div {
     div()
-        .text_size(px(16.))
+        .text_size(crate::theme::type_size(16.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(text!(id = label, label))
 }
@@ -89,8 +89,8 @@ fn totals(data: &SessionAnalysis, p: Preferences, sky: Sky) -> Div {
         .gap(px(8.))
         .child(
             live_status("session-total", headline)
-                .text_size(px(24.))
-                .line_height(px(32.)),
+                .text_size(crate::theme::type_size(24.))
+                .line_height(crate::theme::type_size(32.)),
         )
         .child(live_status("session-cost", fees))
         .child(live_status("session-cache", cache).text_color(rgb(sky.secondary)))
@@ -154,7 +154,7 @@ fn groups(rows: &[SessionGroup], model: bool, p: Preferences, sky: Sky) -> Div {
                 .child(
                     div()
                         .flex_shrink_0()
-                        .font_family("Consolas")
+                        .font_family(sky.numbers)
                         .text_right()
                         .child(text!(id = (value_id, index), value)),
                 ),

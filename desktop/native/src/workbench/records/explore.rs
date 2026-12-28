@@ -260,6 +260,7 @@ impl Explorer {
                 .role(gpui::Role::TabList)
                 .aria_label(p.tr("记录视图", "Records view"))
                 .flex()
+                .flex_wrap()
                 .gap(px(4.))
                 .children(
                     [

@@ -8,11 +8,11 @@ use crate::{
     theme::Sky,
 };
 
-fn reading(value: String, size: f32) -> Div {
+fn reading(sky: Sky, value: String, size: f32) -> Div {
     div()
-        .font_family("Consolas")
-        .text_size(px(size))
-        .line_height(px(size + 8.))
+        .font_family(sky.numbers)
+        .text_size(crate::theme::type_size(size))
+        .line_height(crate::theme::type_size(size + 8.))
         .child(text!(value))
 }
 
@@ -24,10 +24,10 @@ fn metric(label: &'static str, value: String, sky: Sky) -> impl IntoElement {
         .flex()
         .flex_col()
         .child(div().text_color(rgb(sky.secondary)).child(text!(label)))
-        .child(reading(value, 16.))
+        .child(reading(sky, value, 16.))
 }
 
-fn series(label: &'static str, value: u64, ink: u32, wash: u32) -> impl IntoElement {
+fn series(sky: Sky, label: &'static str, value: u64, ink: u32, wash: u32) -> impl IntoElement {
     div()
         .id(label)
         .flex_1()
@@ -39,7 +39,7 @@ fn series(label: &'static str, value: u64, ink: u32, wash: u32) -> impl IntoElem
         .bg(rgb(wash))
         .text_color(rgb(ink))
         .child(text!(label))
-        .child(reading(grouped(value), 20.))
+        .child(reading(sky, grouped(value), 20.))
 }
 
 fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
@@ -53,7 +53,7 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
                 .text_color(rgb(sky.secondary))
                 .child(text!(tr("Token 总量", "Total tokens"))),
         )
-        .child(reading(grouped(data.tokens), 36.));
+        .child(reading(sky, grouped(data.tokens), 36.));
     let fees = div()
         .id("cost")
         .flex()
@@ -64,6 +64,7 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
                 .child(text!(tr("已知费用 · USD", "Known cost · USD"))),
         )
         .child(reading(
+            sky,
             cost(data.cost, data.priced, data.events, prefs.english),
             20.,
         ))
@@ -75,6 +76,7 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
                 .gap(px(8.))
                 .child(text!(tr("已计价记录", "Priced records")))
                 .child(reading(
+                    sky,
                     format!("{} / {}", grouped(data.priced), grouped(data.events)),
                     14.,
                 )),
@@ -89,12 +91,14 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
         .gap(px(8.))
         .flex_1()
         .child(series(
+            sky,
             tr("非缓存输入 · Token", "Non-cached input · Token"),
             data.input,
             sky.input,
             sky.input_wash,
         ))
         .child(series(
+            sky,
             tr("输出 · Token", "Output · Token"),
             data.output,
             sky.output,

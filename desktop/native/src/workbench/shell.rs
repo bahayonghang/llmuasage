@@ -41,14 +41,14 @@ impl Chrome {
             .accessibility_id(id)
             .role(Role::Button)
             .aria_label(name.clone())
-            .h(px(44.))
-            .min_w(px(44.))
+            .h(sky.metrics.target())
+            .min_w(sky.metrics.target())
             .flex()
             .flex_shrink_0()
-            .gap(px(8.))
+            .gap(sky.metrics.px(8.))
             .items_center()
             .justify_center()
-            .px(px(8.))
+            .px(sky.metrics.px(8.))
             .rounded(px(4.))
             .bg(self.label)
             .when(selected, |el| {
@@ -66,7 +66,7 @@ impl Chrome {
                     .border_color(rgb(sky.focus))
             })
             .focus(move |s| sky.focus_outline(s))
-            .child(icon.draw())
+            .child(icon.sized(sky.metrics.px(18.)))
             .when(!compact, |el| el.child(name))
     }
 
@@ -77,8 +77,8 @@ impl Chrome {
             .role(Role::Heading)
             .aria_level(1)
             .aria_label(title)
-            .text_size(px(24.))
-            .line_height(px(32.))
+            .text_size(crate::theme::type_size(24.))
+            .line_height(crate::theme::type_size(32.))
             .font_weight(FontWeight::SEMIBOLD)
             .flex_shrink_0()
             .whitespace_nowrap()
@@ -128,7 +128,7 @@ impl Workbench {
     }
 
     pub(super) fn header(&self, chrome: Chrome, available: Pixels, cx: &Context<Self>) -> Div {
-        let compact = available < px(920.);
+        let compact = available < chrome.sky.metrics.text(920.).max(px(920.));
         let commands = Slot::COMMANDS
             .into_iter()
             .filter_map(|slot| -> Option<AnyElement> {
@@ -148,10 +148,13 @@ impl Workbench {
             .flex_shrink_0()
             .items_center()
             .justify_between()
-            .pt(px(4.))
-            .px(px(8.))
+            .pt(chrome.sky.metrics.px(4.))
+            .px(chrome.sky.metrics.gap(8.))
             .gap(px(8.))
-            .when(available < px(552.), |row| row.flex_col().items_start())
+            .when(
+                available < chrome.sky.metrics.text(552.).max(px(552.)),
+                |row| row.flex_col().items_start(),
+            )
             .child(chrome.heading(self.page.label(self.prefs)))
             .child(
                 div()
@@ -178,7 +181,11 @@ impl Workbench {
 
     pub(super) fn hint_name(&self, window: &Window) -> Option<&'static str> {
         if let Some(pane) = &self.settings {
-            return pane.hint(self.prefs, window);
+            return pane.hint(
+                self.prefs,
+                window,
+                self.reading.metrics().narrow(window.viewport_size().width),
+            );
         }
         let folded = self.collapsed(window);
         if !window.last_input_was_keyboard() {
@@ -211,6 +218,6 @@ impl Workbench {
 
     pub(super) fn collapsed(&self, window: &Window) -> bool {
         self.folded
-            .unwrap_or(window.viewport_size().width <= px(760.))
+            .unwrap_or(self.reading.metrics().narrow(window.viewport_size().width))
     }
 }

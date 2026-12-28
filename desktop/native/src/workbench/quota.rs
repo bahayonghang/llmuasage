@@ -198,7 +198,7 @@ impl Workbench {
             .gap(px(12.))
             .child(
                 div()
-                    .text_size(px(16.))
+                    .text_size(crate::theme::type_size(16.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(text!(name.to_owned())),
             )
@@ -241,6 +241,7 @@ impl Workbench {
             && let Some(address) = email(output)
         {
             group = group.child(identifier(
+                sky,
                 "address",
                 address,
                 if compact { 48 } else { 64 },
@@ -360,7 +361,7 @@ fn email(output: &UsageOutput) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-fn identifier(id: &'static str, value: &str, max_width: usize) -> impl IntoElement {
+fn identifier(sky: Sky, id: &'static str, value: &str, max_width: usize) -> impl IntoElement {
     // Give unbroken identifiers explicit wrap points without modifying the
     // accessible value or requiring horizontal scrolling on the narrow rail.
     let mut lines = String::with_capacity(value.len());
@@ -378,7 +379,7 @@ fn identifier(id: &'static str, value: &str, max_width: usize) -> impl IntoEleme
         .id(id)
         .role(Role::Group)
         .aria_label(value.to_owned())
-        .font_family("Consolas")
+        .font_family(sky.numbers)
         .child(lines)
 }
 
@@ -409,7 +410,7 @@ fn windows(data: &QuotaFetchOutcome, index: usize, p: Preferences, sky: Sky, com
             .items_center()
             .gap(px(16.))
             .child(div().flex_1().min_w_0().child(if name.len() > 20 {
-                identifier("window", &name, 20).into_any_element()
+                identifier(sky, "window", &name, 20).into_any_element()
             } else {
                 text!(name).into_any_element()
             }))
@@ -420,8 +421,8 @@ fn windows(data: &QuotaFetchOutcome, index: usize, p: Preferences, sky: Sky, com
                         .text_color(rgb(sky.output))
                         .rounded(px(4.))
                         .px(px(8.))
-                        .font_family("Consolas")
-                        .text_size(px(16.))
+                        .font_family(sky.numbers)
+                        .text_size(crate::theme::type_size(16.))
                         .child(text!(amount)),
                 ),
             );

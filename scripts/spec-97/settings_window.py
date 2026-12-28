@@ -275,12 +275,12 @@ def exercise(args, env, db, receipt):
         win.inspect_settings("settings")
         win.capture(1280, "dark", "settings")
         win.focus("Back on entry", "settings-back", "界面语言 · Ctrl+L · 简体中文")
-        for target in ("edit-value", "general", "appearance", "language"):
+        for target in ("edit-value", "general", "appearance", "reading", "language"):
             win.key(wc.VK_TAB)
             win.focus(f"Tab to {target}", target)
         with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
             win.key(wc.VK_TAB)
-        win.focus("Reverse Tab", "appearance")
+        win.focus("Reverse Tab", "reading")
         win.key(wc.VK_TAB)
         win.key(wc.VK_RETURN)
         win.see("expand", "简体中文", "English")

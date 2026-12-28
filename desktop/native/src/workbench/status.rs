@@ -392,7 +392,7 @@ impl Workbench {
                         .aria_label(label.clone())
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(16.))
+                        .text_size(crate::theme::type_size(16.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(text!(label)),
                 );

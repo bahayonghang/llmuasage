@@ -165,6 +165,9 @@ pub struct Workbench {
     focus: [FocusHandle; Control::ALL.len()],
     range_focus: filters::RangeFocus,
     font: Font,
+    numbers: &'static str,
+    reading: crate::prefs::Reading,
+    families: Option<Vec<String>>,
 }
 
 fn apply_scope(
@@ -241,7 +244,10 @@ impl Workbench {
             stale: None,
             focus,
             range_focus: filters::RangeFocus::new(cx),
-            font: theme::body_font(),
+            font: theme::body_font(cx.text_system(), &initial.reading.family),
+            reading: initial.reading,
+            families: None,
+            numbers: theme::number_family(cx.text_system()),
         };
         cx.spawn(async move |this, cx| {
             while let Ok(saved) = reports.recv().await {
@@ -441,8 +447,8 @@ impl Workbench {
             .size_full()
             .flex()
             .font(self.font.clone())
-            .text_size(px(14.))
-            .line_height(px(24.))
+            .text_size(crate::theme::type_size(14.))
+            .line_height(crate::theme::type_size(24.))
             .text_color(rgb(sky.ink))
             .bg(chrome.root)
             .flex_col()
@@ -496,7 +502,11 @@ impl Render for Workbench {
         ));
         let prefs = self.prefs;
         let appearance = platform::appearance(window, prefs.light, prefs.solid || prefs.damaged);
-        let sky = Sky::new(prefs.light, appearance.contrast);
+        let metrics = self.reading.metrics();
+        window.set_rem_size(metrics.text(16.));
+        let mut sky = Sky::new(prefs.light, appearance.contrast);
+        sky.metrics = metrics;
+        sky.numbers = self.numbers;
         let chrome = sky.chrome(appearance.mica);
         let root = self.root_element(chrome, window, cx);
         if self.settings.is_some() {
@@ -517,11 +527,11 @@ impl Render for Workbench {
             }
             self.last_tab = target;
         }
-        if folded == (width <= px(760.)) {
+        if folded == metrics.narrow(width) {
             self.folded = None;
         }
-        let available = width - px(if folded { 56. } else { 232. }) - px(12.);
-        let compact = available < px(720.);
+        let available = width - metrics.rail(folded) - px(12.);
+        let compact = available < metrics.text(720.).max(px(720.));
         let gap = if compact { 12. } else { 20. };
         let notice = if prefs.damaged {
             Some(prefs.tr("无法读取偏好。原文件已保留，本次更改不会保存。", "Preferences could not be read. The original file is unchanged; these changes are temporary."))
@@ -542,8 +552,13 @@ impl Render for Workbench {
             .flex_col()
             .bg(rgb(sky.sheet))
             .rounded(px(12.))
-            .p(px(gap))
-            .gap(px(12.))
+            .id("reading-sheet")
+            .accessibility_id("reading-sheet")
+            .role(Role::Group)
+            .aria_label(prefs.tr("报表", "Report"))
+            .overflow_y_scroll()
+            .p(metrics.gap(gap))
+            .gap(metrics.gap(12.))
             .when_some(notice, |body, message| body.child(text!(message)))
             .when(self.expired, |body| body.child(self.reload_notice(sky, cx)))
             .when(self.editor.is_some(), |body| {

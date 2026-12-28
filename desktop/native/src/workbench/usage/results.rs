@@ -176,7 +176,7 @@ impl Plot<'_> {
                             .flex_1()
                             .min_w(px(180.))
                             .text_right()
-                            .font_family("Consolas")
+                            .font_family(sky.numbers)
                             .child(text!(display)),
                     ),
             )
@@ -184,7 +184,7 @@ impl Plot<'_> {
             .child(
                 div()
                     .w_full()
-                    .h(px(4.))
+                    .h(sky.metrics.px(4.))
                     .bg(rgb(if sky.high_contrast { sky.sheet } else { wash }))
                     .when(value > 0., |bar| {
                         bar.child(
@@ -233,7 +233,7 @@ impl Plot<'_> {
             .gap(px(8.))
             .child(
                 div()
-                    .text_size(px(16.))
+                    .text_size(crate::theme::type_size(16.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(text!(title)),
             )
@@ -274,7 +274,7 @@ impl Plot<'_> {
                 let id = slot * 2 + usize::from(forward);
                 if !enabled {
                     return div()
-                        .h(px(44.))
+                        .min_h(sky.metrics.target())
                         .flex()
                         .items_center()
                         .text_color(rgb(sky.secondary))
@@ -397,42 +397,45 @@ impl Workbench {
         } else {
             format!("{samples} · {}", grouped(report.samples as u64))
         };
-        body = body.child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(px(16.))
-                .items_center()
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(text!(format!(
-                            "{} · {}",
-                            p.tr("总计", "Total"),
-                            Choice::Metric(data.metric).label(p)
-                        )))
-                        .child(
-                            div()
-                                .text_size(px(if total.chars().count() > 18 { 24. } else { 36. }))
-                                .line_height(px(44.))
-                                .child(text!(total)),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(text!(coverage))
-                        .when(report.samples < 3, |col| {
-                            col.child(text!(
-                                p.tr("样本较少 · 不足 3 项", "Small sample · fewer than 3")
-                            ))
-                        }),
-                ),
-        );
+        body =
+            body.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(16.))
+                    .items_center()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(text!(format!(
+                                "{} · {}",
+                                p.tr("总计", "Total"),
+                                Choice::Metric(data.metric).label(p)
+                            )))
+                            .child(
+                                div()
+                                    .text_size(crate::theme::type_size(
+                                        if total.chars().count() > 18 { 24. } else { 36. },
+                                    ))
+                                    .line_height(crate::theme::type_size(44.))
+                                    .child(text!(total)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(text!(coverage))
+                            .when(report.samples < 3, |col| {
+                                col.child(text!(
+                                    p.tr("样本较少 · 不足 3 项", "Small sample · fewer than 3")
+                                ))
+                            }),
+                    ),
+            );
         if let Some(pricing) = &report.pricing
             && pricing.total.priced > 0
             && pricing.total.priced < report.samples

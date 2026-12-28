@@ -5,15 +5,17 @@ use crate::{prefs::REFRESH_INTERVALS_MS, workbench::icon::Icon};
 pub(super) enum Category {
     General,
     Appearance,
+    Reading,
 }
 
 impl Category {
-    pub const ALL: [Self; 2] = [Self::General, Self::Appearance];
+    pub const ALL: [Self; 3] = [Self::General, Self::Appearance, Self::Reading];
 
     pub fn label(self, p: Preferences) -> &'static str {
         match self {
             Self::General => p.tr("常规", "General"),
             Self::Appearance => p.tr("外观", "Appearance"),
+            Self::Reading => p.tr("阅读", "Reading"),
         }
     }
 
@@ -21,6 +23,7 @@ impl Category {
         match self {
             Self::General => ("general", Icon::Settings),
             Self::Appearance => ("appearance", Icon::Theme),
+            Self::Reading => ("reading", Icon::Reading),
         }
     }
 }
@@ -31,15 +34,32 @@ pub(super) enum Row {
     Refresh,
     Theme,
     Material,
+    Family,
+    Size,
+    Scale,
+    Density,
 }
 
+pub(super) const SIZES: [u8; 7] = [12, 13, 14, 15, 16, 17, 18];
+pub(super) const SCALES: [u8; 9] = [80, 90, 100, 110, 120, 125, 130, 140, 150];
+
 impl Row {
-    pub const ALL: [Self; 4] = [Self::Language, Self::Refresh, Self::Theme, Self::Material];
+    pub const ALL: [Self; 8] = [
+        Self::Language,
+        Self::Refresh,
+        Self::Theme,
+        Self::Material,
+        Self::Family,
+        Self::Size,
+        Self::Scale,
+        Self::Density,
+    ];
 
     pub fn category(self) -> Category {
         match self {
             Self::Language | Self::Refresh => Category::General,
             Self::Theme | Self::Material => Category::Appearance,
+            Self::Family | Self::Size | Self::Scale | Self::Density => Category::Reading,
         }
     }
 
@@ -52,7 +72,7 @@ impl Row {
     }
 
     pub fn order(self) -> isize {
-        20 + (self as isize) * 10
+        20 + (self as isize) * 16
     }
 
     pub fn identity(self) -> (&'static str, Icon) {
@@ -61,6 +81,10 @@ impl Row {
             Self::Refresh => ("statistics-refresh", Icon::Refresh),
             Self::Theme => ("theme", Icon::Theme),
             Self::Material => ("backdrop", Icon::Material),
+            Self::Family => ("font-family", Icon::Family),
+            Self::Size => ("text-size", Icon::Size),
+            Self::Scale => ("ui-scale", Icon::Scale),
+            Self::Density => ("density", Icon::Density),
         }
     }
 
@@ -78,6 +102,10 @@ impl Row {
             Self::Refresh => p.tr("统计刷新", "Statistics refresh"),
             Self::Theme => p.tr("主题", "Theme"),
             Self::Material => p.tr("窗口材质", "Window material"),
+            Self::Family => p.tr("字体", "Font family"),
+            Self::Size => p.tr("字号", "Text size"),
+            Self::Scale => p.tr("应用缩放", "App scale"),
+            Self::Density => p.tr("密度", "Density"),
         }
     }
 
@@ -99,10 +127,23 @@ impl Row {
                 "设置标题栏、侧栏和页头的背景。",
                 "Set the background of the title bar, sidebar and header.",
             ),
+            Self::Family => p.tr(
+                "按名称搜索本机字体。",
+                "Search settings by local font name.",
+            ),
+            Self::Size => p.tr(
+                "调整正文、行距和标题。",
+                "Resize text, line spacing and headings.",
+            ),
+            Self::Scale => p.tr("同时缩放文字与控件。", "Scale text and controls together."),
+            Self::Density => p.tr(
+                "调整留白与表格行高。",
+                "Adjust spacing and table row height.",
+            ),
         }
     }
 
-    pub fn choices(self, p: Preferences) -> Vec<&'static str> {
+    pub fn choices(self, p: Preferences) -> Vec<String> {
         match self {
             Self::Language => vec!["简体中文", "English"],
             Self::Refresh => vec![
@@ -116,11 +157,26 @@ impl Row {
                 p.tr("深色", "Dark"),
             ],
             Self::Material => vec![p.tr("自动 Mica", "Auto Mica"), p.tr("实色", "Solid")],
+            Self::Size => return SIZES.map(|s| format!("{s} px")).into(),
+            Self::Scale => return SCALES.map(|s| format!("{s}%")).into(),
+            Self::Density => vec![
+                p.tr("紧凑", "Compact"),
+                p.tr("标准", "Standard"),
+                p.tr("宽松", "Relaxed"),
+            ],
+            Self::Family => vec![],
         }
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
     }
 
-    pub fn selection(self, p: Preferences, interval: u64) -> usize {
-        match self {
+    pub fn summary(self, p: Preferences, interval: u64, reading: &crate::prefs::Reading) -> String {
+        let index = match self {
+            Self::Family => return reading.family.clone(),
+            Self::Size => return format!("{} px", reading.text_size),
+            Self::Scale => return format!("{}%", reading.ui_scale),
+            Self::Density => reading.density as usize,
             Self::Language => usize::from(p.english),
             Self::Refresh => REFRESH_INTERVALS_MS
                 .iter()
@@ -135,7 +191,8 @@ impl Row {
                 }
             }
             Self::Material => usize::from(p.solid),
-        }
+        };
+        self.choices(p).swap_remove(index)
     }
 
     pub fn matches(self, query: &str) -> bool {
@@ -144,6 +201,10 @@ impl Row {
             Self::Refresh => "auto_refresh_ms timer auto-refresh 30s 60s 自动刷新 间隔 计时",
             Self::Theme => "follow_system_theme light dark system mode 明亮 夜间 配色 ctrl+t",
             Self::Material => "backdrop mica glass transparency 透明 玻璃 云母",
+            Self::Family => "font_family typeface segoe ui 字体 字型 恢复阅读默认值 reset reading",
+            Self::Size => "text_size font size 正文 文字大小",
+            Self::Scale => "ui_scale zoom 界面缩放 放大 缩小",
+            Self::Density => "density spacing 行高 间距",
         };
         let needle = query.trim().to_lowercase();
         aliases.contains(&needle)
@@ -154,8 +215,11 @@ impl Row {
                 };
                 [self.category().label(p), self.title(p), self.description(p)]
                     .into_iter()
-                    .chain(self.choices(p))
                     .any(|label| label.to_lowercase().contains(&needle))
+                    || self
+                        .choices(p)
+                        .iter()
+                        .any(|label| label.to_lowercase().contains(&needle))
             })
     }
 }
@@ -177,9 +241,7 @@ mod tests {
             let choices = Row::Refresh.choices(p);
             assert_eq!(choices.len(), REFRESH_INTERVALS_MS.len());
             for (ms, label) in [0, 30_000, 60_000].into_iter().zip(labels) {
-                let index = Row::Refresh.selection(p, ms);
-                assert_eq!(choices[index], label);
-                assert_eq!(REFRESH_INTERVALS_MS[index], ms);
+                assert_eq!(Row::Refresh.summary(p, ms, &Default::default()), label);
             }
         }
     }
@@ -194,6 +256,13 @@ mod tests {
             ("中文", Row::Language),
             ("Ctrl+L", Row::Language),
             ("60 s", Row::Refresh),
+            ("18 px", Row::Size),
+            ("字号", Row::Size),
+            ("ui_scale", Row::Scale),
+            ("150%", Row::Scale),
+            ("字体", Row::Family),
+            ("compact", Row::Density),
+            ("宽松", Row::Density),
             ("自动刷新", Row::Refresh),
         ] {
             let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();

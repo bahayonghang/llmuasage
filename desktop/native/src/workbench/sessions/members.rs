@@ -275,7 +275,7 @@ impl Members {
                     .child(text!(id = ("member-values", index), reading))
                     .child(
                         div()
-                            .font_family("Consolas")
+                            .font_family(sky.numbers)
                             .text_color(rgb(sky.secondary))
                             .child(text!(id = ("member-time", index), event)),
                     ),

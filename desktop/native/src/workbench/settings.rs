@@ -1,6 +1,7 @@
 //! A separate settings surface. The workspace stays mounted in the model so
 //! drafts, cutoff, cursor history, scroll handles and detail focus survive.
 mod catalog;
+mod reading;
 mod view;
 
 use std::time::Duration;
@@ -29,6 +30,9 @@ pub(super) struct Pane {
     results: ScrollHandle,
     rows: [FocusHandle; Row::ALL.len()],
     expanded: Option<Row>,
+    font_page: usize,
+    reset: FocusHandle,
+    _focus_rows: Vec<Subscription>,
     jump: Option<Row>,
     highlight: Option<Task<()>>,
     hint: Option<&'static str>,
@@ -55,7 +59,12 @@ impl Pane {
         self.search.update(cx, |field, cx| field.clear(window, cx));
     }
 
-    pub(super) fn hint(&self, p: Preferences, window: &Window) -> Option<&'static str> {
+    pub(super) fn hint(
+        &self,
+        p: Preferences,
+        window: &Window,
+        narrow: bool,
+    ) -> Option<&'static str> {
         if !window.last_input_was_keyboard() {
             return self.hint;
         }
@@ -65,7 +74,7 @@ impl Pane {
         if self.clear_search.is_focused(window) {
             return Some(p.tr("清空搜索", "Clear search"));
         }
-        if window.viewport_size().width > px(760.) {
+        if !narrow {
             return None;
         }
         if self.trigger.is_focused(window) {
@@ -105,19 +114,46 @@ impl Workbench {
             }
         });
         let handle = |order| cx.focus_handle().tab_index(order).tab_stop(true);
+        let rows = Row::ALL.map(|row| handle(row.order()));
+        let categories = Category::ALL.map(|c| handle(8 + c as isize));
+        let back = handle(4);
+        let trigger = handle(5);
+        let clear_search = handle(7);
+        let reset = handle(12);
+        let focus_rows = Row::ALL
+            .into_iter()
+            .map(|row| {
+                cx.on_focus(&rows[row as usize], window, move |view, _, cx| {
+                    if let Some(pane) = &view.settings
+                        && !pane.searching(cx)
+                    {
+                        let scroll = &pane.scroll[row.category() as usize];
+                        if pane.expanded == Some(row) {
+                            scroll.scroll_to_top_of_item(row.position());
+                        } else {
+                            scroll.scroll_to_item(row.position());
+                        }
+                        cx.notify();
+                    }
+                })
+            })
+            .collect();
         let pane = Pane {
             invoker,
             category: Category::General,
-            categories: Category::ALL.map(|c| handle(8 + c as isize)),
-            back: handle(4),
-            trigger: handle(5),
-            clear_search: handle(7),
+            categories,
+            back,
+            trigger,
+            clear_search,
             search,
             _observe: observe,
             show_search: false,
             scroll: Default::default(),
             results: ScrollHandle::default(),
-            rows: Row::ALL.map(|row| handle(row.order())),
+            rows,
+            font_page: 0,
+            reset,
+            _focus_rows: focus_rows,
             expanded: None,
             jump: None,
             highlight: None,
@@ -125,11 +161,15 @@ impl Workbench {
         };
         window.focus(&pane.back, cx);
         self.settings = Some(pane);
+        self.load_families(cx);
         cx.notify();
     }
 
     pub(super) fn search_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(pane) = &mut self.settings {
+            if pane.jump.is_some() {
+                pane.clear(window, cx);
+            }
             pane.jump = None;
             pane.highlight = None;
             pane.show_search = true;
@@ -172,12 +212,14 @@ impl Workbench {
             pane.highlight = None;
             pane.expanded = (pane.expanded != Some(row)).then_some(row);
         }
-        pane.scroll[pane.category as usize].scroll_to_item(row.position());
+        pane.font_page = 0;
+        pane.scroll[pane.category as usize].scroll_to_top_of_item(row.position());
         window.focus(&pane.rows[row as usize], cx);
         cx.notify();
     }
 
     pub(super) fn back_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let narrow = self.reading.metrics().narrow(window.viewport_size().width);
         let Some(pane) = &mut self.settings else {
             return;
         };
@@ -192,7 +234,7 @@ impl Workbench {
             window.focus(&pane.search.read(cx).focus.clone(), cx);
         } else if pane.searching(cx) || pane.show_search {
             pane.clear(window, cx);
-            if window.viewport_size().width <= px(760.) {
+            if narrow {
                 window.focus(&pane.trigger, cx);
             } else {
                 window.focus(&pane.search.read(cx).focus.clone(), cx);
@@ -287,6 +329,8 @@ impl Workbench {
             }
             Report::Reloaded(profile) => {
                 self.prefs = profile.prefs;
+                self.reading = profile.reading;
+                self.resolve_family(cx);
                 self.auto_refresh_ms = profile.auto_refresh_ms;
                 self.save_failed = false;
                 self.export.clear();
@@ -329,7 +373,14 @@ impl Workbench {
         cx.notify();
     }
 
-    fn choose(&mut self, row: Row, index: usize, window: &Window, cx: &mut Context<Self>) {
+    fn choose(
+        &mut self,
+        row: Row,
+        index: usize,
+        choice: &str,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let change = match row {
             Row::Language => return self.change_locale(index == 1, cx),
             Row::Theme => {
@@ -340,6 +391,23 @@ impl Workbench {
                     gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
                 ));
                 return self.save_theme(cx);
+            }
+            Row::Family => {
+                self.reading.family = choice.into();
+                self.resolve_family(cx);
+                Edit::FontFamily(choice.into())
+            }
+            Row::Size => {
+                self.reading.text_size = catalog::SIZES[index];
+                Edit::TextSize(self.reading.text_size)
+            }
+            Row::Scale => {
+                self.reading.ui_scale = catalog::SCALES[index];
+                Edit::UiScale(self.reading.ui_scale)
+            }
+            Row::Density => {
+                self.reading.density = crate::prefs::Density::ALL[index];
+                Edit::Density(self.reading.density)
             }
             Row::Material => {
                 self.prefs.solid = index == 1;

@@ -37,7 +37,7 @@ impl State {
                     .id("behavior-status")
                     .role(Role::Status)
                     .aria_label(label)
-                    .text_size(px(16.))
+                    .text_size(crate::theme::type_size(16.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(text!(label)),
             )

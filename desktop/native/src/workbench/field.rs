@@ -291,10 +291,10 @@ impl gpui::View for FieldView {
             .track_focus(&field.focus)
             .cursor(CursorStyle::IBeam)
             .w_full()
-            .h(px(44.))
+            .h(sky.metrics.target())
             .flex_shrink_0()
             .px(px(12.))
-            .py(px(8.))
+            .py(((sky.metrics.target() - sky.metrics.text(24.) - px(4.)) / 2.).max(px(2.)))
             .rounded(px(8.))
             .bg(rgb(sky.sheet))
             .border_2()
@@ -343,10 +343,12 @@ impl gpui::View for FieldView {
                                 underline: None,
                                 strikethrough: None,
                             };
-                            let line =
-                                window
-                                    .text_system()
-                                    .shape_line(value, px(14.), &[run], None);
+                            let line = window.text_system().shape_line(
+                                value,
+                                sky.metrics.text(14.),
+                                &[run],
+                                None,
+                            );
                             let caret = line.x_for_index(field.cursor);
                             let left =
                                 bounds.left() - (caret - bounds.size.width + px(2.)).max(px(0.));

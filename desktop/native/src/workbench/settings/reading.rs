@@ -1,0 +1,162 @@
+use gpui::{Context, Div, Window, div, prelude::*, px, rgb, text};
+
+use super::{Pane, Row, Save, Sky, Workbench};
+use crate::{prefs::Reading, theme};
+
+const PAGE: usize = 4;
+
+impl Workbench {
+    pub(super) fn load_families(&mut self, cx: &mut Context<Self>) {
+        if self.families.is_some() {
+            return;
+        }
+        let system = cx.text_system().clone();
+        let enumerate = cx.background_spawn(async move {
+            let mut names = system.all_font_names();
+            names.retain(|name| {
+                !name.trim().is_empty()
+                    && !name.starts_with('@')
+                    && !name.chars().any(char::is_control)
+            });
+            names.sort_by_cached_key(|name| (name != "Segoe UI", name.to_lowercase()));
+            names
+        });
+        cx.spawn(async move |this, cx| {
+            let names = enumerate.await;
+            let _ = this.update(cx, |view, cx| {
+                view.families = Some(names);
+                if view.settings.is_some() {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn resolve_family(&mut self, cx: &Context<Self>) {
+        self.font = theme::body_font(cx.text_system(), &self.reading.family);
+    }
+
+    pub(super) fn reset_reading(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reading = Reading::default();
+        self.resolve_family(cx);
+        if let Some(pane) = &mut self.settings {
+            pane.font_page = 0;
+            window.focus(&pane.reset, cx);
+        }
+        self.save(Save::Preferences(self.prefs, self.reading.edits()));
+        cx.notify();
+    }
+
+    pub(super) fn matches_setting(&self, row: Row, query: &str) -> bool {
+        row.matches(query) || (row == Row::Family && !self.matching_families(query).is_empty())
+    }
+
+    fn matching_families(&self, query: &str) -> Vec<&String> {
+        let needle = query.trim().to_lowercase();
+        self.families
+            .iter()
+            .flatten()
+            .filter(|name| needle.is_empty() || name.to_lowercase().contains(&needle))
+            .collect()
+    }
+
+    pub(super) fn font_options(&self, pane: &Pane, cx: &Context<Self>) -> (Vec<String>, usize) {
+        let query = &pane.search.read(cx).value;
+        let mut names = self.matching_families(query);
+        if names.is_empty() {
+            names = self.matching_families("");
+        }
+        let count = names.len().div_ceil(PAGE);
+        let choices = names
+            .into_iter()
+            .skip(pane.font_page * PAGE)
+            .take(PAGE)
+            .cloned()
+            .collect();
+        (choices, count)
+    }
+
+    pub(super) fn font_pager(&self, pages: usize, sky: Sky, cx: &Context<Self>) -> Div {
+        let p = self.prefs;
+        let current = self.settings.as_ref().unwrap().font_page;
+        let mut bar = div().flex().items_center().flex_wrap().gap(px(8.));
+        if pages == 0 {
+            return bar.child(if self.families.is_none() {
+                p.tr("正在读取本机字体…", "Reading local fonts…")
+            } else {
+                p.tr("无法列出本机字体。", "Local fonts unavailable.")
+            });
+        }
+        if pages == 1 {
+            return bar;
+        }
+        bar = bar.child(text!(format!("{} / {pages}", current + 1)));
+        for (id, label, order, page) in [
+            (
+                "font-previous",
+                p.tr("上一组", "Previous fonts"),
+                10,
+                current.checked_sub(1),
+            ),
+            (
+                "font-next",
+                p.tr("下一组", "Next fonts"),
+                11,
+                (current + 1 < pages).then_some(current + 1),
+            ),
+        ] {
+            if let Some(page) = page {
+                bar = bar.child(
+                    super::super::filters::action(
+                        id,
+                        label,
+                        Row::Family.order() + order,
+                        false,
+                        sky,
+                    )
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        if let Some(pane) = &mut view.settings {
+                            pane.font_page = page;
+                            window.focus(&pane.rows[Row::Family as usize], cx);
+                            cx.notify();
+                        }
+                    })),
+                );
+            }
+        }
+        bar
+    }
+
+    pub(super) fn reading_preview(&self, sky: Sky) -> Div {
+        let p = self.prefs;
+        let label = if self
+            .font
+            .family
+            .as_ref()
+            .eq_ignore_ascii_case(&self.reading.family)
+        {
+            p.tr("预览", "Preview").to_owned()
+        } else {
+            format!(
+                "{} {}",
+                p.tr("字体不可用，暂用", "Font unavailable. Using"),
+                self.font.family
+            )
+        };
+        div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap(px(12.))
+            .py(px(8.))
+            .child(div().text_color(rgb(sky.secondary)).child(text!(label)))
+            .child(text!("用量 · Usage"))
+            .child(
+                div()
+                    .font_family(sky.numbers)
+                    .whitespace_nowrap()
+                    .child(text!("123,456 Token")),
+            )
+    }
+}

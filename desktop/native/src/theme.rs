@@ -1,20 +1,13 @@
-use crate::platform::Contrast;
-use gpui::{
-    Background, BoxShadow, Font, FontFallbacks, StyleRefinement, Styled, checkerboard, font,
-    pattern_slash, px, rgb,
-};
+mod reading;
+pub(crate) use reading::{Metrics, body_font, number_family, type_size};
 
-pub fn body_font() -> Font {
-    let mut body = font("Segoe UI");
-    body.fallbacks = Some(FontFallbacks::from_fonts(vec![
-        "Microsoft YaHei UI".into(),
-        "Segoe UI Symbol".into(),
-    ]));
-    body
-}
+use crate::platform::Contrast;
+use gpui::{Background, BoxShadow, StyleRefinement, Styled, checkerboard, pattern_slash, px, rgb};
 
 #[derive(Clone, Copy)]
 pub struct Sky {
+    pub(crate) metrics: Metrics,
+    pub(crate) numbers: &'static str,
     pub high_contrast: bool,
     pub rail: u32,
     pub sheet: u32,
@@ -147,8 +140,12 @@ impl Sky {
     }
 
     pub fn new(light: bool, system: Option<Contrast>) -> Self {
+        let metrics = crate::prefs::Reading::default().metrics();
+        let numbers = "Consolas";
         if let Some(c) = system {
             return Self {
+                metrics,
+                numbers,
                 high_contrast: true,
                 rail: c.background,
                 sheet: c.background,
@@ -166,6 +163,8 @@ impl Sky {
         }
         if light {
             Self {
+                metrics,
+                numbers,
                 high_contrast: false,
                 rail: 0xf3f8fc,
                 sheet: 0xffffff,
@@ -182,6 +181,8 @@ impl Sky {
             }
         } else {
             Self {
+                metrics,
+                numbers,
                 high_contrast: false,
                 rail: 0x121a22,
                 sheet: 0x18212b,

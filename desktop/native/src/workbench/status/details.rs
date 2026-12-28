@@ -9,7 +9,7 @@ use crate::{
 
 fn heading(label: &'static str) -> Div {
     div()
-        .text_size(px(16.))
+        .text_size(crate::theme::type_size(16.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(text!(id = label, label))
 }
@@ -380,7 +380,7 @@ impl Workbench {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(text!(row.name.clone())),
                 )
-                .child(div().font_family("Consolas").child(text!(reading)));
+                .child(div().font_family(sky.numbers).child(text!(reading)));
             let mut line = div()
                 .flex()
                 .flex_col()

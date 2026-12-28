@@ -61,7 +61,7 @@ fn subtotal(page: &RecordPage, p: Preferences, sky: Sky) -> Div {
         .gap(px(8.))
         .child(
             live_status("records-subtotal", main)
-                .text_size(px(16.))
+                .text_size(crate::theme::type_size(16.))
                 .font_weight(FontWeight::SEMIBOLD),
         )
         .child(div().text_color(rgb(sky.secondary)).child(text!(fees)))
@@ -94,9 +94,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let width = f32::from(window.viewport_size().width)
-            - if self.collapsed(window) { 56. } else { 232. }
-            - if compact { 36. } else { 52. };
+        let width = window.viewport_size().width
+            - sky.metrics.rail(self.collapsed(window))
+            - px(12.)
+            - sky.metrics.gap(if compact { 12. } else { 20. }) * 2.;
         let state = &mut self.records;
         let p = self.prefs;
         let mut content = div()
@@ -105,7 +106,8 @@ impl Workbench {
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .gap(px(12.));
+            .gap(sky.metrics.gap(12.))
+            .when(sky.metrics.text(540.) > width, |panel| panel.flex_none());
         if let Some((step, error)) = state.error {
             let changed = error == LoadError::Changed;
             let mut message = error.message(p).to_owned();
@@ -199,7 +201,7 @@ impl Workbench {
                 .child(tabs)
                 .child(pager),
         );
-        let widths = Columns::new(page, width);
+        let widths = Columns::new(page, f32::from(width), sky);
         content = content.child(widths.header(p, sky));
         let mut table = div()
             .id("records-table")
@@ -220,6 +222,9 @@ impl Workbench {
             .min_h_0()
             .min_w_0()
             .overflow_y_scroll()
+            .when(sky.metrics.text(540.) > width, |table| {
+                table.flex_none().h(sky.metrics.text(244.))
+            })
             .track_scroll(&state.scroll)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let state = &this.records;
@@ -326,8 +331,8 @@ impl State {
                         .id(id)
                         .accessibility_id(id)
                         .aria_label(name)
-                        .h(px(44.))
-                        .min_w(px(44.))
+                        .h(sky.metrics.target())
+                        .min_w(sky.metrics.target())
                         .px(px(10.))
                         .flex()
                         .flex_shrink_0()
@@ -348,13 +353,17 @@ impl State {
 
 struct Columns {
     wide: bool,
+    stacked: bool,
+    ratio: f32,
     ordinal: f32,
     tokens: f32,
     cost: f32,
 }
 
 impl Columns {
-    fn new(page: &RecordPage, available: f32) -> Self {
+    fn new(page: &RecordPage, available: f32, sky: Sky) -> Self {
+        let ratio = f32::from(sky.metrics.text(1.)).max(1.);
+        let available = available / ratio;
         let mut tokens: f32 = 80.;
         let mut amount: f32 = 104.;
         for row in &page.rows {
@@ -373,6 +382,8 @@ impl Columns {
         };
         Self {
             wide,
+            stacked: available < 364. + tokens + amount,
+            ratio,
             ordinal,
             tokens,
             cost: amount,
@@ -380,14 +391,42 @@ impl Columns {
     }
 
     // One template for the header and every row. Only model gets the remaining space.
-    fn cells(&self, is_data: bool, values: [String; 7]) -> Div {
+    fn cells(&self, is_data: bool, values: [String; 7], sky: Sky) -> Div {
         let [at, source, model, tokens, amount, session, project] = values;
-        let cell =
-            |value: String, width: f32| div().flex_shrink_0().w(px(width)).truncate().child(value);
+        if self.stacked {
+            let mut fields = div().flex().flex_col().flex_1().min_w_0();
+            let count = if is_data {
+                format!("{tokens} Token")
+            } else {
+                format!("{at} · {model} · {tokens}")
+            };
+            if is_data {
+                fields = fields
+                    .child(div().font_family(sky.numbers).child(at))
+                    .child(div().truncate().child(model));
+            }
+            return fields.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_between()
+                    .gap(px(8.))
+                    .when(is_data, |el| el.font_family(sky.numbers))
+                    .child(count)
+                    .child(amount),
+            );
+        }
+        let cell = |value: String, width: f32| {
+            div()
+                .flex_shrink_0()
+                .w(px(width * self.ratio))
+                .truncate()
+                .child(value)
+        };
         let numeric = |value, width| {
             cell(value, width)
                 .text_right()
-                .when(is_data, |el| el.font_family("Consolas"))
+                .when(is_data, |el| el.font_family(sky.numbers))
         };
         div()
             .flex()
@@ -397,7 +436,7 @@ impl Columns {
             .gap(px(12.))
             .child(
                 cell(at, if self.wide { 212. } else { 156. })
-                    .when(is_data, |el| el.font_family("Consolas")),
+                    .when(is_data, |el| el.font_family(sky.numbers)),
             )
             .when(self.wide, |line| line.child(cell(source, 80.)))
             .child(div().flex_1().min_w_0().truncate().child(model))
@@ -430,7 +469,7 @@ impl Columns {
             .flex()
             .items_center()
             .flex_shrink_0()
-            .h(px(36.))
+            .min_h(sky.metrics.text(36.))
             .px(px(12.))
             .gap(px(12.))
             .text_color(rgb(sky.secondary))
@@ -439,12 +478,13 @@ impl Columns {
             .rounded(px(4.))
             .child(
                 div()
-                    .w(px(self.ordinal))
+                    .w(px(self.ordinal * self.ratio))
                     .when(self.wide, |el| el.child("#").text_right()),
             )
             .child(self.cells(
                 false,
                 [time, source, model, tokens, fees, session, project].map(str::to_owned),
+                sky,
             ))
     }
 
@@ -511,7 +551,8 @@ impl Columns {
             .track_focus(&state.focus[index].0.clone().tab_stop(!busy))
             .flex()
             .items_center()
-            .h(px(48.))
+            .min_h(sky.metrics.row())
+            .when(self.stacked, |el| el.py(sky.metrics.gap(8.)))
             .px(px(10.))
             .gap(px(12.))
             .border_2()
@@ -527,7 +568,7 @@ impl Columns {
                     .flex_shrink_0()
                     .items_center()
                     .justify_between()
-                    .w(px(self.ordinal))
+                    .w(px(self.ordinal * self.ratio))
                     .child(
                         if busy {
                             Icon::Waiting
@@ -539,7 +580,7 @@ impl Columns {
                         .draw(),
                     )
                     .when(self.wide, |el| {
-                        el.child(div().font_family("Consolas").child(number.to_string()))
+                        el.child(div().font_family(sky.numbers).child(number.to_string()))
                     }),
             )
             .child(self.cells(
@@ -553,6 +594,7 @@ impl Columns {
                     session.to_owned(),
                     project.to_owned(),
                 ],
+                sky,
             ));
         if busy {
             return Unavailable(
@@ -654,7 +696,7 @@ impl Detail {
                 lines = lines.child(text!(p.tr("未留存原文。", "Raw record was not retained.")))
             }
             Some(Ok(Some(raw))) => {
-                lines = lines.child(div().font_family("Consolas").child(text!(raw.clone())))
+                lines = lines.child(div().font_family(sky.numbers).child(text!(raw.clone())))
             }
             Some(Err(error)) => {
                 lines = lines.child(text!(format!(

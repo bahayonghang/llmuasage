@@ -293,14 +293,14 @@ impl Workbench {
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(16.))
+                        .text_size(crate::theme::type_size(16.))
                         .child(text!(title)),
                 )
                 .child(div().text_color(rgb(sky.secondary)).child("Token")),
         );
         for (index, row) in rows.iter().enumerate() {
             let value = div()
-                .font_family("Consolas")
+                .font_family(sky.numbers)
                 .flex_shrink_0()
                 .child(text!(grouped(row.metrics.total_tokens as u64)));
             let line = div()
@@ -308,7 +308,7 @@ impl Workbench {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .min_h(px(44.))
+                .min_h(sky.metrics.target())
                 .px(px(8.));
             let Some(name) = row.name.as_ref().filter(|name| {
                 !name.is_empty()
