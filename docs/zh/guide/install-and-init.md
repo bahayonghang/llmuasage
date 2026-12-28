@@ -44,10 +44,12 @@ just desktop-dev
 
 1. 留好旧安装包及其可信的 SHA-256 摘要。旧包 `x64-setup.exe` 与新包 `x64-native.exe` 的版本号可能相同，不能只看版本号。实测文件见[安装包对照](../../reports/spec-77/package.md)。
 2. 替换前关闭桌面应用。安装器面向当前用户，沿用应用名 `llmusage`、应用标识 `com.bahayonghang.llmusage`、程序名 `llmusage-desktop.exe` 和 `HKCU\Software\bahayonghang\llmusage` 记录的安装位置。全新安装默认写入 `%LOCALAPPDATA%\llmusage`。如果注册信息或路径不符，请停止安装，用原安装包修复，不要手动删除文件或注册表项。
-3. 升级前后沿用同一运行时目录：`LLMUSAGE_HOME` 或默认的 `%USERPROFILE%\.llmusage`。CLI 的 `--home` 不会改变桌面设置。保留 `llmusage.db` 和 `desktop.json`，切换客户端无需重建数据库。遇到不支持的高版本库时，应用拒绝写入。偏好文件损坏时会提示并保留原件。
+3. 升级前后沿用同一运行时目录：`LLMUSAGE_HOME` 或默认的 `%USERPROFILE%\.llmusage`。CLI 的 `--home` 不会改变桌面设置。保留 `llmusage.db`、`desktop.json` 和 `sync-policy.json`，切换客户端无需重建数据库。遇到不支持的高版本库时，应用拒绝写入。偏好文件损坏时会提示并保留原件。
 4. 要回退，关闭新版客户端，用已核验的旧安装包原位重装，保留用户数据。旧客户端需要 WebView2。重新打开同一份数据，核对新增用量和偏好，不要用升级前的数据库覆盖新记录。[客户端往返验证](../../reports/spec-77/package.md)确认旧端能直接读回新增记录和偏好，未实测系统降级安装。
 
-桌面偏好独立于 CLI。旧端仍能读取 `theme` 的 `light` 或 `dark` 值。选择**跟随系统**时，应用将当时的主题另存为 `follow_system_theme`。保留未知字段的旧端只修改语言时，新端重开仍跟随系统。若旧端切换为另一种主题，新端优先采用该手动选择。再次选择跟随即可恢复监听。
+回退前随运行目录备份[共享同步设置](../reference/sync-policy)。旧客户端可能忽略 `sync-policy.json`，重新扫描已停用的来源、改用自动发现位置或联系全部已登记的 SSH 主机。若不能接受这些范围，请勿用旧端同步。换回兼容版本后先核对来源、路径与 SSH 选择再同步。配置损坏时保留原件，恢复有效的版本 1 副本。直接删除文件会恢复更宽的默认范围。
+
+桌面外观偏好独立于 CLI。旧端仍能读取 `theme` 的 `light` 或 `dark` 值。选择**跟随系统**时，应用将当时的主题另存为 `follow_system_theme`。保留未知字段的旧端只修改语言时，新端重开仍跟随系统。若旧端切换为另一种主题，新端优先采用该手动选择。再次选择跟随即可恢复监听。
 
 桌面应用在 `font_family` 保存本机字体名称，`text_size` 保存正文字号（12 至 18 的整数，单位 px），`ui_scale` 保存应用缩放（80 至 150 的整数百分比），`density` 保存密度（`compact`、`standard` 或 `relaxed`）。旧偏好缺少这些字段时，采用 Segoe UI、14 px、100% 和标准密度。本机缺少字体时临时替代，准备重装字体时可保留原名。回退到能保留未知字段的旧版时，它会忽略这些设置。
 
