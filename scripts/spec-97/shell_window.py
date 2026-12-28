@@ -5,7 +5,7 @@ windows only. Real foreground Mica, Snap and keyboard input are separate checks.
 """
 import argparse
 import ctypes
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 import subprocess
 from pathlib import Path
@@ -15,6 +15,7 @@ from time import sleep
 
 import win32api
 import win32con as wc
+import win32event
 import win32gui as gui
 import win32process
 
@@ -93,7 +94,9 @@ class ShellWindow(ScopeWindow):
             finally:
                 require(USER.SetKeyboardState(state), "Cannot restore private input state")
         finally:
-            win32process.AttachThreadInput(caller, self.thread, False)
+            # Alt+F4 can terminate the other queue while the modifier is held.
+            if self.app.is_running():
+                win32process.AttachThreadInput(caller, self.thread, False)
 
     def hit(self, x, y, expected):
         require(self.owned(), "Wrong target")
@@ -285,6 +288,51 @@ def navigation(win):
     win.see("return to Chinese", "浅色模式", "总览", "3,028")
 
 
+def caption_keys(args, env, receipt):
+    """A keyboard-only cold start. Check the selected page separately from focus."""
+    assert_private(args.desktop)
+    with launch(args.exe, env) as pid:
+        win = ShellWindow(pid, env, args.out, receipt)
+        win.layout(1280)
+        win.see("keyboard cold start", "3,028", "最大化")
+        win.private_input(args.desktop, "dark", "auto")
+        size = win.size()
+
+        def check(step, target, name, state):
+            nodes = win.see(step, name, "3,028")
+            focused = [(n["id"], n["name"]) for n in nodes if n["focused"]]
+            require(focused == [(target, name)], f"{step}: unexpected focus {focused}")
+            selected = [n["id"] for n in nodes if n["id"].startswith("nav-") and n["selected"]]
+            require(selected == ["nav-overview"], f"{step}: changed destination")
+            placement = gui.GetWindowPlacement(win.hwnd)[1]
+            require(placement == state, f"{step}: wrong window state")
+            receipt["steps"][-1].update(placement=placement, client_px=win.size())
+
+        check("initial focus", "nav-overview", "总览", wc.SW_SHOWNORMAL)
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            for target, name in [("toggle-navigation", "收起导航"),
+                                 ("caption-close", "关闭"), ("caption-maximize", "最大化")]:
+                win.press(wc.VK_TAB)
+                check(f"Shift+Tab to {target}", target, name, wc.SW_SHOWNORMAL)
+        win.press(wc.VK_RETURN)
+        check("Enter maximizes", "caption-maximize", "还原", wc.SW_SHOWMAXIMIZED)
+        win.press(wc.VK_SPACE)
+        check("Space restores", "caption-maximize", "最大化", wc.SW_SHOWNORMAL)
+        require(win.size() == size, "Keyboard restore changed client dimensions")
+        # Open the process before posting, so an immediate exit cannot lose
+        # the status code. Both queues are on the disposable desktop.
+        with closing(win32api.OpenProcess(wc.SYNCHRONIZE | wc.PROCESS_QUERY_INFORMATION,
+                                          False, pid)) as process:
+            with win.hold(wc.VK_MENU, wc.VK_LMENU):
+                flags = 1 | (win32api.MapVirtualKey(wc.VK_F4, 0) << 16) | (1 << 29)
+                gui.PostMessage(win.hwnd, wc.WM_SYSKEYDOWN, wc.VK_F4, flags)
+                require(win32event.WaitForSingleObject(process, 4000) == win32event.WAIT_OBJECT_0,
+                        "Alt+F4 did not close the owned process")
+            code = win32process.GetExitCodeProcess(process)
+            require(code == 0 and not gui.IsWindow(win.hwnd), f"Alt+F4 exit {code}")
+            receipt["steps"].append(dict(step="Alt+F4 closes", exit_code=code))
+
+
 def exercise(args, env, db, receipt):
     with launch(args.exe, env) as pid:
         win = ShellWindow(pid, env, args.out, receipt)
@@ -361,6 +409,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--caption-keys", action="store_true", help="Only test keyboard caption paths")
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not args.desktop:
@@ -380,7 +429,10 @@ def main():
             receipt["input_sha256"] = digest(db)
             anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
             try:
-                exercise(args, env, db, receipt)
+                if args.caption_keys:
+                    caption_keys(args, env, receipt)
+                else:
+                    exercise(args, env, db, receipt)
             finally:
                 gui.DestroyWindow(anchor)
         receipt["passed"] = True
