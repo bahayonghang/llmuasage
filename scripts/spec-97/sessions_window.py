@@ -1,0 +1,559 @@
+"""Check GPUI Sessions on a private, non-input desktop using disposable #98 copies."""
+import argparse
+from contextlib import closing, contextmanager
+import json
+from pathlib import Path
+import sqlite3
+import sys
+from tempfile import TemporaryDirectory
+from time import sleep
+
+import win32con as wc
+import win32gui as gui
+
+from reading_window import ReadingWindow, opened, visible
+from records_window import stress
+from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
+                          private_desktop, require, save)
+from first_window import change_one_token
+
+
+def profile(db, *, enlarged=False):
+    prefs = dict(locale="zh", theme="dark", backdrop="solid", auto_refresh_ms=0,
+                 range_preset="all", filter={"timezone": "UTC"})
+    if enlarged:
+        prefs.update(locale="en", theme="light", text_size=18, ui_scale=150, density="relaxed")
+    save(db.parent / "desktop.json", prefs)
+
+
+def reveal(win, prefix):
+    """UIA exposes the original row rectangle, even above and below the viewport."""
+    width, height = win.size()
+    for _ in range(40):
+        nodes = win.snapshot()
+        for row in nodes:
+            if row["offscreen"] or not row["name"].startswith(prefix):
+                continue
+            pt = round(row["x"]), round(row["y"])
+            x, y = gui.ScreenToClient(win.hwnd, pt)
+            if 0 < x < width and .37 * height < y < .94 * height:
+                return row["name"], nodes
+        win.scroll(-1)
+        sleep(.12)
+    raise RuntimeError("Missing session row " + prefix)
+
+
+def check_rows(ids, viewport, prefix):
+    nodes = list(ids.values())
+    for i in range(6):
+        visible(nodes, prefix + str(i), viewport)
+
+
+def changed_rank(args, env, db, receipt):
+    profile(db)
+    with opened(args, env, receipt, "dark") as win:
+        win.click("会话")
+        win.see("Token ranking", "活动与排行", contains=["3,028 Token"])
+        first, nodes = reveal(win, "打开会话 1 · ")
+        win.click(first, nodes)
+        win.see("Exact members", "返回会话排行", "下一页", contains=["codex:tied:00:24"])
+        ids = win.shot("members", 1280, "dark")
+        check_rows(ids, "members-table", "session-event-")
+        win.click("下一页")
+        win.see("Member tail", "上一页", contains=["codex:tied:00:04"])
+        change_one_token(db, 1)
+        win.key(wc.VK_ESCAPE)
+        nodes = win.see("Reject old ranking on return", "重新读取会话",
+                        absent=["返回会话排行", first])
+        require(not any(n["name"].startswith("打开会话 ") for n in nodes),
+                "A stale rank remained in the automation tree")
+        win.shot("expired", 1280, "dark")
+        win.click("重新读取会话", nodes)
+        win.see("New snapshot", "活动与排行", contains=["3,029 Token"])
+        reveal(win, "打开会话 1 · ")
+
+
+def layout(args, env, db, receipt):
+    profile(db)
+    with opened(args, env, receipt, "dark") as win:
+        win.click("会话")
+        win.see("Active report", "每日活动", "每周活动", "活动与排行", "最近会话",
+                contains=["打开会话 1 · ", "3,028 Token", "3/96", "UTC"])
+        ids = win.shot("activity", 1280, "dark")
+        tabs = [ids.get(key, {}) for key in ("session-activity", "session-recent")]
+        require([tab.get("role") for tab in tabs] == ["ControlType.TabItem"] * 2
+                and [tab["selected"] for tab in tabs] == [True, False],
+                "Missing or ambiguous session tabs")
+        require(ids["sort-tokens"]["selected"] and not ids["sort-minutes"]["selected"],
+                "Token order is not marked")
+        require("session-rank-0" in ids and "session-rank-9" in ids, "Wrong rank size")
+        win.click("活跃分钟")
+        win.see("Duration ranking", contains=["4 Token · 10 分钟"])
+        after = win.shot("duration", 1280, "dark")
+        for key in ("sort-minutes", "session-rank-0"):
+            before_pt = ids[key]["x"], ids[key]["y"]
+            after_pt = after[key]["x"], after[key]["y"]
+            require(before_pt == after_pt, f"Moved during sorting: {key}")
+            x, y = gui.ScreenToClient(win.hwnd, tuple(map(round, after_pt)))
+            width, height = win.size()
+            require(.05*width < x < .95*width and .36*height < y < .92*height, "Rank clipped")
+        require(after["sort-minutes"]["selected"], "Minutes order is not marked")
+        check_rows(after, "sessions-page", "session-rank-")
+        win.click("估算费用")
+        win.see("Cost ranking", contains=["打开会话 1 · ", "$0.25"])
+        require(win.shot("cost", 1280, "dark")["sort-cost"]["selected"],
+                "Cost order is not marked")
+        win.click("每周活动")
+        win.see("Weekly", "星期与小时", absent=["日期与读数"])
+        win.key(wc.VK_TAB)
+        win.focus("Keyboard into weekly plot", "session-hours")
+        win.key(wc.VK_HOME)
+        win.see("Week begins Monday", contains=["周一 00:00 · "])
+        win.shot("weekly", 1280, "dark")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.tab_to("session-day-tab", "sessions-page")
+        win.key(wc.VK_RETURN)
+        win.click("记录")
+        win.see("Daily records", contains=["2026-11-02 · 记录 · "])
+        win.click("最近会话")
+        recent = win.shot("recent", 1280, "dark", "第 1 页 · 20 个会话")
+        check_rows(recent, "recent-list", "recent-session-")
+        require(not recent["recent-prev"]["enabled"] and recent["recent-next"]["enabled"],
+                "Wrong pager state")
+        win.click("下一页")
+        win.see("Next twenty", "第 2 页 · 20 个会话")
+        win.click("今天")
+        win.see("Reject cursor across a date change", "从第一页重新读取",
+                absent=["第 2 页 · 20 个会话"])
+        win.click("从第一页重新读取")
+        win.see("Restart on the new range", "当前范围内没有会话。")
+
+
+def recent_page(win, number, expected):
+    rows = expected[(number - 1)*20:number*20]
+    nodes = win.see(f"Ordered page {number}", f"第 {number} 页 · {len(rows)} 个会话",
+                    contains=[f"打开最近会话 {(number-1)*20 + 1} · "])
+    ids = {n["id"]: n for n in nodes if n["id"]}
+    names = [n["name"] for n in nodes if n["id"].startswith("recent-session-")]
+    require(len(names) == len(rows), f"Wrong page size {number}")
+    for index, (name, expected_row) in enumerate(zip(names, rows)):
+        ordinal = (number - 1) * 20 + index + 1
+        require(name.startswith(f"打开最近会话 {ordinal} · {expected_row['key']} · ")
+                and expected_row["last"] in name.replace(".000000000Z", "Z")
+                and f" · {expected_row['tokens']:,} Token · " in name,
+                f"Incorrect recent session at {ordinal}: {name}")
+    require(ids["recent-prev"]["enabled"] == (number > 1)
+            and ids["recent-next"]["enabled"] == (number*20 < len(expected)),
+            f"Wrong pager state at page {number}")
+    return ids
+
+
+def pose(node):
+    return node["name"], node["x"], node["y"]
+
+
+def directory(args, env, db, receipt):
+    profile(db)
+    oracle = args.db.parent / "expected.json"
+    manifest = json.loads((args.db.parents[1] / "manifest.json").read_bytes())
+    require(digest(oracle) == manifest["sha256"]["edge/expected.json"], "Unsealed directory oracle")
+    expected = json.loads(oracle.read_bytes())["all"]["recent"]
+    require(len(expected) == len({row["key"] for row in expected}) == 63, "Expected 63 keys")
+    with opened(args, env, receipt, "dark") as win:
+        win.click("会话")
+        win.click("最近会话")
+        for number in range(1, 5):
+            if number > 1:
+                win.click("下一页")
+            recent_page(win, number, expected)
+            if number in (1, 2):
+                index = 12
+                ordinal = 20 * (number-1) + index + 1
+                key = f"recent-session-{index}"
+                if number == 1:
+                    reveal(win, f"打开最近会话 {ordinal} · ")
+                else:
+                    win.tab_to(key, "recent-list")
+                before = win.shot(f"row-{ordinal}", 1280, "dark")[key]
+                if number == 1:
+                    win.click(before["name"])
+                else:
+                    win.key(wc.VK_RETURN)
+                row = expected[ordinal-1]
+                nodes = win.see(f"Members at {ordinal}", "返回最近会话", row["key"],
+                                contains=row["members"])
+                members = [n["name"].split(" · ")[-1] for n in nodes
+                           if n["id"].startswith("session-event-")]
+                require(members == row["members"], f"Wrong members at {ordinal}: {members}")
+                if number == 1:
+                    win.click("返回最近会话")
+                else:
+                    win.key(wc.VK_ESCAPE)
+                recent_page(win, number, expected)
+                after = win.shot(f"restored-{ordinal}", 1280, "dark")[key]
+                require(after["focused"] and pose(before) == pose(after),
+                        f"Lost original row at {ordinal}: {pose(before)}, {pose(after)}")
+        win.shot("tail", 1280, "dark")
+        win.click("上一页")
+        recent_page(win, 3, expected)
+        change_one_token(db, 1)
+        win.click("下一页")
+        nodes = win.see("Expired recent cursor", "从第一页重新读取")
+        require(not any(n["id"].startswith("recent-session-") for n in nodes), "Stale rows")
+        win.click("从第一页重新读取")
+        win.see("First page after external write", "第 1 页 · 20 个会话")
+
+
+@contextmanager
+def open_large(args, env, receipt, theme, tokens):
+    with launch(args.exe, env) as pid:
+        win = ReadingWindow(pid, env, args.out, receipt)
+        with win.observer():
+            win.layout(1280)
+            receipt["dpi"] = win.dpi
+            win.see("Initial overview", f"{tokens:,}", timeout=30)
+            win.private_input(args.desktop, theme, "solid")
+            yield win
+            win.close()
+
+
+def narrow(args, env, db, receipt):
+    profile(db, enlarged=True)
+    with opened(args, env, receipt, "light") as win:
+        win.layout(720)
+        win.click("Sessions")
+        win.see("Narrow sessions", "Recent sessions", contains=["Open session 1 · "])
+        win.shot("narrow", 720, "light")
+        win.click("Activity and ranking")
+        win.tab_to("session-rank-6", "sessions-page")
+        before = win.shot("keyboard-rank", 720, "light")["session-rank-6"]
+        win.key(wc.VK_RETURN)
+        win.see("Keyboard drill", "Back to session ranking", contains=["member record"])
+        win.shot("keyboard-members", 720, "light")
+        win.key(wc.VK_ESCAPE)
+        win.focus("Restore keyboard rank", "session-rank-6", before["name"])
+        after = win.shot("keyboard-restored", 720, "light")["session-rank-6"]
+        require(pose(before) == pose(after), "Keyboard return moved rank")
+        win.click("Recent sessions")
+        win.shot("keyboard-recent", 720, "light", "Page 1 · 20 sessions")
+
+
+def large(args, env, db, receipt):
+    root = args.db.parents[1]
+    manifest = json.loads((root / "manifest.json").read_bytes())
+    name = args.case
+    key = f"{name}/llmusage.db"
+    require(digest(root / key) == manifest["sha256"][key], "Fixture seal changed")
+    db.write_bytes((root / key).read_bytes())
+    receipt["input_sha256"] = digest(db)
+    require(receipt["input_sha256"] == manifest["sha256"][key], "Input changed")
+    expected = manifest["expected"][name]
+    ranking = expected["facts"]["duration"]
+    tokens = expected["all"]["tokens"]
+    # All three larger synthetic datasets have native IDs and uniform timestamps.
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro&immutable=1", uri=True)) as con:
+        recent = [dict(key=k, last=t, tokens=s) for k, t, s in con.execute("""
+            SELECT source||':'||session_id AS k, MAX(event_at), SUM(total_tokens)
+            FROM usage_event GROUP BY k ORDER BY MAX(event_at) DESC, k LIMIT 61""")]
+        keys = {}
+        for session, _, _ in ranking:
+            keys[session] = [r[0] for r in con.execute("""
+                SELECT event_key FROM usage_event WHERE source=? AND session_id=?
+                ORDER BY event_at DESC, event_key DESC LIMIT 20""", session.split(":", 1))]
+    require(len(recent) == 61 and len(keys) == 10 and all(keys.values()), "Invalid large fixture")
+    profile(db)
+    with open_large(args, env, receipt, "dark", tokens) as win:
+        win.click("会话")
+        win.see("Token ranking", "活动与排行", "每日活动", "每周活动",
+                contains=[f"{tokens:,} Token", "打开会话 10 · "], timeout=30)
+        before = win.shot("tokens", 1280, "dark")
+        check_rows(before, "sessions-page", "session-rank-")
+        win.click("活跃分钟")
+        first = ranking[0]
+        win.see("Duration ranking", contains=[f"{first[2]:,} Token · {first[1]:,} 分钟",
+                "打开会话 10 · "], timeout=30)
+        after = win.shot("duration", 1280, "dark")
+        for key in ("sort-minutes", "session-rank-0"):
+            require(pose(before[key])[1:] == pose(after[key])[1:], f"Moved during sort: {key}")
+        for i, (session, minutes, total) in enumerate(ranking):
+            label, nodes = reveal(win, f"打开会话 {i+1} · ")
+            require(f" · {total:,} Token · {minutes:,} 分钟 · " in label, f"Rank {i+1} totals")
+            win.click(label, nodes)
+            nodes = win.see(f"Exact members at {i+1}", "返回会话排行", session,
+                            contains=keys[session][:1])
+            found = [n["name"].split(" · ")[-1] for n in nodes
+                     if n["id"].startswith("session-event-")]
+            require(found == keys[session], f"Members at rank {i+1}")
+            if name == "wide" and i == 0:
+                before_names = win.shot("members-start", 1280, "dark")
+                win.key(wc.VK_END)
+                after_names = win.shot("members-end", 1280, "dark")
+                # UIA rescales off-monitor rectangles at negative coordinates.
+                # Check a real move, the clamped end, then an exact return.
+                start = before_names["session-event-0"]
+                end = after_names["session-event-0"]
+                win.key(wc.VK_RIGHT)
+                beyond = win.shot("members-clamped", 1280, "dark")["session-event-0"]
+                win.key(wc.VK_HOME)
+                reset = win.shot("members-reset", 1280, "dark")["session-event-0"]
+                require(end["x"] < start["x"] and pose(end) == pose(beyond)
+                        and pose(start) == pose(reset), "Long names did not reach both ends")
+            win.click("返回会话排行")
+            win.focus(f"Return to {i+1}", f"session-rank-{i}", label)
+        win.click("最近会话")
+        for number, action in [(1, None), (2, "下一页"), (3, "下一页"), (2, "上一页")]:
+            if action:
+                win.click(action)
+            recent_page(win, number, recent)
+        check_rows(win.shot("recent", 1280, "dark"), "recent-list", "recent-session-")
+
+
+def enlarged_end_visible(node, view, dpi):
+    bottom = node["y"] + node["height"] / 2
+    top = view["y"] - view["height"] / 2
+    # Require space for an entire final text line above the bottom edge.
+    line = 24 * 18 / 14 * 1.5 * dpi / 96
+    return top + line - 1 <= bottom <= top + view["height"] + 1
+
+
+def keyboard_to(win, target):
+    for _ in range(24):
+        win.key(wc.VK_TAB)
+        if any(n["id"] == target and n["focused"] for n in win.snapshot()):
+            win.focus("Focus " + target, target)
+            return
+    raise RuntimeError("Missing keyboard target " + target)
+
+
+def chart_targets(args, env, db, receipt):
+    profile(db)
+    failures = []
+    with opened(args, env, receipt, "dark") as win:
+        win.click("会话")
+        nodes = win.see("Group positions", "项目", "模型", "日期与读数", "每周活动")
+        titles = {n["name"]: n for n in nodes if n["name"] in ("项目", "模型")}
+        if titles["项目"]["y"] != titles["模型"]["y"] or titles["项目"]["x"] >= titles["模型"]["x"]:
+            failures.append("Project and model headings are not side by side")
+        win.click("每周活动")
+        win.see("Weekly navigator", "星期与小时")
+        win.key(wc.VK_TAB)
+        win.focus("Weekly focus", "session-hours")
+        win.key(wc.VK_HOME)
+        win.see("First hour", contains=["周一 00:00 · "])
+        win.click("星期与小时")
+        win.shot("weekly-click", 1280, "dark")
+        if not any("周一 01:00 · " in n["name"] for n in win.snapshot()):
+            failures.append("A click targets a small hour cell instead of the whole chart")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            keyboard_to(win, "session-day-tab")
+        win.key(wc.VK_RETURN)
+        win.see("Daily navigator", "日期与读数")
+        keyboard_to(win, "session-days")
+        win.key(wc.VK_END)
+        win.click("日期与读数")
+        win.shot("daily-click", 1280, "dark")
+        if not any("2026-11-01 · Token · " in n["name"] for n in win.snapshot()):
+            failures.append("Daily click does not advance from the last date to the first")
+        win.click("日期与读数")
+        if not any("2026-11-02 · Token · " in n["name"] for n in win.snapshot()):
+            failures.append("Second click on the same point did not advance the daily chart")
+        if not failures:
+            keyboard_to(win, "session-projects")
+            win.shot("comparison", 1280, "dark")
+    require(not failures, ", ".join(failures))
+
+
+def enlarged(args, env, db, receipt):
+    stress(db)
+    with closing(sqlite3.connect(db)) as con, con:
+        con.execute("""UPDATE usage_event SET project_hash='fixture-project'
+                       WHERE event_key='codex:boundary:3'""")
+    profile(db, enlarged=True)
+    failures = []
+    with opened(args, env, receipt, "light") as win:
+        win.layout(720)
+        win.click("Sessions")
+        win.see("Enlarged group names", "Recent sessions", contains=["project-end", "model-end"])
+        win.click("Activity and ranking")
+        keyboard_to(win, "session-days")
+        win.shot("enlarged-plot", 720, "light")
+        win.key(wc.VK_NEXT)
+        ids = win.shot("enlarged-plot-end", 720, "light")
+        if not enlarged_end_visible(ids["session-days"], ids["sessions-page"], win.dpi):
+            failures.append("Bottom of enlarged plot is inaccessible")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            keyboard_to(win, "session-week-tab")
+        win.key(wc.VK_RETURN)
+        win.see("Enlarged weekly", "Day and hour")
+        keyboard_to(win, "session-hours")
+        for _ in range(8):
+            current = {n["id"]: n for n in win.snapshot() if n["id"]}
+            if enlarged_end_visible(current["session-hours"], current["sessions-page"], win.dpi):
+                break
+            win.key(wc.VK_NEXT)
+        else:
+            failures.append("Bottom of enlarged weekly chart is inaccessible")
+        win.shot("enlarged-week-end", 720, "light")
+        for group in ("project", "model"):
+            win.key(wc.VK_TAB)
+            key = "session-" + group + "s"
+            if not any(n["id"] == key and n["focused"] for n in win.snapshot()):
+                failures.append("No keyboard access to " + group + " names")
+                continue
+            for _ in range(25):
+                nodes = win.snapshot()
+                item, = [n for n in nodes if n["role"] == "ControlType.Text"
+                         and n["name"].endswith(group + "-end")]
+                view = next(n for n in nodes if n["id"] == "sessions-page")
+                if enlarged_end_visible(item, view, win.dpi):
+                    break
+                win.key(wc.VK_DOWN)
+            else:
+                failures.append("Missing end of " + group + " name")
+            win.shot(group + "-end", 720, "light")
+        win.click("Recent sessions")
+        win.see("Coverage", "Page 1 · 20 sessions", contains=["Priced 2/4"])
+        keyboard_to(win, "recent-session-0")
+        win.shot("recent-name", 720, "light")
+        win.key(wc.VK_NEXT)
+        ids = win.shot("recent-fees", 720, "light")
+        row = ids["recent-session-0"]
+        if not row["focused"] or not enlarged_end_visible(row, ids["recent-list"], win.dpi):
+            failures.append("Bottom of recent row is inaccessible")
+        win.key(wc.VK_RETURN)
+        nodes = win.see("Precise USD", "Back to recent sessions", contains=["codex:boundary:3"])
+        win.shot("member-precision", 720, "light")
+        texts = [n["name"] for n in nodes if n["role"] == "ControlType.Text"]
+        for value in ("model-end", "project-end", "session-end", "0.000000009 USD",
+                      "2026-11-02T06:07:13Z", "codex:boundary:3"):
+            if not any(value in text for text in texts):
+                failures.append("Missing member detail " + value)
+        win.key(wc.VK_ESCAPE)
+        win.see("Back at enlarged row", "Page 1 · 20 sessions")
+        after = win.shot("recent-restored", 720, "light")["recent-session-0"]
+        if not after["focused"] or pose(after) != pose(row):
+            failures.append("Lost scroll position at bottom of enlarged row")
+    require(not failures, ", ".join(failures))
+
+
+class ContrastWindow(ReadingWindow):
+    """Read only the private test client with an injected black/white palette."""
+    def capture(self, width, mode, panel=None):
+        from PIL import Image
+        from status_window import pixels
+
+        self.check()
+        require(not self.interactive and self.size() == self.pixels(width), "Wrong private sample")
+        with pixels(self) as read:
+            frame = Image.frombytes("RGB", self.size(), read().tobytes(), "raw", "BGRX")
+        levels = frame.convert("L").histogram()
+        require(min(levels[0], levels[255]) > 500 and (levels[255] > levels[0]) == (mode == "light"),
+                "Expected the injected monochrome palette")
+        path = self.out / f"{panel}-{mode}-{width}x800.png"
+        require(not path.exists(), "Repeated contrast sample")
+        frame.save(path)
+        self.receipt["images"].append(dict(file=path.name, sha256=digest(path), client_px=self.size(),
+            foreground_clear=False, step_count=len(self.receipt["steps"])))
+
+    def check_row(self, name, key, mode):
+        from PIL import Image
+        ids = self.shot(name, 1280, mode)
+        node = ids[key]
+        visible(ids.values(), key, "recent-list" if key.startswith("recent") else "sessions-page")
+        x, y = gui.ScreenToClient(self.hwnd, (round(node["left"]), round(node["y"])))
+        w, h = round(node["width"]), round(node["height"] / 2)
+        proof = self.receipt["images"][-1]
+        with Image.open(self.out / proof["file"]) as shot:
+            frame = shot.convert("L")
+        # All four text regions must independently contain both colors.
+        # Exclude the outline, shadows and central gutter from each measurement.
+        proof["labels"] = []
+        for left, right in [(x + 10, x + w//2 - 10), (x + w//2 + 10, x + w - 10)]:
+            for top, bottom in [(y - h + 7, y - 2), (y + 2, y + h - 7)]:
+                box = left, top, right, bottom
+                levels = frame.crop(box).histogram()
+                proof["labels"].append(dict(box=box, black=levels[0], white=levels[255]))
+                require(min(levels[0], levels[255]) >= 5, f"Missing row text in {name} {mode} {box}")
+                if name.endswith("-hover"):
+                    require((levels[255] > levels[0]) == (mode == "dark"), "Missing hover fill")
+        return node
+
+
+def contrast(args, env, db, receipt):
+    receipt["simulated_contrast"] = True
+    for mode in ("dark", "light"):
+        save(db.parent / "desktop.json", dict(locale="zh", theme=mode, backdrop="solid",
+             auto_refresh_ms=0, range_preset="all", filter={"timezone": "UTC"}))
+        with launch(args.exe, env) as pid:
+            win = ContrastWindow(pid, env, args.out, receipt)
+            with win.observer():
+                win.layout(1280)
+                receipt["dpi"] = win.dpi
+                win.see("Initial overview", "3,028")
+                win.private_input(args.desktop, mode, "solid")
+                win.click("会话")
+                for panel, key in [("rank", "session-rank-0"), ("recent", "recent-session-0")]:
+                    if panel == "recent":
+                        win.click("最近会话")
+                        win.see("First page", "第 1 页 · 20 个会话")
+                    else:
+                        win.see("First rank", contains=["打开会话 1 · "])
+                    win.hover(key)
+                    row = win.check_row(panel + "-hover", key, mode)
+                    win.click(row["name"])
+                    win.see("Members", contains=["成员记录 · 第 "])
+                    win.key(wc.VK_ESCAPE)
+                    win.focus("Return with stationary mouse", key, row["name"])
+                    win.check_row(panel + "-return", key, mode)
+                    win.ctrl(",")
+                    win.focus("Settings", "settings-back")
+                    win.key(wc.VK_ESCAPE)
+                    win.focus("Dismiss settings with stationary mouse", key, row["name"])
+                    win.check_row(panel + "-settings", key, mode)
+                win.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("exe", "db", "out"):
+        parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--case", default="changed-rank", choices=[
+        "changed-rank", "layout", "directory", "narrow", "main", "stress", "wide",
+        "targets", "enlarged", "contrast"])
+    parser.add_argument("--desktop", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if not args.desktop:
+        status = private_desktop()
+        if status and (args.out / "receipt.json").exists():
+            print(json.loads((args.out / "receipt.json").read_bytes()).get("error"))
+        return status
+    assert_private(args.desktop)
+    check_exe(args.exe)
+    require(USER.SetThreadDpiAwarenessContext(-4), "No per-monitor DPI support")
+    args.out.mkdir(parents=True, exist_ok=False)
+    receipt = dict(passed=False, case=args.case, windows=sys.getwindowsversion().build, lane="private-desktop",
+                   launches=[], steps=[], images=[], exe_sha256=digest(args.exe))
+    try:
+        with TemporaryDirectory(dir=args.out) as work:
+            env, db = fixture(args.db, Path(work))
+            require(db.is_relative_to(Path(work)), "Expected a disposable database copy")
+            receipt["input_sha256"] = digest(db)
+            anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
+            try:
+                scenario = {"changed-rank": changed_rank, "layout": layout,
+                            "directory": directory, "narrow": narrow,
+                            "targets": chart_targets, "enlarged": enlarged, "contrast": contrast}
+                scenario.get(args.case, large)(args, env, db, receipt)
+            finally:
+                gui.DestroyWindow(anchor)
+        receipt["passed"] = True
+    except Exception as error:
+        receipt["error"] = f"{type(error).__name__}: {error}"
+        raise
+    finally:
+        save(args.out / "receipt.json", receipt)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

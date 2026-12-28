@@ -1,14 +1,16 @@
-use gpui::{Context, Div, FocusHandle, Role, ScrollHandle, Window, div, prelude::*, px, rgb};
+use gpui::{Context, Div, Role, ScrollHandle, Window, div, prelude::*, px, rgb};
 use llmusage::query::{RecentSession, RecentSessionPage};
-use std::cell::OnceCell;
 
-use super::{Panel, State, Workbench, view::retry};
+use super::{
+    Panel, State, Workbench,
+    view::{PageButton, retry, scroll_sessions},
+};
 use crate::{
     model::{LoadError, records::PAGE_SIZE},
     prefs::Preferences,
     readings::{cost, grouped},
     theme::Sky,
-    workbench::{filters::action, live_status},
+    workbench::{controls::TabStop, live_status},
 };
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -30,9 +32,9 @@ pub(super) struct Directory {
     step: Step,
     error: Option<LoadError>,
     returning_row: Option<usize>,
-    retry: crate::workbench::controls::TabStop,
-    prev: OnceCell<FocusHandle>,
-    next: OnceCell<FocusHandle>,
+    retry: TabStop,
+    prev: TabStop,
+    next: TabStop,
 }
 
 impl Directory {
@@ -41,6 +43,14 @@ impl Directory {
             active,
             ..Self::default()
         }
+    }
+
+    pub(super) fn needs_page(&self) -> bool {
+        self.active && self.page.is_none()
+    }
+
+    pub(super) fn has_cursor(&self) -> bool {
+        self.active && (!self.starts.is_empty() || self.returning_row.is_some())
     }
 
     pub(super) fn refresh_step(&self) -> Option<Step> {
@@ -187,51 +197,53 @@ impl State {
         }
         let number = d.starts.len();
         let count = page.rows.len();
-        let position = if p.english {
+        let position = if p.english && count == 1 {
+            format!("Page {number} · 1 session")
+        } else if p.english {
             format!("Page {number} · {count} sessions")
         } else {
             format!("第 {number} 页 · {count} 个会话")
         };
         controls = controls.child(live_status("recent-position", position));
-        for (step, enabled, slot, order, label) in [
-            (
-                Step::Previous,
-                number > 1,
-                &d.prev,
-                38,
-                p.tr("上一页", "Previous page"),
-            ),
+        for (step, enabled, slot, order, id) in [
+            (Step::Previous, number > 1, &d.prev, 38, "recent-prev"),
             (
                 Step::Next,
                 page.next_cursor.is_some(),
                 &d.next,
                 39,
-                p.tr("下一页", "Next page"),
+                "recent-next",
             ),
         ] {
-            if enabled {
-                let focus = slot
-                    .get_or_init(|| cx.focus_handle().tab_index(order).tab_stop(true))
-                    .clone();
-                controls = controls.child(
-                    action(("recent-move", order as usize), label, order, false, sky)
-                        .track_focus(&focus)
-                        .on_click(cx.listener(move |view, _, window, cx| {
-                            window.focus(&focus, cx);
+            let button = PageButton {
+                id,
+                next: step == Step::Next,
+                enabled,
+                busy: d.request.loading.is_some(),
+            };
+            controls = controls.child(button.render(p, sky, |el| {
+                el.track_focus(slot.handle(order, cx)).on_click(cx.listener(
+                    move |view, _, window, cx| {
+                        if view.sessions.directory.request.loading.is_none() {
+                            window.focus(&view.sessions.targets[0].focus, cx);
                             view.read_recent(step, cx);
-                        })),
-                );
-            }
+                        }
+                    },
+                ))
+            }));
         }
         body = body.child(controls);
         let mut list = div()
             .id("recent-list")
+            .accessibility_id("recent-list")
+            .role(Role::Group)
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
             .overflow_y_scroll()
-            .track_scroll(&self.scroll);
+            .track_scroll(&self.scroll)
+            .on_key_down(cx.listener(scroll_sessions));
         for (index, row) in page.rows.iter().enumerate() {
             let target = &self.targets[index];
             let ordinal = (number - 1) * PAGE_SIZE as usize + index + 1;
@@ -251,8 +263,14 @@ impl State {
                 row.event_count as u64,
                 p.english,
             );
+            let coverage = format!(
+                "{} {}/{}",
+                p.tr("已计价", "Priced"),
+                grouped(row.priced_records as u64),
+                grouped(row.event_count as u64)
+            );
             let detail = format!(
-                "{} · {} {} · {} {} · {price}",
+                "{} · {} {} · {} {} · {price} · {coverage}",
                 row.last_event_at,
                 grouped(row.event_count as u64),
                 p.tr(
@@ -279,32 +297,46 @@ impl State {
                 None => format!("{open} {ordinal} · {key} · {detail}"),
             };
             list = list.child(
-                div()
-                    .id(("recent-session", index))
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .track_focus(&target.focus)
-                    .anchor_scroll(Some(target.anchor.clone()))
-                    .flex()
-                    .flex_col()
-                    .flex_shrink_0()
-                    .min_h(px(64.))
-                    .p(px(8.))
-                    .gap(px(4.))
-                    .cursor_pointer()
-                    .rounded(px(8.))
-                    .border_2()
-                    .border_color(gpui::transparent_black())
-                    .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-                    .focus(move |s| sky.focus_outline(s))
+                target
+                    .row("recent-session", index, key.clone(), label, sky)
+                    .py(sky.metrics.gap(4.))
+                    .gap(sky.metrics.gap(4.))
                     .on_click(
                         cx.listener(move |view, _, window, cx| view.open_recent(index, window, cx)),
                     )
-                    .child(div().min_w_0().truncate().child(title))
                     .child(
                         div()
+                            .flex()
+                            .flex_wrap()
+                            .justify_between()
+                            .gap(px(8.))
+                            .child(div().flex_1().min_w_0().truncate().child(title))
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .font_family(sky.numbers)
+                                    .text_right()
+                                    .child(format!(
+                                        "{} {}",
+                                        grouped(row.total_tokens as u64),
+                                        p.tr("Token", "tokens")
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .justify_between()
+                            .gap(px(8.))
                             .when(!sky.high_contrast, |el| el.text_color(rgb(sky.secondary)))
-                            .child(detail),
+                            .child(row.last_event_at.replace(".000000000Z", "Z"))
+                            .child(
+                                div()
+                                    .font_family(sky.numbers)
+                                    .text_right()
+                                    .child(format!("{price} · {coverage}")),
+                            ),
                     ),
             );
         }
