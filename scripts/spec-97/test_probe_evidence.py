@@ -144,6 +144,22 @@ class BuildSelectionTests(unittest.TestCase):
         evidence = Evidence(self.root, "b" * 64, None if strict else self.builds)
         evidence.check(row, cases[(row["profile"], scenario)])
 
+    def test_comparison_entry_does_not_trust_caller_supplied_build_ids(self):
+        from compare import compare
+        from test_stress_browse import CASES, HOTSPOT
+
+        with self.assertRaisesRegex(ValueError, "probe archive"):
+            compare(
+                [],
+                CASES,
+                HOTSPOT,
+                paired=False,
+                evidence_root=self.root,
+                stress_diagnosis=ARCHIVE,
+                baseline_exe=FROZEN["release"]["desktop"],
+                probes=self.builds,
+            )
+
     def test_idle_needs_unmodified_builds_and_both_sides_need_the_same_driver(self):
         for side in ("base", "candidate"):
             original = self.builds[side]["idle"]

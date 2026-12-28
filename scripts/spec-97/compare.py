@@ -283,6 +283,10 @@ def validate(row, name, case, evidence):
 
 def compare(rows, contract, hotspot, *, paired=True, evidence_root=None, baseline_exe=None,
             stress_diagnosis=None, probes=None):
+    if probes is not None:
+        require(isinstance(probes, dict) and isinstance(probes.get("base_probe"), Path)
+                and stress_diagnosis is not None, "expected probe archive paths")
+        probes = verify_probes(stress_diagnosis, paired, **probes)
     for (profile, name), case in contract.items():
         require(case["candidate_only"] is (name == "settings.open" and profile in PROFILES),
                 f"{profile} {name} invalid candidate_only flag")
@@ -295,7 +299,7 @@ def compare(rows, contract, hotspot, *, paired=True, evidence_root=None, baselin
                         for (p, name), case in contract.items()), "wrong #98 stress protocol")
         failure = review_stress_diagnosis(stress_diagnosis)
     evidence = Evidence(evidence_root, baseline_exe, probes)
-    result = {}
+    result = {"probes": probes} if probes else {}
     groups = defaultdict(list)
     for row in rows:
         key = (row.get("profile"), row.get("scenario"))
@@ -412,13 +416,14 @@ def main():
     if args.scope in ("all", "windows"):
         require(args.windows, "--windows samples required")
         cases = {(p, name): case for p, group in frozen["window"].items() for name, case in group.items()}
-        if args.base_probe:
-            summary["probes"] = verify_probes(args.stress_diagnosis, paired, args.base_probe, **candidate)
+        probes = {"base_probe": args.base_probe, **candidate} if args.base_probe else None
         windows = read_rows(args.windows)
         summary["windows"] = compare(windows, cases, hotspot, paired=paired,
                                      evidence_root=args.windows.parent,
                                      baseline_exe=frozen["release"]["desktop"],
-                                     stress_diagnosis=args.stress_diagnosis, probes=summary.get("probes"))
+                                     stress_diagnosis=args.stress_diagnosis, probes=probes)
+        if probes:
+            summary["probes"] = summary["windows"].pop("probes")
         if args.scope == "all":
             require(rust[0]["device"] == windows[0]["device"], "Rust/window device mismatch")
     save(args.output, summary)
