@@ -49,6 +49,8 @@ By default the installer is `desktop/native/target/release/bundle/nsis/llmusage_
 
 Desktop settings remain independent of CLI preferences. The app keeps `theme` readable by older clients as `light` or `dark`. Selecting **System** also stores that value in `follow_system_theme`. An older client that preserves unknown fields can change only the language without disabling System. Changing the old theme to the opposite value selects that explicit theme on return. Choose System again to follow Windows.
 
+The Windows app stores the local family name in `font_family`, body size in `text_size` (integer pixels from 12 to 18), app scale in `ui_scale` (integer percent from 80 to 150) and spacing in `density` (`compact`, `standard` or `relaxed`). Older profiles without those keys use Segoe UI, 14 px, 100% and standard spacing. A missing font uses a temporary substitute. Keep the saved name if you plan to reinstall the font. Older versions that preserve unknown fields can ignore these keys during rollback.
+
 A failed save applies only to the current session. Restore write access and select **Retry saving** in Settings. A damaged file stays read-only. Keep a backup, repair `desktop.json`, then select **Read again**. Only a valid file restores saving. The current report scope and unsaved filter draft remain in place.
 
 For removal, use Windows **Installed apps** or `uninstall.exe` in the program directory. The uninstaller targets the program, its shortcuts and registration, not the runtime root. `llmusage uninstall` cleans up legacy CLI integrations. **Do not use `--purge`** to remove or replace the desktop app: it deletes the runtime root.
