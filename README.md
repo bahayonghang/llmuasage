@@ -135,6 +135,8 @@ The browser dashboard includes behavior panels and a local usage-analysis workbe
 
 The native GPUI app shares the CLI's `llmusage.db`. It opens **Overview** without starting `llmusage serve`, binding a dashboard port or loading WebView2. **Usage records** and **Sessions** keep your filters. Use **Recent sessions** to find sessions outside the top ten.
 
+In **Behavior analysis**, switch between Activity, Tools, Suggestions and Compare. Each section shows its evidence status. Retry a failed section while keeping other results from the same report version.
+
 Use the top-left navigation button to keep a compact icon rail. Hover over an icon or tab to it to see its name beside the app title. The footer shows the same sync state as **Status**. Use **Sync** below it to start a job. In **Usage records**, press `Enter` on a row for the full time, model, session, project and exact known cost. Press `Esc` to return to that row.
 
 Open **Settings** at the bottom of the sidebar or press `Ctrl+,`. Search in English or Chinese to change the app language, theme, window material or statistics refresh interval. Under **Reading**, preview a local font and adjust text size, app scale and density independently. Use `Esc` to return to your report.
