@@ -11,6 +11,7 @@ from time import perf_counter_ns as now
 from uuid import uuid4
 
 from fixtures import require
+from frame_probe.visibility import handover, initial_guard
 
 
 def times(pid):
@@ -89,7 +90,9 @@ def recording(launcher, args, env):
                     creationflags=subprocess.CREATE_NO_WINDOW,
                 )
             details.update(pm_started_ns=now(), clock=times(pid))
-            yield pid
+            startup = args.profile != "fresh" and args.scenario in ("overview", "explore")
+            with initial_guard(pid, details, startup):
+                yield pid
     finally:
         if monitor is not None:
             # A short-lived PID may be reported as <unknown>, so automatic exit can fail.
@@ -149,6 +152,7 @@ def watch_visibility(check, receipt):
     thread = threading.Thread(target=watch, daemon=True)
     check()
     thread.start()
+    handover()
     try:
         yield
         check()

@@ -7,6 +7,7 @@ from pathlib import Path
 from fixtures import require
 from frame_probe.join import Timeline
 from frame_probe.rendered import check_render
+from frame_probe.visibility import coverage_start
 
 PM = "809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a"
 
@@ -112,6 +113,7 @@ def load_trace(folder, receipt):
         "clock drift",
     )
     tl = Timeline(data.decode(), (path / "pm.csv").read_text("utf-8-sig"), pid)
+    tl.initial_visibility = meta.get("initial_visibility")
     require(created < tl.events[0].ns, "invalid launch time")
     return tl, created
 
@@ -261,8 +263,12 @@ def endpoints(tl, created, receipt, name):
     if name == "quota.offline":
         require(display.frame in marked, "offline content not displayed")
     clocks.update(layout=display.layout, paint=display.paint, content=display.shown)
+    start_guard = check["begin_ns"]
+    if name in ("cold.overview", "overview.trend"):
+        start_guard = coverage_start(receipt["launches"][0], tl.initial_visibility, start_guard)
+        require(created <= start_guard, "invalid early visibility")
     require(
-        check["begin_ns"] <= display.shown < check["end_ns"],
+        start_guard <= display.shown < check["end_ns"],
         "display outside observed foreground",
     )
     if not launch:
