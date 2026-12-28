@@ -46,6 +46,8 @@ enum FailPoint {
     Write,
     Flush,
     Replace,
+    #[cfg(test)]
+    TargetLost,
 }
 
 /// Crash-safe sibling-file writer used for third-party integration configs.
@@ -74,8 +76,24 @@ impl<'a> AtomicConfigWriter<'a> {
         }
     }
 
+    fn write_snapshot(&self, contents: &[u8], existed: bool) -> Result<()> {
+        // A failed replacement can lose the old name on Windows. Preserve the
+        // validated target before touching it. Never replay an earlier marker
+        // or roll a newly committed snapshot back to an absent document.
+        anyhow::ensure!(!snapshot_pending(self.target)?, "unresolved snapshot");
+        if !existed {
+            return self.replace_inner(contents, None);
+        }
+        self.prepare_backup(true)?;
+        self.replace_with_recovery(contents)
+    }
+
     fn write(&self, contents: &[u8]) -> Result<()> {
         self.prepare_recovery()?;
+        self.replace_with_recovery(contents)
+    }
+
+    fn replace_with_recovery(&self, contents: &[u8]) -> Result<()> {
         match self.replace_inner(contents, self.target_permissions()) {
             Ok(()) => self.clear_recovery(),
             Err(error) => self.restore_after_failure(error),
@@ -154,6 +172,10 @@ impl<'a> AtomicConfigWriter<'a> {
                 .map_err(|error| self.io_error_at("create parent", parent, error))?;
         }
         self.recover_pending()?;
+        self.prepare_backup(self.target.is_file())
+    }
+
+    fn prepare_backup(&self, target_exists: bool) -> Result<()> {
         let recovery_path = self.recovery_path();
         if recovery_path.exists() {
             fs::remove_file(&recovery_path).map_err(|error| {
@@ -161,7 +183,6 @@ impl<'a> AtomicConfigWriter<'a> {
             })?;
         }
 
-        let target_exists = self.target.is_file();
         if target_exists {
             let result = (|| -> Result<()> {
                 let mut source = File::open(self.target)
@@ -278,6 +299,12 @@ impl<'a> AtomicConfigWriter<'a> {
             temp.sync_all()
                 .map_err(|error| self.io_error_at("flush", &temp_path, error))?;
             drop(temp);
+            #[cfg(test)]
+            if self.fail_at.get() == Some(FailPoint::TargetLost) {
+                // Simulate Windows 1176/1177 after the target lost its original name.
+                fs::rename(self.target, self.target.with_extension("moved"))?;
+                self.hit(FailPoint::TargetLost, "replace")?;
+            }
             self.hit(FailPoint::Replace, "replace")?;
             replace_file(&temp_path, self.target)
                 .map_err(|error| self.io_error("replace", error))?;
@@ -504,11 +531,11 @@ fn replace_file(temp: &Path, target: &Path) -> std::io::Result<()> {
     fs::rename(temp, target)
 }
 
-/// For a snapshot whose sole commit point is replacement. There is no
-/// second ledger write and therefore no transaction to roll back.
-pub(crate) fn replace_snapshot(target: &Path, contents: &[u8]) -> Result<()> {
+/// A validated snapshot has no second ledger write. Only restore an existing
+/// target when the filesystem reports a failed replacement.
+pub(crate) fn replace_snapshot(target: &Path, contents: &[u8], existed: bool) -> Result<()> {
     let writer = AtomicConfigWriter::new(target);
-    writer.replace_inner(contents, writer.target_permissions())
+    writer.write_snapshot(contents, existed)
 }
 
 /// A previous transactional writer may have crashed before finalization.
@@ -622,6 +649,21 @@ mod tests {
             .map(|entry| entry.path())
             .collect::<Vec<_>>();
         assert!(leftovers.is_empty(), "atomic residue: {leftovers:?}");
+    }
+
+    #[test]
+    fn policy_atomic_target_loss_never_enables_disabled_sources() -> Result<()> {
+        let temp = TempDir::new()?;
+        let paths = crate::AppPaths::with_root(temp.path().to_owned())?;
+        let target = paths.root_dir.join("sync-policy.json");
+        let original = br#"{"version":1,"sources":{"enabled":[]}}"#;
+        fs::write(&target, original)?;
+        let writer = AtomicConfigWriter::with_failpoint(&target, FailPoint::TargetLost);
+        assert!(writer.write_snapshot(br#"{"version":1}"#, true).is_err());
+        let policy = crate::runtime::policy::SharedPolicy::load(&paths)?;
+        assert!(policy.enabled_sources().is_empty());
+        assert_eq!(fs::read(target)?, original);
+        Ok(())
     }
 
     #[test]

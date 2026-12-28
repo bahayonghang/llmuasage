@@ -47,6 +47,29 @@ pub struct SharedPolicy {
 
 impl SharedPolicy {
     pub fn load(paths: &AppPaths) -> Result<Self> {
+        // A Windows replacement can temporarily lose the old name. Readers
+        // must wait for repair and never turn a disappearing file into defaults,
+        // including when a manual snapshot predates the first writer lock.
+        let path = paths.root_dir.join(FILE_NAME);
+        let existed = match fs::symlink_metadata(&path) {
+            Ok(_) => true,
+            Err(error) if error.kind() == ErrorKind::NotFound => false,
+            Err(_) => anyhow::bail!(INVALID),
+        };
+        let _lock = match fs::File::open(paths.root_dir.join("sync-policy.lock")) {
+            Ok(file) => {
+                fs4::FileExt::lock_shared(&file).map_err(|_| anyhow::anyhow!(INVALID))?;
+                Some(file)
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => None,
+            Err(_) => anyhow::bail!(INVALID),
+        };
+        let policy = Self::read_snapshot(paths)?;
+        ensure!(!existed || policy.existed, INVALID);
+        Ok(policy)
+    }
+
+    fn read_snapshot(paths: &AppPaths) -> Result<Self> {
         let root = paths.root_dir.clone();
         let path = root.join(FILE_NAME);
         ensure!(
