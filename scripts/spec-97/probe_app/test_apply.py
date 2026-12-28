@@ -17,6 +17,13 @@ class AppProbeTest(unittest.TestCase):
         source = Path(__file__).resolve().parents[3] / "desktop/native/src"
         self.src = copytree(source, self.root / "desktop/native/src")
 
+    def test_offline_quota_marker_is_scoped_to_the_empty_result(self):
+        apply(self.root)
+        text = (self.src / "workbench/quota.rs").read_text(encoding="utf-8")
+        anchor = text.index("if report.outputs.is_empty() && report.diagnostics.is_empty() {")
+        mark = text.index('gpui::spec97::mark("quota.offline.render")')
+        self.assertTrue(anchor < mark < text.index("No credentials found.",anchor))
+
     def test_timing_stays_on_the_public_calls(self):
         apply(self.root)
         sessions = (self.src / "model/sessions.rs").read_text(encoding="utf-8")

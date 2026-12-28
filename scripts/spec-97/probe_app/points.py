@@ -2,6 +2,14 @@
 
 
 def instrument(patch):
+    anchor = "if report.outputs.is_empty() && report.diagnostics.is_empty() {"
+    patch(
+        "workbench/quota.rs",
+        anchor,
+        anchor + ' gpui::spec97::mark("quota.offline.render");',
+        "quota.offline.render",
+    )
+
     def span(file, expression, label, *, alternative=None, condition=None):
         labels = [label]
         selector = f'"{label}"'
