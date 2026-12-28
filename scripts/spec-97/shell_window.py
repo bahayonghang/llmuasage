@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "spec-77"))
 from first_window import USER, check_exe, launch, require, until, windows as owned_windows
 from scope_window import ScopeWindow, assert_private, private_desktop
 from workload import check_folders, digest, isolate, save
+from shell_material import shell_contrast
 
 
 class ShellWindow(ScopeWindow):
@@ -31,6 +32,46 @@ class ShellWindow(ScopeWindow):
                       .replace("'Name','ControlType'", "'Name','AutomationId','AcceleratorKey','ControlType'")
                       .replace("name=$c.Name;", """name=$c.Name; id=$c.AutomationId; key=$c.AcceleratorKey;
                          width=$c.BoundingRectangle.Width; height=$c.BoundingRectangle.Height;"""))
+
+    def capture_overview(self, theme, backdrop, *, hovered=False, active=True):
+        from PIL import Image
+
+        panel = "solid" if backdrop == "solid" else "overview"
+        require(self.input_state() == (active, active), "Unexpected input queue state")
+        suffix = "-hover" if hovered else ("" if active else "-inactive")
+        self.capture(1280, theme, panel + suffix)
+        shot = self.receipt["images"][-1]
+        path = self.out / shot["file"]
+        shot["active"] = active
+        shot["sha256"] = digest(path)
+        with Image.open(path) as image:
+            # A private non-input desktop can lack a live Mica renderer.
+            mode = "auto" if shot["dwm_backdrop"] == 2 and backdrop == "auto" else "solid"
+            shot["controls"] = shell_contrast(image, theme, mode, self.dpi, hovered=hovered, active=active)
+        if hovered:
+            self.check()
+            gui.PostMessage(self.hwnd, wc.WM_MOUSEMOVE, 0, win32api.MAKELONG(400, 100))
+            sleep(.2)
+            self.capture_overview(theme, backdrop)
+
+    def private_input(self, desktop, theme, backdrop):
+        # Windows can leave a new private UI queue inactive. Preserve that
+        # observation before setting up keyboard tests on only this desktop.
+        assert_private(desktop)
+        require(not self.interactive, "Never take focus on the input desktop")
+        if self.input_state() == (True, True):
+            return
+        self.capture_overview(theme, backdrop, active=False)
+        self.check()
+        caller = win32api.GetCurrentThreadId()
+        win32process.AttachThreadInput(caller, self.thread, True)
+        try:
+            gui.SetActiveWindow(self.hwnd)
+            gui.SetFocus(self.hwnd)
+        finally:
+            win32process.AttachThreadInput(caller, self.thread, False)
+        until("Private input queue did not activate", lambda: self.input_state() == (True, True))
+        sleep(.2)
 
     @contextmanager
     def hold(self, modifier, left):
@@ -64,6 +105,18 @@ class ShellWindow(ScopeWindow):
         self.receipt.setdefault("hits", []).append([x, y, expected, actual])
         require(actual == expected, f"WM_NCHITTEST({x}, {y}) = {actual}, expected {expected}")
         return screen
+
+    def resize_edges(self):
+        self.check()
+        left, top, right, bottom = gui.GetWindowRect(self.hwnd)
+        mid_x, mid_y = (left + right) // 2, (top + bottom) // 2
+        for x, y, code in [
+            (left + 1, mid_y, wc.HTLEFT), (right - 2, mid_y, wc.HTRIGHT),
+            (mid_x, top + 1, wc.HTTOP), (mid_x, bottom - 2, wc.HTBOTTOM),
+        ]:
+            actual = gui.SendMessage(self.hwnd, wc.WM_NCHITTEST, 0, win32api.MAKELONG(x, y))
+            self.receipt.setdefault("edges", []).append([x - left, y - top, code, actual])
+            require(actual == code, f"Edge {code} yielded {actual}")
 
     def nonclient(self, x, y, code, *, double=False):
         position = self.hit(x, y, code)
@@ -129,6 +182,13 @@ def navigation(win):
         require([n["name"] for n in tabs if n["selected"]] == [page], f"{step}: unexpected selection")
         ids = [n["id"] for n in nodes if n["id"]]
         require(len(ids) == len(set(ids)), f"{step}: conflicting UIA IDs")
+        commands = {"toggle-navigation", "sync-status", "toolbar-sync", "refresh", "language",
+                    "theme", "filters", "export"}
+        for item in nodes:
+            if item["id"] in commands:
+                require(item["name"] and item["focusable"], f"{step}: missing command semantics")
+                require(min(item["width"], item["height"]) * 96 / win.dpi >= 44,
+                        f"{step}: command target under 44 DIP")
         for item in tabs:
             require(item["id"] and item["focusable"] and item["enabled"], "Inaccessible navigation")
             width = item["width"] * 96 / win.dpi
@@ -186,6 +246,18 @@ def navigation(win):
     require(item["id"] == "nav-quota"
             and item["y"] + item["height"] / 2 <= rail["y"] + rail["height"] / 2 + 1,
             "Keyboard focus was clipped")
+    # At minimum size Tab must leave the scroller, cross each command
+    # exactly once and land on the first control in the document.
+    for expected in ("sync-status", "toolbar-sync", "refresh", "language", "theme",
+                     "filters", "export", "今天"):
+        win.press(wc.VK_TAB)
+        nodes = check_tabs(f"Tab to {expected}", True, "总览")
+        require([n["id"] or n["name"] for n in nodes if n["focused"]] == [expected],
+                f"Unexpected focus at {expected}")
+    with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+        win.press(wc.VK_TAB)
+        nodes = check_tabs("Shift+Tab back to export", True, "总览")
+        require([n["id"] for n in nodes if n["focused"]] == ["export"], "Skipped export")
     win.scroll(8, .04, .5)
     sleep(.2)
     win.click("用量记录")
@@ -198,7 +270,9 @@ def navigation(win):
             "Sync idle", "Sync", "Filters", "Refresh", "Export CSV", "Maximize", "Close")
     win.click("Light mode")
     win.see("live theme", "Dark mode", "3,028")
-    win.capture(1280, "light", "overview")
+    win.click("Overview")
+    win.see("light overview focus", "Overview", "3,028")
+    win.capture_overview("light", "auto", hovered=True)
     win.layout(720)
     win.click("Usage records")
     win.see("English narrow", "Usage records", "Filters", "Export CSV")
@@ -216,7 +290,9 @@ def exercise(args, env, db, receipt):
         win = ShellWindow(pid, env, args.out, receipt)
         win.layout(1280)
         nodes = win.see("cold start", "3,028", "刷新")
-        win.capture(1280, "dark", "overview")
+        win.private_input(args.desktop, "dark", "auto")
+        win.capture_overview("dark", "auto")
+        win.resize_edges()
         for x, y, code in [(400, 1, wc.HTTOP), (300, 16, wc.HTCAPTION), (1240, 40, wc.HTCAPTION),
                            (1165, 16, wc.HTMINBUTTON), (1211, 16, wc.HTMAXBUTTON),
                            (1257, 16, wc.HTCLOSE), (24, 68, wc.HTCLIENT), (800, 220, wc.HTCLIENT)]:
@@ -246,10 +322,13 @@ def exercise(args, env, db, receipt):
         win = ShellWindow(pid, env, args.out, receipt)
         win.layout(1280)
         win.see("explicit solid", "浅色模式", "3,028")
-        win.capture(1280, "dark", "solid")
+        win.private_input(args.desktop, "dark", "solid")
+        win.capture_overview("dark", "solid")
         win.click("浅色模式")
         win.see("solid remains after switch", "深色模式")
-        win.capture(1280, "light", "solid")
+        win.click("总览")
+        win.see("light solid overview focus", "总览", "3,028")
+        win.capture_overview("light", "solid", hovered=True)
         win.invoke("caption-maximize")
         win.see("UIA maximize", "还原")
         win.invoke("caption-maximize")
