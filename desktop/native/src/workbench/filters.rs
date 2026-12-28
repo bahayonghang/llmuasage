@@ -31,6 +31,10 @@ fn range_order(index: usize) -> isize {
     first_body() + index as isize
 }
 
+pub(super) fn scope_order() -> isize {
+    range_order(PERIODS.len())
+}
+
 pub(super) struct RangeFocus([FocusHandle; PERIODS.len()]);
 
 impl RangeFocus {
@@ -662,6 +666,7 @@ mod tests {
             assert!(previous < order && order < 30, "{id}");
             previous = order;
         }
+        assert!(previous < scope_order() && scope_order() < 30);
         for dim in [
             Dimension::Since,
             Dimension::Until,

@@ -148,6 +148,7 @@ pub struct Workbench {
     tabs: [FocusHandle; Page::ALL.len()],
     folded: Option<bool>,
     nav_scroll: gpui::ScrollHandle,
+    scope_scroll: gpui::ScrollHandle,
     last_tab: Option<(usize, bool, gpui::Pixels)>,
     hint: Option<Slot>,
     progress_focus: FocusHandle,
@@ -214,6 +215,7 @@ impl Workbench {
             tabs,
             folded: None,
             nav_scroll: gpui::ScrollHandle::new(),
+            scope_scroll: gpui::ScrollHandle::new(),
             last_tab: None,
             hint: None,
             progress_focus,
@@ -336,6 +338,7 @@ impl Workbench {
             auto_refresh_ms: cadence,
         })));
         if changed {
+            self.scope_scroll.set_offset(Default::default());
             self.export.clear();
             self.summary = None;
             self.stale = None;
@@ -487,7 +490,7 @@ impl Render for Workbench {
                                     .gap(px(8.))
                                     .when(compact, |row| row.flex_col().items_start())
                                     .child(ranges)
-                                    .child(self.applied_scope(sky)),
+                                    .child(self.applied_scope(sky, cx)),
                             )
                         } else {
                             body.child(ranges)
@@ -506,7 +509,7 @@ impl Render for Workbench {
                 if let Some(panel) = panel {
                     return body
                         .when(!matches!(self.page, Page::Quota | Page::Records), |body| {
-                            body.child(self.applied_scope(sky))
+                            body.child(self.applied_scope(sky, cx))
                         })
                         .child(panel);
                 }
