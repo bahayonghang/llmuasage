@@ -31,6 +31,10 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn revision(&self) -> Option<String> {
+        Some(self.result.as_ref()?.as_ref().ok()?.revision.clone())
+    }
+
     fn cancel(&mut self) {
         if let Some(previous) = self.pending.take() {
             previous.cancel();

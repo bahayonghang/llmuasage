@@ -154,6 +154,7 @@ pub(super) struct Editor {
     scroll: gpui::ScrollHandle,
     invoker: WeakFocusHandle,
     triggers: [FocusHandle; Dimension::ALL.len()],
+    actions: [FocusHandle; 3],
     draft: Scope,
     loading: Arc<Cancel>,
     options: Option<Result<Options, LoadError>>,
@@ -217,6 +218,7 @@ impl Workbench {
             invoker,
             triggers: Dimension::ALL
                 .map(|dim| cx.focus_handle().tab_index(dim.order()).tab_stop(true)),
+            actions: [40, 41, 42].map(|order| cx.focus_handle().tab_index(order).tab_stop(true)),
             draft: self.scope.clone(),
             loading: loading.clone(),
             options: None,
@@ -533,6 +535,7 @@ impl Workbench {
                     .pt(px(12.))
                     .child(
                         action("reset", p.tr("清除筛选", "Clear filters"), 40, false, sky)
+                            .track_focus(&editor.actions[0])
                             .on_click(cx.listener(|view, _, _, cx| {
                                 if let Some(editor) = &mut view.editor {
                                     editor.draft = Scope::default();
@@ -546,18 +549,18 @@ impl Workbench {
                             .flex()
                             .gap(px(8.))
                             .child(
-                                action("cancel", p.tr("取消", "Cancel"), 41, false, sky).on_click(
-                                    cx.listener(|view, _, window, cx| {
+                                action("cancel", p.tr("取消", "Cancel"), 41, false, sky)
+                                    .track_focus(&editor.actions[1])
+                                    .on_click(cx.listener(|view, _, window, cx| {
                                         view.close_editor(window, cx)
-                                    }),
-                                ),
+                                    })),
                             )
                             .child(
-                                action("apply", p.tr("应用", "Apply"), 42, true, sky).on_click(
-                                    cx.listener(|view, _, window, cx| {
+                                action("apply", p.tr("应用", "Apply"), 42, true, sky)
+                                    .track_focus(&editor.actions[2])
+                                    .on_click(cx.listener(|view, _, window, cx| {
                                         view.apply_editor(window, cx)
-                                    }),
-                                ),
+                                    })),
                             ),
                     ),
             )

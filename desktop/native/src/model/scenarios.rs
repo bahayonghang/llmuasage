@@ -9,6 +9,41 @@ fn cutoff() -> DateTime<Utc> {
 }
 
 #[test]
+fn analysis_and_status_keep_the_revision_of_the_results_being_read() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_event(SeedEvent::default())?;
+    let reader = Reader::default();
+    let scope = Scope::default();
+    let cancel = Cancel::default();
+    let paths = fixture.paths();
+    let usage = reader
+        .usage(paths, scope.clone(), cutoff(), Default::default(), &cancel)
+        .unwrap();
+    let status = reader
+        .status(paths, &scope, cutoff(), status::Section::Sync, 0, &cancel)
+        .unwrap();
+    let behavior = reader
+        .behavior(
+            paths,
+            &scope,
+            cutoff(),
+            behavior::Section::Coverage,
+            &cancel,
+        )
+        .unwrap();
+    let initial = reader.current_revision(paths).unwrap();
+    assert_eq!(usage.revision, initial);
+    assert_eq!(status.revision.as_ref(), Some(&initial));
+    assert_eq!(behavior.revision, initial);
+    fixture.seed_event(SeedEvent {
+        event_key: "second",
+        ..Default::default()
+    })?;
+    assert_ne!(reader.current_revision(paths).unwrap(), initial);
+    Ok(())
+}
+
+#[test]
 fn cancelled_request_does_not_initialize_a_profile() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
     let paths = AppPaths::with_root(temp.path().join("new-profile"))?;

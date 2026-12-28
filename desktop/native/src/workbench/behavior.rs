@@ -76,6 +76,10 @@ enum Finish {
 }
 
 impl State {
+    pub(super) fn revision(&self) -> Option<String> {
+        Some(self.version.as_ref()?.0.clone())
+    }
+
     fn clear(&mut self) {
         self.version = None;
         self.slots = Default::default();

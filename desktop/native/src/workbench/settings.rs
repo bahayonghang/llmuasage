@@ -13,18 +13,17 @@ use gpui::{
 use super::{
     Control, Edit, Page, Preferences, Report, Save, Sky, Workbench, field::Field, live_status,
 };
-use crate::model::LoadError;
 use catalog::{Category, Row};
 
 pub(super) struct Pane {
     invoker: WeakFocusHandle,
-    revision: Option<Task<Result<String, LoadError>>>,
     category: Category,
     categories: [FocusHandle; Category::ALL.len()],
     back: FocusHandle,
     search: Entity<Field>,
     _observe: Subscription,
     trigger: FocusHandle,
+    clear_search: FocusHandle,
     show_search: bool,
     scroll: [ScrollHandle; Category::ALL.len()],
     results: ScrollHandle,
@@ -51,22 +50,26 @@ impl Pane {
     fn clear(&mut self, window: &Window, cx: &mut Context<Workbench>) {
         self.jump = None;
         self.highlight = None;
+        self.hint = None;
         self.show_search = false;
         self.search.update(cx, |field, cx| field.clear(window, cx));
     }
 
     pub(super) fn hint(&self, p: Preferences, window: &Window) -> Option<&'static str> {
-        if window.viewport_size().width > px(760.) {
-            return None;
-        }
         if !window.last_input_was_keyboard() {
             return self.hint;
         }
-        if self.trigger.is_focused(window) {
-            return Some(search_label(p));
-        }
         if self.back.is_focused(window) {
             return Some(p.tr("返回", "Back"));
+        }
+        if self.clear_search.is_focused(window) {
+            return Some(p.tr("清空搜索", "Clear search"));
+        }
+        if window.viewport_size().width > px(760.) {
+            return None;
+        }
+        if self.trigger.is_focused(window) {
+            return Some(search_label(p));
         }
         Category::ALL
             .into_iter()
@@ -83,24 +86,9 @@ impl Workbench {
         self.timer = None;
         self.validation = None;
         self.hint = None;
-        let revision = if self.page == Page::Quota {
+        if self.page == Page::Quota {
             self.leave_quota();
-            None
-        } else {
-            let reader = self.reader.clone();
-            let paths = self.paths.clone();
-            let pinned = match self.page {
-                Page::Records => self.records.revision(),
-                Page::Sessions => self.sessions.revision(),
-                _ => self
-                    .summary
-                    .as_ref()
-                    .and_then(|s| s.as_ref().ok()?.revision.clone()),
-            };
-            Some(cx.background_spawn(async move {
-                pinned.map_or_else(|| reader.current_revision(&paths), Ok)
-            }))
-        };
+        }
         let invoker = window
             .focused(cx)
             .as_ref()
@@ -119,11 +107,11 @@ impl Workbench {
         let handle = |order| cx.focus_handle().tab_index(order).tab_stop(true);
         let pane = Pane {
             invoker,
-            revision,
             category: Category::General,
             categories: Category::ALL.map(|c| handle(8 + c as isize)),
             back: handle(4),
             trigger: handle(5),
+            clear_search: handle(7),
             search,
             _observe: observe,
             show_search: false,
@@ -220,28 +208,41 @@ impl Workbench {
                     .unwrap_or(&self.focus[Control::Settings as usize]),
                 cx,
             );
-            if let Some(before) = pane.revision {
+            // Compare the version of what will actually be shown. Data may
+            // already have changed before Settings opened, and an in-flight
+            // read may have finished while the report was hidden.
+            let pinned = match self.page {
+                Page::Overview => self
+                    .summary
+                    .as_ref()
+                    .and_then(|s| s.as_ref().ok()?.revision.clone()),
+                Page::Records => self.records.revision(),
+                Page::Sessions => self.sessions.revision(),
+                Page::Behavior => self.behavior.revision(),
+                Page::Usage => self.usage.revision(),
+                Page::Status => self.status.revision(),
+                Page::Quota => None,
+            };
+            if let Some(revision) = pinned {
                 let reader = self.reader.clone();
                 let paths = self.paths.clone();
+                let check = cx.background_spawn(async move {
+                    reader.current_revision(&paths).ok() == Some(revision)
+                });
                 self.validation = Some(cx.spawn(async move |this, cx| {
-                    let original = before.await;
-                    let unchanged = cx
-                        .background_spawn(async move {
-                            original.is_ok_and(|token| {
-                                reader.current_revision(&paths).ok() == Some(token)
-                            })
-                        })
-                        .await;
+                    let unchanged = check.await;
                     let _ = this.update(cx, |view, cx| {
                         view.expired |= !unchanged;
                         view.schedule(cx);
                         cx.notify();
                     });
                 }));
-            } else {
+            } else if self.page == Page::Quota {
                 // Re-entering Quota starts from its current shared cache. The
                 // previous request and disclosure state were dropped on exit.
                 self.load_quota(false, cx);
+            } else {
+                self.schedule(cx);
             }
         }
         cx.notify();

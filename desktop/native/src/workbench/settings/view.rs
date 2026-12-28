@@ -44,7 +44,11 @@ fn material_status(p: Preferences, actual: Appearance) -> &'static str {
 fn hint(button: Stateful<Div>, label: &'static str, cx: &Context<Workbench>) -> Stateful<Div> {
     button.on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
         if let Some(pane) = &mut view.settings {
-            pane.hint = hovered.then_some(label);
+            if *hovered {
+                pane.hint = Some(label);
+            } else if pane.hint == Some(label) {
+                pane.hint = None;
+            }
             cx.notify();
         }
     }))
@@ -77,21 +81,20 @@ impl Pane {
                     .child(Field::view(&self.search, chrome.sky)),
             )
             .when(!self.search.read(cx).value.is_empty(), |bar| {
+                let clear = p.tr("清空搜索", "Clear search");
                 bar.child(
-                    chrome
-                        .button(
-                            "clear-search",
-                            p.tr("清空搜索", "Clear search"),
-                            Icon::Close,
-                            true,
-                        )
-                        .tab_index(7)
-                        .on_click(cx.listener(|view, _, window, cx| {
-                            if let Some(pane) = &mut view.settings {
-                                pane.clear(window, cx);
-                            }
-                            view.search_settings(window, cx);
-                        })),
+                    hint(
+                        chrome.button("clear-search", clear, Icon::Close, true),
+                        clear,
+                        cx,
+                    )
+                    .track_focus(&self.clear_search)
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        if let Some(pane) = &mut view.settings {
+                            pane.clear(window, cx);
+                        }
+                        view.search_settings(window, cx);
+                    })),
                 )
             })
     }
@@ -156,32 +159,30 @@ impl Pane {
             let (id, icon) = category.identity();
             let selected = !self.searching(cx) && self.category == category;
             let label = category.label(p);
-            hint(
-                chrome.selectable_button(id, label, icon, narrow, selected),
-                label,
-                cx,
-            )
-            .relative()
-            .w_full()
-            .role(Role::Tab)
-            .aria_selected(selected)
-            .track_focus(&self.categories[category as usize])
-            .when(!narrow, |el| el.justify_start().px(px(12.)))
-            .when(selected, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .top(px(8.))
-                        .left(px(0.))
-                        .h(px(24.))
-                        .w(px(3.))
-                        .rounded(px(2.))
-                        .bg(rgb(chrome.sky.input)),
-                )
-            })
-            .on_click(
-                cx.listener(move |view, _, window, cx| view.select_category(category, window, cx)),
-            )
+            chrome
+                .selectable_button(id, label, icon, narrow, selected)
+                .when(narrow, |button| hint(button, label, cx))
+                .relative()
+                .w_full()
+                .role(Role::Tab)
+                .aria_selected(selected)
+                .track_focus(&self.categories[category as usize])
+                .when(!narrow, |el| el.justify_start().px(px(12.)))
+                .when(selected, |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .top(px(8.))
+                            .left(px(0.))
+                            .h(px(24.))
+                            .w(px(3.))
+                            .rounded(px(2.))
+                            .bg(rgb(chrome.sky.input)),
+                    )
+                })
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.select_category(category, window, cx)
+                }))
         });
         rail.child(
             div()
@@ -426,9 +427,9 @@ impl Workbench {
             .child(if expanded { Icon::Up } else { Icon::Down }.draw());
         div()
             .mb(px(12.))
-            .rounded(px(8.))
-            .border_2()
-            .border_color(rgb(if highlighted { sky.focus } else { sky.divider }))
+            .when(highlighted, |el| {
+                el.rounded(px(8.)).border_2().border_color(rgb(sky.focus))
+            })
             .child(header)
             .when(expanded, |el| {
                 el.child(

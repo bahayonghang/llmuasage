@@ -38,6 +38,10 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn revision(&self) -> Option<String> {
+        self.report.as_ref()?.revision.clone()
+    }
+
     pub(super) fn new(sync: SyncLife) -> Self {
         Self {
             sync,

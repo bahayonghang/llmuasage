@@ -9,6 +9,7 @@ use crate::scope::Scope;
 
 #[derive(Debug)]
 pub(crate) struct Usage {
+    pub revision: String,
     pub report: ExplorerReport,
     pub timezone: String,
     pub series_peak: f64,
@@ -31,6 +32,7 @@ impl Reader {
             let dashboard = read.dashboard(applied.window)?;
             let report = dashboard.explorer_with_coverage(&query)?;
             Ok(Usage {
+                revision: read.revision.to_owned(),
                 series_peak: report
                     .payload
                     .series
