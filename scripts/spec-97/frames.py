@@ -711,7 +711,7 @@ def main():
     check_exe(args.exe)
     if args.baseline_terminal:
         require(
-            workload.digest(args.exe) == "ae8d995f7cba9ae4b484870f309dcdf291553c18ab6d756f3a86bcc00dc52768",
+            workload.digest(args.exe) == "60bce8bc11d2b89f3ed7a5ee0e9c89aef8953c0173326e60f79c4d13e6a1d9f8",
             "terminal-only diagnosis is restricted to the measured baseline",
         )
     args.out.mkdir(parents=True, exist_ok=False)

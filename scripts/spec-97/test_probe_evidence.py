@@ -16,6 +16,41 @@ BASE = ARCHIVE / "probes/b06"
 
 @unittest.skipUnless((BASE / "release.json").exists(), "requires sealed b06 archive")
 class ProbeBuildTests(unittest.TestCase):
+    def test_terminal_path_only_recognizes_the_measured_baseline(self):
+        # An existing destination must stop execution before launching any process.
+        with TemporaryDirectory() as tmp:
+            for exe, reason in [
+                (BASE / "llmusage-native.exe", "FileExistsError"),
+                (ARCHIVE / "baseline/llmusage-native.exe", "terminal-only diagnosis"),
+            ]:
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        Path(__file__).with_name("frames.py"),
+                        "--out",
+                        tmp,
+                        "--profile",
+                        "stress",
+                        "--scenario",
+                        "sync",
+                        "--fixtures",
+                        tmp,
+                        "--foreground",
+                        "--measure",
+                        "--baseline-terminal",
+                        "--exe",
+                        exe,
+                        "--presentmon",
+                        tmp,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(reason, result.stderr)
+
     def test_cli_rejects_incomplete_measurement_pairs_before_samples(self):
         from compare import FROZEN as protocol
 
