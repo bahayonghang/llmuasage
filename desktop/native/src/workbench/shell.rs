@@ -17,6 +17,8 @@ impl Chrome {
     ) -> Stateful<Div> {
         let name = name.into();
         let sky = self.sky;
+        let (hover_ink, hover) = self.highlighted();
+        let (pressed_ink, pressed) = self.pressed();
         div()
             .id(id)
             .accessibility_id(id)
@@ -35,8 +37,12 @@ impl Chrome {
             .cursor_pointer()
             .border_2()
             .border_color(gpui::transparent_black())
-            .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-            .active(move |s| s.bg(rgb(sky.sheet)).border_color(rgb(sky.focus)))
+            .hover(move |s| s.bg(rgb(hover)).text_color(rgb(hover_ink)))
+            .active(move |s| {
+                s.bg(rgb(pressed))
+                    .text_color(rgb(pressed_ink))
+                    .border_color(rgb(sky.focus))
+            })
             .focus(move |s| sky.focus_outline(s))
             .child(icon.draw())
             .when(!compact, |el| el.child(name))

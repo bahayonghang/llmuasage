@@ -1,4 +1,4 @@
-use gpui::{Context, Div, FontWeight, Role, Window, div, prelude::*, px, rgb, text};
+use gpui::{Context, Div, FontWeight, Role, Window, canvas, div, fill, prelude::*, px, rgb, text};
 
 use super::{Chrome, Control, Preferences, Sky, Slot, Workbench, icon::Icon};
 
@@ -131,7 +131,8 @@ impl Workbench {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let selected = self.page == page;
-        let sky = chrome.sky;
+        let (ink, wash) = chrome.highlighted();
+        let (hover_ink, hover) = chrome.pressed();
         let (id, icon) = page.identity();
         chrome
             .button(id, page.label(self.prefs), icon, folded)
@@ -143,20 +144,28 @@ impl Workbench {
             .when(!folded, |row| row.justify_start().px(px(12.)))
             .when(selected, |el| {
                 el.font_weight(FontWeight::SEMIBOLD)
-                    .bg(rgb(sky.input_wash))
-                    .text_color(rgb(sky.input))
-                    .hover(move |s| s.bg(rgb(sky.sheet)).text_color(rgb(sky.ink)))
+                    .bg(rgb(wash))
+                    .text_color(rgb(ink))
+                    .hover(move |s| s.bg(rgb(hover)).text_color(rgb(hover_ink)))
             })
-            // The marker always has its own slot outside normal layout.
+            // Inherit the icon's ink on every state. The system may invert
+            // the highlighted pair, even to black on white vs white on black.
             .child(
-                div()
-                    .absolute()
-                    .left(px(0.))
-                    .top(px(10.))
-                    .w(px(3.))
-                    .h(px(20.))
-                    .rounded(px(2.))
-                    .when(selected, |mark| mark.bg(rgb(sky.input))),
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        if selected {
+                            window.paint_quad(
+                                fill(bounds, window.text_style().color).corner_radii(px(2.)),
+                            );
+                        }
+                    },
+                )
+                .absolute()
+                .left(px(0.))
+                .top(px(10.))
+                .w(px(3.))
+                .h(px(20.)),
             )
             .on_hover(cx.listener(move |view, hovered, _, cx| {
                 view.set_hint(Slot::Destination(page), *hovered, cx)

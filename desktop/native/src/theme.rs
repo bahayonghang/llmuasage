@@ -75,6 +75,16 @@ pub(crate) struct Chrome {
     pub secondary: u32,
 }
 
+impl Chrome {
+    pub(crate) fn highlighted(self) -> (u32, u32) {
+        (self.sky.input, self.sky.input_wash)
+    }
+
+    pub(crate) fn pressed(self) -> (u32, u32) {
+        (self.sky.ink, self.sky.sheet)
+    }
+}
+
 impl Sky {
     // Open space shows the system backdrop directly. Only ink and controls
     // get local contrast protection, including their keyboard focus border.
@@ -216,6 +226,22 @@ mod tests {
                 selected_text: background,
             }),
         )
+    }
+
+    #[test]
+    fn compact_marker_icons_and_pressed_text_stay_visible_with_two_system_colours() {
+        for (background, text) in [(0, 0xffffff), (0xffffff, 0)] {
+            let chrome = two_colour_palette(background, text).chrome(true);
+            assert_eq!(chrome.root.a, 1.);
+            assert_eq!(chrome.label.a, 1.);
+            for (ink, surface) in [chrome.highlighted(), chrome.pressed()] {
+                let (a, b) = (luminance(ink), luminance(surface));
+                assert!(
+                    (a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5,
+                    "{ink:06x} on {surface:06x}"
+                );
+            }
+        }
     }
 
     #[test]
