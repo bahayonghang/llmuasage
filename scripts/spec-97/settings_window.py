@@ -1,8 +1,9 @@
 """Exercise Settings on an isolated private Windows desktop with #98 edge data."""
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 from pathlib import Path
+import sqlite3
 import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
@@ -80,13 +81,13 @@ class SettingsWindow(ShellWindow, QuotaWindow):
 
 
 @contextmanager
-def opened(args, env, receipt):
+def opened(args, env, receipt, total="3,028"):
     with launch(args.exe, env) as pid:
         win = SettingsWindow(pid, env, args.out, receipt)
         with win.observer():
             win.layout(1280)
             receipt["dpi"] = win.dpi
-            win.see("initial report", "3,028")
+            win.see("initial report", total)
             saved = Path(env["LLMUSAGE_HOME"]) / "desktop.json"
             try:
                 theme = json.loads(saved.read_bytes()).get("theme", "dark")
@@ -95,6 +96,77 @@ def opened(args, env, receipt):
             win.private_input(args.desktop, theme, "auto")
             yield win
             win.close()
+
+
+def record_return(args, env, db, receipt):
+    failures = []
+    with opened(args, env, receipt) as win:
+        def probe(target):
+            for _ in range(1 + sum(bool(n["focusable"]) for n in win.snapshot())):
+                win.key(wc.VK_TAB)
+                if any(n["focused"] and n["id"] == target for n in win.snapshot()):
+                    break
+            else:
+                raise RuntimeError(f"Cannot tab to {target}")
+            win.ctrl(",")
+            win.focus(f"Enter from {target}", "settings-back")
+            win.key(wc.VK_ESCAPE)
+            nodes = win.see(f"Restore {target}")
+            if [n["id"] for n in nodes if n["focused"]] != [target]:
+                failures.append(target)
+
+        win.click("用量记录")
+        win.see("First page", contains=["展开记录 1 ·"])
+        probe("export")
+        win.click("事件明细")
+        probe("records-next")
+        win.click("下一页")
+        win.see("Second page", contains=["第 2 / 5 页"])
+        win.click("事件明细")
+        probe("records-prev")
+        win.click("上一页")
+        win.see("Back on first page", contains=["第 1 / 5 页"])
+        # Disable reads only in the temporary copy, preserving the last rows.
+        with closing(sqlite3.connect(db)) as fixture_db:
+            fixture_db.execute("ALTER TABLE usage_revision RENAME TO fixture_revision")
+            try:
+                win.click("下一页")
+                nodes = win.see("Page retry", "重试", contains=["显示上次结果"])
+                win.click(next(n["name"] for n in nodes if n["id"] == "event-row-0"), nodes)
+                win.see("Parallel retries", "重试原文", "重试")
+                probe("record-retry")
+                win.click("用量记录")
+                probe("records-retry")
+            finally:
+                fixture_db.execute("ALTER TABLE fixture_revision RENAME TO usage_revision")
+    require(not failures, f"Lost focus: {failures}")
+
+
+def scope_return(args, env, db, receipt):
+    # The edge fixture has one event for this model. The applied-scope label
+    # is wider than the narrow report, so we can verify the horizontal offset.
+    model = "long-" + "model-name-" * 12
+    save(db.parent / "desktop.json", dict(filter={"model": model}))
+    with opened(args, env, receipt, total="1") as win:
+        win.layout(720)
+        win.click("用量记录")
+        win.see("Narrow applied scope", "事件明细", contains=[model])
+        win.click("事件明细")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.key(wc.VK_TAB)
+        start = win.focus("Tab into scope", "applied-scope")
+        win.key(wc.VK_END)
+        end = win.focus("Read scope end", "applied-scope")
+        win.ctrl(",")
+        win.focus("Enter Settings from scope", "settings-back")
+        win.key(wc.VK_ESCAPE)
+        restored = win.focus("Return to scope", "applied-scope", "事件明细")
+
+        def label_x(snapshot):
+            return next(n["x"] for n in snapshot if model in n["name"] and "全部时间" in n["name"])
+
+        require(label_x(start) > label_x(end) == label_x(restored), "Lost scope offset")
+        win.capture(720, "dark", "scope-restored")
 
 
 def return_paths(args, env, db, receipt):
@@ -368,6 +440,8 @@ def main():
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--legacy", type=lambda p: Path(p).resolve(), help="Isolated #99 native Release")
     checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--records", action="store_true", help="Return from Settings to record controls")
+    checks.add_argument("--scope", action="store_true", help="Restore the long applied scope")
     checks.add_argument("--returns", action="store_true", help="Exercise stale reports and editor focus")
     checks.add_argument("--timer", action="store_true", help="Exercise two real 30 s intervals")
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
@@ -389,7 +463,11 @@ def main():
             receipt["input_sha256"] = digest(db)
             anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
             try:
-                if args.returns:
+                if args.records:
+                    record_return(args, env, db, receipt)
+                elif args.scope:
+                    scope_return(args, env, db, receipt)
+                elif args.returns:
                     return_paths(args, env, db, receipt)
                 else:
                     exercise(args, env, db, receipt)
