@@ -25,7 +25,9 @@ llmusage serve --port 37421
 
 ## Desktop app
 
-The Windows app opens **Overview** in a native GPUI window. It reads the CLI's `llmusage.db` directly through the shared Rust library. It needs no running CLI, background service, WebView2 or dashboard HTTP listener. Launching it again for the same profile requests the existing window. Windows controls foreground focus.
+The Windows app opens **Overview** in a native GPUI window. It reads the CLI's `llmusage.db` directly through the shared Rust library. It needs no running CLI, background service, WebView2 or dashboard HTTP listener.
+
+Launching the same profile again restores its existing window and keeps keyboard focus on the last control you used. If you switch to another window while llmusage is starting or restoring, it opens in the background. Windows decides whether to grant foreground focus.
 
 Run `just desktop-dev` (or `just tdev`) from the repository root. `just desktop-build` creates an unsigned NSIS package without running it. `just tinstall` also launches the installer. Check the [Windows requirements, SmartScreen warning and rollback instructions](../guide/install-and-init#windows-desktop) first.
 

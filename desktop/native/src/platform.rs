@@ -31,9 +31,10 @@ use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetPropW, IsIconic, IsWindowVisible, RemovePropW,
-    SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETHIGHCONTRAST, SW_RESTORE, SW_SHOW, SendMessageTimeoutW,
-    SetForegroundWindow, SetPropW, ShowWindow, SystemParametersInfoW, WM_ACTIVATE, WM_APP,
-    WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED,
+    SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETHIGHCONTRAST, SW_RESTORE, SW_SHOWNOACTIVATE,
+    SendMessageTimeoutW, SetForegroundWindow, SetPropW, ShowWindow, SystemParametersInfoW,
+    WM_ACTIVATE, WM_APP, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY, WM_SETTINGCHANGE,
+    WM_SYSCOLORCHANGE, WM_THEMECHANGED,
 };
 use windows::core::{BOOL, HSTRING, IInspectable, Owned, PCWSTR};
 
@@ -41,6 +42,7 @@ use windows::core::{BOOL, HSTRING, IInspectable, Owned, PCWSTR};
 // launch can arrive while the first one is still initializing the renderer.
 pub struct Instance {
     name: HSTRING,
+    foreground_at_launch: HWND,
     startup: Cell<Option<Owned<HANDLE>>>,
 }
 
@@ -63,6 +65,8 @@ impl Instance {
     }
 
     fn claim_with_timeout(profile: &Path, timeout_ms: u32) -> Result<Option<Self>> {
+        // Both the startup lock and the first frame can outlive a window switch.
+        let foreground_at_launch = unsafe { GetForegroundWindow() };
         let name = profile_name(profile)?;
         let mutex = unsafe { Owned::new(CreateMutexW(None, false, &name)?) };
         ensure!(
@@ -74,10 +78,11 @@ impl Instance {
         );
         let instance = Self {
             name,
+            foreground_at_launch,
             startup: Cell::new(Some(mutex)),
         };
         if let Some(hwnd) = existing_window(&instance.name)? {
-            activate(hwnd)?;
+            activate(hwnd, foreground_at_launch)?;
             return Ok(None);
         }
         Ok(Some(instance))
@@ -107,12 +112,11 @@ impl Instance {
         }
         WINDOWS.with_borrow_mut(|windows| windows.insert(hwnd.0, state));
 
-        // Defer until GPUI has finished handling the system message: its own
-        // handler writes the system caption colour *after* calling observers.
+        // AccessKit must be attached before the first WM_ACTIVATE.
+        let foreground_at_launch = self.foreground_at_launch;
         window.on_next_frame(move |window, cx| {
-            // SW_SHOWNOACTIVATE avoids losing the initial WM_ACTIVATE before
-            // AccessKit exists. Respect Windows' foreground policy on launch.
-            let _ = unsafe { SetForegroundWindow(hwnd) };
+            request_foreground(hwnd, foreground_at_launch);
+            // Refresh after GPUI has finished applying the system caption colour.
             window
                 .spawn(cx, async move |cx| {
                     while changes.recv().await.is_ok() {
@@ -177,7 +181,14 @@ fn existing_window(name: &HSTRING) -> Result<Option<HWND>> {
 const WAKE: u32 = WM_APP + 1;
 const SAVE_CSV: u32 = WM_APP + 2;
 
-fn activate(hwnd: HWND) -> Result<()> {
+fn request_foreground(hwnd: HWND, foreground_at_launch: HWND) {
+    // Only the launching process asks, once. Windows may decline the request.
+    if hwnd != foreground_at_launch && unsafe { GetForegroundWindow() } == foreground_at_launch {
+        let _ = unsafe { SetForegroundWindow(hwnd) };
+    }
+}
+
+fn activate(hwnd: HWND, foreground_at_launch: HWND) -> Result<()> {
     // Restore on the owning UI thread first, then request foreground from the
     // user-launched process. Never change the system foreground-lock policy.
     let mut restored = 0;
@@ -185,7 +196,7 @@ fn activate(hwnd: HWND) -> Result<()> {
         SendMessageTimeoutW(
             hwnd,
             WAKE,
-            WPARAM(0),
+            WPARAM(foreground_at_launch.0 as usize),
             LPARAM(0),
             SMTO_ABORTIFHUNG | SMTO_BLOCK,
             5_000,
@@ -196,12 +207,8 @@ fn activate(hwnd: HWND) -> Result<()> {
         delivered.0 != 0 && restored != 0,
         "The existing desktop window did not respond"
     );
-    // Windows may deny foreground access even though the original window is
-    // restored. That is not a startup failure: never open a second error dialog.
+    request_foreground(hwnd, foreground_at_launch);
     unsafe {
-        if GetForegroundWindow() != hwnd {
-            let _ = SetForegroundWindow(hwnd);
-        }
         ensure!(
             IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool(),
             "The existing desktop window was not restored"
@@ -248,14 +255,16 @@ unsafe extern "system" fn window_proc(
             return LRESULT(0);
         }
         WAKE => unsafe {
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-            } else if !IsWindowVisible(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_SHOW);
+            // SW_RESTORE can itself activate the window. A delayed wake must
+            // still restore it, but never displace a newer foreground window.
+            if IsIconic(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() {
+                let show = if GetForegroundWindow().0 as usize == wparam.0 {
+                    SW_RESTORE
+                } else {
+                    SW_SHOWNOACTIVATE
+                };
+                let _ = ShowWindow(hwnd, show);
             }
-            // Either process may have foreground rights. The launcher also
-            // tries if this process was not allowed to take focus.
-            let _ = SetForegroundWindow(hwnd);
             return LRESULT(1);
         },
         WM_NCDESTROY => {

@@ -16,8 +16,10 @@ import sqlite3
 import struct
 import subprocess
 import sys
+import threading
 import time
 from contextlib import closing, contextmanager
+from ctypes import wintypes
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -42,6 +44,13 @@ USER.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
 USER.SetThreadDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
 DWM = ctypes.WinDLL('dwmapi')
 DWM.DwmGetWindowAttribute.argtypes = (ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint)
+
+
+class GuiThreadInfo(ctypes.Structure):
+    _fields_ = [('size', wintypes.DWORD), ('flags', wintypes.DWORD),
+                ('active', wintypes.HWND), ('focus', wintypes.HWND),
+                ('capture', wintypes.HWND), ('menu', wintypes.HWND),
+                ('move', wintypes.HWND), ('caret', wintypes.HWND), ('rect', wintypes.RECT)]
 
 
 def attribute(hwnd, key):
@@ -212,15 +221,14 @@ def launch(exe, env, *, legacy_webview=False):
                     win32event.WaitForSingleObject(process, 8000)
             code = win32process.GetExitCodeProcess(process)
             require(code == 0, f'PID {pid} exited with {code}')
-            counts = win32job.QueryInformationJobObject(job, win32job.JobObjectBasicAccountingInformation)
+            # The process handle can signal before job accounting reflects its exit.
+            info = win32job.JobObjectBasicAccountingInformation
+            until('Resident process', lambda: not win32job.QueryInformationJobObject(job, info)['ActiveProcesses'])
+            total = win32job.QueryInformationJobObject(job, info)['TotalProcesses']
             if legacy_webview:
-                # Only the old Tauri payload should start WebView2 processes.
-                require(counts['TotalProcesses'] > 1, 'Missing legacy renderer')
-                until('Resident legacy process', lambda: not win32job.QueryInformationJobObject(
-                    job, win32job.JobObjectBasicAccountingInformation)['ActiveProcesses'])
+                require(total > 1, 'Missing legacy renderer')
             else:
-                require(counts['TotalProcesses'] == 1 and counts['ActiveProcesses'] == 0,
-                        'Unexpected child or resident process')
+                require(total == 1, 'Unexpected child process')
 
 
 def windows(pid):
@@ -254,8 +262,83 @@ def work_area(dpi):
     raise RuntimeError(f'No display at {dpi} DPI; connected monitors: {available}')
 
 
+@contextmanager
+def foreground_launcher(cua_socket):
+    # Give the launcher a normal foreground window, just like Explorer. Never
+    # activate the tested HWND for it, including on restart and duplicate launch.
+    ready = threading.Event()
+    launchers = []
+
+    def pump():
+        for i in range(2):
+            hwnd = gui.CreateWindowEx(0, 'STATIC', f'llmusage test launcher {i + 1}', wc.WS_OVERLAPPEDWINDOW,
+                                      60 + 320 * i, 60, 315, 100, 0, 0, 0, None)
+            gui.ShowWindow(hwnd, wc.SW_SHOWNOACTIVATE)
+            launchers.append(hwnd)
+        ready.set()
+        gui.PumpMessages()
+
+    thread = threading.Thread(target=pump, daemon=True)
+    thread.start()
+    require(ready.wait(5), 'Could not create foreground launcher')
+    try:
+        hwnd = launchers[0]
+        require(win32process.GetWindowThreadProcessId(hwnd)[1] == os.getpid(), 'Launcher owner changed')
+        if gui.GetForegroundWindow() != hwnd and not USER.SetForegroundWindow(hwnd) and cua_socket:
+            target = json.dumps({'pid': os.getpid(), 'window_id': hwnd, 'session': 'llmusage-launch'})
+            subprocess.run(['cua-driver', 'call', '--socket', cua_socket, 'bring_to_front', target],
+                           check=True, stdout=subprocess.DEVNULL, timeout=10)
+        until('Test launcher not foreground', lambda: gui.GetForegroundWindow() == hwnd)
+        yield launchers
+    finally:
+        win32api.PostThreadMessage(thread.native_id, wc.WM_QUIT, 0, 0)
+        thread.join(3)
+        require(not thread.is_alive(), 'Launcher did not exit')
+
+
+def startup_mutex(hwnd):
+    # Use only the profile property on our disposable application's HWND.
+    names = []
+
+    def visit(window, key, value, _):
+        if value == window and str(key).startswith('Local\\llmusage.gpui.'):
+            names.append(key)
+        return True
+
+    gui.EnumPropsEx(hwnd, visit, None)
+    name, = names
+    return name
+
+
+@contextmanager
+def delayed_launch(exe, env, mutex_name, launchers):
+    # The process opens its startup mutex after observing foreground. Wait for
+    # its handle, not an arbitrary sleep, before switching our own two windows.
+    def handle_count():
+        # PUBLIC_OBJECT_BASIC_INFORMATION: Attributes, GrantedAccess, HandleCount, ...
+        info = (wintypes.ULONG * 14)()
+        status = ctypes.windll.ntdll.NtQueryObject(ctypes.c_void_p(int(lock)), 0, ctypes.byref(info),
+                                                  ctypes.sizeof(info), None)
+        require(status == 0, 'Could not inspect the isolated startup mutex')
+        return info[2]
+
+    original = gui.GetForegroundWindow()
+    require(original in launchers, 'Launcher lost foreground before delayed invocation')
+    other, = (hwnd for hwnd in launchers if hwnd != original)
+    with closing(win32event.CreateMutex(None, True, mutex_name)) as lock:
+        require(handle_count() == 1, 'Unexpected owner of the isolated startup mutex')
+        with launch(exe, env) as pid:
+            until('Launch did not reach the startup lock', lambda: handle_count() == 2)
+            require(gui.GetForegroundWindow() == original and
+                    win32process.GetWindowThreadProcessId(other)[1] == os.getpid() and
+                    USER.SetForegroundWindow(other), 'Could not switch test windows')
+            until('Test window switch failed', lambda: gui.GetForegroundWindow() == other)
+            win32event.ReleaseMutex(lock)
+            yield pid, other
+
+
 class Window:
-    def __init__(self, pid, env, out, receipt, cua_socket=None, *, interactive=True):
+    def __init__(self, pid, env, out, receipt, *, interactive=True):
         self.interactive = interactive
         self.app = psutil.Process(pid)
         self.out, self.env, self.receipt = out, env, receipt
@@ -266,24 +349,14 @@ class Window:
 
         self.hwnd, = until('No llmusage window', find, timeout=20)
         self.thread, _ = win32process.GetWindowThreadProcessId(self.hwnd)
-        # A visible, newly published HWND can still be awaiting its first frame.
-        # SetForegroundWindow can decline a background launcher without an error.
         self.ps = Path(env['SYSTEMROOT']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
         self.query = UIA.replace('__HWND__', str(self.hwnd)).replace('__PID__', str(pid))
         self.dpi = USER.GetDpiForWindow(self.hwnd)
         require(self.dpi, 'Could not read DPI')
         receipt['launches'].append({'pid': pid, 'hwnd': self.hwnd, 'dpi': self.dpi,
                                     'initial_client': self.size(), 'initial_outer': self.outer()})
-        if not interactive:
-            return
-        if not self.active() and not USER.SetForegroundWindow(self.hwnd) and cua_socket:
-            # Ask for the actual accessible tree before activating the window:
-            # GPUI publishes a root node before the first rendered frame.
-            until('No accessible content', lambda: len(self.snapshot()) > 1)
-            target = json.dumps({'pid': pid, 'window_id': self.hwnd, 'session': 'llmusage-81'})
-            subprocess.run(['cua-driver', 'call', '--socket', cua_socket, 'bring_to_front', target],
-                           check=True, stdout=subprocess.DEVNULL, timeout=10)
-        until('Window not foreground', self.active)
+        if interactive:
+            until('Window not foreground after launch', self.active)
 
     def owned(self):
         return (self.app.is_running() and not gui.IsIconic(self.hwnd)
@@ -291,6 +364,22 @@ class Window:
 
     def active(self):
         return self.owned() and gui.GetForegroundWindow() == self.hwnd
+
+    def input_state(self):
+        info = GuiThreadInfo()
+        info.size = ctypes.sizeof(info)
+        require(USER.GetGUIThreadInfo(self.thread, ctypes.byref(info)), 'Cannot inspect target input queue')
+        return info.active == self.hwnd, info.focus == self.hwnd
+
+    def expect_background(self, step, other):
+        until(f'{step}: window not restored', self.owned)
+        nodes = self.snapshot()
+        active, focus = self.input_state()
+        proof = {'step': step, 'launcher_kept': gui.GetForegroundWindow() == other,
+                 'active': active, 'keyboard_focus': focus, 'uia': nodes}
+        self.receipt['steps'].append(proof)
+        require(proof['launcher_kept'] and not active and not focus and not any(n['focused'] for n in nodes),
+                f'{step}: delayed launch stole focus')
 
     def check(self):
         require(self.active() if self.interactive else self.owned(), 'Target window lost focus or changed owner')
@@ -309,7 +398,7 @@ class Window:
         require(not raw.returncode, f'UIA query failed: {raw.stderr.decode("utf-8", "replace")}')
         return json.loads(raw.stdout.decode('utf-8-sig'))
 
-    def expect(self, step, focus, *, english=False, light=False, total='3,028'):
+    def expect(self, step, target, *, english=False, light=False, total='3,028'):
         names = (['Overview', 'Refresh', '中文', 'Dark mode' if light else 'Light mode'] if english
                  else ['总览', '刷新', 'English', '深色模式' if light else '浅色模式'])
         expected = [total, '63', '96', '3 / 96', '$0.375 · ' + ('Partial' if english else '部分计价')]
@@ -323,6 +412,7 @@ class Window:
             if self.interactive:
                 proof['foreground'] = self.active()
                 require(proof['foreground'], f'{step}: foreground lost; no further keyboard input')
+                proof['active'], proof['keyboard_focus'] = self.input_state()
             controls = [n for n in nodes if n['role'] in ('ControlType.TabItem', 'ControlType.Button')
                         and n['name'] in names]
             text = [n['name'] for n in nodes if not n['offscreen']]
@@ -330,19 +420,20 @@ class Window:
                     and all(n['focusable'] and n['enabled'] and not n['offscreen'] for n in controls)
                     and controls[0]['role'] == 'ControlType.TabItem' and controls[0]['selected'] is True
                     and all(n['role'] == 'ControlType.Button' for n in controls[1:])
-                    and (not self.interactive or
-                         [n['name'] for n in controls if n['focused']] == [names[focus]])
+                    and (not self.interactive or (proof['active'] and proof['keyboard_focus'] and
+                         [n['name'] for n in nodes if n['focused']] == [target]))
                     and any(name.startswith('Time zone · ' if english else '时区 · ') for name in text)
                     and all(value in text for value in expected))
 
-        target = names[focus] if self.interactive else 'not tested'
         until(f'{step}: expected {names}, focus {target}, summary {expected}; see receipt', matches)
         self.check()
 
-    def key(self, vk, modifier=None):
-        # GPUI translates accelerators when it dequeues WM_KEYDOWN, before
-        # DispatchMessage. SendMessage would bypass the real shortcut handler.
-        require(self.active(), 'Not sending keys to an inactive target')
+    @contextmanager
+    def hold_modifier(self, modifier):
+        if modifier is None:
+            yield
+            return
+        require(self.active(), 'Not attaching to an inactive target')
         origin = win32api.GetCurrentThreadId()
         gui.PeekMessage(0, 0, 0, 0)  # AttachThreadInput requires a message queue.
         win32process.AttachThreadInput(origin, self.thread, True)
@@ -351,23 +442,25 @@ class Window:
             state = (ctypes.c_ubyte * 256)()
             require(USER.GetKeyboardState(state), 'Cannot read input queue')
             pressed = type(state).from_buffer_copy(state)
-            if modifier:
-                pressed[modifier] |= 0x80
-                pressed[wc.VK_LSHIFT if modifier == wc.VK_SHIFT else wc.VK_LCONTROL] |= 0x80
-            pressed[vk] |= 0x80
-            bits = 1 | (win32api.MapVirtualKey(vk, 0) << 16)
+            pressed[modifier] |= 0x80
+            pressed[wc.VK_LSHIFT if modifier == wc.VK_SHIFT else wc.VK_LCONTROL] |= 0x80
             require(USER.SetKeyboardState(pressed), 'Cannot set input queue')
             try:
-                require(self.active(), 'Target changed before keydown')
-                gui.PostMessage(self.hwnd, wc.WM_KEYDOWN, vk, bits)
-                gui.PostMessage(self.hwnd, wc.WM_KEYUP, vk, bits | 0xC0000000)
-                with closing(win32api.OpenProcess(wc.SYNCHRONIZE | wc.PROCESS_QUERY_INFORMATION,
-                                                  False, self.app.pid)) as handle:
-                    require(win32event.WaitForInputIdle(handle, 2000) == 0, 'Input queue stalled')
+                yield
             finally:
                 require(USER.SetKeyboardState(state), 'Cannot restore input queue')
         finally:
             win32process.AttachThreadInput(origin, self.thread, False)
+
+    def press(self, vk, step, target, *, modifier=None, **options):
+        # GPUI reads GetKeyState when dequeuing the key. WaitForInputIdle does
+        # not acknowledge individual messages. Hold until UIA sees the effect.
+        with self.hold_modifier(modifier):
+            require(self.active() and all(self.input_state()), 'Target changed before keydown')
+            bits = 1 | (win32api.MapVirtualKey(vk, 0) << 16)
+            gui.PostMessage(self.hwnd, wc.WM_KEYDOWN, vk, bits)
+            gui.PostMessage(self.hwnd, wc.WM_KEYUP, vk, bits | 0xC0000000)
+            self.expect(step, target, **options)
 
     def size(self):
         return gui.GetClientRect(self.hwnd)[2:]
@@ -464,12 +557,15 @@ class Window:
                                        'foreground_clear': clear and self.unobscured(),
                                        'dwm_backdrop': backdrop, 'dwm_dark_caption': caption})
 
-    def wake(self, exe):
+    def minimize(self, launchers):
         self.check()
         gui.PostMessage(self.hwnd, wc.WM_SYSCOMMAND, wc.SC_MINIMIZE, 0)
         until('Window failed to minimize', lambda: gui.IsIconic(self.hwnd))
+        until('Launcher not foreground after minimize', lambda: gui.GetForegroundWindow() in launchers)
+
+    def wake(self, exe):
         with launch(exe, self.env) as duplicate:
-            self.receipt['duplicate_pid'] = duplicate
+            self.receipt.setdefault('duplicate_pids', []).append(duplicate)
         until('Second invocation did not restore and focus the original HWND', self.active)
         self.check()
 
@@ -526,63 +622,69 @@ def structure(args, env, db, receipt):
             require(db.read_bytes() == before, 'Unsupported database modified')
 
 
-def exercise(args, env, db, receipt):
+def exercise(args, env, db, receipt, launchers):
     with launch(args.exe, env) as pid:
-        app = Window(pid, env, args.out, receipt, args.cua_socket)
-        app.expect('First launch', 0)
+        app = Window(pid, env, args.out, receipt)
+        app.expect('First launch', '总览')
+        mutex_name = startup_mutex(app.hwnd)
         require(app.pixels(1280) in (app.size(), app.outer()), 'Expected initial 1280 x 800 window')
         app.move_to_display(args.display)
         if app.size() != app.pixels(1280):
             app.resize(1280)
         if args.display:
-            app.expect('Overview after display selection', 0)
+            app.expect('Overview after display selection', '总览')
         app.capture(1280, 'dark')
         app.maximize_restore()
-        app.expect('Restored caption bounds', 0)
-        app.key(wc.VK_TAB)
-        app.expect('Tab to Refresh', 1)
-        app.key(wc.VK_TAB, wc.VK_SHIFT)
-        app.expect('Shift+Tab to Overview', 0)
+        app.expect('Restored caption bounds', '总览')
+        app.press(wc.VK_TAB, 'Tab to records without changing pages', '用量记录')
+        app.press(wc.VK_TAB, 'Shift+Tab to Overview', '总览', modifier=wc.VK_SHIFT)
         app.resize(720)
-        app.expect('Narrow layout', 0)
+        app.expect('Narrow layout', '总览')
         app.capture(720, 'dark')
-        app.key(wc.VK_TAB)
-        app.expect('Tab to Refresh at 720', 1)
+        for name in ('用量记录', '会话', '行为分析', '用量分析', '运行状态', '额度', '收起导航', '同步'):
+            app.press(wc.VK_TAB, f'Tab to {name} at 720', name)
+        app.press(wc.VK_TAB, 'Tab to Refresh at 720', '刷新')
         change_one_token(db, 1)
-        app.key(ord('R'), wc.VK_CONTROL)
-        app.expect('Ctrl+R reads updated input', 1, total='3,029')
+        app.press(ord('R'), 'Ctrl+R reads updated input', '刷新', modifier=wc.VK_CONTROL, total='3,029')
         change_one_token(db, -1)
-        app.key(wc.VK_RETURN)
-        app.expect('Enter on Refresh reads restored input', 1)
-        app.key(wc.VK_TAB)
-        app.expect('Tab to language', 2)
-        app.key(ord('L'), wc.VK_CONTROL)
-        app.expect('Ctrl+L', 2, english=True)
-        app.key(wc.VK_TAB)
-        app.expect('Tab to theme', 3, english=True)
-        app.key(ord('T'), wc.VK_CONTROL)
-        app.expect('Ctrl+T', 3, english=True, light=True)
+        app.press(wc.VK_RETURN, 'Enter on Refresh reads restored input', '刷新')
+        app.press(wc.VK_TAB, 'Tab to language', 'English')
+        app.press(ord('L'), 'Ctrl+L', '中文', modifier=wc.VK_CONTROL, english=True)
+        app.press(wc.VK_TAB, 'Tab to theme', 'Light mode', english=True)
+        app.press(ord('T'), 'Ctrl+T', 'Dark mode', modifier=wc.VK_CONTROL, english=True, light=True)
         app.capture(720, 'light')
-        app.key(wc.VK_SPACE)
-        app.expect('Space selects dark mode', 3, english=True)
-        app.key(wc.VK_SPACE)
-        app.expect('Space selects light mode', 3, english=True, light=True)
+        app.press(wc.VK_SPACE, 'Space selects dark mode', 'Light mode', english=True)
+        app.press(wc.VK_SPACE, 'Space selects light mode', 'Dark mode', english=True, light=True)
+        app.minimize(launchers)
         app.wake(args.exe)
-        app.expect('Restored by second invocation', 3, english=True, light=True)
+        app.expect('Restored by second invocation', 'Dark mode', english=True, light=True)
+        app.minimize(launchers)
+        for case in ('minimized', 'visible'):
+            with delayed_launch(args.exe, env, mutex_name, launchers) as (_, other):
+                pass
+            app.expect_background(f'Delayed wake ({case})', other)
+        app.wake(args.exe)
+        app.expect('Reactivate without resetting focus', 'Dark mode', english=True, light=True)
         app.resize(1280)
-        app.expect('Wide layout', 3, english=True, light=True)
+        app.expect('Wide layout', 'Dark mode', english=True, light=True)
         app.capture(1280, 'light')
         app.close()
+    until('Launcher not foreground after close', lambda: gui.GetForegroundWindow() in launchers)
+    with delayed_launch(args.exe, env, mutex_name, launchers) as (pid, other):
+        app = Window(pid, env, args.out, receipt, interactive=False)
+        app.expect('Delayed startup rendered', None, english=True, light=True)
+        app.expect_background('Delayed startup', other)
+        app.close()
     with launch(args.exe, env) as pid:
-        app = Window(pid, env, args.out, receipt, args.cua_socket)
+        app = Window(pid, env, args.out, receipt)
         app.move_to_display(args.display)
-        app.expect('Saved locale and theme after clean restart', 0, english=True, light=True)
+        app.expect('Saved locale and theme after clean restart', 'Overview', english=True, light=True)
         app.close()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--cua-socket', help='Optional existing Cua Driver pipe for initial foreground activation only')
+    parser.add_argument('--cua-socket', help='Optional Cua Driver pipe for the test launcher only')
     parser.add_argument('--structure-only', action='store_true', help='No foreground or input tests')
     parser.add_argument('--scale', type=int, choices=[100, 125, 150],
                         help='Require an attached monitor at this actual Windows display scale')
@@ -608,7 +710,8 @@ def main():
             if args.structure_only:
                 structure(args, env, db, receipt)
             else:
-                exercise(args, env, db, receipt)
+                with foreground_launcher(args.cua_socket) as launchers:
+                    exercise(args, env, db, receipt, launchers)
         receipt['passed'] = True
     finally:
         (args.out / 'receipt.json').write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + '\n',

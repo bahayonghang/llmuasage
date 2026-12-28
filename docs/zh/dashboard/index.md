@@ -23,7 +23,9 @@ llmusage serve --port 37421
 
 ## 桌面应用
 
-Windows 应用在 GPUI 原生窗口中打开**总览**，通过共享 Rust 库直接读取 CLI 的 `llmusage.db`。无需运行 CLI、后台服务或 WebView2，也不监听看板 HTTP 端口。再次打开同一份数据时，应用会请求唤回已有窗口。前台焦点由 Windows 控制。
+Windows 应用在 GPUI 原生窗口中打开**总览**，通过共享 Rust 库直接读取 CLI 的 `llmusage.db`。无需运行 CLI、后台服务或 WebView2，也不监听看板 HTTP 端口。
+
+再次打开同一份数据时，应用会恢复已有窗口，键盘焦点仍在上次操作的控件上。如果你在启动或恢复期间切换到其他窗口，llmusage 会留在后台。能否切到前台由 Windows 决定。
 
 在仓库根目录用 `just desktop-dev` 或 `just tdev` 直接运行。`just desktop-build` 只生成未签名的 NSIS 安装包，`just tinstall` 还会启动安装器。请先阅读 [Windows 环境要求、SmartScreen 提示和回退步骤](../guide/install-and-init#windows-桌面应用)。
 

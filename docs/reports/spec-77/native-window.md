@@ -45,13 +45,19 @@
 
 两台显示器分别为 120、144 DPI。`100-missing` 记录了请求 96 DPI 时在启动应用前拒绝采样；未用其他缩放代替 100%。
 
+### 七页版焦点回归
+
+上面的三次失败保留为 #81 原型的记录。七页版从「总览」按 Tab 先到「用量记录」，经过其余导航项、「收起导航」和「同步」才到「刷新」。焦点移动不应切换页面。现在的驱动分别检查前台窗口、Windows 输入队列和 UI Automation 唯一焦点，不再替应用激活窗口。可选的 Cua Driver 只用于首次激活测试启动器。
+
+在本机 Windows 11 上，用隔离配置的启动锁暂停冷启动、唤回普通窗口和唤回最小化窗口。等待期间切到另一个测试窗口，再释放锁。修复前，三种情况下 llmusage 都抢回了前台。修复后，窗口正常显示，前台和键盘焦点留在新选的窗口。再次主动唤回时，原窗口保留之前选中的控件。
+
 ## 重放
 
 在 Windows 隔离环境中，以 `$db` 指定 #78 生成的封存 `edge/llmusage.db`，其 SHA-256 为 `4d42762da9b96ce4d527e2e8f3117490898d9546c2f9de5c1122cb7d436b367a`。`$out` 指向库目录之外的实验目录，两个子目录不得已存在。前台检查时保持桌面解锁、不操作键鼠。以 `$exe` 指向本次构建得到的 `llmusage-native.exe`，不要传安装程序。
 
 ```powershell
-just native-check
-just native-build
+just desktop-check
+just desktop-build
 python scripts/spec-77/first_window.py --exe $exe --db $db --out "$out/structure" --structure-only
 python scripts/spec-77/first_window.py --exe $exe --db $db --out "$out/foreground"
 ```
