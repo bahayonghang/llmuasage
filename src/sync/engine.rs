@@ -97,7 +97,9 @@ pub async fn run_store_once_with_remote_source(
     remote_source: &dyn ShardSource,
     sender: Option<&mut mpsc::Sender<SyncEvent>>,
 ) -> Result<SyncSummary> {
-    options.validate()?;
+    let policy = super::policy::current(&store.paths)?;
+    let resolved = policy.resolve(options)?;
+    let options = &resolved;
     let lock_started = Instant::now();
     let lock = store.acquire_worker_lock_with(Duration::from_secs(30), HolderKind::Cli)?;
     let fenced_store = lock.fenced_store();
@@ -114,8 +116,9 @@ pub async fn run_store_once_with_remote_source(
     let summary = run_tracked(
         &fenced_store,
         command_name,
-        async {
-            run_once_locked_with_remote_source(
+        super::policy::scope(
+            Some(policy),
+            Box::pin(run_once_locked_with_remote_source(
                 &fenced_store,
                 lock_wait_ms,
                 options,
@@ -123,9 +126,8 @@ pub async fn run_store_once_with_remote_source(
                 &cancel,
                 remote_source,
                 None,
-            )
-            .await
-        },
+            )),
+        ),
         |item| Some(item.summary_text()),
     )
     .await?;
@@ -172,15 +174,20 @@ pub(crate) async fn run_once_with_feedback(
     cancel: &CancellationToken,
     feedback: Option<NoticeSink<'_>>,
 ) -> Result<SyncSummary> {
+    let policy = super::policy::current(&store.paths)?;
+    let resolved = policy.resolve(options)?;
     let operation = store.write_operation(HolderKind::Library)?;
-    run_once_locked_with_remote_source(
-        &operation.store,
-        lock_wait_ms,
-        options,
-        sender,
-        cancel,
-        &SshShardSource::default(),
-        feedback,
+    super::policy::scope(
+        Some(policy),
+        Box::pin(run_once_locked_with_remote_source(
+            &operation.store,
+            lock_wait_ms,
+            &resolved,
+            sender,
+            cancel,
+            &SshShardSource::default(),
+            feedback,
+        )),
     )
     .await
 }

@@ -814,6 +814,9 @@ mod tests {
             paths: paths.clone(),
             current_exe: std::env::current_exe()?,
         };
+        // The transport runs against its explicit request, never this profile's
+        // source/host policy. Even an invalid local policy cannot affect it.
+        std::fs::write(paths.root_dir.join("sync-policy.json"), b"{")?;
         let zcode_home = temp.path().join("zcode-empty");
         std::fs::create_dir_all(&zcode_home)?;
         let previous_zcode = std::env::var_os("ZCODE_HOME");

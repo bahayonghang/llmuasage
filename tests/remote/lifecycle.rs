@@ -617,3 +617,26 @@ fn shared_policy_remote_only_requires_matching_registered_identity() -> Result<(
         Ok(())
     })
 }
+
+#[test]
+fn shared_policy_precedes_writing_a_library_run() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    std::fs::write(app.paths.root_dir.join("sync-policy.json"), b"{")?;
+    let db = store.open_connection()?;
+    let version = || db.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0));
+    let before = version()?;
+    let result = tokio::runtime::Runtime::new()?.block_on(
+        commands::sync::run_store_once_with_remote_source(
+            &store,
+            &commands::sync::SyncRunOptions::default(),
+            &unreachable_source(),
+            None,
+        ),
+    );
+    assert!(result.unwrap_err().to_string().contains("sync-policy.json"));
+    assert_eq!(version()?, before);
+    Ok(())
+}
