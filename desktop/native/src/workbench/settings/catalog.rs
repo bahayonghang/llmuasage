@@ -1,5 +1,5 @@
 use super::Preferences;
-use crate::workbench::icon::Icon;
+use crate::{prefs::REFRESH_INTERVALS_MS, workbench::icon::Icon};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Category {
@@ -122,7 +122,10 @@ impl Row {
     pub fn selection(self, p: Preferences, interval: u64) -> usize {
         match self {
             Self::Language => usize::from(p.english),
-            Self::Refresh => (interval / 30_000) as usize,
+            Self::Refresh => REFRESH_INTERVALS_MS
+                .iter()
+                .position(|&ms| ms == interval)
+                .expect("validated refresh interval"),
             Self::Theme if p.follow_system => 0,
             Self::Theme => {
                 if p.light {
@@ -159,7 +162,27 @@ impl Row {
 
 #[cfg(test)]
 mod tests {
-    use super::Row;
+    use super::{Preferences, REFRESH_INTERVALS_MS, Row};
+
+    #[test]
+    fn every_saved_refresh_interval_selects_the_matching_choice_in_each_language() {
+        for (english, labels) in [
+            (false, ["关", "30 秒", "60 秒"]),
+            (true, ["Off", "30 s", "60 s"]),
+        ] {
+            let p = Preferences {
+                english,
+                ..Preferences::default()
+            };
+            let choices = Row::Refresh.choices(p);
+            assert_eq!(choices.len(), REFRESH_INTERVALS_MS.len());
+            for (ms, label) in [0, 30_000, 60_000].into_iter().zip(labels) {
+                let index = Row::Refresh.selection(p, ms);
+                assert_eq!(choices[index], label);
+                assert_eq!(REFRESH_INTERVALS_MS[index], ms);
+            }
+        }
+    }
 
     #[test]
     fn finds_hidden_choices_across_languages_categories_and_aliases() {

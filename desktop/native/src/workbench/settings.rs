@@ -343,7 +343,7 @@ impl Workbench {
                 Edit::Backdrop(self.prefs.solid)
             }
             Row::Refresh => {
-                self.auto_refresh_ms = [0, 30_000, 60_000][index];
+                self.auto_refresh_ms = crate::prefs::REFRESH_INTERVALS_MS[index];
                 Edit::Refresh(self.auto_refresh_ms)
             }
         };

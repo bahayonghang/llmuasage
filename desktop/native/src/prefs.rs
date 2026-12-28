@@ -104,9 +104,11 @@ fn read(path: &Path, writing: bool) -> Result<Option<Vec<u8>>> {
     }
 }
 
+pub(crate) const REFRESH_INTERVALS_MS: [u64; 3] = [0, 30_000, 60_000];
+
 fn validate_refresh(ms: u64) -> Result<()> {
     ensure!(
-        matches!(ms, 0 | 30_000 | 60_000),
+        REFRESH_INTERVALS_MS.contains(&ms),
         "invalid refresh interval"
     );
     Ok(())
