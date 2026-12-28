@@ -400,6 +400,7 @@ def idle_run(win, gate, recorder, out, receipt):
 
 def exercise_pages(replay, expected):
     import win32con as wc
+    from calibrate_frames import members_ready, sessions_ready
     from first_window import require
 
     step = replay.step
@@ -434,16 +435,22 @@ def exercise_pages(replay, expected):
     replay.reveal("活跃分钟")
 
     def duration_ready(nodes):
-        rows = [n["name"] for n in nodes if n["name"].startswith("打开会话 ")]
-        for index, (identity, minutes, tokens) in enumerate(facts["duration"], 1):
-            label = f"打开会话 {index} · {identity.partition(':')[0]} · "
-            if not any(
-                row.startswith(label) and f" · {tokens:,} Token · {minutes} 分钟" in row for row in rows
-            ):
-                return False
-        return True
+        return sessions_ready([n["name"] for n in nodes], expected["duration_labels"])
 
     step("sessions.duration", "活跃分钟", correct=duration_ready, click="活跃分钟")
+    # Equal summaries can hide distinct sessions. Check each row by event key
+    # outside the timed sort, reopening the ranking before the next drilldown.
+    for rank, (label, keys) in enumerate(
+        zip(expected["duration_labels"], expected["duration_members"], strict=True), 1
+    ):
+        replay.reveal(label)
+        step(
+            f"sessions.member.{rank}",
+            "返回会话排行",
+            click=label,
+            correct=lambda nodes, keys=keys: members_ready([n["name"] for n in nodes], keys),
+        )
+        step(f"sessions.ranking.{rank}", correct=duration_ready, click="返回会话排行")
     step("status.open", "费用明细", click="运行状态")
 
     def costs_ready(nodes):
@@ -483,6 +490,13 @@ def exercise_pages(replay, expected):
     )
     step("quota.offline", "未找到凭据。", click="额度")
     step("overview.return", total, click="总览")
+    # A previous All snapshot must not satisfy the last click without any change.
+    step(
+        "range.prepare",
+        "没有符合筛选条件的记录。",
+        click="今天",
+        correct=lambda nodes: not any(n["name"] in (total, "全部时间") for n in nodes),
+    )
     step("range.burst", total, "全部时间", click=["7 天", "30 天", "全部"])
 
 
@@ -563,6 +577,13 @@ def prepare(args, work):
 
         fixtures.verify(args.fixtures)
         expected = json.loads((args.fixtures / "manifest.json").read_bytes())["expected"][args.profile]
+        if args.scenario == "explore":
+            from calibrate_frames import duration_labels, duration_members
+
+            db_path = args.fixtures / args.profile / fixtures.DB
+            ranking = expected["facts"]["duration"]
+            expected["duration_labels"] = duration_labels(db_path, ranking)
+            expected["duration_members"] = duration_members(db_path, ranking)
         stage = fixtures.stage_sync if args.scenario == "sync" else workload.stage
         env = stage(args.fixtures, work, args.profile)
     for key in ("CODEX_HOME", "GROK_HOME", "KIMI_CODE_HOME", "XDG_DATA_HOME"):
