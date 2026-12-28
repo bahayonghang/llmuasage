@@ -48,6 +48,8 @@ enum FailPoint {
     Replace,
     #[cfg(test)]
     TargetLost,
+    #[cfg(test)]
+    RemoveRecovery,
 }
 
 /// Crash-safe sibling-file writer used for third-party integration configs.
@@ -85,7 +87,17 @@ impl<'a> AtomicConfigWriter<'a> {
             return self.replace_inner(contents, None);
         }
         self.prepare_backup(true)?;
-        self.replace_with_recovery(contents)
+        if let Err(error) = self.replace_inner(contents, self.target_permissions()) {
+            return self.restore_after_failure(error);
+        }
+        // Once the marker is gone, readers can use the new snapshot. A busy
+        // orphan backup is retried by prepare_backup on the next save.
+        let cleanup = self.clear_recovery();
+        if snapshot_pending(self.target)? {
+            cleanup?;
+            anyhow::bail!("unresolved snapshot");
+        }
+        Ok(())
     }
 
     fn write(&self, contents: &[u8]) -> Result<()> {
@@ -375,6 +387,8 @@ impl<'a> AtomicConfigWriter<'a> {
         }
         let recovery_path = self.recovery_path();
         if recovery_path.exists() {
+            #[cfg(test)]
+            self.hit(FailPoint::RemoveRecovery, "remove recovery")?;
             fs::remove_file(&recovery_path)
                 .map_err(|error| self.io_error_at("remove recovery", &recovery_path, error))?;
         }
@@ -663,6 +677,29 @@ mod tests {
         let policy = crate::runtime::policy::SharedPolicy::load(&paths)?;
         assert!(policy.enabled_sources().is_empty());
         assert_eq!(fs::read(target)?, original);
+        Ok(())
+    }
+
+    #[test]
+    fn policy_atomic_cleanup_failure_cannot_report_an_active_grant_as_unsaved() -> Result<()> {
+        let temp = TempDir::new()?;
+        let paths = crate::AppPaths::with_root(temp.path().to_owned())?;
+        let target = paths.root_dir.join("sync-policy.json");
+        fs::write(&target, br#"{"version":1,"sources":{"enabled":[]}}"#)?;
+        let writer = AtomicConfigWriter::with_failpoint(&target, FailPoint::RemoveRecovery);
+        let status = writer.write_snapshot(br#"{"version":1,"sources":{"enabled":["pi"]}}"#, true);
+        assert!(writer.recovery_path().exists());
+        let policy = crate::runtime::policy::SharedPolicy::load(&paths);
+        if status.is_ok() {
+            let saved = policy?;
+            assert_eq!(saved.enabled_sources(), &[crate::SourceKind::Pi].into());
+            saved.save(&[crate::runtime::policy::PolicyChange::Enabled(
+                Default::default(),
+            )])?;
+            assert_no_atomic_residue(temp.path());
+        } else {
+            assert!(snapshot_pending(&target)? && policy.is_err());
+        }
         Ok(())
     }
 
