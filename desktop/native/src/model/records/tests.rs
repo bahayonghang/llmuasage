@@ -318,22 +318,50 @@ fn repeated_hour_keeps_its_exact_members_after_a_named_drill() -> anyhow::Result
     let second_hour = &chart.periods[2];
     assert_eq!(first_hour.label, "2026-11-01T01:00:00-04:00");
     assert_eq!(second_hour.label, "2026-11-01T01:00:00-05:00");
-    let period = parent.period(second_hour).unwrap();
-    let subset = reader
-        .records(&paths, Request::Drill(parent.clone(), period), &cancel)
-        .unwrap();
-    let hour = &subset.position.selection;
-    assert_eq!(hour.scope, scope);
-    assert_eq!(hour.cutoff, parent.cutoff);
-    assert_eq!((hour.totals.event_count, hour.totals.total_tokens), (5, 17));
-    assert_eq!(
-        (hour.totals.priced_records, hour.totals.cost_usd),
-        (2, Some(0.25))
+    let drill = |period, keys: &[&str], tokens, sessions, priced, cost| {
+        let period = parent.period(period).unwrap();
+        let subset = reader
+            .records(&paths, Request::Drill(parent.clone(), period), &cancel)
+            .unwrap();
+        let hour = subset.position.selection;
+        assert_eq!(hour.scope, scope);
+        assert_eq!(hour.cutoff, parent.cutoff);
+        assert_eq!(hour.totals.event_count, keys.len() as i64);
+        assert_eq!(hour.totals.total_tokens, tokens);
+        assert_eq!(hour.totals.session_count, sessions);
+        assert_eq!(
+            (hour.totals.priced_records, hour.totals.cost_usd),
+            (priced, cost)
+        );
+        assert_eq!(
+            subset
+                .rows
+                .iter()
+                .map(|r| r.event_key.as_str())
+                .collect::<Vec<_>>(),
+            keys
+        );
+        hour
+    };
+    drill(first_hour, &["codex:exact"], 130, 1, 1, Some(0.125));
+    let hour = drill(
+        second_hour,
+        &[
+            "omp:with-path",
+            "codex:second-hour",
+            "claude:same-id",
+            "codex:boundary:1",
+            "codex:boundary:0",
+        ],
+        17,
+        4,
+        2,
+        Some(0.25),
     );
     assert!(hour.period(first_hour).is_none());
     let named = hour.named(StatisticsSplit::Source, "codex").unwrap();
     let child = reader
-        .records(&paths, Request::Drill(hour.clone(), named), &cancel)
+        .records(&paths, Request::Drill(hour, named), &cancel)
         .unwrap();
     let selection = &child.position.selection;
     assert_eq!(selection.scope, scope);
@@ -544,5 +572,97 @@ fn archive_is_opt_in_and_missing_differs_from_unreadable() -> anyhow::Result<()>
         ),
         Ok(Some("{}".into()))
     );
+    Ok(())
+}
+
+#[test]
+fn clipped_days_and_model_drills_keep_project_identity_and_all_event_keys() -> anyhow::Result<()> {
+    let fixture = llmusage::Fixture::new()?;
+    for (key, at, tokens, project, model) in [
+        (
+            "too-early",
+            "2026-03-07T07:17:22.999999999Z",
+            1,
+            "west",
+            "alpha",
+        ),
+        ("start", "2026-03-07T07:17:23Z", 2, "west", "alpha"),
+        ("before", "2026-03-08T06:59:59Z", 4, "west", "alpha"),
+        ("after", "2026-03-08T07:00:00Z", 8, "west", "alpha"),
+        ("end", "2026-03-08T07:17:22.999999999Z", 16, "west", "beta"),
+        ("cutoff", "2026-03-08T07:17:23Z", 32, "west", "alpha"),
+        ("other-id", "2026-03-08T07:00:00Z", 64, "east", "alpha"),
+    ] {
+        fixture.seed_event(llmusage::SeedEvent {
+            event_key: key,
+            event_at: at,
+            project_hash: project,
+            project_label: "Same",
+            session_id: Some(project),
+            session_label: Some("Same"),
+            model,
+            input_tokens: tokens,
+            total_tokens: tokens,
+            ..Default::default()
+        })?;
+    }
+    let scope = Scope {
+        preset: "rolling24h".into(),
+        timezone: "America/New_York".into(),
+        project_hash: "west".into(),
+        ..Scope::default()
+    };
+    let cutoff = "2026-03-08T07:17:23Z".parse()?;
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let paths = fixture.paths();
+    let load = |request, keys: &[&str], tokens| {
+        let page = reader.records(paths, request, &cancel).unwrap();
+        let selected = page.position.selection;
+        assert_eq!(selected.scope, scope);
+        assert_eq!(selected.cutoff, cutoff);
+        assert_eq!(selected.totals.total_tokens, tokens);
+        assert_eq!(selected.totals.event_count, keys.len() as i64);
+        assert_eq!(selected.totals.session_count, 1);
+        assert_eq!(selected.totals.cost_usd, None);
+        assert_eq!(
+            page.rows
+                .iter()
+                .map(|r| r.event_key.as_str())
+                .collect::<Vec<_>>(),
+            keys
+        );
+        selected
+    };
+    let all = load(
+        Request::First(scope.clone(), cutoff, Drill::default()),
+        &["end", "after", "before", "start"],
+        30,
+    );
+    let calendar = reader.record_calendar(paths, all.clone(), &cancel).unwrap();
+    load(
+        Request::Drill(all.clone(), calendar.day(0).unwrap()),
+        &["start"],
+        2,
+    );
+    let day = load(
+        Request::Drill(all.clone(), calendar.day(1).unwrap()),
+        &["end", "after", "before"],
+        28,
+    );
+    let chart = reader
+        .record_chart(paths, day.clone(), Chart::default(), &cancel)
+        .unwrap();
+    assert_eq!(chart.periods.len(), 2);
+    assert_eq!(chart.periods[0].end_at, chart.periods[1].start_at);
+    assert_eq!(chart.periods[1].end_at, cutoff);
+    let after_jump = day.period(&chart.periods[1]).unwrap();
+    load(
+        Request::Drill(day.clone(), after_jump),
+        &["end", "after"],
+        24,
+    );
+    let alpha = day.named(StatisticsSplit::Model, "alpha").unwrap();
+    load(Request::Drill(day, alpha), &["after", "before"], 12);
     Ok(())
 }

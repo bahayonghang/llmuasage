@@ -70,6 +70,10 @@ impl Reveal {
 pub(super) struct TabStop(std::cell::OnceCell<FocusHandle>);
 
 impl TabStop {
+    pub(super) fn is_focused(&self, window: &Window) -> bool {
+        self.0.get().is_some_and(|handle| handle.is_focused(window))
+    }
+
     pub(super) fn handle(&self, order: isize, cx: &App) -> &FocusHandle {
         self.0
             .get_or_init(|| cx.focus_handle().tab_index(order).tab_stop(true))
@@ -161,6 +165,13 @@ impl Sky {
                 el.text_color(rgb(self.secondary)).cursor_not_allowed()
             })
             .when(!busy, |el| {
+                // Resizing can move the hovered tab between text layout and
+                // paint. Keep the system highlight pair together in both passes.
+                if tab && selected && self.high_contrast {
+                    return el
+                        .hover(|s| s.rounded(px(10.)))
+                        .active(|s| s.rounded(px(2.)));
+                }
                 el.hover(move |s| s.bg(rgb(hover_fill)).text_color(rgb(hover_ink)))
                     .active(move |s| {
                         s.bg(rgb(press_fill))

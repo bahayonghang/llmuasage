@@ -199,8 +199,8 @@ fn message(message: &'static str) -> Div {
     )
 }
 
-fn body(data: &Summary, applied: &Scope, prefs: Preferences, sky: Sky, compact: bool) -> Div {
-    let scope = div()
+fn scope_summary(data: &Summary, applied: &Scope, prefs: Preferences, sky: Sky) -> Div {
+    div()
         .flex()
         .flex_wrap()
         .items_center()
@@ -234,13 +234,26 @@ fn body(data: &Summary, applied: &Scope, prefs: Preferences, sky: Sky, compact: 
             "{} · {}",
             prefs.tr("时区", "Time zone"),
             data.timezone
-        )));
+        )))
+}
+
+fn body(
+    data: &Summary,
+    applied: &Scope,
+    prefs: Preferences,
+    sky: Sky,
+    compact: bool,
+    show_scope: bool,
+) -> Div {
     div()
         .flex()
         .flex_col()
         .gap(px(12.))
-        .child(scope)
-        .child(div().h(px(1.)).bg(rgb(sky.divider)))
+        .when(show_scope, |column| {
+            column
+                .child(scope_summary(data, applied, prefs, sky))
+                .child(div().h(px(1.)).bg(rgb(sky.divider)))
+        })
         .when(data.legacy, |column| {
             column.child(text!(prefs.tr(
                 "包含旧口径历史。数据已保留，未执行重建。",
@@ -270,10 +283,11 @@ pub fn render(
     prefs: Preferences,
     sky: Sky,
     compact: bool,
+    show_scope: bool,
 ) -> gpui::Stateful<Div> {
     let content = match data {
         None => message(prefs.tr("正在读取本地用量…", "Reading local usage…")),
-        Some(Ok(data)) => body(data, applied, prefs, sky, compact),
+        Some(Ok(data)) => body(data, applied, prefs, sky, compact, show_scope),
         Some(Err(error)) => message(error.message(prefs)),
     };
     div()
