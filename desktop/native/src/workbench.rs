@@ -437,14 +437,14 @@ impl Workbench {
             .on_action(cx.listener(|view, _: &Back, window, cx| {
                 if view.settings.is_some() {
                     view.back_settings(window, cx);
-                } else {
+                } else if !view.cancel_export(window, cx) && !view.back_records(window, cx) {
                     cx.propagate();
                 }
             }))
             .on_action(cx.listener(|view, _: &Dismiss, window, cx| {
                 if view.settings.is_some() {
                     view.back_settings(window, cx);
-                } else {
+                } else if !view.cancel_export(window, cx) && !view.back_records(window, cx) {
                     view.dismiss(window, cx);
                 }
             }))
@@ -592,7 +592,9 @@ impl Render for Workbench {
                             body.child(ranges)
                         }
                     })
-                    .when_some(self.export_notice(), |body, message| body.child(message));
+                    .when_some(self.export_notice(sky, cx), |body, message| {
+                        body.child(message)
+                    });
                 let panel = match self.page {
                     Page::Overview => None,
                     Page::Records => Some(self.render_records(sky, compact, window, cx)),

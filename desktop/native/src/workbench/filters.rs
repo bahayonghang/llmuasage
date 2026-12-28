@@ -221,6 +221,7 @@ impl Workbench {
     }
 
     fn start_editor(&mut self, invoker: WeakFocusHandle, cx: &mut Context<Self>) {
+        self.export.clear();
         let loading = Arc::new(Cancel::default());
         self.editor = Some(Editor {
             scroll: gpui::ScrollHandle::default(),

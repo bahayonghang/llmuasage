@@ -92,6 +92,7 @@ impl Workbench {
         if self.settings.is_some() {
             return;
         }
+        self.export.clear();
         self.timer = None;
         self.validation = None;
         self.hint = None;

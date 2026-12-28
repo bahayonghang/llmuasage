@@ -1,20 +1,30 @@
 use std::sync::Arc;
 
-use gpui::{AppContext, Context, Div, Role, Window, div, prelude::*};
+use gpui::{AnyElement, AppContext, Context, Div, Window, div, prelude::*, px, rgb};
 
+use super::controls::{Reveal, TabStop, Unavailable};
 use super::{Cancel, Chrome, LoadError, Page, Preferences, Save, Workbench, icon::Icon};
-use crate::platform::csv::Owner;
+use crate::{
+    model::export::CsvReport,
+    platform::csv::Owner,
+    readings::{cost, grouped},
+    theme::Sky,
+};
 
 #[derive(Default)]
 pub(super) struct Export {
     pending: Option<Arc<Cancel>>,
     task: Option<gpui::Task<()>>,
     notice: Option<Notice>,
+    report: Option<CsvReport>,
+    save: TabStop,
+    cancel: TabStop,
 }
 
 #[derive(Clone, Copy)]
 enum Notice {
     Reading,
+    Review,
     Writing,
     Saved,
     Cancelled,
@@ -27,6 +37,7 @@ impl Notice {
     fn message(self, p: Preferences) -> &'static str {
         match self {
             Self::Reading => p.tr("正在准备 CSV…", "Preparing CSV…"),
+            Self::Review => p.tr("CSV · 全部已应用范围", "CSV · Entire applied scope"),
             Self::Writing => p.tr("正在保存 CSV…", "Saving CSV…"),
             Self::Saved => p.tr("CSV 已保存", "CSV saved"),
             Self::Cancelled => p.tr("已取消导出", "Export cancelled"),
@@ -45,6 +56,7 @@ impl Export {
         if let Some(request) = self.pending.take() {
             request.cancel();
         }
+        self.report = None;
         self.task = None;
         self.notice = None;
     }
@@ -58,16 +70,11 @@ impl Export {
 
 impl Workbench {
     pub(super) fn can_export(&self) -> bool {
-        self.export.pending.is_none()
-            && self.editor.is_none()
+        self.editor.is_none()
             && matches!(self.page, Page::Overview | Page::Records | Page::Sessions)
     }
 
-    pub(super) fn export_button(
-        &self,
-        chrome: Chrome,
-        cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
+    pub(super) fn export_button(&self, chrome: Chrome, cx: &Context<Self>) -> AnyElement {
         let p = self.prefs;
         let retry = matches!(
             self.export.notice,
@@ -78,38 +85,126 @@ impl Workbench {
         } else {
             p.tr("导出 CSV", "Export CSV")
         };
-        chrome
+        let button = chrome
             .button("export", label, Icon::Export, false)
-            .track_focus(&self.export_focus)
-            .on_click(cx.listener(|view, _, window, cx| view.start_export(window, cx)))
+            .aria_value(p.tr(
+                "保存前核对全部已应用范围和计价覆盖。",
+                "Review the applied scope and price coverage before saving.",
+            ))
+            .track_focus(&self.export_focus);
+        if self.export.pending.is_some() {
+            Unavailable(button, self.export.report.is_none()).into_any_element()
+        } else {
+            button
+                .on_click(cx.listener(|view, _, window, cx| {
+                    window.focus(&view.export_focus, cx);
+                    view.start_export(cx);
+                }))
+                .into_any_element()
+        }
     }
 
-    pub(super) fn export_notice(&self) -> Option<Div> {
-        let label = self.export.notice?.message(self.prefs);
+    pub(super) fn cancel_export(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !matches!(self.export.notice, Some(Notice::Reading | Notice::Review)) {
+            return false;
+        }
+        self.export.clear();
+        self.finish_export(Notice::Cancelled, cx);
+        window.focus(&self.export_focus, cx);
+        true
+    }
+
+    pub(super) fn export_notice(&self, sky: Sky, cx: &Context<Self>) -> Option<Div> {
+        let p = self.prefs;
+        let notice = self.export.notice?;
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap(sky.metrics.gap(8.))
+            .child(
+                super::live_status("csv-status", notice.message(p)).accessibility_id("csv-status"),
+            );
+        if !matches!(notice, Notice::Reading | Notice::Review) {
+            return Some(panel);
+        }
+        let order = super::filters::scope_order() + 1;
+        let mut actions = div().flex().flex_wrap().gap(px(8.));
+        if let Some(report) = &self.export.report {
+            let amount = cost(report.cost, report.priced, report.events, p.english);
+            let coverage = format!(
+                "{} {} · {amount} · {} {}/{}",
+                grouped(report.tokens),
+                p.tr("Token", "tokens"),
+                p.tr("已计价", "Priced"),
+                grouped(report.priced),
+                grouped(report.events)
+            );
+            panel = panel.child(super::live_status("csv-coverage", coverage)
+                    .accessibility_id("csv-coverage").font_family(sky.numbers))
+                .child(p.tr("六段报表包含所有分页，不受临时钻取或会话详情影响。",
+                    "All six sections use the full range, regardless of page, drill-down or open session."));
+            if report.priced == 0 {
+                panel = panel.child(p.tr(
+                    "未计价的汇总费用在 CSV 中记为 0。",
+                    "The CSV encodes an unpriced summary cost as 0.",
+                ));
+            }
+            if report.tokens > 9_007_199_254_740_991 {
+                panel = panel.child(p.tr(
+                    "CSV 沿用浏览器数值精度，大整数可能舍入。",
+                    "CSV uses browser number precision. Large integers may be rounded.",
+                ));
+            }
+            actions = actions.child(
+                sky.primary(
+                    "csv-save",
+                    p.tr("另存为…", "Save As…"),
+                    self.export.save.handle(order, cx),
+                )
+                .on_click(cx.listener(|view, _, window, cx| view.choose_export(window, cx))),
+            );
+        }
+        actions = actions.child(
+            super::filters::action("csv-cancel", p.tr("取消", "Cancel"), order + 1, false, sky)
+                .accessibility_id("csv-cancel")
+                .track_focus(self.export.cancel.handle(order + 1, cx))
+                .on_click(cx.listener(|view, _, window, cx| {
+                    view.cancel_export(window, cx);
+                })),
+        );
+        let focus = if self
+            .reveal
+            .targets(self.export.cancel.handle(order + 1, cx))
+        {
+            Some(usize::from(self.export.report.is_some()))
+        } else if self.reveal.targets(self.export.save.handle(order, cx)) {
+            Some(0)
+        } else {
+            None
+        };
+        let actions = Reveal::child(actions, focus, &self.sheet_scroll);
         Some(
-            div().flex_shrink_0().child(
-                div()
-                    .id("csv-status")
-                    .role(Role::Status)
-                    .aria_label(label)
-                    .child(label),
-            ),
+            panel
+                .bg(rgb(sky.rail))
+                .rounded(px(8.))
+                .p(sky.metrics.gap(12.))
+                .child(actions),
         )
     }
 
     fn finish_export(&mut self, notice: Notice, cx: &mut Context<Self>) {
         self.export.pending = None;
+        self.export.report = None;
         self.export.notice = Some(notice);
         cx.notify();
     }
 
-    fn start_export(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if !self.can_export() {
+    fn start_export(&mut self, cx: &mut Context<Self>) {
+        if !self.can_export() || self.export.pending.is_some() {
             return;
         }
-        let Some(owner) = Owner::for_window(window) else {
-            return self.finish_export(Notice::Dialog, cx);
-        };
+        self.sheet_scroll.set_offset(Default::default());
         let request = Arc::new(Cancel::default());
         self.export.pending = Some(request.clone());
         self.export.notice = Some(Notice::Reading);
@@ -127,27 +222,62 @@ impl Workbench {
             reader.export_csv(&paths, &scope, cutoff, sort, english, &cancel)
         });
         self.export.task = Some(cx.spawn(async move |this, cx| {
-            let data = read.await;
-            let Ok(Some((bytes, dialog))) = this.update(cx, |view, cx| {
+            let result = read.await;
+            let _ = this.update(cx, |view, cx| {
                 if !view.export.current(&request) {
-                    return None;
+                    return;
                 }
-                match data {
+                match result {
                     Err(error) => view.finish_export(Notice::Read(error), cx),
-                    Ok(bytes) => match owner.prompt() {
-                        Ok(dialog) => return Some((bytes, dialog)),
-                        Err(_) => view.finish_export(Notice::Dialog, cx),
-                    },
+                    Ok(report) => {
+                        view.export.report = Some(report);
+                        view.export.notice = Some(Notice::Review);
+                        cx.notify();
+                    }
                 }
-                None
-            }) else {
-                return;
-            };
+            });
+        }));
+    }
+
+    fn choose_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(request), Some(report)) =
+            (self.export.pending.clone(), self.export.report.take())
+        else {
+            return;
+        };
+        window.focus(&self.export_focus, cx);
+        let Some(dialog) = Owner::for_window(window).and_then(|owner| owner.prompt().ok()) else {
+            return self.finish_export(Notice::Dialog, cx);
+        };
+        self.export.notice = Some(Notice::Reading);
+        cx.notify();
+        let (reader, paths) = (self.reader.clone(), self.paths.clone());
+        self.export.task = Some(cx.spawn(async move |this, cx| {
             let chosen = dialog.recv().await;
+            // A separate process can replace the database while Save As is
+            // open. Revalidate away from the UI thread before handing off.
+            let validation = if matches!(chosen, Ok(Ok(Some(_)))) {
+                let revision = report.revision;
+                Some(
+                    cx.background_spawn(async move {
+                        reader.current_revision(&paths).and_then(|now| {
+                            (now == revision).then_some(()).ok_or(LoadError::Changed)
+                        })
+                    })
+                    .await,
+                )
+            } else {
+                None
+            };
             let Ok(Some(written)) = this.update(cx, |view, cx| {
                 if !view.export.current(&request) {
                     return None;
                 }
+                if let Some(Err(error)) = validation {
+                    view.finish_export(Notice::Read(error), cx);
+                    return None;
+                }
+                let bytes = report.bytes;
                 let notice = match chosen {
                     Ok(Ok(Some(path))) => {
                         let (done, written) = async_channel::bounded(1);

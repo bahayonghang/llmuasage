@@ -42,7 +42,8 @@ fn chinese_csv_protects_spreadsheet_prefixes_and_preserves_tabs_quotes_and_line_
                 false,
                 &Cancel::default(),
             )
-            .unwrap(),
+            .unwrap()
+            .bytes,
     )?;
     assert!(csv.starts_with("\u{feff}汇总\r\n指标,值\r\n会话数,3\r\n请求数,3\r\nToken 用量,3"));
     assert!(csv.contains("\r\n\r\n每日 Token 用量\r\n日期,Token 用量,估算成本\r\n"));
@@ -115,7 +116,8 @@ fn reports_reject_stale_totals_and_sort_the_filtered_machine_sessions() -> anyho
         String::from_utf8(
             reader
                 .export_csv(fixture.paths(), &scope, cutoff(), sort, true, &cancel)
-                .unwrap(),
+                .unwrap()
+                .bytes,
         )
     };
     let by_cost = export(TopSessionsSort::Cost)?;
@@ -163,7 +165,8 @@ fn numeric_cells_follow_javascript_number_and_to_fixed_rounding() -> anyhow::Res
                 true,
                 &Cancel::default(),
             )
-            .unwrap(),
+            .unwrap()
+            .bytes,
     )?;
     assert!(csv.contains("\r\nCache-read share,0.3%\r\n"));
     for (model, cost) in [
@@ -205,7 +208,7 @@ fn unknown_summary_price_and_share_are_zero_but_sessions_keep_machine_cost_and_i
         )
         .unwrap();
     assert_eq!(
-        String::from_utf8(bytes)?,
+        String::from_utf8(bytes.bytes)?,
         concat!(
             "\u{feff}Summary\r\nMetric,Value\r\nSessions,1\r\nRequests,1\r\nToken usage,0",
             "\r\nEstimated cost,0\r\nActive days,1\r\nCache-read share,0.0%",
@@ -217,5 +220,68 @@ fn unknown_summary_price_and_share_are_zero_but_sessions_keep_machine_cost_and_i
             "\r\ncodex:\tsynthetic\t,0,0,0.25"
         )
     );
+    Ok(())
+}
+
+#[test]
+fn preview_and_bytes_share_a_revision_without_rounding_the_reading() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_event(SeedEvent {
+        model: "alpha",
+        session_id: Some("one"),
+        event_at: "2026-05-08T00:00:00Z",
+        total_tokens: 9_007_199_254_740_993,
+        pricing_status: "unpriced",
+        cost_with_cache_usd: 0.25,
+        project_label: "North",
+        ..Default::default()
+    })?;
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let paths = fixture.paths();
+    for (english, expected) in [
+        (
+            true,
+            concat!(
+                "\u{feff}Summary\r\nMetric,Value\r\nSessions,1\r\nRequests,1\r\nToken usage,9007199254740992",
+                "\r\nEstimated cost,0\r\nActive days,1\r\nCache-read share,0.0%",
+                "\r\n\r\nDaily token usage\r\nDate,Token usage,Estimated cost\r\n2026-05-08,9007199254740992,0.25",
+                "\r\n\r\nProjects\r\nProject,Token usage,Estimated cost\r\nNorth,9007199254740992,0.25",
+                "\r\n\r\nModels\r\nModel,Token usage,Estimated cost\r\nalpha,9007199254740992,0.25",
+                "\r\n\r\nSources\r\nSource,Token usage\r\ncodex,9007199254740992",
+                "\r\n\r\nHighest-usage sessions\r\nSession,Token usage,Active minutes,Estimated cost",
+                "\r\ncodex:one,9007199254740992,0,0.25"
+            ),
+        ),
+        (
+            false,
+            concat!(
+                "\u{feff}汇总\r\n指标,值\r\n会话数,1\r\n请求数,1\r\nToken 用量,9007199254740992",
+                "\r\n估算成本,0\r\n活跃天数,1\r\n缓存读取占比,0.0%",
+                "\r\n\r\n每日 Token 用量\r\n日期,Token 用量,估算成本\r\n2026-05-08,9007199254740992,0.25",
+                "\r\n\r\n项目\r\n项目,Token 用量,估算成本\r\nNorth,9007199254740992,0.25",
+                "\r\n\r\n模型\r\n模型,Token 用量,估算成本\r\nalpha,9007199254740992,0.25",
+                "\r\n\r\n来源\r\n来源,Token 用量\r\ncodex,9007199254740992",
+                "\r\n\r\n高用量会话\r\n会话,Token 用量,活跃分钟,估算成本",
+                "\r\ncodex:one,9007199254740992,0,0.25"
+            ),
+        ),
+    ] {
+        let report = reader
+            .export_csv(
+                paths,
+                &utc(),
+                cutoff(),
+                TopSessionsSort::Tokens,
+                english,
+                &cancel,
+            )
+            .unwrap();
+        assert_eq!(report.tokens, 9_007_199_254_740_993);
+        assert_eq!((report.priced, report.events, report.cost), (0, 1, None));
+        assert_eq!(report.revision, reader.current_revision(paths).unwrap());
+        assert_eq!(report.bytes, expected.as_bytes());
+        reader.summary(paths, &utc(), cutoff(), &cancel).unwrap();
+    }
     Ok(())
 }
