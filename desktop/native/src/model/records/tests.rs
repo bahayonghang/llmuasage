@@ -318,22 +318,50 @@ fn repeated_hour_keeps_its_exact_members_after_a_named_drill() -> anyhow::Result
     let second_hour = &chart.periods[2];
     assert_eq!(first_hour.label, "2026-11-01T01:00:00-04:00");
     assert_eq!(second_hour.label, "2026-11-01T01:00:00-05:00");
-    let period = parent.period(second_hour).unwrap();
-    let subset = reader
-        .records(&paths, Request::Drill(parent.clone(), period), &cancel)
-        .unwrap();
-    let hour = &subset.position.selection;
-    assert_eq!(hour.scope, scope);
-    assert_eq!(hour.cutoff, parent.cutoff);
-    assert_eq!((hour.totals.event_count, hour.totals.total_tokens), (5, 17));
-    assert_eq!(
-        (hour.totals.priced_records, hour.totals.cost_usd),
-        (2, Some(0.25))
+    let drill = |period, keys: &[&str], tokens, sessions, priced, cost| {
+        let period = parent.period(period).unwrap();
+        let subset = reader
+            .records(&paths, Request::Drill(parent.clone(), period), &cancel)
+            .unwrap();
+        let hour = subset.position.selection;
+        assert_eq!(hour.scope, scope);
+        assert_eq!(hour.cutoff, parent.cutoff);
+        assert_eq!(hour.totals.event_count, keys.len() as i64);
+        assert_eq!(hour.totals.total_tokens, tokens);
+        assert_eq!(hour.totals.session_count, sessions);
+        assert_eq!(
+            (hour.totals.priced_records, hour.totals.cost_usd),
+            (priced, cost)
+        );
+        assert_eq!(
+            subset
+                .rows
+                .iter()
+                .map(|r| r.event_key.as_str())
+                .collect::<Vec<_>>(),
+            keys
+        );
+        hour
+    };
+    drill(first_hour, &["codex:exact"], 130, 1, 1, Some(0.125));
+    let hour = drill(
+        second_hour,
+        &[
+            "omp:with-path",
+            "codex:second-hour",
+            "claude:same-id",
+            "codex:boundary:1",
+            "codex:boundary:0",
+        ],
+        17,
+        4,
+        2,
+        Some(0.25),
     );
     assert!(hour.period(first_hour).is_none());
     let named = hour.named(StatisticsSplit::Source, "codex").unwrap();
     let child = reader
-        .records(&paths, Request::Drill(hour.clone(), named), &cancel)
+        .records(&paths, Request::Drill(hour, named), &cancel)
         .unwrap();
     let selection = &child.position.selection;
     assert_eq!(selection.scope, scope);
