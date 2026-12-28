@@ -71,7 +71,7 @@ python -B "$S/replay.py" "$E" "$D" active
 python -B "$S/replay.py" "$E" "$D" importing
 python -B "$S/phase.py" "$E" "$D"
 python -B "$S/evidence.py" "$E" "$D/repro-2" "$D/observe" "$D/phase-1" "$D/static" "$D/active" "$D/importing"
-python -B "$S/check_baseline.py"
+python -B -m unittest discover -s "$S" -p test_evidence.py
 ```
 
 `evidence.py` 仅汇总现有数据，脚本成功退出表示完成读取。两项单元测试覆盖同步中正确历史、终态才正确、范围或总数错误以及忙碌和终态同时出现的情况。两项均通过。诊断目录的 Ruff 检查、格式检查和探针 rustfmt 检查均通过。
