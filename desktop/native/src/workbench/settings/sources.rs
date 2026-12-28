@@ -524,6 +524,31 @@ mod tests {
     use llmusage::AppPaths;
 
     #[test]
+    fn folder_picker_appends_unique_session_roots_without_enabling_them() -> anyhow::Result<()> {
+        for source in [SourceKind::Pi, SourceKind::Cindy] {
+            let root = tempfile::tempdir()?;
+            let paths = AppPaths::with_root(root.path().to_owned())?;
+            let off = changed(&SharedPolicy::load(&paths)?, Action::All(false)).unwrap();
+            let one = root.path().join("opaque-first");
+            let two = root.path().join("opaque-second");
+            let add = |path| Action::Path(source, Some(SourceLocation::Folders(vec![path])));
+            let first = changed(&off, add(one.clone())).unwrap();
+            let both = changed(&first, add(two.clone())).unwrap();
+            assert_eq!(
+                both.location(source).unwrap().paths(),
+                [one.clone(), two.clone()]
+            );
+            assert!(changed(&both, add(one.clone())).is_none());
+            assert!(changed(&both, add(one.join("overlap"))).is_none());
+            assert!(changed(&first, add(one.join("new"))).is_none());
+            assert!(both.enabled_sources().is_empty());
+            let restored = changed(&both, Action::Path(source, None)).unwrap();
+            assert!(restored.location(source).is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn path_actions_share_a_gemini_root_and_do_not_change_enablement() -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
         let paths = AppPaths::with_root(root.path().to_owned())?;

@@ -68,11 +68,13 @@ def choose(args, win, source, path, cancel):
         if not popup or popup == win.hwnd:
             return None
         require(owned(popup) and gui.GetWindow(popup, wc.GW_OWNER) == win.hwnd
+                and gui.GetAncestor(popup, wc.GA_ROOTOWNER) == win.hwnd
+                and not gui.IsWindowEnabled(win.hwnd)
                 and gui.GetClassName(popup) == "#32770", "Foreign picker")
         return popup
 
     dialog = until("Missing owned path picker", picker)
-    proof = dict(source=source, kind=kind, cancel=cancel)
+    proof = dict(source=source, kind=kind, cancel=cancel, owner=True)
     win.receipt.setdefault("pickers", []).append(proof)
 
     def read(hwnd):
@@ -86,40 +88,42 @@ def choose(args, win, source, path, cancel):
         edits, bars = [], []
 
         def inspect(hwnd, _):
-            if owned(hwnd) and gui.GetClassName(hwnd) == "Edit" and gui.GetDlgCtrlID(hwnd) == 1001:
+            ids = (14148,) if kind == "folder" else (1001, 1148)
+            if owned(hwnd) and gui.GetClassName(hwnd) == "Edit" and gui.GetDlgCtrlID(hwnd) in ids:
                 edits.append(hwnd)
-            if owned(hwnd) and gui.GetClassName(hwnd) == "ToolbarWindow32":
-                bars.append(hwnd)
+            if (kind == "file" and owned(hwnd) and gui.GetClassName(hwnd) == "ToolbarWindow32"
+                    and gui.IsWindowVisible(hwnd)):
+                parent = gui.GetParent(hwnd)
+                if owned(parent) and gui.GetClassName(parent) == "Breadcrumb Parent":
+                    bars.append(hwnd)
             return True
 
         require(dialog == picker(), "Unexpected active dialog")
         gui.EnumChildWindows(dialog, inspect, None)
-        matched = any(read(bar).casefold().endswith(str(directory).casefold()) for bar in bars)
+        # The native folder dialog shows only the selected leaf name. The app
+        # also requires its initialization callback to match the full path.
+        if kind == "folder":
+            matched = len(edits) == 1 and read(edits[0]).casefold() == directory.name.casefold()
+        else:
+            matched = len(bars) == 1 and read(bars[0]).casefold().endswith(str(directory).casefold())
         proof.update(matched=matched, edits=len(edits), bars=len(bars))
         return edits[0] if matched and len(edits) == 1 else None
 
-    def accept(directory, name):
-        edit = until("Picker has no isolated address or edit", lambda: address(directory))
-        if name:
-            text = ctypes.create_unicode_buffer(name)
-            require(dialog == picker() and owned(edit), "Picker lost focus")
-            gui.SendMessageTimeout(edit, wc.WM_SETTEXT, 0, ctypes.addressof(text),
-                                   wc.SMTO_ABORTIFHUNG, 2000)
-            require(read(edit) == name, "Picker rejected the test name")
-        action = gui.GetDlgItem(dialog, wc.IDCANCEL if cancel else wc.IDOK)
-        require(action and dialog == picker() and owned(action)
-                and gui.IsWindowEnabled(action) and gui.IsWindowVisible(action),
-                "Missing picker action")
+    edit = until("Picker has no isolated address or edit", lambda: address(docs))
+    name = str(path) if kind == "folder" else path.name
+    text = ctypes.create_unicode_buffer(name)
+    require(dialog == picker() and owned(edit), "Picker lost focus")
+    gui.SendMessageTimeout(edit, wc.WM_SETTEXT, 0, ctypes.addressof(text),
+                           wc.SMTO_ABORTIFHUNG, 2000)
+    require(read(edit) == name, "Picker rejected the test name")
+    action = gui.GetDlgItem(dialog, wc.IDCANCEL if cancel else wc.IDOK)
+    require(action and dialog == picker() and owned(action)
+            and gui.IsWindowEnabled(action) and gui.IsWindowVisible(action),
+            "Missing picker action")
+    if cancel:
+        gui.PostMessage(edit, wc.WM_KEYDOWN, wc.VK_ESCAPE, 1)
+    else:
         gui.PostMessage(action, wc.BM_CLICK, 0, 0)
-
-    accept(docs, path.name)
-    if not cancel and kind == "folder":
-        # Some shell builds navigate into a typed folder before accepting.
-        def changed():
-            return not gui.IsWindow(dialog) or address(path)
-        until("Folder did not open", changed)
-        if gui.IsWindow(dialog):
-            accept(path, None)
     until("Path picker did not close", lambda: not gui.IsWindow(dialog) and win.owned())
     sleep(.3)
     win.check()
@@ -282,14 +286,43 @@ def run(args, env, receipt, prefs):
         win.click("Data sources")
         win.click("Disable all")
         enabled()
-        for source, target in [("pi", folder), ("opencode", sqlite)]:
+        if args.preconfigured:
+            # Some private Windows desktops cannot host a Shell dialog.
+            # Exercise the actual writer and readers without claiming that dialog.
+            save(file, dict(version=1, sources=dict(enabled=[], paths=dict(
+                pi=dict(folders=[str(folder)]), opencode=dict(file=str(sqlite))))))
+            win.click("Reload")
+            win.see("fixture reloaded", "Codex · Disabled", contains=["Reads usage files only"])
+        else:
+            for source, target in [("pi", folder), ("opencode", sqlite)]:
+                before = digest(file)
+                choose(args, win, source, target, True)
+                require(before == digest(file), "Cancel changed policy")
+                choose(args, win, source, target, False)
+                expected = {"file": str(target)} if target.is_file() else {"folders": [str(target)]}
+                until("Wrong recorded location",
+                      lambda: json.loads(file.read_bytes())["sources"]["paths"].get(source) == expected)
+            second = docs / "opaque-pi-extra"
+            second.mkdir()
+            choose(args, win, "pi", second, False)
+            until("Did not append to the Pi selection",
+                  lambda: json.loads(file.read_bytes())["sources"]["paths"]["pi"] ==
+                  {"folders": [str(folder), str(second)]})
+            win.see("per-folder actions", "Pi · Remove folder 1", "Pi · Remove folder 2")
+            win.locate("source-pi-remove-1")
+            win.shot("source-multiple", 1280, "light")
             before = digest(file)
-            choose(args, win, source, target, True)
-            require(before == digest(file), "Cancel changed policy")
-            choose(args, win, source, target, False)
-            expected = {"file": str(target)} if target.is_file() else {"folders": [str(target)]}
-            until("Wrong recorded location",
-                  lambda: json.loads(file.read_bytes())["sources"]["paths"].get(source) == expected)
+            choose(args, win, "pi", second, False)
+            win.see("duplicate rejected", contains=["Not saved"])
+            require(digest(file) == before, "Duplicate changed policy")
+            win.choose_id("source-reload")
+            win.see("reload after duplicate", contains=["Reads usage files only"])
+            win.choose_id("source-pi-remove-1")
+            until("Removal changed the wrong folder",
+                  lambda: json.loads(file.read_bytes())["sources"]["paths"]["pi"] ==
+                  {"folders": [str(folder)]})
+            win.focus("focus after removal", "source-pi-folder")
+            win.see("last folder retained", absent=["Pi · Remove folder 1"])
         toggle(win, "pi")
         enabled("pi")
         win.locate("source-reload")
@@ -324,6 +357,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "cli", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--preconfigured", action="store_true",
+                        help="Preload synthetic paths instead of testing Shell dialogs")
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not args.desktop:
@@ -336,6 +371,7 @@ def main():
     require(USER.SetThreadDpiAwarenessContext(-4), "No per-monitor DPI support")
     args.out.mkdir(parents=True, exist_ok=False)
     receipt = dict(passed=False, windows=sys.getwindowsversion().build, lane="private-desktop",
+                   paths="preconfigured" if args.preconfigured else "native-picker",
                    launches=[], steps=[], images=[], exe_sha256=digest(args.exe), cli_sha256=digest(args.cli))
     try:
         with TemporaryDirectory() as work:
