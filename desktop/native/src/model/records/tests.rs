@@ -112,6 +112,53 @@ fn first(scope: Scope) -> Request {
 }
 
 #[test]
+fn import_pin_race_uses_a_fresh_interrupt_under_the_original_deadline() -> anyhow::Result<()> {
+    use std::sync::Mutex;
+
+    for cancel_retry in [false, true] {
+        let (_home, paths) = edge()?;
+        let reader = Reader::default();
+        let cancel = Cancel::default();
+        let stop = cancel.clone();
+        let attempts = Arc::new(Mutex::new(Vec::new()));
+        let seen = attempts.clone();
+        let probe = move |store: &llmusage::Store, task: &super::super::Task| {
+            let mut trace = seen.lock().unwrap();
+            trace.push(task.retry_state());
+            if trace.len() == 1 {
+                // A different connection commits after the initial observation,
+                // before the first page pins its WAL snapshot.
+                let db = store.open_connection().unwrap();
+                assert_eq!(db.execute(
+                    "UPDATE usage_event SET total_tokens=total_tokens+1 WHERE event_key='codex:boundary:3'",
+                    [],
+                ).unwrap(), 1);
+            } else if cancel_retry {
+                stop.cancel();
+            }
+        };
+        assert!(reader.state.before_pin.set(Box::new(probe)).is_ok());
+        let result = reader.import_records(&paths, first(Scope::default()), &cancel);
+        let trace = attempts.lock().unwrap();
+        assert_eq!(trace.len(), 2);
+        assert_eq!(trace[0].0, trace[1].0, "retry reset the read deadline");
+        assert!(
+            !trace[0].1 && !trace[1].1,
+            "reused interrupt {trace:?}, error {:?}",
+            result.as_ref().err()
+        );
+        if cancel_retry {
+            assert!(matches!(result, Err(LoadError::Cancelled)));
+        } else {
+            let page = result.unwrap();
+            assert_eq!(page.rows.len(), PAGE_SIZE as usize);
+            assert!(page.next().is_some());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn five_pages_replace_rows_in_stable_order_and_reconcile_to_the_full_selection()
 -> anyhow::Result<()> {
     let (_home, paths) = edge()?;

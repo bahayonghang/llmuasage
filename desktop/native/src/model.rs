@@ -112,8 +112,13 @@ pub struct Reader {
     state: Arc<State>,
 }
 
+#[cfg(test)]
+type BeforePin = Box<dyn Fn(&Store, &Task) + Send + Sync>;
+
 #[derive(Default)]
 struct State {
+    #[cfg(test)]
+    before_pin: std::sync::OnceLock<BeforePin>,
     initialized: Mutex<Option<PathBuf>>,
     observer: UsageRevisionObserver,
     summaries: Mutex<SummaryCache>,
