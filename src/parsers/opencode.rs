@@ -49,22 +49,28 @@ enum OpencodeSchema {
 
 /// Inventory the same completed messages as the reader before a destructive
 /// reset. An anchor alone cannot prove coverage after selecting another DB.
-pub(crate) fn rebuild_ids() -> Result<std::collections::HashSet<String>> {
+pub(crate) fn replayable_event_keys() -> Result<std::collections::HashSet<String>> {
     let path =
         integrations::opencode::parser_db(crate::sync::policy::location(SourceKind::Opencode));
     let db = open_source_db(&path)?;
-    let sql = match source_schema(&db)? {
-        Some(OpencodeSchema::Legacy) => {
-            "SELECT id FROM message WHERE json_extract(data,'$.role')='assistant'"
-        }
-        Some(OpencodeSchema::V2) => {
-            "SELECT id FROM session_message WHERE type='assistant' AND json_type(data,'$.time.completed')='integer'"
-        }
-        None => return Ok(Default::default()),
+    let Some(schema) = source_schema(&db)? else {
+        return Ok(Default::default());
     };
-    let mut query = db.prepare(sql)?;
-    let rows = query.query_map([], |row| row.get::<_, String>(0))?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    let mut resolver = ProjectResolver::default();
+    let mut keys = std::collections::HashSet::new();
+    let (mut time, mut id) = (0, String::new());
+    loop {
+        let rows = load_opencode_page(&db, schema, time, &id)?;
+        let Some(last) = rows.last() else {
+            return Ok(keys);
+        };
+        (time, id) = (last.visible_at, last.id.clone());
+        for row in rows {
+            if let Some(event) = row_to_event(&row, &mut resolver)? {
+                keys.insert(event.event_key);
+            }
+        }
+    }
 }
 
 fn source_schema(connection: &Connection) -> Result<Option<OpencodeSchema>> {
@@ -154,7 +160,15 @@ async fn sync_opencode(
     let parse_started = Instant::now();
     let db_path =
         integrations::opencode::parser_db(crate::sync::policy::location(SourceKind::Opencode));
-    let mut cursor = store.cursors().load_opencode_cursor("local")?;
+    let present = db_path.is_file();
+    let path_hash = hash_string(
+        &std::fs::canonicalize(&db_path)
+            .unwrap_or_else(|_| db_path.clone())
+            .to_string_lossy(),
+    );
+    let mut cursor = store
+        .cursors()
+        .load_opencode_cursor_for("local", present.then_some(path_hash.as_str()))?;
     let mut stats = SourceSyncStats {
         source: SourceKind::Opencode,
         ..SourceSyncStats::default()
@@ -167,7 +181,7 @@ async fn sync_opencode(
         },
     );
 
-    if !db_path.is_file() {
+    if !present {
         cursor.sqlite_status = "missing-db".to_string();
         cursor.updated_at = now_utc();
         stats.absent = true;
@@ -195,7 +209,6 @@ async fn sync_opencode(
             Some("OpenCode SQLite DB is not initialized (no application tables)".to_string());
         return Ok(stats);
     };
-    let path_hash = hash_string(&db_path.to_string_lossy());
     let mut parse_issues = ParseIssues::default();
     if !opencode_cursor_anchor_exists(&connection, &cursor, schema)? {
         info!(
@@ -300,19 +313,22 @@ async fn sync_opencode(
 
         normalized_events_seen += page_events.len();
         if !page_events.is_empty() || !page_tool_calls.is_empty() {
-            let commit = writer.commit_shard(SyncShard {
-                events: page_events,
-                raw_records: page_raw,
-                turns: page_turns,
-                tool_calls: page_tool_calls,
-                opencode_cursor: snapshot_opencode_cursor(
-                    recent_cutoff,
-                    &mut cursor,
-                    latest_time,
-                    &latest_ids,
-                ),
-                ..SyncShard::new(SourceKind::Opencode)
-            })?;
+            let commit = writer.commit_sqlite_shard(
+                SyncShard {
+                    events: page_events,
+                    raw_records: page_raw,
+                    turns: page_turns,
+                    tool_calls: page_tool_calls,
+                    opencode_cursor: snapshot_opencode_cursor(
+                        recent_cutoff,
+                        &mut cursor,
+                        latest_time,
+                        &latest_ids,
+                    ),
+                    ..SyncShard::new(SourceKind::Opencode)
+                },
+                &path_hash,
+            )?;
             inserted += commit.events_inserted;
             inserted_usage.absorb(commit.inserted_usage);
             write_ms += commit.write_ms;
@@ -366,16 +382,19 @@ async fn sync_opencode(
                 }
             }
             if !tool_calls.is_empty() {
-                let commit = writer.commit_shard(SyncShard {
-                    tool_calls,
-                    opencode_cursor: snapshot_opencode_cursor(
-                        recent_cutoff,
-                        &mut cursor,
-                        latest_time,
-                        &latest_ids,
-                    ),
-                    ..SyncShard::new(SourceKind::Opencode)
-                })?;
+                let commit = writer.commit_sqlite_shard(
+                    SyncShard {
+                        tool_calls,
+                        opencode_cursor: snapshot_opencode_cursor(
+                            recent_cutoff,
+                            &mut cursor,
+                            latest_time,
+                            &latest_ids,
+                        ),
+                        ..SyncShard::new(SourceKind::Opencode)
+                    },
+                    &path_hash,
+                )?;
                 write_ms += commit.write_ms;
             }
             emit_progress(
@@ -396,10 +415,13 @@ async fn sync_opencode(
     if let Some(final_cursor) =
         snapshot_opencode_cursor(recent_cutoff, &mut cursor, latest_time, &latest_ids)
     {
-        let commit = writer.commit_shard(SyncShard {
-            opencode_cursor: Some(final_cursor),
-            ..SyncShard::new(SourceKind::Opencode)
-        })?;
+        let commit = writer.commit_sqlite_shard(
+            SyncShard {
+                opencode_cursor: Some(final_cursor),
+                ..SyncShard::new(SourceKind::Opencode)
+            },
+            &path_hash,
+        )?;
         write_ms += commit.write_ms;
     }
 

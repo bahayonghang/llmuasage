@@ -296,19 +296,21 @@ impl<'a> SourceFileStore<'a> {
         Ok(())
     }
 
-    pub(crate) fn local_ids_covered(
+    pub(crate) fn local_event_keys_covered(
         &self,
         source: SourceKind,
-        ids: &HashSet<String>,
+        keys: &HashSet<String>,
     ) -> Result<bool> {
         let conn = self.store.open_connection()?;
         let mut query =
             conn.prepare("SELECT event_key FROM usage_event WHERE host_id='local' AND source=?1")?;
-        let prefix = format!("local:{}:", source.as_str());
         let mut rows = query.query([source.as_str()])?;
         while let Some(row) = rows.next()? {
             let key = row.get::<_, String>(0)?;
-            if !key.strip_prefix(&prefix).is_some_and(|id| ids.contains(id)) {
+            if !key
+                .strip_prefix("local:")
+                .is_some_and(|key| keys.contains(key))
+            {
                 return Ok(false);
             }
         }

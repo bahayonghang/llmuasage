@@ -25,13 +25,13 @@ pub(super) fn local_risk(
             if previous.has_risk() {
                 return Ok(previous);
             }
-            let ids = if source == SourceKind::Opencode {
-                opencode::rebuild_ids()
+            let keys = if source == SourceKind::Opencode {
+                opencode::replayable_event_keys()
             } else {
-                zcode::rebuild_ids()
+                zcode::replayable_event_keys()
             };
-            match ids {
-                Ok(ids) if files.local_ids_covered(source, &ids)? => 0,
+            match keys {
+                Ok(keys) if files.local_event_keys_covered(source, &keys)? => 0,
                 _ => 1,
             }
         }
