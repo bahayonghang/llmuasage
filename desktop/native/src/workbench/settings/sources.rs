@@ -167,30 +167,55 @@ impl Workbench {
         cx.notify();
     }
 
-    fn choose_path(&mut self, source: SourceKind, file: bool, cx: &mut Context<Self>) {
-        let Some(state) = self.settings.as_ref().map(|pane| &pane.sources) else {
+    fn choose_path(
+        &mut self,
+        source: SourceKind,
+        file: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(state) = self.settings.as_mut().map(|pane| &mut pane.sources) else {
             return;
         };
         if state.busy {
             return;
         }
+        // A later dialog, reload, edit or recreated settings pane invalidates this result.
+        state.operation = Arc::new(());
         let operation = state.operation.clone();
         let p = self.prefs;
-        let dialog = cx.prompt_for_paths(PathPromptOptions {
-            files: file,
-            directories: !file,
-            multiple: matches!(source, SourceKind::Cindy | SourceKind::Pi),
-            prompt: Some(
-                if file {
-                    p.tr("选择数据库", "Select database")
-                } else {
-                    p.tr("选择目录", "Select folder")
-                }
-                .into(),
-            ),
-        });
+        let dialog = crate::platform::source_picker::prompt(
+            window,
+            PathPromptOptions {
+                files: file,
+                directories: !file,
+                multiple: matches!(source, SourceKind::Cindy | SourceKind::Pi),
+                prompt: Some(
+                    if file {
+                        p.tr("选择数据库", "Select database")
+                    } else {
+                        p.tr("选择目录", "Select folder")
+                    }
+                    .into(),
+                ),
+            },
+        );
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(mut paths))) = dialog.await else {
+            let selected = match dialog {
+                Ok(receiver) => receiver.recv().await.ok().and_then(Result::ok),
+                Err(_) => None,
+            };
+            let Some(Some(mut paths)) = selected else {
+                if selected.is_none() {
+                    let _ = this.update(cx, |view, cx| {
+                        if let Some(pane) = view.settings.as_mut()
+                            && Arc::ptr_eq(&pane.sources.operation, &operation)
+                        {
+                            pane.sources.conflict = true;
+                            cx.notify();
+                        }
+                    });
+                }
                 return;
             };
             if paths.is_empty() {
@@ -323,7 +348,9 @@ impl Workbench {
                     window.focus(&focus, cx);
                     match &command {
                         Command::Run(action) => view.request_sources(action.clone(), cx),
-                        Command::Browse(source, file) => view.choose_path(*source, *file, cx),
+                        Command::Browse(source, file) => {
+                            view.choose_path(*source, *file, window, cx)
+                        }
                     }
                 }))
                 .into_any_element()
