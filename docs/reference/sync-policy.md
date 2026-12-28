@@ -28,7 +28,7 @@ For Pi and Cindy, choose **Add folder** once per session directory. The app numb
 
 Select absolute local paths without overlapping directories. A supported nonempty environment override takes precedence for its parser, followed by a saved location, then automatic discovery. A path never enables a source. Keep the resulting input directories distinct, including disabled tools and directory aliases. Using defaults also checks for overlap before saving. Changing directories preserves old history and file cursors.
 
-When you switch OpenCode or ZCode databases, sync rereads the selected window and skips events already imported. The same check runs once for a cursor saved before database paths were tracked. A rebuild can be refused if an old event cannot be reproduced, even if a message with the same ID remains.
+When you switch OpenCode or ZCode databases, sync rereads the selected window and skips events already imported. The same check runs once for a cursor saved before database paths were tracked. A rebuild can be refused if an old event cannot be reproduced, even if a message with the same ID remains. A rebuild with an explicit `--recent-days` checks whether its window covers the stored OpenCode and ZCode events. For a full repair, omit that option.
 
 | Parser ID | Select | Process override |
 | --- | --- | --- |

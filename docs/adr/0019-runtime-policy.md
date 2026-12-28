@@ -46,7 +46,10 @@ lock when it exists. Back up an existing document before replacement and
 restore it on failure, including a partial Windows replacement that moved
 the original name. Validate effective roots on reset as well as selection.
 Both reads and saves reject a leftover `.sync-policy.json.llmusage-pending`
-marker, even when the document is absent. On conflict reload and retry.
+marker, even when the document is absent. After a successful replacement
+and marker removal, readers can observe the new grant. Report it as saved
+even if the old backup is busy. Retry backup cleanup on the next save.
+On conflict reload and retry.
 If damaged, keep the original and restore a known-good version 1 copy.
 Readers must keep history available. Never infer permission from a failed
 read or share a task’s policy across profiles.
@@ -61,7 +64,8 @@ local discovery roots transition to missing. Before resetting tracked local
 history, compare its input inventory with the actual replay candidates.
 For OpenCode and ZCode, use the normal page reader and event converter
 to check coverage of imported local event keys. A matching row ID alone is
-insufficient. Bind each local SQLite watermark to a SHA-256 digest of its
+insufficient. Use one cutoff for validation and replay, including ZCode’s
+unfinished-row diagnostics. Bind each local SQLite watermark to a SHA-256 digest of its
 resolved path in the existing `file_fingerprint` column. Persist the digest
 only with the cursor, in the event transaction. An unknown or different
 digest requires replay within the requested time window. Preserve event
