@@ -77,7 +77,7 @@ fn load_dashboard(store: &Store) -> Result<()> {
 
 行为查询和 Explorer 在所选指标或维度需要时会使用标准化 `usage_turn` 与 `usage_tool_call` facts。它们会返回显式 `normalized`、`no_data`、`degraded` 或 `unsupported` 支持状态，而不是把缺失事实伪装成 0。
 
-`Dashboard::record_first_snapshot(filter, scope, page_size, observer)` 可在导入期间从同一次已提交快照读取首屏与汇总。**打开 Dashboard 前**先用同一个 `store::UsageRevisionObserver` 读取版本，核对汇总、首屏一同返回的版本。版本不一致或返回 `None` 时丢弃结果，重新打开。已有游标仅限在原版本下使用，同步结束后重新读取。
+导入期间可用报表的同一个 `store::UsageRevisionObserver` 调用 `Dashboard::open_record_first(&store, &observer, timeout, window)`。返回的 `RecordFirstRead` 持有数据库连接并借用原观察器。注册其 `interrupt_handle()` 后调用一次 `read(&filter, &scope, page_size)`，汇总、记录和版本均来自同一已提交快照。任一步返回 `None` 时，丢弃本次结果并在原截止时间内重新打开。既有游标仍限原版本使用，同步完成后刷新。
 
 ## 进程内 sync jobs
 

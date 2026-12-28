@@ -213,33 +213,28 @@ impl Reader {
                 drill.apply(&mut resolved.filter);
                 let mut store = llmusage::Store::new(&paths)?;
                 state.prepare(&mut store, task)?;
-                let before = state.revision(&store)?;
-                let read = super::Read {
-                    store: &store,
-                    task,
-                    revision: &before,
-                    state: &state,
+                let Some(reader) = llmusage::Dashboard::open_record_first(
+                    &store,
+                    &state.observer,
+                    super::BUSY_TIMEOUT,
+                    resolved.window,
+                )?
+                else {
+                    return Ok(None);
                 };
                 #[cfg(test)]
                 if let Some(hook) = state.before_pin.get() {
                     hook(&store, task);
                 }
-                let dashboard = read.dashboard(resolved.window)?;
-                let Some((totals, logs, revision)) = dashboard.record_first_snapshot(
-                    &resolved.filter,
-                    &drill.exact,
-                    PAGE_SIZE,
-                    &state.observer,
-                )?
+                task.register(reader.interrupt_handle())?;
+                let Some((totals, logs, revision)) =
+                    reader.read(&resolved.filter, &drill.exact, PAGE_SIZE)?
                 else {
                     return Ok(None);
                 };
                 task.check()?;
                 if paths.db_path.canonicalize()? != store.paths.db_path {
                     return Err(LoadError::Changed);
-                }
-                if revision != before {
-                    return Ok(None);
                 }
                 let selection = Arc::new(Selection {
                     scope,

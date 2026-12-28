@@ -77,7 +77,7 @@ fn load_dashboard(store: &Store) -> Result<()> {
 
 Behavior and Explorer queries use normalized `usage_turn` and `usage_tool_call` facts when a chosen metric or dimension needs them. They may report explicit `normalized`, `no_data`, `degraded`, or `unsupported` support states instead of pretending missing facts are zero.
 
-`Dashboard::record_first_snapshot(filter, scope, page_size, observer)` reads a first page and its totals in one committed snapshot during an import. Use the same `store::UsageRevisionObserver` to observe the store **before** opening the dashboard. Compare that token with the revision returned alongside the summary and page. On a mismatch or `None`, discard the read and reopen. Reuse an existing cursor only under its original revision. After sync ends, refresh the page.
+During an import, call `Dashboard::open_record_first(&store, &observer, timeout, window)` with the same `store::UsageRevisionObserver` used for the report. The returned `RecordFirstRead` owns the database connection and borrows that observer. Register its `interrupt_handle()` before calling `read(&filter, &scope, page_size)` once. Totals, rows and revision come from the same committed snapshot. On `None` at either step, discard the read and reopen within the original deadline. Existing cursors remain bound to their exact revision. Refresh after sync ends.
 
 ## In-process sync jobs
 
