@@ -79,6 +79,8 @@ Behavior and Explorer queries use normalized `usage_turn` and `usage_tool_call` 
 
 ## In-process sync jobs
 
+`SyncOptions::default()` uses the current runtime’s [shared settings](./sync-policy). Callers can override a single `source`, `recent_days` or `parallelism` for that run. `JobRegistry` pins the policy at admission. A damaged policy produces a failed job before parsing. Read a snapshot with `llmusage::runtime::policy::SharedPolicy::load` and pass only changed `PolicyChange` fields to `save`. Reload and review edits on conflict.
+
 `JobRegistry` provides start/get/cancel for in-process sync jobs. It is not a persistent job queue; restart recovery still comes from SQLite usage/cursor/run-log state.
 
 Use `JobRegistry::try_start` when the caller needs explicit admission and validation errors. CLI, Web, and this public API share `ValidatedSyncRequest`; an unknown source, `recent_days` outside `1..=3650`, or parallelism outside `1..=32` is rejected before a job is created with the stable codes `unknown_source`, `invalid_recent_days`, or `invalid_parallelism`.

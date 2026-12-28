@@ -111,13 +111,20 @@ async fn sync_zcode(
     );
 
     let parse_started = Instant::now();
-    let db_path = integrations::zcode::resolve_db_path();
-    let mut cursor = store.cursors().load_zcode_cursor("local")?;
+    let db_path = input_db();
+    let present = db_path.is_file();
+    let path_hash = hash_string(
+        &std::fs::canonicalize(&db_path)
+            .unwrap_or_else(|_| db_path.clone())
+            .to_string_lossy(),
+    );
+    let mut cursor = store
+        .cursors()
+        .load_zcode_cursor_for("local", present.then_some(path_hash.as_str()))?;
     let mut stats = SourceSyncStats {
         source: SourceKind::Zcode,
         ..SourceSyncStats::default()
     };
-    let path_hash = hash_string(&db_path.to_string_lossy());
     emit_progress(
         &mut progress,
         SyncEvent::SourceStarted {
@@ -126,7 +133,7 @@ async fn sync_zcode(
         },
     );
 
-    if !db_path.is_file() {
+    if !present {
         cursor.sqlite_status = "missing-db".to_string();
         cursor.updated_at = now_utc();
         stats.absent = true;
@@ -256,11 +263,14 @@ async fn sync_zcode(
             &latest_ids,
         );
         if !page_events.is_empty() || zcode_cursor.is_some() {
-            let commit = writer.commit_shard(SyncShard {
-                events: page_events,
-                zcode_cursor,
-                ..SyncShard::new(SourceKind::Zcode)
-            })?;
+            let commit = writer.commit_sqlite_shard(
+                SyncShard {
+                    events: page_events,
+                    zcode_cursor,
+                    ..SyncShard::new(SourceKind::Zcode)
+                },
+                &path_hash,
+            )?;
             inserted += commit.events_inserted;
             inserted_usage.absorb(commit.inserted_usage);
             write_ms += commit.write_ms;
@@ -271,7 +281,7 @@ async fn sync_zcode(
                 source: SourceKind::Zcode,
                 files_scanned: seen_rows as u64,
                 records_imported: inserted as u64,
-                current_file: Some(db_path.display().to_string()),
+                current_file: None,
             },
         );
     }
@@ -280,10 +290,13 @@ async fn sync_zcode(
         advance_skip_watermark(&mut cursor, &skipped_rows);
         cursor.sqlite_status = "ok".to_string();
         cursor.updated_at = now_utc();
-        let commit = writer.commit_shard(SyncShard {
-            zcode_cursor: Some(Box::new(cursor.clone())),
-            ..SyncShard::new(SourceKind::Zcode)
-        })?;
+        let commit = writer.commit_sqlite_shard(
+            SyncShard {
+                zcode_cursor: Some(Box::new(cursor.clone())),
+                ..SyncShard::new(SourceKind::Zcode)
+            },
+            &path_hash,
+        )?;
         write_ms += commit.write_ms;
     }
 
@@ -311,6 +324,47 @@ async fn sync_zcode(
 fn emit_progress(sink: &mut Option<ProgressSink<'_>>, event: SyncEvent) {
     if let Some(sink) = sink.as_mut() {
         sink(event);
+    }
+}
+
+fn input_db() -> std::path::PathBuf {
+    crate::sync::policy::folder(SourceKind::Zcode)
+        .map(|root| root.join("cli/db/db.sqlite"))
+        .unwrap_or_else(integrations::zcode::resolve_db_path)
+}
+
+pub(crate) fn replayable_event_keys(
+    recent_cutoff_ms: Option<i64>,
+) -> Result<std::collections::HashSet<String>> {
+    let path = input_db();
+    let db = open_source_db(&path)?;
+    let computed = zcode_column_exists(&db, "computed_total_tokens")?;
+    let session = zcode_table_exists(&db, "session")?;
+    let path_hash = hash_string(&path.to_string_lossy());
+    let mut resolver = ProjectResolver::default();
+    let mut issues = ParseIssues::default();
+    // Sync reads unfinished rows before its first completed page. A type
+    // error there must surface before the driver can clear the old ledger.
+    count_skipped_rows(
+        &db,
+        &ZcodeCursor::default(),
+        recent_cutoff_ms,
+        &path_hash,
+        &mut issues,
+    )?;
+    let mut keys = std::collections::HashSet::new();
+    let (mut time, mut id) = (recent_cutoff_ms.unwrap_or_default().max(0), String::new());
+    loop {
+        let rows = load_zcode_page(&db, time, &id, recent_cutoff_ms, computed, session)?;
+        let Some(last) = rows.last() else {
+            return Ok(keys);
+        };
+        (time, id) = (last.completed_at, last.id.clone());
+        for row in rows {
+            if let Some(event) = row_to_event(&row, &path_hash, &mut resolver, &mut issues) {
+                keys.insert(event.event_key);
+            }
+        }
     }
 }
 

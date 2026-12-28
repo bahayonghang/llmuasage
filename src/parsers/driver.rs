@@ -222,10 +222,24 @@ async fn drive_with_rebuild_inner(
                 info!(event_code = "parsers.driver.03", source = %source, "source inventory incomplete; skipping missing sweep");
             } else {
                 for host_id in &ctx.sweep_host_ids {
-                    let swept =
-                        ctx.store
-                            .source_files()
-                            .sweep_missing(source, host_id, &run_started_at)?;
+                    let files = ctx.store.source_files();
+                    let swept = if host_id == LOCAL_HOST_ID {
+                        let roots = crate::runtime::policy::input_roots(
+                            source,
+                            crate::sync::policy::location(source),
+                        );
+                        // Pi-family and Antigravity inventories store canonical
+                        // paths. The other file parsers preserve lexical roots.
+                        let canonical: Vec<_> = roots
+                            .iter()
+                            .filter_map(|path| path.canonicalize().ok())
+                            .collect();
+                        let mut roots = roots;
+                        roots.extend(canonical);
+                        files.sweep_local(source, &roots, &run_started_at)?
+                    } else {
+                        files.sweep_missing(source, host_id, &run_started_at)?
+                    };
                     if swept > 0 {
                         info!(event_code = "parsers.driver.04", source = %source, host_id = %host_id, swept, "标记 missing 文件完成");
                     }

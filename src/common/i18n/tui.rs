@@ -94,9 +94,9 @@ pub(crate) fn text(id: &str) -> &'static str {
             "r: refresh dashboard cache       R: toggle auto refresh",
             "r: 刷新看板缓存               R: 开关自动刷新",
         ),
-        "x_run_sync_for_current_source_y_sync_status_overlay" => (
-            "x: run sync for current source   y: sync status overlay",
-            "x: 同步当前来源               y: 同步状态覆盖层",
+        "x_run_shared_sync_y_sync_status_overlay" => (
+            "x: sync with saved settings   y: sync status overlay",
+            "x: 按共享设置同步               y: 同步状态覆盖层",
         ),
         "m_show_hide_usage_emails_t_cycle_theme" => (
             "m: show/hide Usage emails        t: cycle theme",

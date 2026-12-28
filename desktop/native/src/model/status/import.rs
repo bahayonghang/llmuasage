@@ -18,19 +18,10 @@ use crate::{
     scope::Scope,
 };
 
-pub(crate) fn import_options(scope: &Scope) -> SyncOptions {
-    let source = scope.source.trim();
-    SyncOptions {
-        source: (!source.is_empty()).then(|| source.to_owned()),
-        recent_days: match scope.preset.as_str() {
-            "today" | "rolling24h" | "1d" => Some(1),
-            "7d" => Some(7),
-            "30d" => Some(30),
-            _ => None,
-        },
-        rebuild: false,
-        parallelism: None,
-    }
+/// The report scope is presentation state only. Supplying a source or a
+/// lookback would override the shared policy for this run.
+pub(crate) fn import_options(_scope: &Scope) -> SyncOptions {
+    SyncOptions::default()
 }
 
 // Only typed, display-safe values cross into GPUI. A progress event can carry

@@ -30,9 +30,10 @@ use crate::{
 };
 
 #[derive(Clone, Copy)]
-enum GrokCommit<'a> {
-    Window,
-    Rebuild(&'a tokio_util::sync::CancellationToken),
+enum LocalCommit<'a> {
+    SqliteInput(&'a str),
+    GrokWindow,
+    GrokRebuild(&'a tokio_util::sync::CancellationToken),
 }
 
 fn event_cost(pricing_catalog: &PricingCatalog, event: &UsageEvent) -> CostBreakdown {
@@ -769,18 +770,31 @@ impl SyncRunWriter {
         self.commit_incremental(shard, None)
     }
 
+    /// Bind the local watermark to its input without adding a field to the
+    /// wire shard or serializing the source path. A bounded run has no cursor.
+    pub(crate) fn commit_sqlite_shard(
+        &mut self,
+        shard: SyncShard,
+        path_hash: &str,
+    ) -> Result<ShardCommitStats> {
+        debug_assert_eq!(shard.host_id, LOCAL_HOST_ID);
+        let input = (shard.opencode_cursor.is_some() || shard.zcode_cursor.is_some())
+            .then_some(LocalCommit::SqliteInput(path_hash));
+        self.commit_incremental(shard, input)
+    }
+
     pub(crate) fn commit_grok_window(&mut self, shard: SyncShard) -> Result<ShardCommitStats> {
         debug_assert_eq!(
             (shard.source, shard.host_id.as_str()),
             (SourceKind::Grok, LOCAL_HOST_ID)
         );
-        self.commit_incremental(shard, Some(GrokCommit::Window))
+        self.commit_incremental(shard, Some(LocalCommit::GrokWindow))
     }
 
     fn commit_incremental(
         &mut self,
         shard: SyncShard,
-        grok: Option<GrokCommit<'_>>,
+        local_commit: Option<LocalCommit<'_>>,
     ) -> Result<ShardCommitStats> {
         if self.collect_sink.is_some() {
             let stats = ShardCommitStats {
@@ -801,7 +815,7 @@ impl SyncRunWriter {
         let hook_shard = AFTER_COMMIT_SHARD
             .with(|slot| slot.borrow().is_some())
             .then(|| shard.clone());
-        let stats = self.commit_shard_inner(shard, None, grok)?;
+        let stats = self.commit_shard_inner(shard, None, local_commit)?;
         if let Some(hook_shard) = hook_shard.as_ref() {
             invoke_after_commit_shard(&self.store, hook_shard);
         }
@@ -1026,14 +1040,14 @@ impl SyncRunWriter {
             (shard.source, shard.host_id.as_str()),
             (SourceKind::Grok, LOCAL_HOST_ID)
         );
-        self.commit_shard_inner(shard, None, Some(GrokCommit::Rebuild(cancel)))
+        self.commit_shard_inner(shard, None, Some(LocalCommit::GrokRebuild(cancel)))
     }
 
     fn commit_shard_inner(
         &mut self,
         mut shard: SyncShard,
         failpoint: Option<ShardCommitFailpoint>,
-        grok_commit: Option<GrokCommit<'_>>,
+        local_commit: Option<LocalCommit<'_>>,
     ) -> Result<ShardCommitStats> {
         /*
          * ========================================================================
@@ -1120,10 +1134,10 @@ impl SyncRunWriter {
         } else {
             None
         };
-        if let Some(GrokCommit::Rebuild(_)) = grok_commit {
+        if let Some(LocalCommit::GrokRebuild(_)) = local_commit {
             reset_for_source_tx(&tx, SourceKind::Grok, LOCAL_HOST_ID)?;
         } else if candidate.is_some()
-            || (matches!(grok_commit, Some(GrokCommit::Window)) && !shard.events.is_empty())
+            || (matches!(local_commit, Some(LocalCommit::GrokWindow)) && !shard.events.is_empty())
         {
             // Check *before* resets or inserts under the same generation fence.
             // An interrupted first import is resumable, not a full certificate.
@@ -1151,7 +1165,14 @@ impl SyncRunWriter {
             failpoint,
             true,
         )?;
-        if let Some(GrokCommit::Rebuild(cancel)) = grok_commit {
+        if let Some(LocalCommit::SqliteInput(hash)) = local_commit {
+            tx.execute(
+                "UPDATE source_cursor SET file_fingerprint=?1
+                 WHERE host_id='local' AND source=?2 AND cursor_key='main'",
+                rusqlite::params![hash, shard.source.as_str()],
+            )?;
+        }
+        if let Some(LocalCommit::GrokRebuild(cancel)) = local_commit {
             if cancel.is_cancelled() {
                 return Err(LlmusageError::Cancelled {
                     operation: "Grok rebuild",

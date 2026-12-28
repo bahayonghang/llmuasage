@@ -6,6 +6,8 @@
 
 ## 导入所有来源
 
+未设置策略时，下面的命令会尝试所有已注册的解析器。已保存[共享同步设置](../reference/sync-policy)时只处理启用的本地来源。
+
 ```powershell
 llmusage sync
 ```
@@ -87,7 +89,7 @@ llmusage sync --source grok
 
 Kimi Code 读取 `~/.kimi-code/sessions/**/wire.jsonl`（或 `KIMI_CODE_HOME/sessions`），只导入显式 turn-scoped `usage.record`。它分别映射非缓存输入、输出、cache read 与 cache creation，保留 `kimi-code/k3` 等原始模型名，并忽略聚合、零 token、非 turn 和损坏记录。
 
-Pi 读取 `~/.pi/agent/sessions`（或 `PI_AGENT_DIR`），来源为 `pi`。Oh My Pi 读取 `~/.omp/agent/sessions`，来源为 `omp`。Cindy 读取正式 `{config_dir}/Cindy/pi-agent-home/sessions` 与 `{config_dir}/CindyGlobal/pi-agent-home/sessions`，来源为 `cindy`；`LLMUSAGE_CINDY_SESSION_DIRS` 会替换这些根，且不读取 `PI_AGENT_DIR`。三者共用一份解析实现。路径重叠时 `pi` 优先于 Oh My Pi，Cindy 跳过已被二者占用的文件。Cindy 也不导入 `sessions/shared`。Assistant usage 会保留 input、output、cache read/write、权威 total 与诊断型 reasoning token。普通 `sync` 保留存量旧版 `pi` 历史并跳过其写入，修复需要显式运行 `llmusage sync --rebuild --source pi`。完成修复后，普通 sync 可将 `.omp` 文件导入 `omp`；后续 provider、project、成本、行为回填使用 `llmusage sync --rebuild --source omp`。当前准入证据包含本机 Oh My Pi 样本和脱敏 Pi-compatible fixture；本机没有 Pi-only 样本，因此 Pi 专属格式变化仍是显式证据缺口。
+Pi 读取 `~/.pi/agent/sessions`（或 `PI_AGENT_DIR`），来源为 `pi`。Oh My Pi 读取 `~/.omp/agent/sessions`，来源为 `omp`。Cindy 读取正式 `{config_dir}/Cindy/pi-agent-home/sessions` 与 `{config_dir}/CindyGlobal/pi-agent-home/sessions`，来源为 `cindy`；`LLMUSAGE_CINDY_SESSION_DIRS` 会替换这些根，且不读取 `PI_AGENT_DIR`。三者共用一份解析实现。路径重叠时 `pi` 优先于 Oh My Pi，Cindy 跳过已被二者占用的文件。Cindy 也不导入 `sessions/shared`。Assistant usage 会保留 input、output、cache read/write、权威 total 与诊断型 reasoning token。普通 `sync` 保留存量旧版 `pi` 历史并跳过其写入，仅含 Pi 文件时运行 `llmusage sync --rebuild --source pi` 修复。若旧账含 OMP 文件，单独重建 Pi 无法回放这些记录。备份运行目录并核对所有输入后再运行 `llmusage sync --rebuild`，该操作也会重建其他来源。完成修复后，普通 sync 可将 `.omp` 文件导入 `omp`；后续 provider、project、成本、行为回填使用 `llmusage sync --rebuild --source omp`。当前准入证据包含本机 Oh My Pi 样本和脱敏 Pi-compatible fixture；本机没有 Pi-only 样本，因此 Pi 专属格式变化仍是显式证据缺口。
 
 Grok Build 只读取 `~/.grok/sessions/*/*/`（或 `GROK_HOME/sessions`）会话根目录下的 sidecar。1.0.45 的 `usage.json` 按轮号记录用量增量。同时存在的 `updates.jsonl` 完成事件须能与账本对上。文件写到一半或对应关系不明确时，保留原有事件与游标，待下次同步重试。旧会话可单独读取完成事件，只有上下文计数时保留总量近似值。2.x 写入格式仍待原生样本验证。成本保持 `unpriced`。任一 sidecar 变化会整体重放该会话。已跟踪文件缺失时，普通同步会保留旧行。显式同意有损重建只允许清除可归于缺失输入的历史。仍在原处的文件若已截短，重建会保留旧账。
 
@@ -130,7 +132,7 @@ llmusage sync --rebuild
 Token 统计口径按 parser 来源单独记录版本。含旧口径行的数据库仍可读取。普通
 `llmusage sync` 默认会保留所选旧版来源的历史、cursor 和 accounting marker，
 跳过该来源的导入，并提示需要显式重建。只有 stdin、stdout、stderr 都是终端，且没有
-`--json-events`、`--rebuild` 或 `--recent-days` 时，才能确认接受 `antigravity` 或
+`--json-events`、`--rebuild` 或任何生效的天数限制（含已存设置）时，才能确认接受 `antigravity` 或
 `antigravity_ide` 的丢失并在本轮重建；其他旧记账来源
 保持跳过。其他口径已更新的来源仍可同步。
 

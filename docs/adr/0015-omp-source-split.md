@@ -8,7 +8,9 @@
 > 2026-10-21 policy update: the local migration commands below describe the
 > original split rollout. Ordinary sync now skips legacy accounting sources and
 > retains their history. Repair local Pi explicitly with
-> `llmusage sync --rebuild --source pi` before importing OMP separately. Source
+> `llmusage sync --rebuild --source pi` before importing OMP separately when all tracked inputs belong to Pi.
+> Under ADR 0019 the Pi-only preflight refuses to clear OMP-owned history.
+> Only a full rebuild can count the OMP parser's inputs toward that replay. Source
 > identities and the remote migration decision remain as recorded here. See
 > [first sync](../guide/first-sync.md) for current commands and safeguards.
 

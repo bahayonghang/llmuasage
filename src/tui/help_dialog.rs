@@ -63,7 +63,7 @@ pub fn render(frame: &mut Frame, viewport: Rect, state: &AppState) {
         Line::from(tr("stats_click_day_enter_today_esc_close")),
         Line::from(tr("s_source_picker_a_all_sources_in_picker")),
         Line::from(tr("r_refresh_dashboard_cache_r_toggle_auto_refresh")),
-        Line::from(tr("x_run_sync_for_current_source_y_sync_status_overlay")),
+        Line::from(tr("x_run_shared_sync_y_sync_status_overlay")),
         Line::from(tr("m_show_hide_usage_emails_t_cycle_theme")),
         Line::from(tr("this_dialog_q_or_esc_close_quit")),
     ];

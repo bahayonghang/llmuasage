@@ -91,6 +91,7 @@ pub(super) struct View<'a, 'b> {
     pub targets: &'a [Target],
     pub scroll: &'a gpui::ScrollHandle,
     pub reveal_target: Option<usize>,
+    pub focused: Option<usize>,
     pub selection: &'a Selection,
     pub cx: &'a Context<'b, Workbench>,
 }
@@ -168,8 +169,41 @@ impl View<'_, '_> {
                     .child(text!(format!("{unit} · {split}"))),
             );
         let count = shown.len();
+        let mut period_focus = None;
+        let mut gaps = 0;
         for (slot, index) in shown.enumerate() {
             let period = &plot.data.periods[index];
+            // Compare real instants. The spring clock jump is contiguous,
+            // and both occurrences of the autumn hour are real data.
+            if index > 0 && plot.data.periods[index - 1].end_at < period.start_at {
+                let local = |instant: chrono::DateTime<chrono::Utc>| {
+                    super::super::view::local_time(
+                        instant.fixed_offset(),
+                        &self.selection.timezone,
+                        "%F %R %:z",
+                    )
+                };
+                let message = format!(
+                    "{} · {} – {}",
+                    p.tr("无记录", "No records"),
+                    local(plot.data.periods[index - 1].end_at),
+                    local(period.start_at)
+                );
+                chart = chart.child(
+                    div()
+                        .id(("record-gap", index))
+                        .accessibility_id(format!("record-gap-{index}"))
+                        .role(Role::Status)
+                        .aria_label(message.clone())
+                        .text_color(rgb(self.sky.secondary))
+                        .px(px(8.))
+                        .child(message),
+                );
+                gaps += 1;
+            }
+            if self.reveal_target == Some(slot) {
+                period_focus = Some(1 + slot + gaps);
+            }
             let label = if period.unit == "hour" {
                 chrono::DateTime::parse_from_rfc3339(&period.label)
                     .map(|at| at.format("%Y-%m-%d %H:%M %:z").to_string())
@@ -185,7 +219,12 @@ impl View<'_, '_> {
                 .bg(rgb(self.sky.rail))
                 .overflow_hidden();
             let mut parts = div().flex().flex_wrap().gap_x(px(12.)).min_w_0();
-            let mut description = total.clone();
+            let current = self.focused == Some(slot);
+            let mut description = if current {
+                format!("{} · {total} {unit}", p.tr("当前", "Current"))
+            } else {
+                format!("{total} {unit}")
+            };
             for point in &plot.data.series[plot.slices[index].clone()] {
                 let rank = point.rank as usize;
                 let fill = self.rank_fill(rank);
@@ -220,6 +259,7 @@ impl View<'_, '_> {
                     Mark::Period(period.label.clone()),
                     self.selection.period(period),
                 )
+                .accessibility_id(format!("record-period-{index}"))
                 .aria_value(description)
                 .py(px(4.))
                 .child(
@@ -229,6 +269,7 @@ impl View<'_, '_> {
                         .justify_between()
                         .gap_x(px(8.))
                         .child(label)
+                        .when(current, |row| row.child(p.tr("当前", "Current")))
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -297,7 +338,7 @@ impl View<'_, '_> {
         }
         // Both groups start with a heading. Resolve actual child bounds after
         // layout so scrolling the surrounding sheet cannot displace the focus.
-        let period = self.reveal_target.filter(|&i| i < count).map(|i| i + 1);
+
         let rank = self
             .reveal_target
             .and_then(|i| i.checked_sub(count))
@@ -308,11 +349,11 @@ impl View<'_, '_> {
             .items_start()
             .gap(px(16.))
             .when(stack, |el| el.flex_col())
-            .child(Reveal::child(chart, period, self.scroll))
+            .child(Reveal::child(chart, period_focus, self.scroll))
             .child(Reveal::child(list, rank, self.scroll))
     }
 
-    pub(super) fn calendar(&self, calendar: &Calendar, shown: Range<usize>) -> Div {
+    pub(super) fn calendar(&self, calendar: &Calendar, shown: Range<usize>, columns: usize) -> Div {
         let p = self.p;
         let days = &calendar.days;
         let short = days.len() <= 14;
@@ -346,6 +387,7 @@ impl View<'_, '_> {
             };
             let mut cell = self
                 .item(slot, title, Mark::Day(key.clone()), calendar.day(index))
+                .accessibility_id(format!("record-day-{key}"))
                 .flex_1()
                 .min_w(self.sky.metrics.target())
                 .px(px(0.))
@@ -367,9 +409,16 @@ impl View<'_, '_> {
                 });
             if point.event_count > 0 {
                 cell = cell.child(div().font_weight(FontWeight::SEMIBOLD).child(events));
+            } else {
+                cell = cell.child("–");
             }
             row = row.child(cell);
-            if slot % 7 == 6 || slot + 1 == count {
+            if (slot + 1).is_multiple_of(columns) || slot + 1 == count {
+                if slot + 1 == count && !short {
+                    for _ in 0..(columns - count % columns) % columns {
+                        row = row.child(div().flex_1());
+                    }
+                }
                 body = body.child(row);
                 row = div().flex().gap(px(4.));
             }
