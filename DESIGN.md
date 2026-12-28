@@ -288,6 +288,22 @@ least 44 × 44 logical px even when zooming out. Reflow a crowded header,
 stack record fields and scroll enlarged content. Keep Back and Reset
 reachable at 720 × 800 with 18 px text and 150% app scale.
 
+### Reading behavior analysis
+
+Use the same date controls, applied scope and view tabs as Usage records.
+Keep the active tab underlined and keyboard focus separate. Put the current
+report version and priced record count beside the evidence status. A local
+retry keeps that version visible while other sections remain usable. Replace
+the entire reading if a different revision arrives. Never expose database
+identifiers or file paths as version labels.
+
+Use words for pending, failed, missing and limited evidence. Keep recorded
+turns, attributed costs and recommendations legible when a related section
+fails. Say when a denominator is missing or a model sample is small. Keep
+the basis for each estimate beside the result. Wrap long names without
+changing the accessible name. Align numeric columns, keep amounts with
+units and let keyboard readers scroll the report independently.
+
 ### Reading usage records
 
 Keep the page heading and report commands together. Pin the sync action
