@@ -47,6 +47,10 @@ By default the installer is `desktop/native/target/release/bundle/nsis/llmusage_
 3. Use the same runtime root before and after the change: `LLMUSAGE_HOME` or `%USERPROFILE%\.llmusage`. A CLI `--home` flag does not configure the app. Keep `llmusage.db` and `desktop.json`. Switching clients needs no rebuild. A newer unsupported database blocks writes, and damaged preferences are reported and preserved.
 4. To roll back, close the new client and reinstall the verified previous package in place, keeping user data. The older client requires WebView2. Reopen the same profile and check recent imports and preferences. Do not restore a pre-upgrade database over newer usage. The [client round trip](../reports/spec-77/package.md) tested direct readback of new records and preferences, not an installed downgrade.
 
+Desktop settings remain independent of CLI preferences. The app keeps `theme` readable by older clients as `light` or `dark`. Selecting **System** also stores that value in `follow_system_theme`. An older client that preserves unknown fields can change only the language without disabling System. Changing the old theme to the opposite value selects that explicit theme on return. Choose System again to follow Windows.
+
+A failed save applies only to the current session. Restore write access and select **Retry saving** in Settings. A damaged file stays read-only. Keep a backup, repair `desktop.json`, then select **Read again**. Only a valid file restores saving. The current report scope and unsaved filter draft remain in place.
+
 For removal, use Windows **Installed apps** or `uninstall.exe` in the program directory. The uninstaller targets the program, its shortcuts and registration, not the runtime root. `llmusage uninstall` cleans up legacy CLI integrations. **Do not use `--purge`** to remove or replace the desktop app: it deletes the runtime root.
 
 Open the [desktop dashboard](../dashboard/#desktop-app) to view usage or start a sync. The update command below applies to the CLI only.

@@ -35,7 +35,10 @@ Use the navigation button to switch between labels and icons. At 760 logical pix
 
 Run `just desktop-dev` (or `just tdev`) from the repository root. `just desktop-build` creates an unsigned NSIS package without running it. `just tinstall` also launches the installer. Check the [Windows requirements, SmartScreen warning and rollback instructions](../guide/install-and-init#windows-desktop) first.
 
-- Use **Filters** (`Ctrl+F`) to set the reporting scope. Switch language with `Ctrl+L` and theme with `Ctrl+T`. The app saves these choices and the refresh interval in `desktop.json`, independently of the CLI language.
+- In reports, `Ctrl+F` opens **Filters**. Clearing filters keeps your statistics refresh interval.
+- Open **Settings** at the foot of the sidebar or press `Ctrl+,`. Use `Ctrl+F` to search English or Chinese names and options. Press `Enter` to reveal the first match. Use `Esc` or `Alt+Left` to return one level at a time. If data changed, choose **Reload** when you return.
+- **General** controls the language (`Ctrl+L`, initially Simplified Chinese) and **Statistics refresh** (off by default, or every 30 or 60 seconds). Refresh reads local reports only. It pauses in Settings, where `Ctrl+R` does nothing.
+- **Appearance** offers **System**, **Light** and **Dark** (default). Only System follows Windows changes. `Ctrl+T` selects the opposite of the displayed theme and stops following until you select System again. Choose **Auto Mica** or **Solid** under **Window material** to see the active background and any fallback reason.
 - **Status** shows sync progress, diagnostics and breakdowns. **Sync now** can refresh public prices and pull from registered SSH hosts. Browsing statistics and automatic refresh do neither.
 - Only entering **Quota** or using **Refresh** (`Ctrl+R`) there starts a quota lookup. Entry checks the five-minute cache shared with `llmusage dash`. Refresh bypasses it. Live requests use existing credentials for Claude, Codex, Grok Build or Kimi. Missing accounts and provider failures are distinct from zero remaining allowance. Emails start hidden. Reset times with a known offset appear in UTC. Auto-refresh pauses on this page.
 

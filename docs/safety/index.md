@@ -15,7 +15,7 @@ Common files and directories:
 | Path | Purpose |
 | --- | --- |
 | `~/.llmusage/llmusage.db` | SQLite database for usage, buckets, cursors, diagnostics, jobs, run logs, and metadata |
-| `~/.llmusage/desktop.json` | Windows app language, theme, applied filters and refresh interval |
+| `~/.llmusage/desktop.json` | Windows app language, theme and system-follow preference, window material, applied filters and refresh interval |
 | `~/.llmusage/cache/subscription-usage.json` | Local quota cache shared by the terminal and Windows app |
 | `~/.llmusage/backups/` | Historical integration backups plus database/pricing recovery material |
 | `~/.llmusage/exports/` | Static HTML exports |

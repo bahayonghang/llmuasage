@@ -261,11 +261,15 @@ focus. Keep labels and commands accessible at 720 × 800 and 668 × 480.
 Use one ordered set of navigation and command slots before body controls.
 Tab and Shift+Tab move focus without selecting. Enter and Space activate
 once. Return focus to the invoker after dismissal. Keep sync, refresh,
-filters, export, language and appearance accessible wherever applicable
-as layouts change. The independent Settings page takes over preferences
-when available, with a searchable 232 px category rail and an independently
-scrollable detail column up to 980 px, switching to sequential navigation
-at narrow widths.
+filters and export accessible wherever applicable as layouts change. Pin
+Settings in the footer. Keep language and appearance in Settings and expose
+Ctrl+L and Ctrl+T on the respective rows. Settings replaces business navigation
+with a searchable 232 px category rail and an independently scrollable detail
+column up to 980 px. At 760 px and below keep a 56 px rail with a search
+trigger. Use 64 px or taller expandable rows, and keep child actions separate
+from the header target. Search includes collapsed choices in both languages.
+Return one level at a time, preserving report state and clearing quota identity
+on exit. Statistics refresh belongs to General and pauses in Settings.
 
 ## Contrast reference
 
