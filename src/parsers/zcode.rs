@@ -273,7 +273,7 @@ async fn sync_zcode(
                 source: SourceKind::Zcode,
                 files_scanned: seen_rows as u64,
                 records_imported: inserted as u64,
-                current_file: Some(db_path.display().to_string()),
+                current_file: None,
             },
         );
     }

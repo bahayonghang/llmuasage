@@ -313,3 +313,113 @@ fn local_inspection_masks_locations_and_distinguishes_bad_directory() -> Result<
     );
     Ok(())
 }
+
+#[test]
+fn multiple_session_roots_and_explicit_opencode_file_do_not_fall_through() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let mut changes = vec![PolicyChange::Enabled(
+        [SourceKind::Pi, SourceKind::Cindy, SourceKind::Opencode].into(),
+    )];
+    for source in [SourceKind::Pi, SourceKind::Cindy] {
+        let mut paths = Vec::new();
+        for suffix in ["one", "two"] {
+            let dir = fixture.home.join(format!("{source}-{suffix}"));
+            fs::create_dir_all(&dir)?;
+            fs::write(
+                dir.join("session.jsonl"),
+                concat!(
+                    r#"{"type":"message","timestamp":"2026-01-02T00:00:00.000Z","message":{"role":"assistant","model":"gpt-5","usage":{"input":10,"output":5}}}"#,
+                    "\n",
+                ),
+            )?;
+            paths.push(dir);
+        }
+        changes.push(PolicyChange::Location(
+            source,
+            Some(SourceLocation::Folders(paths)),
+        ));
+    }
+    let file = fixture.home.join("private-location.sqlite");
+    rusqlite::Connection::open(&file)?.execute_batch(
+        r#"CREATE TABLE project(id TEXT PRIMARY KEY, worktree TEXT);
+        CREATE TABLE session(id TEXT PRIMARY KEY, project_id TEXT);
+        CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);
+        INSERT INTO message VALUES ('msg', 's', 1767312000000,
+          '{"id":"msg","role":"assistant","modelID":"gpt-5","tokens":{"input":14,"output":0,"reasoning":0,"cache":{"read":0,"write":0}},"time":{"created":1767312000000,"completed":1767312000000}}');"#
+    )?;
+    changes.push(PolicyChange::Location(
+        SourceKind::Opencode,
+        Some(SourceLocation::File(file.clone())),
+    ));
+    let policy = SharedPolicy::load(&fixture.paths)?.save(&changes)?;
+    let mut command = test_process::llmusage_command();
+    command
+        .env_clear()
+        .arg("--home")
+        .arg(&fixture.paths.root_dir)
+        .args(["sync", "--json-events"]);
+    for name in ["SYSTEMROOT", "WINDIR", "SYSTEMDRIVE"] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    for key in [
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "TEMP",
+        "TMP",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+    ] {
+        command.env(key, &fixture.home);
+    }
+    command
+        .env("LLMUSAGE_PRICING_REFRESH", "off")
+        .env("LLMUSAGE_LOG", "off");
+    let result = command.output()?;
+    let output = String::from_utf8(result.stdout)?;
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(!output.contains("private-location"));
+    let store = Store::new(&fixture.paths)?;
+    let count = |s: &str| {
+        store
+            .open_connection()?
+            .query_row(
+                "SELECT COUNT(*) FROM usage_event WHERE source=?1",
+                [s],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_err(anyhow::Error::from)
+    };
+    assert_eq!(
+        [count("pi")?, count("cindy")?, count("opencode")?],
+        [2, 2, 1]
+    );
+    let path_before = fs::read(&file)?;
+    let other = fixture.home.join("other");
+    fs::create_dir_all(&other)?;
+    fs::write(other.join("opencode.db"), b"invalid")?;
+    let result = command
+        .env("OPENCODE_HOME", &other)
+        .env("OPENCODE_DB", &file)
+        .output()?;
+    assert!(result.status.success());
+    assert_eq!(fs::read(&file)?, path_before);
+    assert!(
+        policy
+            .save(&[PolicyChange::Location(
+                SourceKind::Pi,
+                Some(SourceLocation::Folders(vec![
+                    fixture.home.join("cindy-one")
+                ]))
+            )])
+            .is_err()
+    );
+    Ok(())
+}
