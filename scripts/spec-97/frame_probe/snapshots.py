@@ -9,10 +9,36 @@ from frames import ranking_visible, sessions_settled
 from window_evidence import evidence_file, observed_action
 
 
-def snapshots(folder, receipt, digests):
-    steps = [step["id"] for step in receipt["actions"]]
-    require(steps and len(set(steps)) == len(steps) and set(steps) == set(digests),
-            "incomplete snapshot list")
+# The frozen foreground driver interleaves ten drilldowns with returns to the
+# ranking. readback() also uses these auxiliary files outside the timed actions.
+OVERVIEW = ("cold.overview", "overview.trend")
+EXPLORE = (
+    *OVERVIEW,
+    "filter.form", "filter.open", "filter.type", "filter.clear", "filter.close", "filter.cancel",
+    "records.open", "records.next", "records.prev",
+    "sessions.open", "sessions.ready", "sessions.duration",
+    *(f"sessions.{step}.{rank}" for rank in range(1, 11) for step in ("member", "ranking")),
+    "status.open", "status.costs", "behavior.activity", "usage.explorer", "quota.offline",
+    "overview.return", "range.prepare", "range.burst",
+)
+SNAPSHOT_STEPS = {
+    "overview": OVERVIEW,
+    "explore": EXPLORE,
+    "idle": ("cold.overview",),
+    "settings": ("cold.overview", "settings.open"),
+}
+
+
+def snapshots(folder, receipt, digests, *, profile=None):
+    steps = tuple(step["id"] for step in receipt["actions"])
+    if (profile or receipt.get("profile")) == "fresh":
+        require(receipt.get("scenario", "overview") == "overview", "wrong migration launch")
+        expected = ("startup.migrate",)
+    else:
+        expected = SNAPSHOT_STEPS.get(receipt.get("scenario"))
+    require(steps == expected and set(steps) == set(digests), "incomplete snapshot list")
+    require(all(p.name.removesuffix(".uia.json") in digests for p in folder.glob("*.uia.json")),
+            "unsealed snapshot")
     result = {}
     for step in steps:
         data = evidence_file(folder, step + ".uia.json").read_bytes()
@@ -37,7 +63,7 @@ def on_screen(nodes, size, marker):
 
 
 def inspect(folder, receipt, profile, manifest, root, digests):
-    nodes = snapshots(folder, receipt, digests)
+    nodes = snapshots(folder, receipt, digests, profile=profile)
     size = receipt["launches"][0]["initial_client"]
     if profile == "fresh":
         require(list(nodes) == ["startup.migrate"] and on_screen(
@@ -45,6 +71,11 @@ def inspect(folder, receipt, profile, manifest, root, digests):
         ), "wrong migration snapshot")
         return {"startup.migrate"}
     expected = manifest["expected"][profile]
+    if receipt["scenario"] == "settings":
+        from frame_probe.settings_readback import verify_defaults
+
+        verify_defaults(folder, receipt, nodes, expected)
+        return {"settings.open"}
     if receipt["scenario"] == "idle":
         require(list(nodes) == ["cold.overview"] and overview_ready(
             [n["name"] for n in nodes["cold.overview"] if not n["offscreen"]],
@@ -62,7 +93,7 @@ def inspect(folder, receipt, profile, manifest, root, digests):
         "quota.offline": "未找到凭据。", "range.burst": "Token 总量",
     }
     if receipt["scenario"] == "overview":
-        markers = {k: markers[k] for k in ("cold.overview", "overview.trend")}
+        markers = {k: markers[k] for k in OVERVIEW}
     else:
         ready, ranked = nodes["sessions.ready"], nodes["sessions.duration"]
         _, observed = observed_action(receipt, "sessions.ready")
@@ -86,6 +117,8 @@ class SnapshotAudit:
         self.checked = {}
 
     def check(self, folder, receipt, raw):
+        if raw["scenario"] == "settings.open":
+            require(raw["side"] == "candidate", "settings needs a candidate launch")
         hashes = raw.get("uia_sha256")
         require(isinstance(hashes, dict) and hashes
                 and raw.get("fixture_manifest_sha256") == self.stamp, "missing snapshot or fixture seal")
