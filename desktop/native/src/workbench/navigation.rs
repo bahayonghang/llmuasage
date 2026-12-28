@@ -1,4 +1,4 @@
-use gpui::{Context, Div, FontWeight, Role, Window, canvas, div, fill, prelude::*, px, rgb, text};
+use gpui::{Context, Div, Role, Window, canvas, div, fill, prelude::*, px, rgb, text};
 
 use super::{Chrome, Control, Preferences, Sky, Slot, Workbench, icon::Icon};
 
@@ -54,6 +54,43 @@ impl Page {
             Self::Status => p.tr("运行状态", "Status"),
             Self::Quota => p.tr("额度", "Quota"),
         }
+    }
+
+    fn tab(
+        self,
+        current: Page,
+        prefs: Preferences,
+        folded: bool,
+        chrome: Chrome,
+    ) -> gpui::Stateful<Div> {
+        let selected = self == current;
+        let (id, icon) = self.identity();
+        chrome
+            .selectable_button(id, self.label(prefs), icon, folded, selected)
+            .role(Role::Tab)
+            .aria_selected(selected)
+            .w_full()
+            .relative()
+            .when(!folded, |row| row.justify_start().px(px(12.)))
+            // Inherit the icon's ink on every state. The system may invert
+            // the highlighted pair, even to black on white vs white on black.
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        if selected {
+                            window.paint_quad(
+                                fill(bounds, window.text_style().color).corner_radii(px(2.)),
+                            );
+                        }
+                    },
+                )
+                .absolute()
+                .left(px(0.))
+                .top(px(10.))
+                .w(px(3.))
+                .h(px(20.)),
+            )
     }
 }
 
@@ -130,43 +167,8 @@ impl Workbench {
         chrome: Chrome,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        let selected = self.page == page;
-        let (ink, wash) = chrome.highlighted();
-        let (hover_ink, hover) = chrome.pressed();
-        let (id, icon) = page.identity();
-        chrome
-            .button(id, page.label(self.prefs), icon, folded)
+        page.tab(self.page, self.prefs, folded, chrome)
             .track_focus(&self.tabs[page as usize])
-            .role(Role::Tab)
-            .aria_selected(selected)
-            .w_full()
-            .relative()
-            .when(!folded, |row| row.justify_start().px(px(12.)))
-            .when(selected, |el| {
-                el.font_weight(FontWeight::SEMIBOLD)
-                    .bg(rgb(wash))
-                    .text_color(rgb(ink))
-                    .hover(move |s| s.bg(rgb(hover)).text_color(rgb(hover_ink)))
-            })
-            // Inherit the icon's ink on every state. The system may invert
-            // the highlighted pair, even to black on white vs white on black.
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        if selected {
-                            window.paint_quad(
-                                fill(bounds, window.text_style().color).corner_radii(px(2.)),
-                            );
-                        }
-                    },
-                )
-                .absolute()
-                .left(px(0.))
-                .top(px(10.))
-                .w(px(3.))
-                .h(px(20.)),
-            )
             .on_hover(cx.listener(move |view, hovered, _, cx| {
                 view.set_hint(Slot::Destination(page), *hovered, cx)
             }))
@@ -289,5 +291,32 @@ impl Workbench {
             .whitespace_nowrap()
             .text_color(rgb(sky.secondary))
             .child(text!(label))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn navigation_tabs_keep_their_identity_when_selected_or_unselected() {
+        let prefs = Preferences::default();
+        let chrome = Sky::new(prefs.light, None).chrome(true);
+        for folded in [false, true] {
+            for current in [Page::Overview, Page::Records] {
+                for (page, id) in [
+                    (Page::Records, "nav-records"),
+                    (Page::Overview, "nav-overview"),
+                ] {
+                    let mut tab = page.tab(current, prefs, folded, chrome);
+                    assert_eq!(gpui::Element::id(&tab), Some(id.into()));
+                    assert_eq!(gpui::Element::a11y_role(&tab), Some(Role::Tab));
+                    assert_eq!(
+                        tab.text_style().font_weight == Some(gpui::FontWeight::SEMIBOLD),
+                        page == current
+                    );
+                }
+            }
+        }
     }
 }

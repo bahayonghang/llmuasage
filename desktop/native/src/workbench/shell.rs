@@ -15,10 +15,27 @@ impl Chrome {
         icon: Icon,
         compact: bool,
     ) -> Stateful<Div> {
+        self.selectable_button(id, name, icon, compact, false)
+    }
+
+    pub(super) fn selectable_button(
+        self,
+        id: &'static str,
+        name: impl Into<SharedString>,
+        icon: Icon,
+        compact: bool,
+        selected: bool,
+    ) -> Stateful<Div> {
         let name = name.into();
         let sky = self.sky;
-        let (hover_ink, hover) = self.highlighted();
+        let (ink, wash) = self.highlighted();
         let (pressed_ink, pressed) = self.pressed();
+        // A selected tab already uses the highlight. GPUI accepts one hover style per element.
+        let (hover_ink, hover) = if selected {
+            (pressed_ink, pressed)
+        } else {
+            (ink, wash)
+        };
         div()
             .id(id)
             .accessibility_id(id)
@@ -34,6 +51,11 @@ impl Chrome {
             .px(px(8.))
             .rounded(px(4.))
             .bg(self.label)
+            .when(selected, |el| {
+                el.font_weight(FontWeight::SEMIBOLD)
+                    .bg(rgb(wash))
+                    .text_color(rgb(ink))
+            })
             .cursor_pointer()
             .border_2()
             .border_color(gpui::transparent_black())
