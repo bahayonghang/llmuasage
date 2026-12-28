@@ -1,6 +1,7 @@
 """Behavior evidence and local retry on a private desktop and disposable #98 copy."""
 import argparse
 from contextlib import closing, contextmanager
+from decimal import Decimal
 import json
 from pathlib import Path
 import sqlite3
@@ -152,6 +153,50 @@ def selected(win, step, key, *required, contains=(), absent=()):
     return nodes
 
 
+def check_costs(nodes):
+    # Match each share to the amount on the same line. Presence alone would
+    # also accept a duplicate charge or a cost missing from one sibling.
+    costs = [n for n in nodes if n["role"] == "ControlType.Text" and n["name"].startswith("$")]
+    require(len(costs) == 3, "Unexpected number of attributed costs")
+    total = Decimal(0)
+    for key, expected in [("75.00%", "0.0625"), ("25.00%", "0.0625"), ("不适用", "0.25")]:
+        share, = [n for n in nodes if n["name"] == key]
+        amount, = [c for c in costs if c["x"] > share["x"] and abs(c["y"] - share["y"]) <= 1]
+        value = Decimal(amount["name"].split()[0][1:])
+        require(value == Decimal(expected), f"Wrong attributed cost for {key}")
+        total += value
+    require(total == Decimal("0.375"), "Sibling charges do not reconcile")
+
+
+def check_position(nodes, tab, last, *, at_end):
+    # Offscreen is unreliable for clipped GPUI children. Compare real bounds
+    # to the scrolling pane, including the last row's tallest wrapped cell.
+    pane, = [n for n in nodes if n["id"] == "behavior-detail"]
+    first, = [n for n in nodes if n["id"] == "behavior-status"]
+    tail = [n for n in nodes if n["name"] in last and n["role"] == "ControlType.Text"]
+    require({n["name"] for n in tail} == set(last), "Missing report rows")
+    require([n["id"] for n in nodes if n["focused"]] == ["behavior-tab-" + tab],
+            "Scrolling moved keyboard focus")
+    top = pane["y"] - pane["height"] / 2
+    bottom = pane["y"] + pane["height"] / 2
+    start = first["y"] - first["height"] / 2
+    end = max(n["y"] + n["height"] / 2 for n in tail)
+    if at_end:
+        require(start < top and abs(end - bottom) <= 1 and
+                all(n["y"] - n["height"] / 2 >= top - 1 for n in tail), "End did not reveal last row")
+    else:
+        require(abs(start - top) <= 1 and end > bottom, "Report did not start at top")
+
+
+def check_scroll(win, tab, *last):
+    check_position(win.receipt["steps"][-1]["uia"], tab, last, at_end=False)
+    win.key(wc.VK_END)
+    check_position(win.see("End of " + tab, *last), tab, last, at_end=True)
+    win.capture(720, "light", "compare-end" if tab == "compare" else "large-end")
+    win.key(wc.VK_HOME)
+    check_position(win.see("Home of " + tab), tab, last, at_end=False)
+
+
 def observe(win, action, feedback, final):
     """Separate a changed title/status bitmap from the slower UIA observer."""
     nodes = win.snapshot()
@@ -257,8 +302,9 @@ def exercise(args, env, db, receipt):
                  contains=[MODEL], absent=['A · =synthetic,"routed"'])
         win.capture(1280, "dark", "compare")
         win.click("工具使用 · 来源证据有限")
-        selected(win, "Attributed sibling cost", "tools", "数据版本 2", "75.00%", "25.00%",
-                 contains=[TOOL, "$0.0625", "$0.25"], absent=["0.00%"])
+        nodes = selected(win, "Attributed sibling cost", "tools", "数据版本 2", "75.00%", "25.00%",
+                         contains=[TOOL], absent=["0.00%"])
+        check_costs(nodes)
         win.capture(1280, "dark", "tools")
         win.layout(720)
         win.capture(720, "dark", "tools")
@@ -273,10 +319,7 @@ def exercise(args, env, db, receipt):
         win.click("Compare · Low sample")
         selected(win, "Narrow comparison", "compare", contains=[MODEL, "fewer than 20 calls"])
         win.capture(720, "light", "compare")
-        win.key(wc.VK_END)
-        win.see("End of report", "Tools per turn")
-        win.capture(720, "light", "compare-end")
-        win.key(wc.VK_HOME)
+        check_scroll(win, "compare", "Tools per turn", "Coding", "No edit evidence", "100.00% (1)")
         win.click("Today")
         selected(win, "Empty selection", "compare", "No data", "No data matches this selection.")
         win.capture(720, "light", "empty")
@@ -339,16 +382,66 @@ def limits(args, env, db, receipt):
         win.click("Tools · Limited source evidence")
         selected(win, "Enlarged tool name", "tools", contains=[TOOL])
         win.capture(720, "light", "large-tools")
-        win.key(wc.VK_END)
-        win.see("Enlarged final row", "No linked tool")
-        win.capture(720, "light", "large-end")
+        check_scroll(win, "tools", "No linked tool", "$0.25 · Partial")
+
+
+def coverage(args, env, db, receipt):
+    save(db.parent / "desktop.json", dict(range_preset="all", auto_refresh_ms=0,
+                                          filter={"timezone": "UTC"}))
+    evidence(db)
+    with closing(sqlite3.connect(db)) as conn, conn:
+        # Fifty real groups sort ahead of the missing-link bucket. Keep the
+        # second turn without any calls. No suggestion detector should fire.
+        conn.execute("UPDATE usage_tool_call SET tool_name=tool_call_key, tool_kind='other'")
+        conn.execute("""WITH RECURSIVE names(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM names WHERE n<48)
+            INSERT INTO usage_tool_call(tool_call_key, turn_key, event_key, source, session_id,
+                source_path_hash, project_hash, model, occurred_at, tool_name, tool_kind, created_at)
+            SELECT 'named:' || n, 'turn:' || event_key, event_key, source, session_id, 'fixture',
+                project_hash, model, event_at, 'named-' || n, 'other', event_at
+            FROM usage_event, names WHERE event_key='codex:exact'""")
+    with opened(args, env, receipt) as win:
+        # Delay only the pricing aggregate. Keep rowids for sibling attribution.
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("ALTER TABLE usage_event RENAME TO synthetic_events")
+            fields = [row[1] for row in conn.execute("PRAGMA table_info(synthetic_events)")]
+            fields[fields.index("pricing_status")] = """CASE WHEN (
+                WITH RECURSIVE pause(x) AS (SELECT 2400000 UNION ALL SELECT x-1 FROM pause WHERE x>0)
+                SELECT min(x) FROM pause) = 0 THEN pricing_status END AS pricing_status"""
+            conn.execute("CREATE VIEW usage_event AS SELECT rowid AS rowid," + ",".join(fields)
+                         + " FROM synthetic_events")
+
+        def reading(label, ready, theme):
+            nodes = win.see("Independent pricing read", label, ready)
+            require(any(n["name"] == label and n["id"] == "behavior-coverage-loading"
+                        and n["role"] == "ControlType.StatusBar" for n in nodes),
+                    "No accessible pricing progress")
+            win.capture(1280, theme, "reading-coverage")
+
+        win.click("行为分析")
+        reading("计价覆盖读取中", "工具使用 · 工具覆盖未知", "dark")
+        win.see("Truncated tool report", "工具使用 · 工具覆盖未知", "已计价记录 · 3 / 96")
+        win.click("优化建议 · 工具覆盖未知")
+        selected(win, "No false perfect score", "suggestions", "已记录的行为未触发优化建议。",
+                 absent=["A · 100 / 100", "预计节省 Token"], contains=["50 组"])
+        win.capture(1280, "dark", "unknown")
+        win.ctrl("L")
+        win.ctrl("T")
+        win.click("Tools · Tool coverage unknown")
+        win.click("Refresh")
+        reading("Reading pricing coverage", "Tools · Tool coverage unknown", "light")
+        selected(win, "Capped tool report", "tools", "Priced records · 3 / 96",
+                 contains=["50 linked calls", "50 groups"], absent=["No linked tool"])
+        win.capture(1280, "light", "capped")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
-    parser.add_argument("--limits", action="store_true")
+    scenario = parser.add_mutually_exclusive_group()
+    scenario.add_argument("--limits", action="store_const", dest="exercise", const=limits)
+    scenario.add_argument("--coverage", action="store_const", dest="exercise", const=coverage)
+    parser.set_defaults(exercise=exercise)
     parser.add_argument("--injected-contrast", action="store_true", help="Label a separate simulated build")
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -370,7 +463,7 @@ def main():
             receipt["input_sha256"] = digest(db)
             anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
             try:
-                (limits if args.limits else exercise)(args, env, db, receipt)
+                args.exercise(args, env, db, receipt)
             finally:
                 gui.DestroyWindow(anchor)
         require(all(image["sha256"] == digest(args.out / image["file"])
