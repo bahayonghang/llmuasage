@@ -106,10 +106,10 @@ pub enum Commands {
         #[arg(long, value_name = "SOURCE")]
         source: Option<String>,
         /// Import only events inside the latest N-day UTC window (1..=3650).
-        /// Bounded imports do not advance full-history cursors.
+        /// Overrides shared days once. Rebuild ignores shared days. Bounded imports do not advance full-history cursors.
         #[arg(long)]
         recent_days: Option<u32>,
-        /// Maximum parser worker concurrency (1..=32).
+        /// Maximum parser worker concurrency (1..=32). Overrides shared concurrency once (default automatic).
         #[arg(long)]
         parallelism: Option<usize>,
         /// CCR provider activation JSONL used to attribute relay provider labels.

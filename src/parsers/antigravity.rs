@@ -355,7 +355,7 @@ pub(crate) fn format_antigravity_notice(
 
     let action = if has_window {
         if is_interactive {
-            "run `llmusage sync` without `--recent-days` to choose recovery".to_string()
+            "clear shared `sync.recent_days`, then run `llmusage sync` without `--recent-days` to choose recovery".to_string()
         } else {
             format!(
                 "run `llmusage sync --rebuild --source {} --allow-lossy-rebuild` (do not pass `--recent-days`) to repair",

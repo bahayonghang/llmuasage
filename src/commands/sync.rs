@@ -1587,6 +1587,31 @@ mod tests {
             |row| row.get(0),
         )?;
         assert_eq!(events_before, events_after);
+
+        // The command has no flags and all three streams are terminals.
+        std::fs::write(
+            store.paths.root_dir.join("sync-policy.json"),
+            r#"{"version":1,"sources":{"enabled":["antigravity"]},"sync":{"recent_days":7}}"#,
+        )?;
+        let summary = run_with_prompt_io(
+            &app,
+            SyncRunOptions::default(),
+            cases[0].1,
+            FailingReader,
+            Vec::<u8>::new(),
+        )
+        .await?;
+        assert!(
+            summary.sources[0]
+                .last_error
+                .as_deref()
+                .unwrap()
+                .contains("sync.recent_days")
+        );
+        assert_eq!(
+            store.token_accounting_version(SourceKind::Antigravity)?,
+            Some(2)
+        );
         Ok(())
     }
 }
