@@ -96,7 +96,7 @@ impl Instance {
             version: os_version(),
             effects: Effects::observe(changed.clone()),
             changed,
-            light: Cell::new(None),
+            request: Cell::new(None),
             appearance: Cell::new(Appearance::default()),
             csv: Cell::new(None),
         });
@@ -123,7 +123,7 @@ impl Instance {
                         let Some(state) = window_state(hwnd) else {
                             break;
                         };
-                        state.light.set(None);
+                        state.request.set(None);
                         if cx.update(|window, _| window.refresh()).is_err() {
                             break;
                         }
@@ -228,7 +228,7 @@ struct WindowState {
     version: Option<OSVERSIONINFOEXW>,
     effects: Option<Effects>,
     changed: Sender<()>,
-    light: Cell<Option<bool>>,
+    request: Cell<Option<(bool, bool)>>,
     appearance: Cell<Appearance>,
     csv: Cell<Option<csv::Response>>,
 }
@@ -422,13 +422,13 @@ fn backdrop(hwnd: HWND) -> Option<DWM_SYSTEMBACKDROP_TYPE> {
     Some(value)
 }
 
-pub fn appearance(window: &mut Window, light: bool) -> Appearance {
+pub fn appearance(window: &mut Window, light: bool, solid: bool) -> Appearance {
     let Some((hwnd, state)) = native_handle(window).and_then(|h| window_state(h).map(|s| (h, s)))
     else {
         return Appearance::resolve(high_contrast(), system_colors, || false);
     };
     let previous = state.appearance.get();
-    if state.light.get() == Some(light) {
+    if state.request.get() == Some((light, solid)) {
         return previous;
     }
 
@@ -444,7 +444,8 @@ pub fn appearance(window: &mut Window, light: bool) -> Appearance {
     };
     let mut requested = previous.mica;
     let resolved = Appearance::resolve(contrast, system_colors, || {
-        caption.is_ok()
+        !solid
+            && caption.is_ok()
             && try_mica(
                 state.version.as_ref(),
                 || {
@@ -476,7 +477,7 @@ pub fn appearance(window: &mut Window, light: bool) -> Appearance {
             )
         };
     }
-    state.light.set(Some(light));
+    state.request.set(Some((light, solid)));
     state.appearance.set(resolved);
     resolved
 }

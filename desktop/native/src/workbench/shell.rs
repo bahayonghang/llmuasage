@@ -1,0 +1,181 @@
+//! Common Windows shell primitives. Panels consume semantic roles, never
+//! platform backdrop flags, hex colours or global destination offsets.
+use gpui::{
+    AnyElement, Context, Div, FontWeight, Pixels, Role, SharedString, Stateful, Window, div,
+    prelude::*, px, rgb,
+};
+
+use super::{Chrome, Control, Page, Slot, Workbench, icon::Icon};
+
+impl Chrome {
+    pub(super) fn button(
+        self,
+        id: &'static str,
+        name: impl Into<SharedString>,
+        icon: Icon,
+        compact: bool,
+    ) -> Stateful<Div> {
+        let name = name.into();
+        let sky = self.sky;
+        div()
+            .id(id)
+            .accessibility_id(id)
+            .role(Role::Button)
+            .aria_label(name.clone())
+            .h(px(44.))
+            .min_w(px(44.))
+            .flex()
+            .flex_shrink_0()
+            .gap(px(8.))
+            .items_center()
+            .justify_center()
+            .px(px(8.))
+            .rounded(px(4.))
+            .bg(self.label)
+            .cursor_pointer()
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+            .active(move |s| s.bg(rgb(sky.sheet)).border_color(rgb(sky.focus)))
+            .focus(move |s| sky.focus_outline(s))
+            .child(icon.draw())
+            .when(!compact, |el| el.child(name))
+    }
+
+    pub(super) fn heading(self, title: &'static str) -> Stateful<Div> {
+        div()
+            .id("page")
+            .accessibility_id("page")
+            .role(Role::Heading)
+            .aria_level(1)
+            .aria_label(title)
+            .text_size(px(24.))
+            .line_height(px(32.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .flex_shrink_0()
+            .whitespace_nowrap()
+            .bg(self.label)
+            .rounded(px(4.))
+            .px(px(8.))
+            .child(title)
+    }
+}
+
+impl Workbench {
+    pub(super) fn command(
+        &self,
+        control: Control,
+        chrome: Chrome,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let label = control.label(self.prefs, compact);
+        let (id, icon, shortcut) = match control {
+            Control::Rail => ("toggle-navigation", Icon::Rail, None),
+            Control::Refresh => ("refresh", Icon::Refresh, Some("Control+R")),
+            Control::Language => ("language", Icon::Language, Some("Control+L")),
+            Control::Theme => ("theme", Icon::Theme, Some("Control+T")),
+            Control::Filters => ("filters", Icon::Filters, Some("Control+F")),
+        };
+        chrome
+            .button(id, label, icon, compact || control == Control::Rail)
+            .track_focus(&self.focus[control as usize])
+            .when_some(shortcut, |button, key| {
+                button.aria_keyshortcuts(key).aria_description(key)
+            })
+            .when(control == Control::Rail, |button| {
+                button.aria_expanded(!compact)
+            })
+            .when(control == Control::Filters, |button| {
+                button.aria_expanded(self.editor.is_some())
+            })
+            .on_hover(cx.listener(move |view, hovered, _, cx| {
+                view.set_hint(Slot::Control(control), *hovered, cx)
+            }))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                window.focus(&this.focus[control as usize], cx);
+                this.activate(control, window, cx);
+            }))
+    }
+
+    pub(super) fn header(&self, chrome: Chrome, available: Pixels, cx: &Context<Self>) -> Div {
+        let compact = available < px(920.);
+        let commands = Slot::COMMANDS
+            .into_iter()
+            .filter_map(|slot| -> Option<AnyElement> {
+                Some(match slot {
+                    Slot::Sync => self.sync_button(chrome, cx),
+                    Slot::Control(Control::Filters) if self.page == Page::Quota => return None,
+                    Slot::Control(control) => self
+                        .command(control, chrome, compact, cx)
+                        .into_any_element(),
+                    Slot::Export if self.can_export() => {
+                        self.export_button(chrome, cx).into_any_element()
+                    }
+                    _ => return None,
+                })
+            });
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .pt(px(4.))
+            .px(px(8.))
+            .gap(px(8.))
+            .when(available < px(620.), |row| row.flex_col().items_start())
+            .child(chrome.heading(self.page.label(self.prefs)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .flex_wrap()
+                    .children(commands),
+            )
+    }
+
+    // Use the free caption area to the right of the rail for hover and
+    // keyboard hints. No overlay can cover the icon or the next command.
+    pub(super) fn set_hint(&mut self, target: Slot, hovered: bool, cx: &mut Context<Self>) {
+        if hovered {
+            self.hint = Some(target);
+        } else if self.hint == Some(target) {
+            self.hint = None;
+        } else {
+            return;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn hint_name(&self, window: &Window) -> Option<&'static str> {
+        let folded = self.collapsed(window);
+        if !window.last_input_was_keyboard() {
+            return match self.hint {
+                Some(Slot::Destination(page)) if folded => Some(page.label(self.prefs)),
+                Some(Slot::Progress) if folded => Some(self.progress().0),
+                Some(Slot::Control(control)) => Some(control.label(self.prefs, folded)),
+                _ => None,
+            };
+        }
+        if folded {
+            for page in Page::ALL {
+                if self.tabs[page as usize].is_focused(window) {
+                    return Some(page.label(self.prefs));
+                }
+            }
+            if self.progress_focus.is_focused(window) {
+                return Some(self.progress().0);
+            }
+        }
+        Control::ALL
+            .into_iter()
+            .find(|key| self.focus[*key as usize].is_focused(window))
+            .map(|key| key.label(self.prefs, folded))
+    }
+
+    pub(super) fn collapsed(&self, window: &Window) -> bool {
+        self.folded
+            .unwrap_or(window.viewport_size().width <= px(760.))
+    }
+}

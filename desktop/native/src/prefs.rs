@@ -18,6 +18,7 @@ use crate::scope::Scope;
 pub struct Preferences {
     pub english: bool,
     pub light: bool,
+    pub solid: bool,
     pub damaged: bool,
 }
 
@@ -98,6 +99,8 @@ fn validate_refresh(ms: u64) -> Result<()> {
 fn decode<'a>(document: &'a Document<'_>) -> Result<(Profile, Document<'a>)> {
     let locale = field::<String>(document, "locale")?;
     let theme = field::<String>(document, "theme")?;
+    let backdrop = field::<String>(document, "backdrop")?;
+    ensure!(matches!(backdrop.as_deref(), None | Some("auto" | "solid")));
     ensure!(matches!(locale.as_deref(), None | Some("zh" | "en")));
     ensure!(matches!(theme.as_deref(), None | Some("dark" | "light")));
     let auto_refresh_ms = field(document, "auto_refresh_ms")?.unwrap_or(0);
@@ -151,6 +154,7 @@ fn decode<'a>(document: &'a Document<'_>) -> Result<(Profile, Document<'a>)> {
         prefs: Preferences {
             english: locale.as_deref() == Some("en"),
             light: theme.as_deref() == Some("light"),
+            solid: backdrop.as_deref() == Some("solid"),
             damaged: false,
         },
         scope,
@@ -298,6 +302,27 @@ mod tests {
             assert!(save(&paths, clean.clone()).is_err());
             assert!(save_appearance(&paths, clean.prefs).is_err());
             assert_eq!(fs::read(&file)?, bytes);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_solid_window_survives_language_changes_and_older_profiles_allow_mica() -> anyhow::Result<()>
+    {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = paths.root_dir.join("desktop.json");
+        for (value, solid) in [
+            (r#"{}"#, false),
+            (r#"{"backdrop":"auto"}"#, false),
+            (r#"{"backdrop":"solid"}"#, true),
+        ] {
+            fs::write(&file, value)?;
+            let mut prefs = load(&paths).prefs;
+            assert_eq!(prefs.solid, solid);
+            prefs.english = true;
+            save_appearance(&paths, prefs)?;
+            assert_eq!(load(&paths).prefs, prefs);
         }
         Ok(())
     }

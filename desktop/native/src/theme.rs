@@ -20,6 +20,8 @@ pub struct Sky {
     pub sheet: u32,
     pub ink: u32,
     pub secondary: u32,
+    chrome_secondary: u32,
+    neutral: u32,
     pub divider: u32,
     pub focus: u32,
     // These colours are paired with their washes, not the plot surface.
@@ -65,8 +67,30 @@ pub(crate) struct DayBar {
     pub marker: Option<u32>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Chrome {
+    pub sky: Sky,
+    pub root: gpui::Rgba,
+    pub label: gpui::Rgba,
+    pub secondary: u32,
+}
+
 impl Sky {
-    pub const MICA_TINT: f32 = 0.96;
+    // Open space shows the system backdrop directly. Only ink and controls
+    // get local contrast protection, including their keyboard focus border.
+    pub(crate) fn chrome(self, mica: bool) -> Chrome {
+        let mica = mica && !self.high_contrast;
+        Chrome {
+            sky: self,
+            root: rgb(self.rail).opacity(if mica { 0. } else { 1. }),
+            label: if mica {
+                rgb(self.neutral).opacity(0.82)
+            } else {
+                rgb(self.rail)
+            },
+            secondary: self.chrome_secondary,
+        }
+    }
 
     pub(crate) fn input_mark(self) -> ChartMark {
         if self.high_contrast {
@@ -120,6 +144,8 @@ impl Sky {
                 sheet: c.background,
                 ink: c.text,
                 secondary: c.text,
+                chrome_secondary: c.text,
+                neutral: c.background,
                 divider: c.text,
                 focus: c.text,
                 input: c.selected_text,
@@ -135,6 +161,8 @@ impl Sky {
                 sheet: 0xffffff,
                 ink: 0x24303a,
                 secondary: 0x5c6b76,
+                chrome_secondary: 0x364958,
+                neutral: 0xf3f3f3,
                 divider: 0xdae4ec,
                 focus: 0x1f6cb0,
                 input: 0x1f6cb0,
@@ -149,6 +177,8 @@ impl Sky {
                 sheet: 0x18212b,
                 ink: 0xe7edf3,
                 secondary: 0xa3afbd,
+                chrome_secondary: 0xcbd6e1,
+                neutral: 0x202020,
                 divider: 0x314050,
                 focus: 0x82c0ff,
                 input: 0x82c0ff,
@@ -240,13 +270,6 @@ mod tests {
     fn small_text_and_keyboard_outlines_are_legible_on_each_opaque_surface() {
         for light in [false, true] {
             let p = Sky::new(light, None);
-            // Mica can be backed by either end of the luminance range.
-            let rail = [16, 8, 0].into_iter().fold(0u32, |rgb, shift| {
-                let channel = ((p.rail >> shift) & 255u32) as f32;
-                let backdrop = if light { 0. } else { 255. };
-                let mixed = channel * Sky::MICA_TINT + backdrop * (1. - Sky::MICA_TINT);
-                rgb | ((mixed.round() as u32) << shift)
-            });
             for (fg, bg, required) in [
                 (p.ink, p.sheet, 4.5),
                 (p.secondary, p.sheet, 4.5),
@@ -259,8 +282,6 @@ mod tests {
                 (p.output_mark().ink, p.rail, 3.),
                 (p.ink, p.rail, 4.5),
                 (p.secondary, p.rail, 4.5),
-                (p.secondary, rail, 4.5),
-                (p.focus, rail, 3.0),
                 (p.focus, p.sheet, 3.),
                 (p.focus, p.rail, 3.),
                 (p.focus, p.input_wash, 3.),
@@ -268,6 +289,58 @@ mod tests {
                 let (a, b) = (luminance(fg), luminance(bg));
                 let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
                 assert!(ratio >= required, "{fg:06x} on {bg:06x}: {ratio}");
+            }
+        }
+    }
+
+    // Compose in display space and quantize to the actual 8-bit render
+    // target. Only pixel channels are rounded, never the contrast ratio.
+    fn over(fg: gpui::Rgba, bg: u32) -> u32 {
+        let mut rgb = 0;
+        for (value, shift) in [(fg.r, 16), (fg.g, 8), (fg.b, 0)] {
+            let base = ((bg >> shift) & 255u32) as f32;
+            rgb |= ((value * 255. * fg.a + base * (1. - fg.a)).round() as u32) << shift;
+        }
+        rgb
+    }
+
+    fn ratio(ink: gpui::Rgba, surface: u32) -> f64 {
+        let foreground = luminance(over(ink, surface));
+        let background = luminance(surface);
+        (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05)
+    }
+
+    #[test]
+    fn clear_shell_protects_ink_focus_and_icons_against_both_extremes() {
+        let sky = Sky::new(true, None);
+        let old = over(rgb(sky.rail).opacity(0.94), 0);
+        assert_eq!(old, 0xe4e9ed);
+        let failed = ratio(rgb(sky.secondary), old);
+        assert!(
+            failed > 4.495 && failed < 4.5,
+            "missed old rail regression {failed}"
+        );
+
+        for light in [false, true] {
+            let p = Sky::new(light, None);
+            for mica in [false, true] {
+                let chrome = p.chrome(mica);
+                assert_eq!(chrome.root.a, if mica { 0. } else { 1. });
+                for backdrop in [0, 0xffffff] {
+                    let field = over(chrome.root, backdrop);
+                    let label = over(chrome.label, field);
+                    for (ink, bg, target) in [
+                        (p.ink, label, 4.5),
+                        (chrome.secondary, label, 4.5),
+                        (p.focus, label, 3.),
+                        (p.input, p.input_wash, 4.5),
+                        (p.input_wash, p.input, 4.5),
+                        (p.focus, p.input_wash, 3.),
+                    ] {
+                        let actual = ratio(rgb(ink), bg);
+                        assert!(actual >= target, "{ink:06x} on {bg:06x}: {actual}");
+                    }
+                }
             }
         }
     }

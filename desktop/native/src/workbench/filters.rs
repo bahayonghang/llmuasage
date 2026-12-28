@@ -5,7 +5,7 @@ use gpui::{
     WeakFocusHandle, Window, div, prelude::*, px, rgb, text,
 };
 
-use super::{Control, Workbench, field::Field};
+use super::{Control, Slot, Workbench, field::Field};
 use crate::{
     model::{Cancel, LoadError, Options},
     prefs::Preferences,
@@ -23,10 +23,12 @@ const PERIODS: [(&str, &str, &str); 6] = [
 ];
 
 // Ranges and the value picker replace each other below the same toolbar.
-const FIRST_BODY: isize = 16;
+fn first_body() -> isize {
+    Slot::Body.order()
+}
 
 fn range_order(index: usize) -> isize {
-    FIRST_BODY + index as isize
+    first_body() + index as isize
 }
 
 pub(super) struct RangeFocus([FocusHandle; PERIODS.len()]);
@@ -105,7 +107,7 @@ impl Dimension {
     ];
 
     fn order(self) -> isize {
-        FIRST_BODY + PERIODS.len() as isize + self as isize
+        first_body() + PERIODS.len() as isize + self as isize
     }
 
     fn label(self, p: Preferences) -> &'static str {
@@ -306,7 +308,7 @@ impl Workbench {
         };
         let value = dimension.key()(&mut editor.draft).clone();
         let label = dimension.label(self.prefs);
-        let field = cx.new(|cx| Field::new(value, label, hint, FIRST_BODY, cx));
+        let field = cx.new(|cx| Field::new(value, label, hint, first_body(), cx));
         let observe = cx.observe(&field, |_, _, cx| cx.notify());
         let focus = field.read(cx).focus.clone();
         window.focus(&focus, cx);
@@ -366,7 +368,7 @@ impl Workbench {
                         action(
                             ("choice", idx),
                             name,
-                            FIRST_BODY + 4 + idx as isize,
+                            first_body() + 4 + idx as isize,
                             input == *key,
                             sky,
                         )
@@ -394,7 +396,7 @@ impl Workbench {
                         action(
                             "set",
                             p.tr("使用此值", "Use value"),
-                            FIRST_BODY + 1,
+                            first_body() + 1,
                             true,
                             sky,
                         )
@@ -403,7 +405,7 @@ impl Workbench {
                         )),
                     )
                     .child(
-                        action("unset", p.tr("清空", "Clear"), FIRST_BODY + 2, false, sky)
+                        action("unset", p.tr("清空", "Clear"), first_body() + 2, false, sky)
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 let value = if matches!(dimension, Dimension::Zone) {
                                     "local"
@@ -414,8 +416,14 @@ impl Workbench {
                             })),
                     )
                     .child(
-                        action("go-back", p.tr("返回", "Back"), FIRST_BODY + 3, false, sky)
-                            .on_click(cx.listener(|view, _, window, cx| view.dismiss(window, cx))),
+                        action(
+                            "go-back",
+                            p.tr("返回", "Back"),
+                            first_body() + 3,
+                            false,
+                            sky,
+                        )
+                        .on_click(cx.listener(|view, _, window, cx| view.dismiss(window, cx))),
                     ),
             )
             .child(list)
@@ -475,7 +483,7 @@ impl Workbench {
                             action(
                                 ("interval", ix),
                                 label,
-                                31 + ix as isize,
+                                Dimension::Zone.order() + 1 + ix as isize,
                                 editor.cadence == period,
                                 sky,
                             )
@@ -641,7 +649,7 @@ mod tests {
     #[test]
     fn tab_from_export_reaches_every_range_before_page_or_editor_controls() {
         // Export is last in the header; Usage and Status start their controls at 30.
-        let mut previous = 15;
+        let mut previous = Slot::Export.order();
         for (index, (id, _, _)) in PERIODS.iter().enumerate() {
             let order = range_order(index);
             assert!(previous < order && order < 30, "{id}");
@@ -656,7 +664,7 @@ mod tests {
             Dimension::Project,
             Dimension::Zone,
         ] {
-            assert!(previous < dim.order() && dim.order() < 31);
+            assert!(previous < dim.order() && dim.order() + 3 < 40);
             previous = dim.order();
         }
     }

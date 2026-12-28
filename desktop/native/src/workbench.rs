@@ -9,6 +9,8 @@ mod navigation;
 mod quota;
 mod records;
 mod sessions;
+mod shell;
+mod slots;
 pub(crate) mod status;
 mod usage;
 
@@ -17,6 +19,7 @@ use std::{sync::Arc, time::Duration};
 use chrono::{DateTime, Utc};
 use filters::Editor;
 use navigation::{Load, Page};
+use slots::Slot;
 
 use async_channel::{Receiver, Sender};
 use gpui::{
@@ -30,7 +33,7 @@ use crate::{
     platform,
     prefs::{Preferences, Profile},
     scope::Scope,
-    theme::{self, Sky},
+    theme::{self, Chrome, Sky},
 };
 
 actions!(
@@ -79,6 +82,14 @@ enum Control {
 }
 
 impl Control {
+    const ALL: [Self; 5] = [
+        Self::Rail,
+        Self::Refresh,
+        Self::Language,
+        Self::Theme,
+        Self::Filters,
+    ];
+
     fn label(self, prefs: Preferences, folded: bool) -> &'static str {
         match self {
             Self::Rail if folded => prefs.tr("展开导航", "Show navigation"),
@@ -134,9 +145,13 @@ pub struct Workbench {
     quota: quota::State,
     page: Page,
     tabs: [FocusHandle; Page::ALL.len()],
-    folded: bool,
+    folded: Option<bool>,
+    nav_scroll: gpui::ScrollHandle,
+    last_tab: Option<(usize, bool, gpui::Pixels)>,
+    hint: Option<Slot>,
+    progress_focus: FocusHandle,
     stale: Option<LoadError>,
-    focus: [FocusHandle; 5],
+    focus: [FocusHandle; Control::ALL.len()],
     range_focus: filters::RangeFocus,
     font: Font,
 }
@@ -167,15 +182,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let tabs =
-            std::array::from_fn(|n| cx.focus_handle().tab_index(n as isize + 1).tab_stop(true));
-        let focus = std::array::from_fn(|n| {
-            cx.focus_handle()
-                .tab_index(
-                    (Page::ALL.len() + n + 1 + usize::from(n != Control::Rail as usize)) as isize,
-                )
-                .tab_stop(true)
-        });
+        let handle = |slot: Slot| cx.focus_handle().tab_index(slot.order()).tab_stop(true);
+        let tabs = Page::ALL.map(|page| handle(Slot::Destination(page)));
+        let focus = Control::ALL.map(|control| handle(Slot::Control(control)));
+        let progress_focus = handle(Slot::Progress);
         window.focus(&tabs[0], cx);
         let mut view = Self {
             paths,
@@ -201,7 +211,11 @@ impl Workbench {
             quota: quota::State::default(),
             page: Page::Overview,
             tabs,
-            folded: false,
+            folded: None,
+            nav_scroll: gpui::ScrollHandle::new(),
+            last_tab: None,
+            hint: None,
+            progress_focus,
             stale: None,
             focus,
             range_focus: filters::RangeFocus::new(cx),
@@ -343,7 +357,7 @@ impl Workbench {
                 return;
             }
             Control::Rail => {
-                self.folded = !self.folded;
+                self.folded = Some(!self.collapsed(window));
                 cx.notify();
                 return;
             }
@@ -366,46 +380,6 @@ impl Workbench {
         }
         self.save(Save::Appearance(self.prefs));
         cx.notify();
-    }
-
-    fn button(&self, control: Control, sky: Sky, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let label = control.label(self.prefs, self.folded);
-        let (id, shortcut) = match control {
-            Control::Rail => ("toggle-navigation", None),
-            Control::Refresh => ("refresh", Some("Control+R")),
-            Control::Language => ("language", Some("Control+L")),
-            Control::Theme => ("theme", Some("Control+T")),
-            Control::Filters => ("filters", Some("Control+F")),
-        };
-        div()
-            .id(id)
-            .track_focus(&self.focus[control as usize])
-            .role(Role::Button)
-            .when(control == Control::Rail, |button| {
-                button.aria_expanded(!self.folded)
-            })
-            .aria_label(label)
-            .when_some(shortcut, |button, key| button.aria_keyshortcuts(key))
-            .when(control == Control::Filters, |button| {
-                button.aria_expanded(self.editor.is_some())
-            })
-            .h(px(44.))
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .px(px(12.))
-            .gap(px(8.))
-            .rounded(px(8.))
-            .cursor_pointer()
-            .border_2()
-            .border_color(gpui::transparent_black())
-            .hover(move |style| style.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-            .focus(move |style| sky.focus_outline(style))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                window.focus(&this.focus[control as usize], cx);
-                this.activate(control, window, cx);
-            }))
-            .child(label)
     }
 
     fn identity(&self, sky: Sky) -> Div {
@@ -450,10 +424,30 @@ impl Drop for Workbench {
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let prefs = self.prefs;
-        let appearance = platform::appearance(window, prefs.light);
+        let appearance = platform::appearance(window, prefs.light, prefs.solid || prefs.damaged);
         let sky = Sky::new(prefs.light, appearance.contrast);
-        let compact = window.viewport_size().width < px(900.);
-        let gap = if compact { 16. } else { 32. };
+        let chrome = sky.chrome(appearance.mica);
+        let width = window.viewport_size().width;
+        let folded = self.collapsed(window);
+        // Keep keyboard and UIA focus in view even on an inactive desktop.
+        // Don't pin the item across manual wheel/trackpad scrolls.
+        let target = self
+            .tabs
+            .iter()
+            .position(|tab| tab.is_focused(window))
+            .map(|index| (index, folded, window.viewport_size().height));
+        if self.last_tab != target {
+            if let Some((index, ..)) = target {
+                self.nav_scroll.scroll_to_item(index);
+            }
+            self.last_tab = target;
+        }
+        if folded == (width <= px(760.)) {
+            self.folded = None;
+        }
+        let available = width - px(if folded { 56. } else { 232. }) - px(12.);
+        let compact = available < px(720.);
+        let gap = if compact { 12. } else { 20. };
         let notice = if prefs.damaged {
             Some(prefs.tr("无法读取偏好。原文件已保留，本次更改不会保存。", "Preferences could not be read. The original file is unchanged; these changes are temporary."))
         } else if self.save_failed {
@@ -464,60 +458,17 @@ impl Render for Workbench {
         } else {
             None
         };
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .when(compact, |row| row.flex_col().items_start())
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .when(self.folded, |row| {
-                        row.child(self.button(Control::Rail, sky, cx))
-                    })
-                    .child(
-                        div()
-                            .id("page")
-                            .role(Role::Heading)
-                            .aria_level(1)
-                            .aria_label(self.page.label(prefs))
-                            .text_size(px(24.))
-                            .line_height(px(32.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.page.label(prefs)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .flex_wrap()
-                    .child(self.sync_button(sky, cx))
-                    .child(self.button(Control::Refresh, sky, cx))
-                    .child(self.button(Control::Language, sky, cx))
-                    .child(self.button(Control::Theme, sky, cx))
-                    .when(self.page != Page::Quota, |row| {
-                        row.child(self.button(Control::Filters, sky, cx))
-                    })
-                    .when(self.can_export(), |row| {
-                        row.child(self.export_button(sky, cx))
-                    }),
-            );
+        let header = self.header(chrome, available, cx);
         let content = div()
             .flex_1()
             .min_w_0()
-            .h_full()
+            .min_h_0()
             .flex()
             .flex_col()
             .bg(rgb(sky.sheet))
             .rounded(px(12.))
             .p(px(gap))
-            .gap(px(16.))
-            .child(header)
+            .gap(px(12.))
             .when_some(notice, |body, message| body.child(text!(message)))
             .when(self.editor.is_some(), |body| {
                 body.child(self.filter_editor(sky, cx))
@@ -596,9 +547,9 @@ impl Render for Workbench {
             .text_size(px(14.))
             .line_height(px(24.))
             .text_color(rgb(sky.ink))
-            .bg(rgb(sky.rail).opacity(if appearance.mica { Sky::MICA_TINT } else { 1.0 }))
+            .bg(chrome.root)
             .flex_col()
-            .child(self.caption(sky, window))
+            .child(self.caption(chrome, window))
             .child(
                 div()
                     .flex()
@@ -606,8 +557,17 @@ impl Render for Workbench {
                     .min_h_0()
                     .pr(px(12.))
                     .pb(px(12.))
-                    .when(!self.folded, |body| body.child(self.rail(compact, sky, cx)))
-                    .child(content),
+                    .child(self.rail(folded, chrome, cx))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(8.))
+                            .child(header)
+                            .child(content),
+                    ),
             )
     }
 }

@@ -1,6 +1,6 @@
 use gpui::{Context, Div, FontWeight, Role, Window, div, prelude::*, px, rgb, text};
 
-use super::{Control, Preferences, Sky, Workbench};
+use super::{Chrome, Control, Preferences, Sky, Slot, Workbench, icon::Icon};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Load {
@@ -31,6 +31,18 @@ impl Page {
         Self::Status,
         Self::Quota,
     ];
+
+    fn identity(self) -> (&'static str, Icon) {
+        match self {
+            Self::Overview => ("nav-overview", Icon::Overview),
+            Self::Records => ("nav-records", Icon::Records),
+            Self::Sessions => ("nav-sessions", Icon::Sessions),
+            Self::Behavior => ("nav-behavior", Icon::Behavior),
+            Self::Usage => ("nav-usage", Icon::Usage),
+            Self::Status => ("nav-status", Icon::Status),
+            Self::Quota => ("nav-quota", Icon::Quota),
+        }
+    }
 
     pub(super) fn label(self, p: Preferences) -> &'static str {
         match self {
@@ -111,81 +123,121 @@ impl Workbench {
         }
     }
 
-    fn tab(&self, page: Page, sky: Sky, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn tab(
+        &self,
+        page: Page,
+        folded: bool,
+        chrome: Chrome,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let selected = self.page == page;
-        let title = page.label(self.prefs);
-        div()
-            .id(("destination", page as usize))
+        let sky = chrome.sky;
+        let (id, icon) = page.identity();
+        chrome
+            .button(id, page.label(self.prefs), icon, folded)
             .track_focus(&self.tabs[page as usize])
             .role(Role::Tab)
-            .aria_label(title)
             .aria_selected(selected)
-            .h(px(44.))
             .w_full()
-            .flex()
-            .items_center()
-            .px(px(8.))
-            .gap(px(8.))
-            .rounded(px(8.))
-            .cursor_pointer()
-            .border_2()
-            .border_color(gpui::transparent_black())
+            .relative()
+            .when(!folded, |row| row.justify_start().px(px(12.)))
             .when(selected, |el| {
                 el.font_weight(FontWeight::SEMIBOLD)
                     .bg(rgb(sky.input_wash))
                     .text_color(rgb(sky.input))
-                    .child(
-                        div()
-                            .w(px(4.))
-                            .h(px(20.))
-                            .rounded(px(2.))
-                            .bg(rgb(sky.input)),
-                    )
+                    .hover(move |s| s.bg(rgb(sky.sheet)).text_color(rgb(sky.ink)))
             })
-            .hover(move |style| style.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-            .focus(move |style| sky.focus_outline(style))
+            // The marker always has its own slot outside normal layout.
+            .child(
+                div()
+                    .absolute()
+                    .left(px(0.))
+                    .top(px(10.))
+                    .w(px(3.))
+                    .h(px(20.))
+                    .rounded(px(2.))
+                    .when(selected, |mark| mark.bg(rgb(sky.input))),
+            )
+            .on_hover(cx.listener(move |view, hovered, _, cx| {
+                view.set_hint(Slot::Destination(page), *hovered, cx)
+            }))
             .on_click(cx.listener(move |view, _, window, cx| view.navigate(page, window, cx)))
-            .child(title)
     }
 
-    pub(super) fn rail(&self, compact: bool, sky: Sky, cx: &Context<Self>) -> Div {
+    pub(super) fn rail(&self, folded: bool, chrome: Chrome, cx: &Context<Self>) -> Div {
         let p = self.prefs;
+        let sky = chrome.sky;
         let mut tabs = div()
             .id("navigation")
             .role(Role::TabList)
+            .accessibility_id("navigation")
             .aria_label(p.tr("导航", "Navigation"))
             .flex_1()
             .min_h_0()
+            .track_scroll(&self.nav_scroll)
             .overflow_y_scroll();
         for page in Page::ALL {
             let group = match page {
                 Page::Overview => Some(p.tr("工作区", "Workspace")),
-                Page::Records | Page::Sessions | Page::Usage | Page::Quota => None,
                 Page::Behavior => Some(p.tr("分析", "Analysis")),
                 Page::Status => Some(p.tr("运行", "Operations")),
+                _ => None,
             };
-            if let Some(group) = group {
-                tabs = tabs.child(
-                    div()
-                        .mt(px(24.))
-                        .mb(px(8.))
-                        .px(px(12.))
-                        .text_color(rgb(sky.secondary))
-                        .child(text!(id = group, group)),
-                );
-            }
-            tabs = tabs.child(self.tab(page, sky, cx));
+            // Each destination is exactly one scroll item, with its heading.
+            let item = div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .when_some(group, |item, title| {
+                    item.when(page != Page::Overview, |el| el.mt(px(16.)))
+                        .when(!folded, |el| {
+                            el.child(
+                                div()
+                                    .bg(chrome.label)
+                                    .rounded(px(4.))
+                                    .px(px(8.))
+                                    .ml(px(4.))
+                                    .mb(px(4.))
+                                    .text_color(rgb(chrome.secondary))
+                                    .child(text!(id = title, title)),
+                            )
+                        })
+                })
+                .child(self.tab(page, folded, chrome, cx));
+            tabs = tabs.child(item);
         }
+        let (status, icon) = self.progress();
         div()
             .flex()
             .flex_col()
             .flex_shrink_0()
             .h_full()
-            .w(px(if compact { 168. } else { 216. }))
-            .px(px(if compact { 12. } else { 20. }))
-            .py(px(24.))
+            .w(px(if folded { 56. } else { 232. }))
+            .px(px(if folded { 4. } else { 8. }))
+            .pt(px(4.))
+            .gap(px(8.))
+            .border_r_1()
+            .border_color(rgb(sky.divider))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .when(folded, |row| row.justify_center())
+                    .child(self.command(Control::Rail, chrome, folded, cx)),
+            )
             .child(tabs)
-            .child(self.button(Control::Rail, sky, cx))
+            .child(
+                chrome
+                    .button("sync-status", status, icon, folded)
+                    .track_focus(&self.progress_focus)
+                    .on_hover(cx.listener(|view, hovered, _, cx| {
+                        view.set_hint(Slot::Progress, *hovered, cx)
+                    }))
+                    .when(!folded, |row| row.justify_start().px(px(12.)))
+                    .on_click(
+                        cx.listener(|view, _, window, cx| view.navigate(Page::Status, window, cx)),
+                    ),
+            )
     }
 
     pub(super) fn applied_scope(&self, sky: Sky) -> impl IntoElement + use<> {

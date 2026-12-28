@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext, Context, Div, Role, Window, div, prelude::*};
 
-use super::{Cancel, LoadError, Page, Preferences, Save, Sky, Workbench, filters::action};
+use super::{Cancel, Chrome, LoadError, Page, Preferences, Save, Workbench, icon::Icon};
 use crate::platform::csv::Owner;
 
 #[derive(Default)]
@@ -63,7 +63,11 @@ impl Workbench {
             && matches!(self.page, Page::Overview | Page::Records | Page::Sessions)
     }
 
-    pub(super) fn export_button(&self, sky: Sky, cx: &Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn export_button(
+        &self,
+        chrome: Chrome,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let p = self.prefs;
         let retry = matches!(
             self.export.notice,
@@ -74,7 +78,9 @@ impl Workbench {
         } else {
             p.tr("导出 CSV", "Export CSV")
         };
-        action("export", label, 15, false, sky)
+        chrome
+            .button("export", label, Icon::Export, false)
+            .tab_index(super::Slot::Export.order())
             .on_click(cx.listener(|view, _, window, cx| view.start_export(window, cx)))
     }
 

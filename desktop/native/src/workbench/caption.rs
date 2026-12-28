@@ -2,16 +2,18 @@ use gpui::{
     AccessibleAction, ClickEvent, Div, Role, Window, WindowControlArea, div, prelude::*, px, rgb,
 };
 
-use super::{Preferences, Sky, Workbench, icon::Icon};
+use super::{Chrome, Preferences, Workbench, icon::Icon};
 
-#[derive(Clone, Copy)]
-enum Caption {
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Caption {
     Minimize,
     Maximize,
     Close,
 }
 
 impl Caption {
+    pub(super) const ALL: [Self; 3] = [Self::Minimize, Self::Maximize, Self::Close];
+
     fn invoke(self, window: &mut Window) {
         match self {
             Self::Minimize => window.minimize_window(),
@@ -20,7 +22,8 @@ impl Caption {
         }
     }
 
-    fn button(self, prefs: Preferences, sky: Sky, maximized: bool) -> impl IntoElement {
+    fn button(self, prefs: Preferences, chrome: Chrome, maximized: bool) -> impl IntoElement {
+        let sky = chrome.sky;
         let (id, name, icon, area) = match self {
             Self::Minimize => (
                 "caption-minimize",
@@ -50,11 +53,13 @@ impl Caption {
         div()
             .id(id)
             .accessibility_id(id)
-            .tab_index(self as isize - 2)
+            .tab_index(super::Slot::Caption(self).order())
             .role(Role::Button)
             .aria_label(name)
             .when(matches!(self, Self::Close), |button| {
-                button.aria_keyshortcuts("Alt+F4")
+                button
+                    .aria_keyshortcuts("Alt+F4")
+                    .aria_description("Alt+F4")
             })
             .window_control_area(area)
             .w(px(46.))
@@ -64,7 +69,7 @@ impl Caption {
             .justify_center()
             .border_2()
             .border_color(gpui::transparent_black())
-            .bg(rgb(sky.rail))
+            .bg(chrome.label)
             .hover(move |style| style.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
             .active(move |style| style.bg(rgb(sky.input)).text_color(rgb(sky.input_wash)))
             .focus(move |style| sky.focus_outline(style))
@@ -83,17 +88,18 @@ impl Caption {
 }
 
 impl Workbench {
-    pub(super) fn caption(&self, sky: Sky, window: &Window) -> Div {
+    pub(super) fn caption(&self, chrome: Chrome, window: &Window) -> Div {
+        let sky = chrome.sky;
         let maximized = window.is_maximized();
         let active = window.is_window_active();
-        let buttons = [Caption::Minimize, Caption::Maximize, Caption::Close];
+        let buttons = Caption::ALL;
         // Never cache or nest the hitboxes. The free strip continues under
         // the native buttons even when the work area reaches minimum width.
         div()
             .h(px(48.))
             .flex_shrink_0()
             .flex()
-            .text_color(rgb(if active { sky.ink } else { sky.secondary }))
+            .text_color(rgb(if active { sky.ink } else { chrome.secondary }))
             .child(
                 div()
                     .window_control_area(WindowControlArea::Drag)
@@ -102,7 +108,22 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .pl(px(12.))
-                    .child(self.identity(sky)),
+                    .child(
+                        self.identity(sky)
+                            .bg(chrome.label)
+                            .rounded(px(4.))
+                            .pr(px(8.)),
+                    )
+                    .when_some(self.hint_name(window), |row, title| {
+                        row.child(
+                            div()
+                                .ml(px(12.))
+                                .px(px(8.))
+                                .rounded(px(4.))
+                                .bg(rgb(sky.sheet))
+                                .child(title),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -110,9 +131,9 @@ impl Workbench {
                     .flex_col()
                     .h_full()
                     .child(
-                        div()
-                            .flex()
-                            .children(buttons.map(|item| item.button(self.prefs, sky, maximized))),
+                        div().flex().children(
+                            buttons.map(|item| item.button(self.prefs, chrome, maximized)),
+                        ),
                     )
                     .child(
                         div()

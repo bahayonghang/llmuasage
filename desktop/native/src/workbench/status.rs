@@ -19,7 +19,7 @@ use crate::{
     theme::Sky,
 };
 
-use super::{Load, Page, Workbench, filters::action};
+use super::{Chrome, Load, Page, Workbench, filters::action, icon::Icon};
 
 pub(super) struct State {
     sync: SyncLife,
@@ -112,11 +112,27 @@ impl Workbench {
         self.status.sync.cancel();
     }
 
-    pub(super) fn sync_button(&self, sky: Sky, cx: &Context<Self>) -> AnyElement {
-        self.import_button(false, sky, cx)
+    // Project the same phase that drives the status center, including
+    // updates received after the user leaves that page. Never start a job here.
+    pub(super) fn progress(&self) -> (&'static str, Icon) {
+        let p = self.prefs;
+        match &self.status.phase {
+            Phase::Idle => (p.tr("同步空闲", "Sync idle"), Icon::Sync),
+            Phase::Waiting(_) => (p.tr("等待同步", "Sync waiting"), Icon::Waiting),
+            Phase::Cancelling => (p.tr("正在取消同步", "Sync stopping"), Icon::Waiting),
+            Phase::Completed { .. } => (p.tr("同步完成", "Sync complete"), Icon::Done),
+            Phase::Failed(_) => (p.tr("同步出错", "Sync error"), Icon::Warning),
+            Phase::Cancelled => (p.tr("同步已取消", "Sync cancelled"), Icon::Close),
+            _ => (p.tr("正在同步", "Sync running"), Icon::Sync),
+        }
     }
 
-    fn import_button(&self, center: bool, sky: Sky, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn sync_button(&self, chrome: Chrome, cx: &Context<Self>) -> AnyElement {
+        self.import_button(false, chrome, cx)
+    }
+
+    fn import_button(&self, center: bool, chrome: Chrome, cx: &Context<Self>) -> AnyElement {
+        let sky = chrome.sky;
         let p = self.prefs;
         let phase = &self.status.phase;
         let cancel = phase.active();
@@ -135,7 +151,7 @@ impl Workbench {
         } else {
             (
                 "toolbar-sync",
-                Page::ALL.len() as isize + 2,
+                super::Slot::Sync.order(),
                 &self.status.toolbar_focus,
             )
         };
@@ -144,7 +160,13 @@ impl Workbench {
         let focus = focus
             .get_or_init(|| cx.focus_handle().tab_index(order).tab_stop(true))
             .clone();
-        action(id, label, order, false, sky)
+        chrome
+            .button(
+                id,
+                label,
+                if cancel { Icon::Close } else { Icon::Sync },
+                false,
+            )
             .track_focus(&focus)
             .when(center, |button| {
                 button.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
@@ -335,7 +357,7 @@ impl Workbench {
                         .child(text!(label)),
                 );
             if state.section == Section::Sync {
-                line = line.child(self.import_button(true, sky, cx));
+                line = line.child(self.import_button(true, sky.chrome(false), cx));
             }
             content = content.child(line);
         }
