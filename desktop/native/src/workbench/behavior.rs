@@ -16,6 +16,8 @@ use gpui::{
 };
 use llmusage::query::StatisticsSummary;
 
+// Dashboard::tool_breakdown orders unlinked records last (src/query/tools.rs).
+const TOOL_GROUP_LIMIT: usize = 50;
 const PANELS: [Section; 4] = [
     Section::Activity,
     Section::Tools,
@@ -63,6 +65,7 @@ pub(super) struct State {
 enum Status {
     Loading,
     PendingTools,
+    ToolCoverageUnknown,
     Observed,
     Empty,
     NoTurns,
@@ -197,6 +200,11 @@ impl State {
             {
                 Status::Limited
             }
+            // A full table cannot distinguish a complete result from one
+            // where the zero-call group fell beyond the shared query limit.
+            Report::Tools(t) if t.breakdown.len() >= TOOL_GROUP_LIMIT => {
+                Status::ToolCoverageUnknown
+            }
             Report::Tools(_) => Status::Observed,
             Report::Compare(pair, _) if pair.candidates.is_empty() => Status::Empty,
             Report::Compare(pair, _) => match pair.support.level.as_str() {
@@ -212,7 +220,7 @@ impl State {
             }
             Report::Activity(_) | Report::Suggestions(_) => match self.status(Section::Tools) {
                 Status::Loading => Status::PendingTools,
-                Status::Observed => Status::Observed,
+                status @ (Status::Observed | Status::ToolCoverageUnknown) => status,
                 _ => Status::Limited,
             },
         }

@@ -10,6 +10,7 @@ impl Status {
         match self {
             Self::Loading => p.tr("正在读取…", "Loading…"),
             Self::PendingTools => p.tr("工具明细读取中", "Reading tool details"),
+            Self::ToolCoverageUnknown => p.tr("工具覆盖未知", "Tool coverage unknown"),
             Self::Observed => p.tr("已观测", "Observed"),
             Self::Empty => p.tr("暂无数据", "No data"),
             Self::NoTurns => p.tr("缺少回合记录", "No turn evidence"),
@@ -49,6 +50,18 @@ impl State {
                     format!("{} {}", p.tr("数据版本", "Report version"), self.edition),
                     sky,
                 ))
+            })
+            .when(self.status(Section::Coverage) == Status::Loading, |row| {
+                let label = p.tr("计价覆盖读取中", "Reading pricing coverage");
+                row.child(
+                    div()
+                        .id("behavior-coverage-loading")
+                        .accessibility_id("behavior-coverage-loading")
+                        .role(Role::Status)
+                        .aria_label(label)
+                        .text_color(rgb(sky.secondary))
+                        .child(text!(label)),
+                )
             })
             .when_some(self.coverage(), |row, s| {
                 row.child(note(
@@ -105,6 +118,18 @@ impl State {
         } else {
             body
         };
+        let body = body.when(
+            matches!(section, Section::Tools | Section::Activity | Section::Suggestions)
+                && self.status(Section::Tools) == Status::ToolCoverageUnknown,
+            |body| {
+                let message = if p.english {
+                    format!("The table reached {TOOL_GROUP_LIMIT} groups. Records without linked tools may be outside the table.")
+                } else {
+                    format!("工具表已达 {TOOL_GROUP_LIMIT} 组上限，未关联工具的记录可能未列出。")
+                };
+                body.child(note("tool-coverage", message, sky))
+            },
+        );
         let table = Table {
             state: self,
             p,
@@ -300,9 +325,9 @@ impl Table<'_> {
         let calls = number(data.breakdown.iter().map(|r| r.calls).sum());
         body.when(data.breakdown.iter().any(|r| r.calls > 0), |body| {
             let sample = if p.english {
-                format!("{calls} linked calls shown across up to 50 groups. Shares use calls shown. Sibling calls split the record’s cost.")
+                format!("{calls} linked calls shown across up to {TOOL_GROUP_LIMIT} groups. Shares use calls shown. Sibling calls split the record’s cost.")
             } else {
-                format!("表内共 {calls} 次关联调用，最多显示 50 组。占比按表内调用计算，同一记录的费用由关联调用分摊。")
+                format!("表内共 {calls} 次关联调用，最多显示 {TOOL_GROUP_LIMIT} 组。占比按表内调用计算，同一记录的费用由关联调用分摊。")
             };
             body.child(note("tool-attribution", sample, self.sky))
         })

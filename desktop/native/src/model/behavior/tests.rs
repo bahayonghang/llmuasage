@@ -337,7 +337,7 @@ fn two_slow_behavior_reads_keep_the_section_budget_and_can_be_cancelled() -> any
         assert_eq!(handle.join().unwrap(), Err(LoadError::Cancelled));
         release.send(())?;
     }
-    reader
+    let snapshot = reader
         .behavior(
             paths,
             &selected(),
@@ -346,5 +346,6 @@ fn two_slow_behavior_reads_keep_the_section_budget_and_can_be_cancelled() -> any
             &Cancel::default(),
         )
         .unwrap();
+    assert!(matches!(snapshot.report, Ok(Report::Suggestions(_))));
     Ok(())
 }
