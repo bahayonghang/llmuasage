@@ -8,7 +8,11 @@ use crate::{
 use anyhow::Result;
 use std::collections::BTreeSet;
 
-pub(super) fn local_risk(store: &Store, source: SourceKind) -> Result<LossyRebuildRisk> {
+pub(super) fn local_risk(
+    store: &Store,
+    source: SourceKind,
+    batch: &[SourceKind],
+) -> Result<LossyRebuildRisk> {
     let files = store.source_files();
     let protected = store.host_source_event_count(LOCAL_HOST_ID, source)?.max(0) as u64;
     if protected == 0 || source.is_antigravity() || source == SourceKind::Grok {
@@ -42,7 +46,15 @@ pub(super) fn local_risk(store: &Store, source: SourceKind) -> Result<LossyRebui
                 SourceKind::DeepseekHarness => list_dsh_session_files(),
                 _ => unreachable!("specialized replay check"),
             };
-            let candidates: BTreeSet<_> = listing.file_paths().into_iter().collect();
+            let mut candidates: BTreeSet<_> = listing.file_paths().into_iter().collect();
+            // Pi v2 included OMP sessions. They remain replayable only if
+            // this very rebuild also includes the new owner of those files.
+            if source == SourceKind::Pi
+                && batch.contains(&SourceKind::Omp)
+                && store.has_legacy_token_accounting(SourceKind::Pi)?
+            {
+                candidates.extend(list_omp_session_files().file_paths());
+            }
             let mut tracked: BTreeSet<_> = files
                 .tracked_paths(source, LOCAL_HOST_ID)?
                 .into_iter()

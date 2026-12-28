@@ -1086,7 +1086,7 @@ fn lossy_rebuild_risks(
 ) -> Result<Vec<crate::store::LossyRebuildRisk>> {
     let mut risks = Vec::new();
     for &source in sources {
-        let risk = super::rebuild::local_risk(store, source)?;
+        let risk = super::rebuild::local_risk(store, source, sources)?;
         if risk.has_risk() {
             risks.push(risk);
         }
@@ -1266,7 +1266,7 @@ fn refuse_omp_before_pi_split_migration(
         parser_sources.contains(&SourceKind::Omp) && !parser_sources.contains(&SourceKind::Pi);
     if selecting_omp_without_pi && store.has_legacy_token_accounting(SourceKind::Pi)? {
         return Err(SyncFailure::new(FailureKind::OmpBeforePiSplit, String::from(
-            "Refusing `--source omp` because stored pi rows still use the pre-split token-accounting contract. Run `llmusage sync --rebuild --source pi` first so those rows can migrate, then retry `llmusage sync --source omp`."
+            "Refusing `--source omp` because stored pi rows still use the pre-split token-accounting contract. If the old Pi rows include Oh My Pi files, review all inputs and run a full `llmusage sync --rebuild`. Otherwise run `llmusage sync --rebuild --source pi` first so those rows can migrate, then retry `llmusage sync --source omp`."
         )).into());
     }
     Ok(())

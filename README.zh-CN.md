@@ -80,7 +80,7 @@ OpenCode 同步同时支持旧版 SQLite 表和 v2 的 `session_message` 记录�
 | Antigravity 桌面 App | 独立来源 `antigravity_app` 从 `~/.gemini/antigravity/conversations/*.db` 读取已验证的用量。保留身份的跨端副本只计一次。 |
 | Kimi Code | `~/.kimi-code/sessions/**/wire.jsonl`（或 `KIMI_CODE_HOME`），只读取 turn-scoped `usage.record` |
 | Pi | `~/.pi/agent/sessions/**/*.jsonl`（或 `PI_AGENT_DIR`），来源 id 为 `pi` |
-| Oh My Pi | `~/.omp/agent/sessions/**/*.jsonl`，来源 id 为 `omp`。路径重叠时归 `pi`。普通 `sync` 会保留存量 `pi` 行并跳过 `pi` 写入；修复入口是 `sync --rebuild --source pi`。后续 provider/project/成本/行为回填使用 `sync --rebuild --source omp`。 |
+| Oh My Pi | `~/.omp/agent/sessions/**/*.jsonl`，来源 id 为 `omp`。路径重叠时归 `pi`。普通 `sync` 会保留存量 `pi` 行并跳过 `pi` 写入；仅含 Pi 文件时可用 `sync --rebuild --source pi` 修复。若旧账包含 OMP 文件，先核对所有来源再做全量 `sync --rebuild`。后续 provider/project/成本/行为回填使用 `sync --rebuild --source omp`。 |
 | Cindy | 正式 profile `{config}/Cindy/pi-agent-home/sessions` 与 `{config}/CindyGlobal/pi-agent-home/sessions`，来源 id 为 `cindy`。`config` 在 Windows 是 `%APPDATA%`，macOS 是 `~/Library/Application Support`，Linux 是 `$XDG_CONFIG_HOME` 或 `~/.config`。`LLMUSAGE_CINDY_SESSION_DIRS` 会替换这些根。与 Pi 或 Oh My Pi 重叠的文件仍归原来源。`sessions/shared` 不导入。 |
 | Grok Build | `~/.grok/sessions/*/*/`（或 `GROK_HOME`），只读取会话根目录的 `updates.jsonl`、`signals.json`、`summary.json`、`events.jsonl` 和 `usage.json` sidecar |
 | ZCode | `~/.zcode/cli/db/db.sqlite`（或 `ZCODE_HOME`）中 `model_usage` 的 completed 行 |
