@@ -42,6 +42,8 @@ By default the installer is `desktop/native/target/release/bundle/nsis/llmusage_
 
 ### Upgrade, roll back or remove the app
 
+Finish or cancel any pending CSV export before closing the app. Temporary drill-downs and previews last only for the current window. Earlier desktop versions can open Save As directly, using the same six-section CSV format.
+
 1. Keep the previous installer and its trusted SHA-256. The old `x64-setup.exe` and new `x64-native.exe` packages can have the same version. Compare hashes, not just version numbers. See the [package comparison](../reports/spec-77/package.md) for the specific builds tested.
 2. Close the desktop app before replacing it. The current-user installer expects `llmusage` (`com.bahayonghang.llmusage`), `llmusage-desktop.exe` and the existing location recorded under `HKCU\Software\bahayonghang\llmusage`. A fresh install defaults to `%LOCALAPPDATA%\llmusage`. If registration or location is unexpected, stop and repair with the original installer rather than deleting files or registry keys.
 3. Use the same runtime root before and after the change: `LLMUSAGE_HOME` or `%USERPROFILE%\.llmusage`. A CLI `--home` flag does not configure the app. Keep `llmusage.db` and `desktop.json`. Switching clients needs no rebuild. A newer unsupported database blocks writes, and damaged preferences are reported and preserved.

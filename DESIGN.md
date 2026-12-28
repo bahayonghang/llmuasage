@@ -307,6 +307,21 @@ on the same row. Count only rows entirely between the header and the bottom
 of the scroll viewport. Six must fit at 1280 × 800 with an expanded rail
 and a full 20-event page at default settings in either language.
 
+### Exploring usage and exporting CSV
+
+Keep Events, Trend and ranks, and Calendar on the same opaque sheet. Label
+the metric and grouping separately. Match series numbers to rank numbers.
+Show local offsets on hourly marks and test for gaps between actual instants.
+Keep empty intervals distinct from zero readings. Mark the current keyboard
+point with text and an outline. Wrap the calendar before targets shrink.
+
+Keep the global applied scope visible above temporary drill-downs. Undo
+one step at a time, restoring the originating mark, scroll and page only
+while its data revision is valid. Give Overview, Usage records and Sessions
+the same secondary CSV action. Review the complete applied range, exact
+Token total and price coverage before Save As. Keep cancel, retry and the
+original action's focus available across asynchronous reads and writes.
+
 ## Contrast reference
 
 These catalog measurements cover the Sky token pairs. The light muted-on-field sample is 4.28:1, so place small muted labels on a sheet or well. Sheet edges separate materials visually. Interactive elements use the control edge. Check status treatments, charts, live overlay content and focus at implementation time.
