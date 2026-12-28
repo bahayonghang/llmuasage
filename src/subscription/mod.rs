@@ -591,6 +591,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn quota_refresh_rejects_impossible_provider_start_times() {
+        let _lock = ENV_LOCK.lock().await;
+        let _env = isolate_credential_env();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = crate::AppPaths::with_root(dir.path().join("runtime")).unwrap();
+        write_creds(dir.path());
+        let (base, hits, server) = spawn_server(StatusCode::OK).await;
+        let mut context = ctx(dir.path(), &base);
+        let path = paths.subscription_cache_path();
+        context.cache_path = Some(path.clone());
+        let now = unix_now();
+        cache::CLOCK.set(Some(now));
+        let fresh = fetch_all(&context, true).await;
+        assert_eq!(fresh.report.outputs.len(), 4);
+        let mut original: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        original["report"]["outputs"][2]["plan"] = json!("stale");
+        for bypass in [false, true] {
+            for bad in [u64::MAX, (now + 1) * 1_000_000_000, now * 1_000_000_000 + 1] {
+                original["providers"]["grok"]["started_ns"] = json!(bad);
+                std::fs::write(&path, serde_json::to_vec(&original).unwrap()).unwrap();
+                hits.store(0, Ordering::SeqCst);
+                let current = fetch_all(&context, bypass).await;
+                assert_ne!(current.report.outputs[2].plan.as_deref(), Some("stale"));
+                assert_eq!(hits.load(Ordering::SeqCst), if bypass { 5 } else { 2 });
+                assert!(!std::fs::read_to_string(&path).unwrap().contains("stale"));
+            }
+        }
+        cache::CLOCK.set(None);
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn quota_ttl_uses_record_time_with_an_inclusive_boundary() {
         use crate::runtime::policy::{PolicyChange, SharedPolicy};
         let _lock = ENV_LOCK.lock().await;

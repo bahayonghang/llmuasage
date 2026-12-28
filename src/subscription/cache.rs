@@ -15,6 +15,10 @@ impl Stamp {
     pub fn fresh(self, access: QuotaAccess, i: usize) -> bool {
         self.revision == access.revisions[i]
             && self.fetched_at > 0
+            // Legacy snapshots use zero. A corrupt order marker must never
+            // reserve a provider indefinitely, even during a forced refresh.
+            && self.started_ns / 1_000_000_000 <= self.fetched_at
+            && self.started_ns <= started_ns()
             && unix_now()
                 .checked_sub(self.fetched_at)
                 .is_some_and(|age| age <= u64::from(access.ttl))
@@ -176,6 +180,10 @@ pub(super) fn save(path: &Path, rows: &Readings) {
 }
 
 pub(super) fn started_ns() -> u64 {
+    #[cfg(test)]
+    if let Some(t) = CLOCK.get() {
+        return t.saturating_mul(1_000_000_000);
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
