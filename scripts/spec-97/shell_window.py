@@ -185,8 +185,8 @@ def navigation(win):
         require([n["name"] for n in tabs if n["selected"]] == [page], f"{step}: unexpected selection")
         ids = [n["id"] for n in nodes if n["id"]]
         require(len(ids) == len(set(ids)), f"{step}: conflicting UIA IDs")
-        commands = {"toggle-navigation", "sync-status", "toolbar-sync", "refresh", "language",
-                    "theme", "filters", "export"}
+        commands = {"toggle-navigation", "sync-status", "toolbar-sync", "refresh", "settings",
+                    "filters", "export"}
         for item in nodes:
             if item["id"] in commands:
                 require(item["name"] and item["focusable"], f"{step}: missing command semantics")
@@ -221,7 +221,7 @@ def navigation(win):
     win.capture(720, "dark", "rail")
     win.layout(668, 480)
     check_tabs("minimum", True, "总览")
-    for _ in range(6):
+    for _ in PAGES[1:]:
         win.press(wc.VK_TAB)
         sleep(.08)
     sleep(.4)
@@ -251,11 +251,11 @@ def navigation(win):
             "Keyboard focus was clipped")
     # At minimum size Tab must leave the scroller, cross each command
     # exactly once and land on the first control in the document.
-    for expected in ("sync-status", "toolbar-sync", "refresh", "language", "theme",
+    for expected in ("settings", "sync-status", "toolbar-sync", "refresh",
                      "filters", "export", "今天"):
         win.press(wc.VK_TAB)
         nodes = check_tabs(f"Tab to {expected}", True, "总览")
-        require([n["id"] or n["name"] for n in nodes if n["focused"]] == [expected],
+        require([(n["name"] if expected == "今天" else n["id"]) for n in nodes if n["focused"]] == [expected],
                 f"Unexpected focus at {expected}")
     with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
         win.press(wc.VK_TAB)
@@ -268,11 +268,10 @@ def navigation(win):
     win.layout(1280)
     win.click("总览")
     win.see("restored", "3,028")
-    win.click("English")
-    win.see("English", "Overview", "Usage records", "Behavior analysis", "Light mode", "中文",
+    win.english_theme()
+    win.see("English", "Overview", "Usage records", "Behavior analysis", "Settings",
             "Sync idle", "Sync", "Filters", "Refresh", "Export CSV", "Maximize", "Close")
-    win.click("Light mode")
-    win.see("live theme", "Dark mode", "3,028")
+    win.see("live theme", "Settings", "3,028")
     win.click("Overview")
     win.see("light overview focus", "Overview", "3,028")
     win.capture_overview("light", "auto", hovered=True)
@@ -283,9 +282,10 @@ def navigation(win):
     win.click("Overview")
     win.see("English overview", "3,028")
     win.layout(1280)
-    win.click("Dark mode")
-    win.click("中文")
-    win.see("return to Chinese", "浅色模式", "总览", "3,028")
+    with win.hold(wc.VK_CONTROL, wc.VK_LCONTROL):
+        win.press(ord("T"))
+        win.press(ord("L"))
+        win.see("return to Chinese", "设置", "总览", "3,028")
 
 
 def caption_keys(args, env, receipt):
@@ -369,11 +369,13 @@ def exercise(args, env, db, receipt):
     with launch(args.exe, env) as pid:
         win = ShellWindow(pid, env, args.out, receipt)
         win.layout(1280)
-        win.see("explicit solid", "浅色模式", "3,028")
+        win.see("explicit solid", "设置", "3,028")
         win.private_input(args.desktop, "dark", "solid")
         win.capture_overview("dark", "solid")
-        win.click("浅色模式")
-        win.see("solid remains after switch", "深色模式")
+        with win.hold(wc.VK_CONTROL, wc.VK_LCONTROL):
+            win.press(ord("T"))
+            sleep(.2)
+            win.see("solid remains after switch", "设置")
         win.click("总览")
         win.see("light solid overview focus", "总览", "3,028")
         win.capture_overview("light", "solid", hovered=True)

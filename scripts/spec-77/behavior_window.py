@@ -71,8 +71,7 @@ def behavior(args, env, db, receipt):
         win.press(wc.VK_SPACE)
         suggestions = '优化建议 · 已观测'
         selected(win.see('Read-only suggestions', suggestions, contains=['只读分析']), suggestions)
-        win.click('English')
-        win.click('Light mode')
+        win.english_theme()
         win.resize(720)
         win.click('Tools · Limited source evidence')
         win.see('Unabridged localized tool name', contains=[TOOL, 'Some or all records'])

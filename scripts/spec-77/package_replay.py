@@ -327,17 +327,17 @@ def exercise(args, receipt, work):
     check('recovered', BEFORE)
     setup('in-place', True)
     check('before-first-native-launch', BEFORE)
-    view('upgraded', '61,728', '总览', 'UTC', '深色模式', wake=True)
+    view('upgraded', '61,728', '总览', 'UTC', '设置', wake=True)
     check('after-first-native-launch', BEFORE)
     if not args.desktop_sync:
         sync_cli(args.cli, env, work)
     else:
         print('Select claude in the Overview source ranking. In Status, check claude / all dates,'
               ' sync, wait for completion, then return to Overview.', flush=True)
-    print('Clear filters, set 30 s, apply, choose English and dark mode. Verify 954,224 Tokens.', flush=True)
-    view('changed', '954,224', 'Overview', 'All time', 'Light mode')
+    print('Clear filters and apply. Open Settings, set 30 s, choose English and dark mode, then return. Verify 954,224 Tokens.', flush=True)
+    view('changed', '954,224', 'Overview', 'All time', 'Settings')
     check('after-sync', AFTER, True)
-    view('native-reopen', '954,224', 'Overview', 'All time', 'Light mode')
+    view('native-reopen', '954,224', 'Overview', 'All time', 'Settings')
     restored = setup('rollback-in-place', False, '/UPDATE')
     check('before-legacy-read', AFTER, True)
     view('rollback', native=False, wake=True, export=True)
