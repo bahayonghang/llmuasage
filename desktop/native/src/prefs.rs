@@ -39,8 +39,82 @@ impl Preferences {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Profile {
     pub prefs: Preferences,
+    pub reading: Reading,
     pub scope: Scope,
     pub auto_refresh_ms: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Density {
+    Compact,
+    #[default]
+    Standard,
+    Relaxed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reading {
+    pub family: String,
+    pub text_size: u8,
+    pub ui_scale: u8,
+    pub density: Density,
+}
+
+impl Default for Reading {
+    fn default() -> Self {
+        Self {
+            family: "Segoe UI".into(),
+            text_size: 14,
+            ui_scale: 100,
+            density: Density::Standard,
+        }
+    }
+}
+
+impl Density {
+    pub const ALL: [Self; 3] = [Self::Compact, Self::Standard, Self::Relaxed];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Standard => "standard",
+            Self::Relaxed => "relaxed",
+        }
+    }
+}
+
+impl Reading {
+    pub fn edits(&self) -> Vec<Edit> {
+        vec![
+            Edit::FontFamily(self.family.clone()),
+            Edit::TextSize(self.text_size),
+            Edit::UiScale(self.ui_scale),
+            Edit::Density(self.density),
+        ]
+    }
+
+    fn decode(document: &Document<'_>) -> Result<Self> {
+        let defaults = Self::default();
+        let family = field(document, "font_family")?.unwrap_or(defaults.family);
+        // Availability changes across PCs and is not a file-format error.
+        ensure!(!family.trim().is_empty() && !family.chars().any(char::is_control));
+        let text_size = field(document, "text_size")?.unwrap_or(defaults.text_size);
+        ensure!((12..=18).contains(&text_size));
+        let ui_scale = field(document, "ui_scale")?.unwrap_or(defaults.ui_scale);
+        ensure!((80..=150).contains(&ui_scale));
+        let density = match field::<String>(document, "density")?.as_deref() {
+            Some("compact") => Density::Compact,
+            Some("relaxed") => Density::Relaxed,
+            None | Some("standard") => Density::Standard,
+            _ => anyhow::bail!("invalid reading density"),
+        };
+        Ok(Self {
+            family,
+            text_size,
+            ui_scale,
+            density,
+        })
+    }
 }
 
 // Keep unowned values verbatim, including nested filters and large numeric IDs.
@@ -173,6 +247,7 @@ fn decode<'a>(document: &'a Document<'_>) -> Result<(Profile, Document<'a>)> {
         scope.until.clear();
     }
     let profile = Profile {
+        reading: Reading::decode(document)?,
         prefs: Preferences {
             english: locale.as_deref() == Some("en"),
             follow_system: anchor.is_some() && anchor == theme,
@@ -207,6 +282,10 @@ pub enum Edit {
     Theme { light: bool, follow: bool },
     Backdrop(bool),
     Refresh(u64),
+    FontFamily(String),
+    TextSize(u8),
+    UiScale(u8),
+    Density(Density),
     Filters(Scope),
 }
 
@@ -271,6 +350,7 @@ pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Resul
     let (mut previous, mut filter) = decode(&document).context(InvalidDocument)?;
     let mut backdrop = None;
     let mut update_scope = false;
+    let mut reading_edits = Document::new();
     for change in changes {
         match change {
             Edit::Locale(value) => previous.prefs.english = *value,
@@ -280,6 +360,10 @@ pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Resul
             }
             Edit::Backdrop(solid) => backdrop = Some(if *solid { "solid" } else { "auto" }),
             Edit::Refresh(ms) => previous.auto_refresh_ms = *ms,
+            Edit::FontFamily(family) => set(&mut reading_edits, "font_family", family)?,
+            Edit::TextSize(size) => set(&mut reading_edits, "text_size", size)?,
+            Edit::UiScale(scale) => set(&mut reading_edits, "ui_scale", scale)?,
+            Edit::Density(density) => set(&mut reading_edits, "density", density.key())?,
             Edit::Filters(scope) => {
                 previous.scope = scope.clone();
                 update_scope = true;
@@ -290,6 +374,7 @@ pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Resul
         prefs,
         scope,
         auto_refresh_ms: refresh,
+        ..
     } = previous;
     validate_refresh(refresh)?;
     strip_transient(&mut filter);
@@ -319,6 +404,10 @@ pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Resul
     let encoded = to_raw_value(&filter)?;
     if let Some(value) = backdrop {
         set(&mut document, "backdrop", value)?;
+    }
+    if !reading_edits.is_empty() {
+        document.append(&mut reading_edits);
+        Reading::decode(&document)?;
     }
     strip_transient(&mut document);
     document.insert("filter".into(), Cow::Owned(encoded));
@@ -459,6 +548,83 @@ mod tests {
     }
 
     #[test]
+    fn reading_edits_merge_one_at_a_time_even_when_the_family_is_missing() -> Result<()> {
+        use super::{Density, Reading};
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        fs::write(&file, br#"{"future":42,"locale":"en"}"#)?;
+        let initial = load(&paths);
+        let mut expected = initial.reading.clone();
+        assert_eq!(
+            expected,
+            Reading {
+                family: "Segoe UI".into(),
+                text_size: 14,
+                ui_scale: 100,
+                density: Density::Standard,
+            }
+        );
+        let stale = initial.prefs;
+        for (edit, next) in [
+            (
+                Edit::FontFamily("Unavailable Fixture".into()),
+                ("Unavailable Fixture", 14, 100, Density::Standard),
+            ),
+            (
+                Edit::TextSize(18),
+                ("Unavailable Fixture", 18, 100, Density::Standard),
+            ),
+            (
+                Edit::Density(Density::Relaxed),
+                ("Unavailable Fixture", 18, 100, Density::Relaxed),
+            ),
+            (
+                Edit::UiScale(150),
+                ("Unavailable Fixture", 18, 150, Density::Relaxed),
+            ),
+            (
+                Edit::UiScale(80),
+                ("Unavailable Fixture", 18, 80, Density::Relaxed),
+            ),
+            (
+                Edit::TextSize(12),
+                ("Unavailable Fixture", 12, 80, Density::Relaxed),
+            ),
+            (
+                Edit::Density(Density::Compact),
+                ("Unavailable Fixture", 12, 80, Density::Compact),
+            ),
+        ] {
+            update(&paths, stale, &[edit])?;
+            let current = load(&paths);
+            assert!(current.prefs.english && !current.prefs.damaged);
+            expected.family = next.0.into();
+            expected.text_size = next.1;
+            expected.ui_scale = next.2;
+            expected.density = next.3;
+            assert_eq!(current.reading, expected);
+        }
+        let before = fs::read(&file)?;
+        for invalid in [
+            Edit::UiScale(200),
+            Edit::TextSize(0),
+            Edit::FontFamily(String::new()),
+        ] {
+            assert!(update(&paths, stale, &[invalid]).is_err());
+            assert_eq!(fs::read(&file)?, before);
+        }
+        update(&paths, stale, &Reading::default().edits())?;
+        let restored = load(&paths);
+        assert_eq!(restored, initial);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(file)?)?["future"],
+            42
+        );
+        Ok(())
+    }
+
+    #[test]
     fn damaged_profiles_are_read_only_even_after_a_clean_start() -> anyhow::Result<()> {
         let home = tempdir()?;
         let paths = AppPaths::with_root(home.path().to_owned())?;
@@ -475,6 +641,17 @@ mod tests {
             br#"{"locale":"zh","locale":"en"}"#,
             br#"{"theme":"dark","locale":"fr"}"#,
             br#"{"auto_refresh_ms":1}"#,
+            br#"{"text_size":11}"#,
+            br#"{"text_size":19}"#,
+            br#"{"text_size":"14"}"#,
+            br#"{"ui_scale":79}"#,
+            br#"{"ui_scale":151}"#,
+            br#"{"ui_scale":null}"#,
+            br#"{"density":"tight"}"#,
+            br#"{"density":1}"#,
+            br#"{"font_family":true}"#,
+            br#"{"font_family":"   "}"#,
+            br#"{"font_family":"test\nfont"}"#,
             br#"{"window":"year"}"#,
             br#"{"range_preset":"7years"}"#,
             br#"{"filter":null}"#,
