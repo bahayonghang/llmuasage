@@ -790,6 +790,33 @@ fn host_edits_reject_stale_identity_but_preserve_unrelated_grants() -> Result<()
         .acquire_worker_lock_with(std::time::Duration::ZERO, llmusage::store::HolderKind::Cli)?;
     assert_eq!(old.set_enabled(lab, false), Err(HostIssue::Busy));
     drop(busy);
+    // Competing policy writes cannot stall an edit or commit it later.
+    let policy_lock = std::fs::File::create(app.paths.root_dir.join("sync-policy.lock"))?;
+    policy_lock.try_lock()?;
+    let result = std::thread::scope(|scope| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let paths = &app.paths;
+        let old = &old;
+        scope.spawn(move || {
+            let _ = tx.send((
+                old.set_enabled(lab, false),
+                old.remove(lab),
+                ManagedHosts::load(paths).err(),
+            ));
+        });
+        let result = rx.recv_timeout(std::time::Duration::from_secs(2));
+        drop(policy_lock);
+        result
+    })?;
+    assert_eq!(
+        result,
+        (
+            Err(HostIssue::Busy),
+            Err(HostIssue::Busy),
+            Some(HostIssue::Busy)
+        )
+    );
+    assert!(store.hosts().get_by_label("lab")?.is_some());
     old.set_enabled(lab, false).unwrap();
     assert!(old.set_enabled(lab, true).is_err());
     let policy = SharedPolicy::load(&app.paths)?;

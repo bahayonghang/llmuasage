@@ -204,7 +204,7 @@ impl<'a> HostStore<'a> {
         let Some(host) = self.list()?.into_iter().find(|h| h.host_id == host_id) else {
             return Ok(());
         };
-        let policy = SharedPolicy::load(&self.store.paths).map_err(policy_error)?;
+        let policy = SharedPolicy::try_load(&self.store.paths).map_err(policy_error)?;
         self.retire_ssh(&host, &policy, false)
     }
 
@@ -220,6 +220,7 @@ impl<'a> HostStore<'a> {
                 detail: "cannot remove the local host".into(),
             });
         }
+        let writer = policy.try_host_writer()?;
         self.store.write_transaction(|tx| {
             let hosts = Self::list_in(tx)?;
             if !hosts.iter().any(|h| host_identity(h) == host_identity(selected)) {
@@ -238,7 +239,7 @@ impl<'a> HostStore<'a> {
             super::schema::write_meta_value(tx, &retired_key(host_id), &destination(selected))?;
             tx.execute("DELETE FROM meta WHERE key = ?1", [success_key(host_id)])?;
             tx.execute("DELETE FROM host WHERE host_id = ?1", [host_id])?;
-            policy.publish_host(&hosts, selected, None).map_err(policy_error)?;
+            writer.publish_host(&hosts, selected, None).map_err(policy_error)?;
             Ok(())
         })
     }

@@ -21,18 +21,6 @@ pub(super) fn policy_error(error: anyhow::Error) -> LlmusageError {
     }
 }
 
-pub(super) fn publish(
-    store: &Store,
-    policy: &SharedPolicy,
-    host: &Host,
-    enabled: Option<bool>,
-) -> Result<()> {
-    policy
-        .publish_host(&store.hosts().list()?, host, enabled)
-        .map_err(policy_error)?;
-    Ok(())
-}
-
 /// Only classifications cross the settings boundary. SSH stderr, paths and
 /// targets are not part of these diagnostics.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -53,6 +41,7 @@ impl From<LlmusageError> for HostIssue {
     fn from(error: LlmusageError) -> Self {
         match error {
             LlmusageError::LockBusy { .. } => Self::Busy,
+            LlmusageError::Io(e) if e.kind() == std::io::ErrorKind::WouldBlock => Self::Busy,
             LlmusageError::LockLost => Self::Changed,
             LlmusageError::Io(e) if e.kind() == std::io::ErrorKind::TimedOut => Self::Timeout,
             LlmusageError::Io(e) if e.kind() == std::io::ErrorKind::Interrupted => Self::Cancelled,
@@ -112,7 +101,16 @@ pub struct ManagedHosts {
 
 impl ManagedHosts {
     pub fn load(paths: &AppPaths) -> Result<Self, HostIssue> {
-        let policy = SharedPolicy::load(paths).map_err(|_| HostIssue::Storage)?;
+        let policy = SharedPolicy::try_load(paths).map_err(|error| {
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.kind() == std::io::ErrorKind::WouldBlock)
+            {
+                HostIssue::Busy
+            } else {
+                HostIssue::Storage
+            }
+        })?;
         let hosts = HostStore::registered_before_sync(&paths.db_path)?
             .into_iter()
             .filter(|h| h.transport == "ssh" && h.host_id != "local")
@@ -173,13 +171,15 @@ impl ManagedHosts {
                     other => other.into(),
                 })?;
             register::handshake(&host, operation).map_err(connection)?;
-            if !tested.matches(label, target) {
-                return Err(HostIssue::Changed);
-            }
-            store.hosts().register_ssh(&host, || {
-                operation.finish()?;
-                publish(store, &self.policy, &host, Some(true))
-            })?;
+            register::commit(store, &self.policy, &host, Some((operation, tested))).map_err(
+                |error| {
+                    if tested.matches(label, target) {
+                        error.into()
+                    } else {
+                        HostIssue::Changed
+                    }
+                },
+            )?;
             Ok(())
         })
     }
@@ -207,7 +207,12 @@ impl ManagedHosts {
                 return Err(HostIssue::Changed);
             }
             if enabled.is_some() {
-                store.write_transaction(|_| publish(store, &self.policy, &current, enabled))?;
+                let writer = self.policy.try_host_writer().map_err(LlmusageError::from)?;
+                store.write_transaction(|_| {
+                    writer
+                        .publish_host(&store.hosts().list()?, &current, enabled)
+                        .map_err(policy_error)
+                })?;
             } else {
                 store.hosts().retire_ssh(&current, &self.policy, false)?;
             }

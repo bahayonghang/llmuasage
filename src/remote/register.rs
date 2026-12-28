@@ -144,15 +144,49 @@ pub(crate) fn register_remote_host_with_facts(
 ) -> std::result::Result<Host, RegistrationFailure> {
     let operation = store.write_operation(crate::store::HolderKind::Library)?;
     let store = &operation.store;
-    let policy = crate::runtime::policy::SharedPolicy::load(&store.paths)
+    let policy = crate::runtime::policy::SharedPolicy::try_load(&store.paths)
         .map_err(super::hosts::policy_error)?;
     let host = draft(&store.hosts().list()?, label, ssh_target, command)?;
     store.hosts().check_history(&host)?;
     handshake(&host, runner)?;
-    store.hosts().register_ssh(&host, || {
-        super::hosts::publish(store, &policy, &host, Some(true))
-    })?;
+    commit(store, &policy, &host, None)?;
     Ok(host)
+}
+
+/// Acquire the policy lock before opening the fenced insert transaction.
+/// A desktop operation can still time out or be cancelled while waiting.
+pub(super) fn commit(
+    store: &Store,
+    policy: &crate::runtime::policy::SharedPolicy,
+    host: &Host,
+    probe: Option<(&super::SshOperation, &super::TestedHost)>,
+) -> Result<()> {
+    let writer = loop {
+        if let Some((operation, _)) = probe {
+            operation.check()?;
+        }
+        match policy.try_host_writer() {
+            Ok(writer) => break writer,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && probe.is_some() => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    };
+    let registrations = store.hosts().list()?;
+    store.hosts().register_ssh(host, || {
+        if let Some((operation, tested)) = probe {
+            if !tested.matches(&host.label, host.ssh_target.as_deref().unwrap_or_default()) {
+                return Err(LlmusageError::ConfigInvalid {
+                    detail: "SSH test expired".into(),
+                });
+            }
+            operation.finish()?;
+        }
+        writer
+            .publish_host(&registrations, host, Some(true))
+            .map_err(super::hosts::policy_error)
+    })
 }
 
 pub(super) fn draft(
