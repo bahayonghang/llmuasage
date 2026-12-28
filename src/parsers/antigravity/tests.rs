@@ -164,6 +164,62 @@ fn permission_probe(path: &Path) -> std::io::Result<std::fs::Metadata> {
 }
 
 #[tokio::test]
+async fn shared_policy_skips_excluded_bodies_even_with_prefilled_listings() -> Result<()> {
+    use crate::runtime::policy::{PolicyChange, SharedPolicy};
+
+    let dir = TempDir::new()?;
+    let cli = preflight_database(&dir, "cli.db", FAMILY[0]);
+    let ide = preflight_database(&dir, "ide.db", FAMILY[1]);
+    let store = preflight_store(&dir);
+    let mut writer = store.begin_sync_run()?;
+    let mut policy = SharedPolicy::load(&store.paths)?;
+    for (selected, expected) in [(FAMILY[0], [1, 0]), (FAMILY[1], [0, 1])] {
+        policy = policy.save(&[PolicyChange::Enabled([selected].into())])?;
+        // Deliberately supply both paths, even though family_listings also filters them.
+        let mut inputs = preflight_listing(&cli, FAMILY[0]);
+        inputs.listings[1].1.paths.push(ide.clone());
+        for (source, listing) in &mut inputs.listings {
+            if *source != selected {
+                listing.root = dir.path().join("excluded");
+            }
+        }
+        inputs.metadata = |path| {
+            assert!(
+                !path.ends_with("excluded"),
+                "excluded root reached discovery"
+            );
+            std::fs::metadata(path)
+        };
+        decode::test_reads::reset(&cli);
+        decode::test_reads::reset(&ide);
+        let result = crate::sync::policy::with_test_discovery(
+            &policy,
+            sync_family_with_inputs(
+                &store,
+                &mut writer,
+                &[selected],
+                false,
+                false,
+                None,
+                &CancellationToken::new(),
+                None,
+                inputs,
+            ),
+        )
+        .await?;
+        assert_eq!(
+            [
+                decode::test_reads::take(&cli),
+                decode::test_reads::take(&ide)
+            ],
+            expected
+        );
+        assert_eq!(result.stats[0].events_inserted, 1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn preflight_all_selected_blocked_never_calls_usage_decoder() {
     for selected in [vec![FAMILY[0]], vec![FAMILY[1]], FAMILY.to_vec()] {
         let dir = TempDir::new().unwrap();

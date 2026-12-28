@@ -71,6 +71,14 @@ impl Discovery {
     }
 }
 
+#[cfg(test)]
+pub(crate) async fn with_test_discovery<F: Future>(policy: &SharedPolicy, future: F) -> F::Output {
+    Discovery::new(policy, &super::SyncRunOptions::default())
+        .unwrap()
+        .run(future)
+        .await
+}
+
 pub(crate) fn allowed(source: SourceKind) -> bool {
     DISCOVERY
         .try_with(|d| d.allowed.as_ref().is_none_or(|set| set.contains(&source)))
