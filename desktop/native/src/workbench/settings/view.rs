@@ -424,7 +424,7 @@ impl Workbench {
         } else {
             summary.clone()
         };
-        let below = stack || matches!(row, Row::Family | Row::Sources);
+        let below = stack || matches!(row, Row::Family | Row::Sources | Row::Quota);
         let header = div()
             .id(id)
             .group("setting-row")
@@ -500,6 +500,9 @@ impl Workbench {
             })
             .child(header)
             .when(expanded, |el| {
+                if row == Row::Quota {
+                    return el.child(self.quota_settings(pane, sky, cx));
+                }
                 if row == Row::Sources {
                     return el.child(self.source_list(pane, sky, stack, cx));
                 }

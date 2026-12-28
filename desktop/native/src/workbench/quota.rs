@@ -7,7 +7,7 @@ use gpui::{
     div, point, prelude::*, px, rgb, text,
 };
 use llmusage::{
-    subscription::{FetchContext, QuotaFetchOutcome, UsageOutput},
+    subscription::{FetchContext, QuotaAccess, QuotaFetchOutcome, UsageOutput},
     util::resolve_home_dir,
 };
 
@@ -21,6 +21,7 @@ use crate::{
 #[derive(Default)]
 pub(super) struct State {
     pending: Option<Arc<Cancel>>,
+    watch: Option<gpui::Task<()>>,
     manual: bool,
     data: Option<QuotaFetchOutcome>,
     error: Option<LoadError>,
@@ -41,6 +42,60 @@ impl Drop for State {
     }
 }
 
+impl State {
+    fn bind(&mut self, data: QuotaFetchOutcome, cx: &mut Context<Workbench>) {
+        self.disclosures = data
+            .outcome
+            .report
+            .outputs
+            .iter()
+            .enumerate()
+            .map(|(i, output)| {
+                email(output).map(|_| Disclosure {
+                    focus: cx.focus_handle().tab_index(200 + i as isize).tab_stop(true),
+                    visible: false,
+                })
+            })
+            .collect();
+        self.data = Some(data);
+    }
+}
+
+impl Workbench {
+    // Observe only the policy while Quota is mounted. Never poll the API or
+    // refresh GPUI frames when the policy is unchanged.
+    fn watch_quota(&mut self, mut before: QuotaAccess, cx: &mut Context<Self>) {
+        let paths = self.paths.clone();
+        self.quota.watch = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(250))
+                    .await;
+                let profile = paths.clone();
+                let next = cx
+                    .background_spawn(async move { QuotaAccess::load(&profile) })
+                    .await;
+                if next == before {
+                    continue;
+                }
+                before = next;
+                if this
+                    .update(cx, |view, cx| {
+                        if let Some(mut data) = view.quota.data.take() {
+                            data.restrict_to(next);
+                            view.quota.bind(data, cx);
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+}
+
 impl Workbench {
     pub(super) fn leave_quota(&mut self) {
         // Drop the report as well as disclosure state. Re-entry must check the
@@ -49,7 +104,7 @@ impl Workbench {
     }
 
     pub(super) fn load_quota(&mut self, manual: bool, cx: &mut Context<Self>) {
-        if self.page != Page::Quota {
+        if self.page != Page::Quota || self.settings.is_some() {
             return;
         }
         let state = &mut self.quota;
@@ -62,6 +117,9 @@ impl Workbench {
         let request = Arc::new(Cancel::default());
         state.pending = Some(request.clone());
         state.manual = manual;
+        for control in state.disclosures.iter_mut().flatten() {
+            control.visible = false;
+        }
         state.error = None;
         let paths = self.paths.clone();
         let reader = self.reader.clone();
@@ -85,24 +143,9 @@ impl Workbench {
                 state.pending = None;
                 match result {
                     Ok(data) => {
-                        // A refresh may switch accounts even for the same provider.
-                        state.disclosures = data
-                            .outcome
-                            .report
-                            .outputs
-                            .iter()
-                            .enumerate()
-                            .map(|(i, output)| {
-                                email(output).map(|_| Disclosure {
-                                    focus: cx
-                                        .focus_handle()
-                                        .tab_index(200 + i as isize)
-                                        .tab_stop(true),
-                                    visible: false,
-                                })
-                            })
-                            .collect();
-                        state.data = Some(data);
+                        let access = data.access;
+                        state.bind(data, cx);
+                        view.watch_quota(access, cx);
                     }
                     Err(error) => state.error = Some(error),
                 }
@@ -132,7 +175,15 @@ impl Workbench {
                 column = column.child(text!(p.tr("显示上次结果", "Showing previous results")));
             }
             let report = &data.outcome.report;
-            if report.outputs.is_empty() && report.diagnostics.is_empty() {
+            if !data.access.valid() {
+                column = column.child(text!(p.tr(
+                    "无法读取共享配置。请还原有效的版本 1 配置，再刷新。",
+                    "Cannot read sync-policy.json. Restore a valid version 1 copy, then refresh."
+                )));
+            } else if report.outputs.is_empty()
+                && report.diagnostics.is_empty()
+                && data.access.providers().all(|(_, enabled)| enabled)
+            {
                 column = column
                     .child(
                         div()
@@ -145,8 +196,38 @@ impl Workbench {
                         "Sign in to Claude, Codex, Grok or Kimi, then choose Refresh."
                     )));
             }
+            let mut focused = None;
             for i in 0..report.outputs.len() {
+                if state.disclosures[i]
+                    .as_ref()
+                    .is_some_and(|d| self.reveal.targets(&d.focus))
+                {
+                    focused = Some(1 + i + usize::from(state.error.is_some()));
+                }
                 column = column.child(self.quota_provider(data, i, sky, compact, cx));
+            }
+            column = super::controls::Reveal::child(column, focused, &state.scroll);
+            if data.access.valid() {
+                for (provider, enabled) in data.access.providers() {
+                    if report.outputs.iter().any(|o| o.provider == provider)
+                        || report.diagnostics.iter().any(|d| d.provider == provider)
+                    {
+                        continue;
+                    }
+                    let status = if !enabled {
+                        p.tr("已停用", "Disabled")
+                    } else if data.observation(provider).is_none() {
+                        p.tr("请刷新以查询", "Refresh to check")
+                    } else {
+                        p.tr("未登录", "Not signed in")
+                    };
+                    column = column.child(
+                        div()
+                            .id(provider)
+                            .text_color(rgb(sky.secondary))
+                            .child(text!(format!("{provider} · {status}"))),
+                    );
+                }
             }
             if !report.diagnostics.is_empty() {
                 let message = if report.outputs.is_empty() {
@@ -171,7 +252,14 @@ impl Workbench {
                 for (i, diagnostic) in report.diagnostics.iter().enumerate() {
                     let provider = display::label(&diagnostic.provider, p);
                     let message = display::failure(data.diagnostic(i), p);
-                    column = column.child(text!(format!("{provider} · {message}")));
+                    column = column.child(
+                        div()
+                            .id(("quota-error", i))
+                            .child(text!(format!("{provider} · {message}")))
+                            .when_some(updated(data, &diagnostic.provider, p), |el, source| {
+                                el.child(div().text_color(rgb(sky.secondary)).child(text!(source)))
+                            }),
+                    );
                 }
             }
         }
@@ -224,6 +312,7 @@ impl Workbench {
                 p.tr("显示邮箱", "Show email")
             };
             let toggle = action(("quota-email", i), verb, 200 + i as isize, false, sky)
+                .accessibility_id(format!("quota-email-{i}"))
                 .track_focus(&control.focus)
                 .aria_label(format!("{verb} · {name}"))
                 .aria_expanded(control.visible)
@@ -236,7 +325,11 @@ impl Workbench {
                 }));
             header = header.child(toggle);
         }
-        group = group.child(header);
+        group = group
+            .child(header)
+            .when_some(updated(data, &output.provider, p), |el, source| {
+                el.child(div().text_color(rgb(sky.secondary)).child(text!(source)))
+            });
         if state.disclosures[i].as_ref().is_some_and(|c| c.visible)
             && let Some(address) = email(output)
         {
@@ -244,7 +337,12 @@ impl Workbench {
                 sky,
                 "address",
                 address,
-                if compact { 48 } else { 64 },
+                if compact || sky.metrics.text(14.) > px(18.) {
+                    26
+                } else {
+                    64
+                },
+                p.tr("当前邮箱已显示", "Email is visible"),
             ));
         }
         if output.metrics.is_empty() {
@@ -261,7 +359,11 @@ impl State {
     fn status(&self, p: Preferences, sky: Sky) -> Div {
         let mut status = div().flex().flex_wrap().items_center().gap(px(12.));
         if let Some(data) = &self.data {
-            let source = if data.outcome.cache_hit {
+            let source = if !data.access.valid() {
+                p.tr("设置错误", "Invalid settings")
+            } else if data.access.providers().all(|(_, enabled)| !enabled) {
+                p.tr("全部停用", "All disabled")
+            } else if data.outcome.cache_hit {
                 p.tr("已读取缓存", "Cached")
             } else {
                 p.tr("本次查询", "Live check")
@@ -358,12 +460,33 @@ fn email(output: &UsageOutput) -> Option<&str> {
         .email
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
 }
 
-fn identifier(sky: Sky, id: &'static str, value: &str, max_width: usize) -> impl IntoElement {
-    // Give unbroken identifiers explicit wrap points without modifying the
-    // accessible value or requiring horizontal scrolling on the narrow rail.
+fn updated(data: &QuotaFetchOutcome, name: &str, p: Preferences) -> Option<String> {
+    let (at, cached) = data.observation(name)?;
+    let instant = chrono::DateTime::from_timestamp(at.try_into().ok()?, 0)?;
+    let source = if cached {
+        p.tr("缓存", "Cached")
+    } else {
+        p.tr("本次查询", "Live check")
+    };
+    Some(format!(
+        "{source} · {} {}",
+        p.tr("更新于", "Updated"),
+        instant.format("%Y-%m-%d %H:%M:%S UTC")
+    ))
+}
+
+fn identifier(
+    sky: Sky,
+    id: &'static str,
+    value: &str,
+    max_width: usize,
+    accessible: &str,
+) -> impl IntoElement {
+    // A plain String has no accessibility node. The explicit accessible
+    // label must stay free of account details even during a disclosure.
     let mut lines = String::with_capacity(value.len());
     let mut width = 0;
     for c in value.chars() {
@@ -378,7 +501,7 @@ fn identifier(sky: Sky, id: &'static str, value: &str, max_width: usize) -> impl
     div()
         .id(id)
         .role(Role::Group)
-        .aria_label(value.to_owned())
+        .aria_label(accessible.to_owned())
         .font_family(sky.numbers)
         .child(lines)
 }
@@ -391,7 +514,11 @@ fn windows(data: &QuotaFetchOutcome, index: usize, p: Preferences, sky: Sky, com
         .gap(px(16.))
         .text_color(rgb(sky.secondary))
         .child(div().flex_1().child(text!(p.tr("窗口", "Window"))))
-        .child(div().flex_1().child(text!(p.tr("剩余额度", "Remaining"))))
+        .child(
+            div()
+                .flex_1()
+                .child(text!(p.tr("剩余 / 已用", "Remaining / used"))),
+        )
         .when(!compact, |row| {
             row.child(div().flex_1().child(text!(p.tr("重置时间", "Resets at"))))
         });
@@ -410,20 +537,36 @@ fn windows(data: &QuotaFetchOutcome, index: usize, p: Preferences, sky: Sky, com
             .items_center()
             .gap(px(16.))
             .child(div().flex_1().min_w_0().child(if name.len() > 20 {
-                identifier(sky, "window", &name, 20).into_any_element()
+                identifier(sky, "window", &name, 20, &name).into_any_element()
             } else {
                 text!(name).into_any_element()
             }))
             .child(
                 div().flex_1().min_w_0().child(
                     div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(sky.metrics.gap(8.))
                         .bg(rgb(sky.output_wash))
                         .text_color(rgb(sky.output))
                         .rounded(px(4.))
                         .px(px(8.))
                         .font_family(sky.numbers)
                         .text_size(crate::theme::type_size(16.))
-                        .child(text!(amount)),
+                        .child(text!(amount))
+                        .when(
+                            !matches!(
+                                hint.and_then(|h| h.remaining.as_ref()),
+                                Some(llmusage::subscription::RemainingHint::Unknown)
+                            ),
+                            |cell| {
+                                cell.child(text!(format!(
+                                    "{} {:.2}%",
+                                    p.tr("已用", "Used"),
+                                    metric.used_percent
+                                )))
+                            },
+                        ),
                 ),
             );
         if compact {

@@ -114,7 +114,9 @@ pub(super) fn remaining(metric: &UsageMetric, hint: Option<&MetricHint>, p: Pref
 pub(super) fn failure(hint: Option<&DiagnosticHint>, p: Preferences) -> String {
     match hint {
         Some(DiagnosticHint::Http { status }) => {
-            let message = if matches!(status, 401 | 403) {
+            let message = if *status == 429 {
+                p.tr("请求受限，请稍后重试。", "Rate limited. Try again later.")
+            } else if matches!(status, 401 | 403) {
                 p.tr(
                     "登录已失效，请在服务商客户端重新登录。",
                     "Sign in again in the provider's CLI.",

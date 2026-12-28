@@ -1,6 +1,7 @@
 //! A separate settings surface. The workspace stays mounted in the model so
 //! drafts, cutoff, cursor history, scroll handles and detail focus survive.
 mod catalog;
+mod quota;
 mod reading;
 mod sources;
 mod view;
@@ -33,6 +34,7 @@ pub(super) struct Pane {
     expanded: Option<Row>,
     font_page: usize,
     sources: sources::SourcePane,
+    quota: quota::QuotaPane,
     reset: FocusHandle,
     actions: super::controls::CommandStops,
     jump: Option<Row>,
@@ -118,7 +120,7 @@ impl Workbench {
         let back = handle(4);
         let trigger = handle(5);
         let clear_search = handle(7);
-        let reset = handle(12);
+        let reset = handle(8 + Category::ALL.len() as isize);
         let pane = Pane {
             invoker,
             category: Category::General,
@@ -134,6 +136,7 @@ impl Workbench {
             rows,
             font_page: 0,
             sources: Default::default(),
+            quota: Default::default(),
             reset,
             actions: Default::default(),
             expanded: None,
@@ -145,6 +148,7 @@ impl Workbench {
         self.settings = Some(pane);
         self.load_families(cx);
         self.request_sources(sources::Action::Reload, cx);
+        self.request_quota_setting(None, cx);
         cx.notify();
     }
 
@@ -167,7 +171,11 @@ impl Workbench {
         };
         pane.clear(window, cx);
         pane.category = category;
-        pane.expanded = (category == Category::Sources).then_some(Row::Sources);
+        pane.expanded = match category {
+            Category::Sources => Some(Row::Sources),
+            Category::Quota => Some(Row::Quota),
+            _ => None,
+        };
         window.focus(&pane.categories[category as usize], cx);
         cx.notify();
     }
@@ -365,7 +373,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let change = match row {
-            Row::Sources => return,
+            Row::Sources | Row::Quota => return,
             Row::Language => return self.change_locale(index == 1, cx),
             Row::Theme => {
                 self.prefs.follow_system = index == 0;

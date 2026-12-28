@@ -7,14 +7,16 @@ pub(super) enum Category {
     Appearance,
     Reading,
     Sources,
+    Quota,
 }
 
 impl Category {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::General,
         Self::Appearance,
         Self::Reading,
         Self::Sources,
+        Self::Quota,
     ];
 
     pub fn label(self, p: Preferences) -> &'static str {
@@ -22,6 +24,7 @@ impl Category {
             Self::General => p.tr("常规", "General"),
             Self::Appearance => p.tr("外观", "Appearance"),
             Self::Reading => p.tr("阅读", "Reading"),
+            Self::Quota => p.tr("额度", "Quota"),
             Self::Sources => p.tr("数据来源", "Data sources"),
         }
     }
@@ -31,6 +34,7 @@ impl Category {
             Self::General => ("general", Icon::Settings),
             Self::Appearance => ("appearance", Icon::Theme),
             Self::Reading => ("reading", Icon::Reading),
+            Self::Quota => ("quota-settings", Icon::Quota),
             Self::Sources => ("sources", Icon::Sync),
         }
     }
@@ -47,13 +51,14 @@ pub(super) enum Row {
     Scale,
     Density,
     Sources,
+    Quota,
 }
 
 pub(super) const SIZES: [u8; 7] = [12, 13, 14, 15, 16, 17, 18];
 pub(super) const SCALES: [u8; 9] = [80, 90, 100, 110, 120, 125, 130, 140, 150];
 
 impl Row {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Language,
         Self::Refresh,
         Self::Theme,
@@ -63,11 +68,13 @@ impl Row {
         Self::Scale,
         Self::Density,
         Self::Sources,
+        Self::Quota,
     ];
 
     pub fn category(self) -> Category {
         match self {
             Self::Language | Self::Refresh => Category::General,
+            Self::Quota => Category::Quota,
             Self::Sources => Category::Sources,
             Self::Theme | Self::Material => Category::Appearance,
             Self::Family | Self::Size | Self::Scale | Self::Density => Category::Reading,
@@ -96,6 +103,7 @@ impl Row {
             Self::Size => ("text-size", Icon::Size),
             Self::Scale => ("ui-scale", Icon::Scale),
             Self::Density => ("density", Icon::Density),
+            Self::Quota => ("quota-providers", Icon::Quota),
             Self::Sources => ("local-sources", Icon::Sync),
         }
     }
@@ -118,12 +126,17 @@ impl Row {
             Self::Size => p.tr("字号", "Text size"),
             Self::Scale => p.tr("应用缩放", "App scale"),
             Self::Density => p.tr("密度", "Density"),
+            Self::Quota => p.tr("额度服务商与缓存", "Quota providers and cache"),
             Self::Sources => p.tr("本地同步来源", "Local sync sources"),
         }
     }
 
     pub fn description(self, p: Preferences) -> &'static str {
         match self {
+            Self::Quota => p.tr(
+                "仅在查看额度时使用已启用服务商的现有登录。停用后不再显示旧读数。",
+                "Quota uses existing sign-ins on demand. Turning a provider off hides its saved readings.",
+            ),
             Self::Sources => p.tr(
                 "更改自动保存，下次同步生效。停用后仍可查询历史。",
                 "Changes save automatically for the next sync. Disabled sources keep their history.",
@@ -181,6 +194,7 @@ impl Row {
                 p.tr("标准", "Standard"),
                 p.tr("宽松", "Relaxed"),
             ],
+            Self::Quota => return super::quota::labels(p),
             Self::Sources => super::sources::action_labels(p),
             Self::Family => vec![],
         }
@@ -191,6 +205,7 @@ impl Row {
 
     pub fn summary(self, p: Preferences, interval: u64, reading: &crate::prefs::Reading) -> String {
         let index = match self {
+            Self::Quota => return p.tr("桌面 · TUI", "Desktop · TUI").into(),
             Self::Sources => {
                 return p
                     .tr(
@@ -231,6 +246,9 @@ impl Row {
             Self::Size => "text_size font size 正文 文字大小",
             Self::Scale => "ui_scale zoom 界面缩放 放大 缩小",
             Self::Density => "density spacing 行高 间距",
+            Self::Quota => {
+                "quota providers ttl_seconds cache 授权 启用 停用 缓存有效期 已启用 已停用 enabled disabled"
+            }
             Self::Sources => {
                 "local folders paths shared passive file directory sync monitor auto detect 启用 停用 同步 目录 文件 监测 检测 被动 共享 自动发现"
             }
@@ -321,6 +339,9 @@ mod tests {
             ("compact", Row::Density),
             ("宽松", Row::Density),
             ("自动刷新", Row::Refresh),
+            ("额度服务商", Row::Quota),
+            ("10 min", Row::Quota),
+            ("缓存有效期", Row::Quota),
         ] {
             let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
             assert_eq!(hits, [expected], "{query}");
