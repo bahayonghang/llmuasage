@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use llmusage::{
     AppPaths,
-    query::{ExplorerQuery, ExplorerReport},
+    query::{ExplorerAnalysis, ExplorerIntegers, ExplorerQuery, ExplorerReport},
 };
 
 use super::{Budget, Cancel, LOAD_TIMEOUT, LoadError, Reader};
@@ -12,8 +12,32 @@ pub(crate) struct Usage {
     pub revision: String,
     pub report: ExplorerReport,
     pub timezone: String,
-    pub series_peak: f64,
-    pub rank_peak: f64,
+    pub integers: Option<ExplorerIntegers>,
+    pub series_peak: Peak,
+    pub rank_peak: Peak,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Peak {
+    pub value: f64,
+    pub integer: Option<i64>,
+}
+
+impl Peak {
+    fn new(values: impl Iterator<Item = f64>, integers: Option<&[i64]>) -> Self {
+        if let Some(counts) = integers {
+            let maximum = counts.iter().copied().max().unwrap_or_default();
+            Self {
+                value: maximum as f64,
+                integer: Some(maximum),
+            }
+        } else {
+            Self {
+                value: values.fold(0., f64::max),
+                integer: None,
+            }
+        }
+    }
 }
 
 impl Reader {
@@ -30,21 +54,18 @@ impl Reader {
             let applied = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
             query.filter = applied.filter;
             let dashboard = read.dashboard(applied.window)?;
-            let report = dashboard.explorer_with_coverage(&query)?;
+            let ExplorerAnalysis { report, integers } = dashboard.explorer_analysis(&query)?;
             Ok(Usage {
                 revision: read.revision.to_owned(),
-                series_peak: report
-                    .payload
-                    .series
-                    .iter()
-                    .map(|v| v.value)
-                    .fold(0., f64::max),
-                rank_peak: report
-                    .payload
-                    .rows
-                    .iter()
-                    .map(|v| v.value)
-                    .fold(0., f64::max),
+                series_peak: Peak::new(
+                    report.payload.series.iter().map(|point| point.value),
+                    integers.as_ref().map(|values| values.series.as_slice()),
+                ),
+                rank_peak: Peak::new(
+                    report.payload.rows.iter().map(|row| row.value),
+                    integers.as_ref().map(|values| values.rows.as_slice()),
+                ),
+                integers,
                 report,
                 timezone: applied.timezone,
             })

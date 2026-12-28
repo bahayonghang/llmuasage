@@ -5,11 +5,23 @@ use llmusage::query::{
 };
 
 use super::{controls::Choice, *};
-use crate::readings::{cost, grouped};
+use crate::{
+    model::usage::Peak,
+    readings::{cost, grouped},
+    workbench::controls::Reveal,
+};
 
 const PAGE_SIZE: usize = 8;
 
-fn number(value: f64, price: Option<ExplorerCoverage>, p: Preferences) -> String {
+fn number(
+    value: f64,
+    exact: Option<i64>,
+    price: Option<ExplorerCoverage>,
+    p: Preferences,
+) -> String {
+    if let Some(exact) = exact {
+        return grouped(exact as u64);
+    }
     if let Some(price) = price {
         return cost(
             Some(value),
@@ -101,13 +113,20 @@ fn group_name(group: Group, label: &str, key: &str, other: bool, p: Preferences)
 struct Plot<'a> {
     report: &'a ExplorerReport,
     series: bool,
-    peak: f64,
+    peak: Peak,
+    integers: Option<&'a [i64]>,
     sky: Sky,
     prefs: Preferences,
 }
 
 impl Plot<'_> {
-    fn row(&self, index: usize, focus: &FocusHandle) -> impl IntoElement + use<> {
+    fn row(
+        &self,
+        index: usize,
+        focus: &FocusHandle,
+        selected: bool,
+        cx: &Context<Workbench>,
+    ) -> impl IntoElement + use<> {
         let p = self.prefs;
         let sky = self.sky;
         let data = &self.report.payload;
@@ -122,7 +141,9 @@ impl Plot<'_> {
             )
         } else {
             let row = &data.rows[index];
-            let tag = if data.totals.value > 0.
+            let tag = if data.metric != Metric::Sessions
+                && !(data.metric == Metric::Turns && data.support.strategy == "attribution")
+                && data.totals.value > 0.
                 && self
                     .report
                     .pricing
@@ -146,7 +167,23 @@ impl Plot<'_> {
             (Group::TokenType, "output") => (sky.output_mark().fill(), sky.output_wash),
             _ => (rgb(sky.ink).into(), sky.rail),
         };
-        let display = number(value, price, p);
+        let display = number(value, self.integers.map(|values| values[index]), price, p);
+        let metric = Choice::Metric(data.metric).label(p);
+        let slot = usize::from(!self.series);
+        let details = if let Some(coverage) = price {
+            let mut text = format!(
+                "{metric} · {} {}/{}",
+                p.tr("已计价", "Priced"),
+                coverage.priced,
+                coverage.samples
+            );
+            if coverage.priced > 0 {
+                text.push_str(&format!(" · ${value}"));
+            }
+            text
+        } else {
+            metric.to_string()
+        };
         let id = if self.series {
             "usage-point"
         } else {
@@ -155,11 +192,26 @@ impl Plot<'_> {
         div()
             .id((id, index))
             .track_focus(focus)
-            .role(Role::Group)
-            .aria_label(format!("{tag} · {name} · {display}"))
+            .role(Role::ListBoxOption)
+            .accessibility_id(format!("{id}-{index}"))
+            .aria_selected(selected)
+            .aria_label(format!("{tag} · {name} · {display} · {metric}"))
+            .min_h(sky.metrics.target())
+            .cursor_pointer()
+            .when(selected, |el| el.bg(rgb(sky.rail)))
+            .hover(move |s| s.border_color(rgb(sky.secondary)))
+            .active(move |s| s.border_color(rgb(sky.focus)))
+            .on_click(cx.listener(move |view, _, window, cx| {
+                let row = slot * PAGE_SIZE + index % PAGE_SIZE;
+                let order = 142 + slot as isize * 20 + (index % PAGE_SIZE) as isize;
+                let target = view.actions.focus(("usage-row", row), order, cx);
+                window.focus(&target, cx);
+                view.usage.selected = Some((slot, index));
+                cx.notify();
+            }))
             .border_2()
             .border_color(gpui::transparent_black())
-            .focus(move |s| s.border_color(rgb(sky.focus)))
+            .focus(move |s| sky.focus_outline(s))
             .flex()
             .flex_col()
             .gap(px(4.))
@@ -168,7 +220,7 @@ impl Plot<'_> {
                 div()
                     .flex()
                     .flex_wrap()
-                    .gap(px(8.))
+                    .gap(sky.metrics.gap(8.))
                     .justify_between()
                     .child(div().text_color(rgb(sky.secondary)).child(text!(tag)))
                     .child(
@@ -181,6 +233,13 @@ impl Plot<'_> {
                     ),
             )
             .child(div().child(text!(folded(&name))))
+            .when(selected, |row| {
+                row.child(
+                    div()
+                        .text_color(rgb(sky.ink))
+                        .child(text!(format!("{} · {details}", p.tr("已选", "Selected")))),
+                )
+            })
             .child(
                 div()
                     .w_full()
@@ -190,7 +249,7 @@ impl Plot<'_> {
                         bar.child(
                             div()
                                 .h_full()
-                                .w(relative((value / self.peak) as f32))
+                                .w(relative((value / self.peak.value) as f32))
                                 .bg(fill),
                         )
                     }),
@@ -230,7 +289,7 @@ impl Plot<'_> {
             .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(sky.metrics.gap(8.))
             .child(
                 div()
                     .text_size(crate::theme::type_size(16.))
@@ -252,16 +311,17 @@ impl Plot<'_> {
                 p.tr("此范围没有序列点。", "No points in this range.")
             }));
         }
-        if self.peak > 0. {
+        if self.peak.value > 0. {
             let peak = if self.report.pricing.is_some() {
-                format!("${}", self.peak)
+                format!("${}", self.peak.value)
             } else {
-                number(self.peak, None, p)
+                number(self.peak.value, self.peak.integer, None, p)
             };
-            plot = plot.child(div().text_color(rgb(sky.secondary)).child(text!(format!(
-                "{} · 0 → {peak}",
-                p.tr("条形刻度", "Bar scale")
-            ))));
+            plot = plot.child(
+                div()
+                    .text_color(rgb(sky.secondary))
+                    .child(text!(format!("{} · 0 → {peak}", p.tr("刻度", "Scale")))),
+            );
         }
         if pages > 1 {
             let button = |forward: bool| {
@@ -290,37 +350,70 @@ impl Plot<'_> {
                         false,
                         sky,
                     )
+                    .accessibility_id(format!("usage-page-{id}"))
                     .aria_label(format!("{section} · {label}"))
-                    .on_click(cx.listener(move |view, _, _, cx| {
+                    .on_click(cx.listener(move |view, _, window, cx| {
                         view.usage.pages[slot] = if forward { page + 1 } else { page - 1 };
+                        view.usage.selected = None;
+                        window.focus(
+                            &view
+                                .actions
+                                .focus(("usage-row", slot * PAGE_SIZE), base + 2, cx),
+                            cx,
+                        );
                         cx.notify();
                     }))
                     .into_any_element()
             };
-            plot = plot.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(8.))
-                    .items_center()
-                    .child(button(false))
-                    .child(text!(format!("{} / {pages}", page + 1)))
-                    .child(button(true)),
-            );
+            let pager_focus = (0..2).any(|i| {
+                view.reveal.targets(&view.actions.focus(
+                    ("usage-page", slot * 2 + i),
+                    base + i as isize,
+                    cx,
+                ))
+            });
+            plot = plot.child(Reveal::child(
+                div().child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(sky.metrics.gap(8.))
+                        .items_center()
+                        .child(button(false))
+                        .child(text!(format!("{} / {pages}", page + 1)))
+                        .child(button(true)),
+                ),
+                pager_focus.then_some(0),
+                &view.usage.scroll,
+            ));
         }
-        plot.children(
-            (start..(start + PAGE_SIZE).min(count))
-                .enumerate()
-                .map(|(i, index)| {
-                    self.row(
-                        index,
-                        &view.actions.focus(
-                            ("usage-row", slot * PAGE_SIZE + i),
-                            base + 2 + i as isize,
-                            cx,
-                        ),
-                    )
-                }),
+        let mut rows = div().flex().flex_col().gap(sky.metrics.gap(8.));
+        let mut focused = None;
+        for (i, index) in (start..(start + PAGE_SIZE).min(count)).enumerate() {
+            let focus = view.actions.focus(
+                ("usage-row", slot * PAGE_SIZE + i),
+                base + 2 + i as isize,
+                cx,
+            );
+            if view.reveal.targets(&focus) {
+                focused = Some(i);
+            }
+            rows = rows.child(self.row(
+                index,
+                &focus,
+                view.usage.selected == Some((slot, index)),
+                cx,
+            ));
+        }
+        plot.child(
+            Reveal::child(rows, focused, &view.usage.scroll)
+                .id(("usage-plot", slot))
+                .accessibility_id(format!("usage-plot-{slot}"))
+                .role(Role::ListBox)
+                .aria_label(format!(
+                    "{section} · {}",
+                    Choice::Metric(data.metric).label(p)
+                )),
         )
     }
 }
@@ -336,7 +429,7 @@ impl Workbench {
         let p = self.prefs;
         let report = &usage.report;
         let data = &report.payload;
-        let mut body = div().flex().flex_col().gap(px(12.));
+        let mut body = div().flex().flex_col().gap(sky.metrics.gap(12.));
         if self.scope.timezone == "local" {
             body = body.child(
                 div()
@@ -379,6 +472,7 @@ impl Workbench {
         }
         let total = number(
             data.totals.value,
+            usage.integers.as_ref().map(|values| values.total),
             report.pricing.as_ref().map(|v| v.total),
             p,
         );
@@ -402,7 +496,7 @@ impl Workbench {
                 div()
                     .flex()
                     .flex_wrap()
-                    .gap(px(16.))
+                    .gap(sky.metrics.gap(16.))
                     .items_center()
                     .child(
                         div()
@@ -420,6 +514,11 @@ impl Workbench {
                                         if total.chars().count() > 18 { 24. } else { 36. },
                                     ))
                                     .line_height(crate::theme::type_size(44.))
+                                    .id("usage-total")
+                                    .accessibility_id("usage-total")
+                                    .role(Role::Group)
+                                    .aria_label(total.clone())
+                                    .font_family(sky.numbers)
                                     .child(text!(total)),
                             ),
                     )
@@ -448,19 +547,32 @@ impl Workbench {
         if data.support.strategy == "attribution" {
             body = body.child(text!(p.tr("费用和 Token 在同一记录的工具调用间均分，再按工具筛选。没有工具调用的记录全部归入非工具项。", "Cost and tokens are split equally among sibling calls before filtering. Events without calls count as non-tool.")));
         }
-        if data.group_by == Group::TokenType {
+        if data.group_by == Group::TokenType && self.usage.query.filters.token_type.is_none() {
             body = body.child(text!(p.tr("此分组显示全部 Token 类型，推理输出单列，分项之和可能与记录总量不同。", "This grouping shows all token types. Reasoning is shown separately, so the component sum may differ from recorded totals.")));
         }
-        if matches!(data.metric, Metric::Sessions | Metric::Turns) {
+        if data.metric == Metric::Turns && data.support.strategy == "attribution" {
             body = body.child(text!(p.tr(
-                "总计为各组之和。同一会话或轮次可能出现在多个组或时段。",
-                "Totals sum the groups. Sessions or turns may appear in several groups or periods."
+                "同一轮次可使用多种工具，各组和时段的轮次不能相加。",
+                "One turn can use several tools. Counts can overlap across groups and periods."
+            )));
+        }
+        if data.metric == Metric::Sessions {
+            body = body.child(text!(p.tr(
+                "全局、各组和每个时段分别去重。同一会话可跨组或时段，不能相加。",
+                "Sessions are distinct in each group, period and overall. Counts can overlap."
             )));
         }
         let plot = |series, peak| {
             Plot {
                 report,
                 series,
+                integers: usage.integers.as_ref().map(|v| {
+                    if series {
+                        v.series.as_slice()
+                    } else {
+                        v.rows.as_slice()
+                    }
+                }),
                 peak,
                 sky,
                 prefs: p,
@@ -470,7 +582,7 @@ impl Workbench {
         body.child(
             div()
                 .flex()
-                .gap(px(24.))
+                .gap(sky.metrics.gap(24.))
                 .when(narrow, |row| row.flex_col())
                 .child(plot(true, usage.series_peak))
                 .child(plot(false, usage.rank_peak)),
