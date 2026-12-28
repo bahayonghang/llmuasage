@@ -1,10 +1,42 @@
-"""Exercise only the screen-reading boundary. No window or actual DC is opened."""
+"""Exercise screen sampling and material comparison. No window or actual DC is opened."""
 import unittest
 from unittest.mock import Mock, call, patch
 
 from PIL import Image
 
 import shell_material as material
+
+
+class MaterialPair(unittest.TestCase):
+    def setUp(self):
+        roles = (
+            "brand", "minimize", "maximize", "close", "page", "rail-toggle", "group",
+            "focus", "marker", "selected-icon", "selected-text", "destination",
+            "sync-status", "sync-action",
+        )
+        common = dict(theme="dark", origin=(0, 0), client=(1280, 800), dpi=96,
+                      foreground_unobstructed=True, advanced_effects=True, dwm_dark=1)
+        areas = ("title", "header", "rail")
+        self.auto = dict(common, backdrop="auto", dwm_backdrop=2, controls={r: {} for r in roles},
+                         samples={area: [(40, 29, 26), (39, 29, 26)] for area in areas})
+        self.solid = dict(common, backdrop="solid", dwm_backdrop=1, controls={r: {} for r in roles},
+                          samples={area: [(18, 26, 34)] for area in areas})
+
+    def test_accepts_both_sync_status_and_sync_action(self):
+        material.verify_pair(self.auto, self.solid)
+
+    def test_rejects_missing_extra_or_substituted_controls_in_either_capture(self):
+        for capture in (self.auto, self.solid):
+            controls = capture["controls"]
+            for remove, add in [("sync-action", None), (None, "other"), ("focus", "other")]:
+                with self.subTest(backdrop=capture["backdrop"], remove=remove, add=add):
+                    with patch.dict(controls):
+                        if remove:
+                            del controls[remove]
+                        if add:
+                            controls[add] = {}
+                        with self.assertRaises(RuntimeError):
+                            material.verify_pair(self.auto, self.solid)
 
 
 class CompositedClient(unittest.TestCase):

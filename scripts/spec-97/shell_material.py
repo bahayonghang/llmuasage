@@ -226,10 +226,19 @@ def capture(win, theme, backdrop, output):
 
 
 def verify_pair(auto, solid):
+    expected_roles = {
+        "brand", "minimize", "maximize", "close", "page", "rail-toggle", "group",
+        "focus", "marker", "selected-icon", "selected-text", "destination",
+        "sync-status", "sync-action",
+    }
     for item in (auto, solid):
         require(item.get("foreground_unobstructed"), "Need two unobscured windows")
         controls = item.get("controls", {})
-        require("error" not in controls and len(controls) == 13, controls.get("error", "Missing controls"))
+        roles = controls.keys()
+        missing = sorted(expected_roles - roles)
+        extra = sorted(roles - expected_roles)
+        require(roles == expected_roles,
+                controls.get("error", f"Missing controls: {missing}, unexpected: {extra}"))
     for key in ("theme", "origin", "client", "dpi"):
         require(auto[key] == solid[key], f"Material comparisons differ in {key}")
     require(auto["backdrop"] == "auto" and solid["backdrop"] == "solid", "Missing control")
