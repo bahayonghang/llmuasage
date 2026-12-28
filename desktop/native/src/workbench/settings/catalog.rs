@@ -181,7 +181,8 @@ impl Row {
                 p.tr("标准", "Standard"),
                 p.tr("宽松", "Relaxed"),
             ],
-            Self::Family | Self::Sources => vec![],
+            Self::Sources => super::sources::action_labels(p),
+            Self::Family => vec![],
         }
         .into_iter()
         .map(str::to_owned)

@@ -36,6 +36,47 @@ pub(super) enum Action {
     Path(SourceKind, Option<SourceLocation>),
 }
 
+struct SourceLabels {
+    reload: &'static str,
+    detect: &'static str,
+    enable_all: &'static str,
+    disable_all: &'static str,
+    enabled: &'static str,
+    disabled: &'static str,
+    folder: &'static str,
+    file: &'static str,
+    auto: &'static str,
+}
+
+fn labels(p: Preferences) -> SourceLabels {
+    SourceLabels {
+        reload: p.tr("重新加载", "Reload"),
+        detect: p.tr("检测路径", "Check paths"),
+        enable_all: p.tr("全部启用", "Enable all"),
+        disable_all: p.tr("全部停用", "Disable all"),
+        enabled: p.tr("已启用", "Enabled"),
+        disabled: p.tr("已停用", "Disabled"),
+        folder: p.tr("选目录", "Folder"),
+        file: p.tr("选文件", "File"),
+        auto: p.tr("恢复自动", "Use default"),
+    }
+}
+
+pub(super) fn action_labels(p: Preferences) -> Vec<&'static str> {
+    let labels = labels(p);
+    vec![
+        labels.reload,
+        labels.detect,
+        labels.enable_all,
+        labels.disable_all,
+        labels.enabled,
+        labels.disabled,
+        labels.folder,
+        labels.file,
+        labels.auto,
+    ]
+}
+
 fn filter(name: &str, id: &str, needle: &str) -> bool {
     name.to_lowercase().contains(needle) || id.contains(needle)
 }
@@ -287,6 +328,7 @@ impl Workbench {
                 }))
                 .into_any_element()
         };
+        let labels = labels(p);
         let mut bar = div()
             .flex()
             .items_center()
@@ -296,27 +338,15 @@ impl Workbench {
                 0,
                 "source-reload".into(),
                 "",
-                p.tr("重新加载", "Reload"),
+                labels.reload,
                 false,
                 Command::Run(Action::Reload),
             ));
         if state.snapshot.is_some() {
             for (id, label, action) in [
-                (
-                    "source-detect",
-                    p.tr("检测路径", "Check paths"),
-                    Action::Detect,
-                ),
-                (
-                    "source-all",
-                    p.tr("全部启用", "Enable all"),
-                    Action::All(true),
-                ),
-                (
-                    "source-none",
-                    p.tr("全部停用", "Disable all"),
-                    Action::All(false),
-                ),
+                ("source-detect", labels.detect, Action::Detect),
+                ("source-all", labels.enable_all, Action::All(true)),
+                ("source-none", labels.disable_all, Action::All(false)),
             ] {
                 bar = bar.child(button(0, id.into(), "", label, false, Command::Run(action)));
             }
@@ -382,9 +412,9 @@ impl Workbench {
                 )
             };
             let toggle = if enabled {
-                p.tr("已启用", "Enabled")
+                labels.enabled
             } else {
-                p.tr("已停用", "Disabled")
+                labels.disabled
             };
             commands = commands
                 .child(control(
@@ -395,21 +425,21 @@ impl Workbench {
                 ))
                 .child(control(
                     "folder",
-                    p.tr("选目录", "Folder"),
+                    labels.folder,
                     false,
                     Command::Browse(source, false),
                 ));
             if source == SourceKind::Opencode {
                 commands = commands.child(control(
                     "file",
-                    p.tr("选文件", "File"),
+                    labels.file,
                     false,
                     Command::Browse(source, true),
                 ));
             }
             commands = commands.child(control(
                 "auto",
-                p.tr("恢复自动", "Use default"),
+                labels.auto,
                 false,
                 Command::Run(Action::Path(source, None)),
             ));
