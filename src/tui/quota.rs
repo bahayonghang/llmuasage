@@ -249,6 +249,44 @@ pub(super) fn diagnostic_hint(diagnostic: &UsageFetchDiagnostic) -> Option<Diagn
     })
 }
 
+#[cfg(feature = "testing")]
+impl crate::testing::Fixture {
+    /// Run the terminal controller against an isolated loopback fixture.
+    #[doc(hidden)]
+    pub fn replay_terminal_quota(&self, port: u16) -> anyhow::Result<UsageFetchReport> {
+        let base = format!("http://127.0.0.1:{port}");
+        let context = FetchContext {
+            user_home: self.paths().root_dir.clone(),
+            cache_path: Some(self.paths().subscription_cache_path()),
+            endpoints: crate::subscription::UsageEndpoints {
+                claude_usage: format!("{base}/claude"),
+                kimi_usage: format!("{base}/kimi"),
+                grok_subscriptions: format!("{base}/plan"),
+                grok_task_usage: format!("{base}/grok"),
+                codex_usage: format!("{base}/codex"),
+            },
+            timeout: Duration::from_secs(2),
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let mut controller = QuotaController::new()?;
+                controller.force_fetch(context);
+                let report = tokio::time::timeout(Duration::from_secs(5), async {
+                    loop {
+                        if let Some(result) = controller.try_recv() {
+                            break result.report;
+                        }
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                })
+                .await?;
+                Ok(report)
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

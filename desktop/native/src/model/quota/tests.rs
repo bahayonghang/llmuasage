@@ -176,6 +176,90 @@ fn leaving_during_a_live_check_never_publishes_the_cancelled_response() -> anyho
     })
 }
 
+#[test]
+fn desktop_and_terminal_discard_delayed_responses_in_both_directions() -> anyhow::Result<()> {
+    use llmusage::runtime::policy::{PolicyChange, SharedPolicy};
+    isolated(|| {
+        for desktop_first in [false, true] {
+            let fixture = Fixture::new()?;
+            let paths = fixture.paths();
+            fs::create_dir(paths.root_dir.join(".codex"))?;
+            fs::write(
+                paths.root_dir.join(".codex/auth.json"),
+                r#"{"tokens":{"access_token":"local"}}"#,
+            )?;
+            let policy = SharedPolicy::load(paths)?.save(
+                &["claude", "kimi", "grok"]
+                    .map(|key| PolicyChange::QuotaEnabled(key.into(), false)),
+            )?;
+            let listener = TcpListener::bind("127.0.0.1:0")?;
+            let ctx = local(&fixture, &paths.root_dir, &listener);
+            let port = listener.local_addr()?.port();
+            let read = |desktop| {
+                if desktop {
+                    Ok(Reader::default()
+                        .quota(ctx.clone(), true, &Cancel::default())
+                        .unwrap()
+                        .outcome
+                        .report)
+                } else {
+                    fixture.replay_terminal_quota(port)
+                }
+            };
+            thread::scope(|scope| -> anyhow::Result<()> {
+                let first = scope.spawn(|| read(desktop_first));
+                let limit = std::time::Instant::now() + Duration::from_secs(3);
+                listener.set_nonblocking(true)?;
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(e)
+                            if e.kind() == std::io::ErrorKind::WouldBlock
+                                && std::time::Instant::now() < limit =>
+                        {
+                            thread::sleep(Duration::from_millis(5))
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
+                };
+                stream.set_nonblocking(false)?;
+                stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line)?;
+                assert!(line.starts_with("GET /codex "));
+                let disabled = policy.save(&[PolicyChange::QuotaEnabled("codex".into(), false)])?;
+                let second = read(!desktop_first)?;
+                assert!(second.outputs.is_empty() && second.diagnostics.is_empty());
+                assert_eq!(
+                    listener.accept().unwrap_err().kind(),
+                    std::io::ErrorKind::WouldBlock
+                );
+                // A new grant must not legitimize the first client's old response.
+                disabled.save(&[PolicyChange::QuotaEnabled("codex".into(), true)])?;
+                let body = r#"{"plan_type":"delayed","rate_limit":{"primary_window":{"used_percent":83},"secondary_window":{}}}"#;
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                // A client woken by revocation may already have dropped its
+                // socket. It still must return no row and leave no cache.
+                if let Err(err) = stream.write_all(reply.as_bytes()) {
+                    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset};
+                    assert!(matches!(
+                        err.kind(),
+                        BrokenPipe | ConnectionAborted | ConnectionReset
+                    ));
+                }
+                let stale = first.join().unwrap()?;
+                assert!(stale.outputs.is_empty() && stale.diagnostics.is_empty());
+                assert!(!paths.subscription_cache_path().exists());
+                Ok(())
+            })?;
+        }
+        Ok(())
+    })
+}
+
 fn providers(listener: TcpListener, hits: Arc<AtomicUsize>) -> std::io::Result<()> {
     let mut stalled = Vec::new();
     for stream in listener.incoming() {
