@@ -267,6 +267,25 @@ when available, with a searchable 232 px category rail and an independently
 scrollable detail column up to 980 px, switching to sequential navigation
 at narrow widths.
 
+### Reading usage records
+
+Keep the page heading and report commands together. Pin the sync action
+next to its status in the rail. The sheet starts with a segmented date
+choice and the applied scope, including time zone. Put the selection totals
+on one line when they fit. Keep the view tabs and cursor controls together.
+Reserve both pager targets even at the ends. Show inactive arrows as
+disabled. Use a 2 px focus ring independently of the active tab underline
+and the selected date wash.
+
+Use a single set of column edges for the heading and every row. Right-align
+Token counts and USD amounts. Keep a wider gap before the session. When
+space is tight, wrap groups and move secondary fields into the row detail
+before squeezing time, model, Token or cost. Retain the offset, exact amount
+and original identifiers in the detail. Escape closes it and leaves focus
+on the same row. Count only rows entirely between the header and the bottom
+of the scroll viewport. Six must fit at 1280 × 800 with an expanded rail
+and a full 20-event page at default settings in either language.
+
 ## Contrast reference
 
 These catalog measurements cover the Sky token pairs. The light muted-on-field sample is 4.28:1, so place small muted labels on a sheet or well. Sheet edges separate materials visually. Interactive elements use the control edge. Check status treatments, charts, live overlay content and focus at implementation time.
