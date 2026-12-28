@@ -19,11 +19,11 @@ python -B "$S/compare.py" "$F" "$E/98/read-check.json" --scope rust --baseline-o
 所有命令行比较均校验冻结协议的文件摘要。窗口比较必须指定 `--base-probe` 和 `--stress-diagnosis`，双侧比较还需提供候选的构建摘要和测量目录。空闲、内存和 CPU 仍取未加探针的 Release，其他窗口计时只接受相应修订的测量程序。每条非空闲记录须有同一目录下的 `pm.json`、`pm.log`、`pm.csv` 及 `sandbox/user/.llmusage/spec97.tsv`。在事件文件的 `capture_sha256` 中按文件名记录前三个文件的字节摘要，TSV 对应回执的 `trace_sha256`。比较器用原始跟踪重算输入送达、查询、布局、绘制和实际显示时刻。
 
 ```bash
-python -B "$S/compare.py" "$F" "$E/98/measured.json" --scope windows --baseline-only --windows "$E/98/scenarios.jsonl" --stress-diagnosis "$E" --base-probe "$E/probes/b05"
-python -B "$S/compare.py" "$F" "$E/116/measured.json" --windows "$E/116/scenarios.jsonl" --rust "$E/116/pair/samples.jsonl" --stress-diagnosis "$E" --base-probe "$E/probes/b05" --candidate-probe "$C" --candidate-revision "$REV" --candidate-release "$EXE" --candidate-sha256 "$EXE_SHA" --candidate-probe-seal "$SEAL"
+python -B "$S/compare.py" "$F" "$E/98/measured.json" --scope windows --baseline-only --windows "$E/98/scenarios.jsonl" --stress-diagnosis "$E" --base-probe "$E/probes/b06"
+python -B "$S/compare.py" "$F" "$E/116/measured.json" --windows "$E/116/scenarios.jsonl" --rust "$E/116/pair/samples.jsonl" --stress-diagnosis "$E" --base-probe "$E/probes/b06" --candidate-probe "$C" --candidate-revision "$REV" --candidate-release "$EXE" --candidate-sha256 "$EXE_SHA" --candidate-probe-seal "$SEAL"
 ```
 
-原版可执行文件为 `$E/baseline/llmusage-native.exe`，摘要沿用冻结的 `98.json`。基准探针固定到 b05 的 `release.json` 字节摘要。b04 等较早的试采单列。候选须另行封存未修改的可执行文件 `EXE`、测量目录 `C`、两者共同的 Git 提交 `REV`，以及从构建记录独立取得的原程序 SHA-256 `EXE_SHA` 和 `C/release.json` SHA-256 `SEAL`。这些外部摘要是信任起点，校验测量档案不能证明构建机自身可信。
+原版可执行文件为 `$E/baseline/llmusage-native.exe`，摘要沿用冻结的 `98.json`。基准探针固定到 b06 的 `release.json` 字节摘要。b04、b05 等较早的试采单列。候选须另行封存未修改的可执行文件 `EXE`、测量目录 `C`、两者共同的 Git 提交 `REV`，以及从构建记录独立取得的原程序 SHA-256 `EXE_SHA` 和 `C/release.json` SHA-256 `SEAL`。这些外部摘要是信任起点，校验测量档案不能证明构建机自身可信。
 
 每个探针目录保留 `release.json`、`inputs.json`、`build.log`、`llmusage-native.exe`、`tree/` 和 `deps/`。前者列出 `revision`、`sha256`、`locks`、`inputs`、`build_log`，后两项分别为输入清单与日志的字节摘要。按[隔离构建步骤](../../docs/reports/spec-97/98-foreground.md)准备，保留相同的工具和归档换行符。比较器核对原始 Git 归档、应用测点、GPUI 钩子、冻结的两份锁文件和当前 `frames.py` 的字节摘要。两侧原版与测量版程序均不可互换。
 

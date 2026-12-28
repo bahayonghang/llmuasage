@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fixtures import require
 from frame_probe.join import Timeline
+from frame_probe.rendered import check_render
 
 PM = "809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a"
 
@@ -306,4 +307,5 @@ def verify_sample(folder, raw, receipt):
         )
     timeline, start = load_trace(folder, receipt)
     actual = endpoints(timeline, start, receipt, raw["scenario"])
+    check_render(timeline, raw["scenario"], actual, raw["result"])
     require(raw["events_qpc_ns"] == actual, "display endpoints differ")

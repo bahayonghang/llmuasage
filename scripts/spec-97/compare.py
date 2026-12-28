@@ -36,7 +36,7 @@ def original_protocol():
 
 
 # Independently recorded before any candidate work. The release seals inputs.json and build.log.
-BASE_PROBE_SEAL = "ff23b1a1e47dc93f74043609ac348a7b3471cfd740582d1b5925bca570ed7d76"
+BASE_PROBE_SEAL = "59cfae0b1170a31a20464e6012c630eb70af6458e2842b437d6c23507f851e22"
 SCRIPTS = Path(__file__).resolve().parent
 
 

@@ -11,10 +11,10 @@ from test_compare import samples, seal
 from test_stress_browse import ARCHIVE, FROZEN
 from window_evidence import Evidence
 
-BASE = ARCHIVE / "probes/b05"
+BASE = ARCHIVE / "probes/b06"
 
 
-@unittest.skipUnless((BASE / "release.json").exists(), "requires sealed b05 archive")
+@unittest.skipUnless((BASE / "release.json").exists(), "requires sealed b06 archive")
 class ProbeBuildTests(unittest.TestCase):
     def test_cli_rejects_incomplete_measurement_pairs_before_samples(self):
         from compare import FROZEN as protocol
@@ -60,7 +60,7 @@ class ProbeBuildTests(unittest.TestCase):
         self.assertEqual(result["base"]["idle"], FROZEN["release"]["desktop"])
         self.assertEqual(
             result["base"]["measured"],
-            "ae8d995f7cba9ae4b484870f309dcdf291553c18ab6d756f3a86bcc00dc52768",
+            "60bce8bc11d2b89f3ed7a5ee0e9c89aef8953c0173326e60f79c4d13e6a1d9f8",
         )
         self.assertNotIn("candidate", result)
 
@@ -93,7 +93,7 @@ class ProbeBuildTests(unittest.TestCase):
     def test_earlier_probe_is_not_interchangeable_with_this_archive(self):
         from compare import verify_probes
 
-        earlier = ARCHIVE / "probes/b04"
+        earlier = ARCHIVE / "probes/b05"
         if not (earlier / "release.json").exists():
             self.skipTest("requires earlier measurement archive")
         with self.assertRaisesRegex(ValueError, "wrong evidence digest"):
@@ -187,6 +187,7 @@ class BuildSelectionTests(unittest.TestCase):
         folder = (self.root / row["evidence"]).parent
         trace = folder / "sandbox/user/.llmusage/spec97.tsv"
         trace.parent.mkdir(parents=True)
+        cases[key]["reference"] = ["synthetic"]
         # 10 MHz QPC. Request 5 finishes before the first draw displaying the result.
         trace.write_text(
             """qpc 10000000 1 0
@@ -196,6 +197,8 @@ class BuildSelectionTests(unittest.TestCase):
 2000020000 8 5 0 query.records.logs end 0 0 0 0
 2000030000 7 5 0 request.applied point 0 0 0 0
 2000040000 7 0 1 layout.begin point 0 0 0 0
+2000040100 7 0 1 surface.render point 2 0 0 0
+2000040200 7 0 1 records.row.render point 0 9 5107893566226572152 1
 2000041000 7 0 1 paint.begin point 0 0 0 0
 2000050000 7 0 1 paint.end point 0 0 0 0
 2000050100 7 0 1 renderer.draw point 0 0 0 0
@@ -203,7 +206,7 @@ class BuildSelectionTests(unittest.TestCase):
 2000050400 7 0 1 dxgi.return point 0 0 0 0
 2000050500 7 0 1 dxgi.id point 1 0 0 0
 2000080000 7 0 1 process.exit point 0 0 0 0
-complete 13""".replace(" ", "\t"),
+complete 15""".replace(" ", "\t"),
             "utf8",
         )
         meta = {
@@ -235,7 +238,7 @@ complete 13""".replace(" ", "\t"),
                     foreground_check={"unobscured": True},
                 ),
                 change_raw=lambda r, hashes=files: r.update(
-                    exe_sha256=exe, capture_sha256=hashes
+                    exe_sha256=exe, capture_sha256=hashes, result=["synthetic"]
                 ),
             )
             evidence = Evidence(self.root, "b" * 64, self.builds)

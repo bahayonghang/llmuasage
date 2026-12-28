@@ -173,7 +173,14 @@ class SyncReadbackTests(unittest.TestCase):
             "driver": receipt["driver_sha256"],
             "base": {"measured": receipt["exe_sha256"]},
         }
-        Evidence(self.folder, None, probes).check(row, case)
+        # The archived b04 run predates the per-frame surface marker. Its UIA
+        # snapshot is correct, but the full display proof must be rejected.
+        from frame_probe.sync_readback import observed_sync
+
+        raw = json.loads((folder / "sync.browse.json").read_bytes())
+        self.assertEqual(observed_sync(folder, receipt, raw), case["reference"])
+        with self.assertRaisesRegex(ValueError, "missing or ambiguous surface"):
+            Evidence(self.folder, None, probes).check(row, case)
         path = folder / "sync.browse.uia.json"
         path.write_bytes(path.read_bytes() + b" ")
         with self.assertRaisesRegex(ValueError, "snapshot digest"):

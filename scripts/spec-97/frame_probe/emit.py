@@ -8,6 +8,7 @@ from pathlib import Path
 
 from calibrate_frames import overview_ready, readback
 from fixtures import DB, require, verify
+from frame_probe.rendered import check_render
 from frame_probe.timing import action, endpoints, load_trace
 from scenarios import fingerprint
 from window_evidence import evidence_file
@@ -109,6 +110,7 @@ def make_row(
         extra["dxgi_sha256"] = digest(path / "dxgi.json")
     else:
         events = endpoints(*trace, receipt, scenario)
+        check_render(trace[0], scenario, events, result)
         extra["events_qpc_ns"] = events
         extra["capture_sha256"] = {
             n: digest(path / n) for n in ("pm.csv", "pm.log", "pm.json")
