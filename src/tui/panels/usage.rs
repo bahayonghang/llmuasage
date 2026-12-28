@@ -97,6 +97,22 @@ fn render_message(frame: &mut Frame, area: Rect, message: &str) {
 }
 
 fn render_empty(frame: &mut Frame, area: Rect, report: &UsageFetchReport) {
+    if let Some(access) = quota::access()
+        && !access.providers().any(|(_, enabled)| enabled)
+    {
+        let message = if access.valid() {
+            text(
+                "All disabled · Enable a provider in Settings",
+                "全部停用 · 请在设置中启用服务商",
+            )
+        } else {
+            text(
+                "Cannot read sync-policy.json. Restore a valid policy.",
+                "无法读取共享设置。请先还原有效配置。",
+            )
+        };
+        return render_message(frame, area, message);
+    }
     let mut lines = vec![Line::from(Span::styled(q(Msg::Empty), theme::bold_style()))];
     if let Some(diagnostic) = report.diagnostics.first() {
         lines.push(Line::from(Span::styled(
@@ -299,6 +315,20 @@ fn render_selected_account(
         ),
         readiness_style(readiness_status(selected)),
     );
+    if let Some((at, cached)) = quota::source(&selected.provider)
+        && let Some(time) = chrono::DateTime::from_timestamp(at as i64, 0)
+    {
+        push_kv(
+            &mut lines,
+            if cached {
+                text("Cached", "缓存")
+            } else {
+                text("Live", "实时")
+            },
+            &time.format("%F %T UTC").to_string(),
+            theme::muted_style(),
+        );
+    }
     push_kv(
         &mut lines,
         q(Msg::Email),
@@ -851,7 +881,11 @@ mod tests {
     ) -> String {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         with_language(language, || {
-            quota::with_presentation(report.as_ref(), hints, || {
+            let view = hints.map(|hints| quota::QuotaView {
+                hints: hints.clone(),
+                ..Default::default()
+            });
+            quota::with_presentation(report.as_ref(), view.as_ref(), || {
                 terminal
                     .draw(|frame| {
                         render(
@@ -1000,7 +1034,11 @@ mod tests {
         let report = Some(report);
         let mut terminal = Terminal::new(TestBackend::new(180, 50)).unwrap();
         with_language(Language::Chinese, || {
-            quota::with_presentation(report.as_ref(), Some(&hints), || {
+            let view = quota::QuotaView {
+                hints,
+                ..Default::default()
+            };
+            quota::with_presentation(report.as_ref(), Some(&view), || {
                 theme::with_render_snapshot(|| {
                     terminal
                         .draw(|frame| {

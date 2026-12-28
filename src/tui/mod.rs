@@ -428,7 +428,7 @@ fn maybe_fetch_quota(
 fn apply_quota_updates(
     quota: &mut QuotaController,
     state: &mut AppState,
-    presentation: &mut Option<crate::subscription::QuotaPresentationHints>,
+    presentation: &mut Option<quota::QuotaView>,
 ) -> bool {
     let Some(update) = quota.try_recv() else {
         let fetching = quota.is_fetching();
@@ -440,7 +440,6 @@ fn apply_quota_updates(
     };
     state.hide_usage_emails = true;
     let report = update.report;
-    *presentation = Some(update.presentation);
     state.quota_fetching = false;
     state.quota_fetch_attempted = true;
     let message = if report.outputs.is_empty() && report.diagnostics.is_empty() {
@@ -454,7 +453,7 @@ fn apply_quota_updates(
             report.diagnostics.len()
         )
     };
-    let message = match update.access {
+    let message = match update.view.access {
         Some(access) if !access.valid() => crate::common::i18n::text(
             "Cannot read sync-policy.json. Restore a valid policy.",
             "无法读取共享设置。请先还原有效配置。",
@@ -465,7 +464,7 @@ fn apply_quota_updates(
                 .providers()
                 .filter_map(|(name, enabled)| (!enabled).then_some(name))
                 .collect::<Vec<_>>();
-            let mut label = if disabled.is_empty() {
+            if disabled.is_empty() {
                 message
             } else {
                 format!(
@@ -473,25 +472,11 @@ fn apply_quota_updates(
                     crate::common::i18n::text("Disabled", "已停用"),
                     disabled.join(", ")
                 )
-            };
-            if let Some((at, cached)) = update.source
-                && let Some(time) = chrono::DateTime::from_timestamp(at as i64, 0)
-            {
-                let source = if cached {
-                    crate::common::i18n::text("Cached", "缓存")
-                } else {
-                    crate::common::i18n::text("Live", "实时")
-                };
-                label = format!(
-                    "{label} · {} · {source} {}",
-                    report.outputs[0].provider,
-                    time.format("%F %T UTC")
-                );
             }
-            label
         }
         None => message,
     };
+    *presentation = Some(update.view);
     state.quota_report = Some(report);
     update_scroll_total(state, Panel::Trends);
     state.set_status(&message);
@@ -1028,8 +1013,19 @@ mod tests {
             })
             .await?;
             let mut terminal = Terminal::new(TestBackend::new(158, 44))?;
-            terminal.draw(|frame| draw::draw(frame, &state))?;
-            assert!(!buffer_text(&terminal).contains("private@"));
+            terminal.draw(|frame| {
+                quota::with_presentation(
+                    state.quota_report.as_ref(),
+                    presentation.as_ref(),
+                    || draw::draw(frame, &state),
+                );
+            })?;
+            let text = buffer_text(&terminal);
+            assert!(!text.contains("private@"));
+            assert!(
+                text.contains("UTC") && (text.contains("Cached") || text.contains("缓存")),
+                "selected provider must show its own source and update time"
+            );
             assert!(state.hide_usage_emails);
             state.toggle_usage_emails();
             terminal.draw(|frame| draw::draw(frame, &state))?;
@@ -1038,14 +1034,26 @@ mod tests {
                 state.active_panel = Panel::Overview;
                 maybe_fetch_quota(&mut controller, &store, &mut state, false);
             } else {
-                SharedPolicy::load(&paths)?
-                    .save(&[PolicyChange::QuotaEnabled("codex".into(), false)])?;
+                SharedPolicy::load(&paths)?.save(
+                    &["claude", "kimi", "grok", "codex"]
+                        .map(|key| PolicyChange::QuotaEnabled(key.into(), false)),
+                )?;
                 tokio::time::timeout(Duration::from_secs(2), async {
                     while !apply_quota_updates(&mut controller, &mut state, &mut presentation) {
                         tokio::time::sleep(Duration::from_millis(20)).await;
                     }
                 })
                 .await?;
+                terminal.draw(|frame| {
+                    quota::with_presentation(
+                        state.quota_report.as_ref(),
+                        presentation.as_ref(),
+                        || draw::draw(frame, &state),
+                    );
+                })?;
+                let text = buffer_text(&terminal);
+                assert!(text.contains("All disabled") || text.contains("全部停用"));
+                assert!(!text.contains("private@"));
             }
             assert!(state.hide_usage_emails);
             assert!(

@@ -74,14 +74,18 @@ impl QuotaController {
                     result.restrict_to(current);
                     let update = QuotaUpdate {
                         report: result.outcome.report.clone(),
-                        presentation: result.presentation.clone(),
-                        access: Some(current),
-                        source: result
-                            .outcome
-                            .report
-                            .outputs
-                            .first()
-                            .and_then(|o| result.observation(&o.provider)),
+                        view: QuotaView {
+                            hints: result.presentation.clone(),
+                            access: Some(current),
+                            sources: current
+                                .providers()
+                                .filter_map(|(name, _)| {
+                                    result
+                                        .observation(name)
+                                        .map(|(at, cached)| (name, at, cached))
+                                })
+                                .collect(),
+                        },
                     };
                     tokio::select! {
                         _=cancel.cancelled()=>return,
@@ -133,14 +137,21 @@ impl Drop for QuotaController {
 }
 
 pub(super) struct QuotaUpdate {
-    pub access: Option<QuotaAccess>,
-    pub source: Option<(u64, bool)>,
     pub report: UsageFetchReport,
-    pub presentation: QuotaPresentationHints,
+    pub view: QuotaView,
+}
+
+#[derive(Default)]
+pub(super) struct QuotaView {
+    pub hints: QuotaPresentationHints,
+    pub access: Option<QuotaAccess>,
+    pub sources: Vec<(&'static str, u64, bool)>,
 }
 
 #[derive(Default)]
 struct FramePresentation {
+    access: Option<QuotaAccess>,
+    sources: Vec<(&'static str, u64, bool)>,
     metrics: Vec<(usize, MetricHint)>,
     diagnostics: Vec<(usize, DiagnosticHint)>,
 }
@@ -149,10 +160,25 @@ thread_local! {
     static PRESENTATION: std::cell::RefCell<FramePresentation> = std::cell::RefCell::new(FramePresentation::default());
 }
 
+pub(super) fn access() -> Option<QuotaAccess> {
+    PRESENTATION.with(|value| value.borrow().access)
+}
+
+pub(super) fn source(provider: &str) -> Option<(u64, bool)> {
+    PRESENTATION.with(|value| {
+        value
+            .borrow()
+            .sources
+            .iter()
+            .find(|(key, _, _)| *key == provider)
+            .map(|(_, time, cached)| (*time, *cached))
+    })
+}
+
 /// Render-only scope. Pointer identities are used only as keys during this frame.
 pub(super) fn with_presentation<T>(
     report: Option<&UsageFetchReport>,
-    hints: Option<&QuotaPresentationHints>,
+    view: Option<&QuotaView>,
     render: impl FnOnce() -> T,
 ) -> T {
     struct Restore(FramePresentation);
@@ -164,9 +190,15 @@ pub(super) fn with_presentation<T>(
         }
     }
     let mut frame = FramePresentation::default();
-    if let (Some(report), Some(hints)) = (report, hints)
-        && hints.matches(report)
+    // Legacy reports still have provider timestamps even without metric hints.
+    if let Some(view) = view {
+        frame.access = view.access;
+        frame.sources.clone_from(&view.sources);
+    }
+    if let (Some(report), Some(view)) = (report, view)
+        && view.hints.matches(report)
     {
+        let hints = &view.hints;
         for (output, metrics) in report.outputs.iter().zip(&hints.metrics) {
             frame.metrics.extend(
                 output
@@ -259,9 +291,13 @@ mod tests {
     #[test]
     fn presentation_scope_is_bound_nested_and_unwind_safe() {
         let (report, hints) = fixture();
+        let view = QuotaView {
+            hints: hints.clone(),
+            ..Default::default()
+        };
         let metric = &report.outputs[0].metrics[0];
         assert!(metric_hint(metric).is_none());
-        with_presentation(Some(&report), Some(&hints), || {
+        with_presentation(Some(&report), Some(&view), || {
             assert_eq!(metric_hint(metric), Some(hints.metrics[0][0].clone()));
             assert_eq!(
                 diagnostic_hint(&report.diagnostics[0]),
@@ -269,7 +305,7 @@ mod tests {
             );
             let mut changed = report.clone();
             changed.outputs[0].metrics[0].remaining_percent = 5.0;
-            with_presentation(Some(&changed), Some(&hints), || {
+            with_presentation(Some(&changed), Some(&view), || {
                 assert!(metric_hint(metric).is_none())
             });
             assert!(metric_hint(metric).is_some());
@@ -290,10 +326,11 @@ mod tests {
             .try_send((
                 old_request,
                 QuotaUpdate {
-                    access: None,
-                    source: None,
                     report: report.clone(),
-                    presentation: presentation.clone(),
+                    view: QuotaView {
+                        hints: presentation.clone(),
+                        ..Default::default()
+                    },
                 },
             ))
             .unwrap_or_else(|_| panic!("queue old result"));
@@ -306,16 +343,17 @@ mod tests {
             .try_send((
                 controller.request,
                 QuotaUpdate {
-                    access: None,
-                    source: None,
                     report: report.clone(),
-                    presentation,
+                    view: QuotaView {
+                        hints: presentation,
+                        ..Default::default()
+                    },
                 },
             ))
             .unwrap_or_else(|_| panic!("queue current result"));
         let accepted = controller.try_recv().unwrap();
         assert_eq!(accepted.report, report);
-        assert!(accepted.presentation.matches(&accepted.report));
+        assert!(accepted.view.hints.matches(&accepted.report));
         assert!(!controller.is_fetching());
         let (report, presentation) = fixture();
         controller
@@ -323,10 +361,11 @@ mod tests {
             .try_send((
                 controller.request,
                 QuotaUpdate {
-                    access: None,
-                    source: None,
                     report,
-                    presentation,
+                    view: QuotaView {
+                        hints: presentation,
+                        ..Default::default()
+                    },
                 },
             ))
             .unwrap_or_else(|_| panic!("queue cancelled result"));
