@@ -77,7 +77,11 @@ fn load_dashboard(store: &Store) -> Result<()> {
 
 Behavior and Explorer queries use normalized `usage_turn` and `usage_tool_call` facts when a chosen metric or dimension needs them. They may report explicit `normalized`, `no_data`, `degraded`, or `unsupported` support states instead of pretending missing facts are zero.
 
+`Dashboard::record_first_snapshot(filter, scope, page_size, observer)` reads a first page and its totals in one committed snapshot during an import. Use the same `store::UsageRevisionObserver` to observe the store **before** opening the dashboard. Compare that token with the revision returned alongside the summary and page. On a mismatch or `None`, discard the read and reopen. Reuse an existing cursor only under its original revision. After sync ends, refresh the page.
+
 ## In-process sync jobs
+
+For a confirmation UI, call `llmusage::sync::SyncPreview::load(&store)`. Present its local source names and path counts, UTC window, concurrency, SSH hosts and possible price refresh. For a nonempty, confirmed preview, `preview.start(&jobs, &store)` validates the same inputs again and returns the job ID and event receiver. Reload and show a new preview if the inputs changed. The preview never initiates a network request.
 
 `SyncOptions::default()` uses the current runtime’s [shared settings](./sync-policy). Callers can override a single `source`, `recent_days` or `parallelism` for that run. `JobRegistry` pins the policy at admission. A damaged policy produces a failed job before parsing. Read a snapshot with `llmusage::runtime::policy::SharedPolicy::load` and pass only changed `PolicyChange` fields to `save`. Reload and review edits on conflict.
 

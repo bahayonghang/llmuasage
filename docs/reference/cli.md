@@ -171,6 +171,8 @@ Creates the local runtime and bootstraps the usage database. It does not modify 
 
 Ordinary sync uses [shared sync settings](./sync-policy). `--source`, `--recent-days` and `--parallelism` override their own fields for one run. A supported path environment variable takes precedence over a saved location and then automatic discovery. An empty local selection leaves enabled remotes independent. Older clients ignore this file.
 
+With 7 days and 2 workers saved, `llmusage sync --recent-days 1` still uses 2 workers. `llmusage sync --parallelism 1` still imports 7 days. Then `llmusage sync` uses both saved values again. A rebuild ignores the saved window. Its own explicit `--recent-days` and existing replay checks still apply.
+
 ```powershell
 llmusage sync
 llmusage sync --source codex
@@ -194,7 +196,7 @@ OpenCode supports the legacy `message`/`session` tables and v2 `session_message`
 
 Before source scanning, bootstrap may upgrade an unpinned embedded pricing catalog and reprice historical events. Ordinary sync detects selected legacy token-accounting sources, keeps that source's existing data, skips that source's writes for the round, and warns that repair is `llmusage sync --rebuild --source <source>`. When stdin, stdout, and stderr are all terminals, with no `--json-events`, `--rebuild`, or effective day limit (including saved settings), users can explicitly accept loss for `antigravity` or `antigravity_ide` to rebuild that product in the same run; all other legacy sources remain skipped. Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP) must use this ordinary-sync vs explicit-rebuild split.
 
-Human stderr reports catalog versions, processed/total events, bucket reconciliation, explicit-repair warnings for skipped legacy sources, remote-host skip warnings, and elapsed completion time. `--json-events` writes the same lifecycle to NDJSON-only stdout, including remote-host events and the existing pricing events. Ordinary sync does not emit `token_accounting_repair_finished` as success. A current catalog or pinned snapshot/overlay emits no pricing events. `--allow-lossy-rebuild` on the CLI requires explicit `--rebuild` and is ignored by ordinary sync (use the interactive terminal prompt to confirm Antigravity lossy rebuild during ordinary sync).
+Human stderr reports catalog versions, processed/total events, bucket reconciliation, explicit-repair warnings for skipped legacy sources, remote-host skip warnings, and elapsed completion time. `--json-events` writes the same lifecycle to NDJSON-only stdout, including remote-host events and the existing pricing events. Ordinary sync does not emit `token_accounting_repair_finished` as success. A current catalog or pinned snapshot/overlay emits no pricing events. Use `--allow-lossy-rebuild` only with an explicit `--rebuild`. Ordinary sync can ask for loss confirmation for Antigravity CLI or IDE only with three terminal streams, no `--json-events` and no day limit. Either a saved window or `--recent-days` disables that prompt. Keep the old history or review backups before running `llmusage sync --rebuild --source <source>`.
 
 Set `LLMUSAGE_LOG=info` for structured pricing start/reconcile/finish file records, or `debug` for throttled page progress. The default `warn` file level records one liveness warning if repricing continues beyond 30 seconds; terminal progress remains visible at every file-log level.
 

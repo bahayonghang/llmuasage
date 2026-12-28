@@ -219,6 +219,8 @@ The static bundle includes `snapshot.json` with the summary cards, Daily activit
 
 The local web dashboard, Windows app, terminal dashboard and CLI share a writer lock and [sync settings](../reference/sync-policy). Check paths and select parsers in **Settings → Data sources** on Windows. **Sync now** ignores report source and date filters and never rebuilds history. Cancelling a wait leaves the other writer alone. Cancelling your own import keeps committed records.
 
+Set recent days and concurrency in **Settings → Sync**, then choose **Save**. Before **Start sync**, check the local UTC window, sources, concurrency, SSH hosts and possible online pricing. The four report windows **Today**, **Last 24 h**, **Custom** and **All** leave these settings unchanged. **Refresh** and automatic statistics refresh only read saved usage. During a sync, the first page of **Usage records** and its totals reflect one committed state. Switch pages to follow progress. **Stopping** means the worker is still finishing active reads. **Partial sync** indicates skipped work or errors. Check **Status** before retrying.
+
 ## Live refresh and HTTP transfer
 
 - Automatic refresh (`30s` or `60s`) and a completed sync reuse the interactive dashboard path, including custom `since`/`until` filters. Unchanged panel data is not written to the DOM again.

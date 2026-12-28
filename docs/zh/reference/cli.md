@@ -170,6 +170,8 @@ llmusage init
 
 普通同步按[共享同步设置](./sync-policy)选择本地来源。`--source`、`--recent-days` 和 `--parallelism` 各自只覆盖一次，已有环境路径优先于已存路径，再按默认规则发现。清空本地选择不影响单独启用的远端。旧客户端会忽略此文件。
 
+保存 7 天、并发 2 后，`llmusage sync --recent-days 1` 仍以并发 2 执行，`llmusage sync --parallelism 1` 仍导入最近 7 天。随后 `llmusage sync` 恢复两个已保存的值。重建不继承已保存的天数，仍受当次显式指定的 `--recent-days` 和原有回放检查约束。
+
 ```powershell
 llmusage sync
 llmusage sync --source codex
@@ -195,7 +197,7 @@ OpenCode 同时支持旧版 `message`／`session` 表和 v2 的 `session_message
 
 扫描来源前，bootstrap 可能升级未固定的内置定价目录并重算历史事件价格。普通 sync 会检测所选的旧版 token-accounting 来源，保留该来源已有数据，跳过该来源本轮写入，并提示修复入口是 `llmusage sync --rebuild --source <source>`。只有 stdin、stdout、stderr 都是终端，且没有 `--json-events`、`--rebuild` 或任何生效的天数限制（含已存设置）时，才能确认接受 `antigravity` 或 `antigravity_ide` 的丢失并在本轮重建；其他旧记账来源保持跳过。Claude Code、Codex、Grok Build、Kimi Code、Oh My Pi（OMP）都按「普通同步 / 显式重建」区分。
 
-人读 stderr 会显示目录版本、已处理/总事件数、汇总桶对账、远端主机跳过告警和完成耗时。`--json-events` 在纯 NDJSON stdout 写同一生命周期，包括远端主机事件和既有 pricing 事件。普通 sync 不会把 `token_accounting_repair_finished` 当作修复成功发出。目录已是最新或固定了 snapshot/overlay 时不会输出 pricing 事件。命令行上的 `--allow-lossy-rebuild` 必须显式配合 `--rebuild`；普通 sync 会忽略该命令行参数（在人读终端交互提示中可确认接受损失重建）。
+人读 stderr 会显示目录版本、已处理/总事件数、汇总桶对账、远端主机跳过告警和完成耗时。`--json-events` 在纯 NDJSON stdout 写同一生命周期，包括远端主机事件和既有 pricing 事件。普通 sync 不会把 `token_accounting_repair_finished` 当作修复成功发出。目录已是最新或固定了 snapshot/overlay 时不会输出 pricing 事件。命令行上的 `--allow-lossy-rebuild` 必须显式配合 `--rebuild`。普通同步仅在三个流都是终端、没有 `--json-events` 且不限天数时，才可能询问是否接受 Antigravity CLI 或 IDE 重建损失。保存的天数和当次 `--recent-days` 都会阻止该询问。可保留旧账，或在核对备份后执行 `llmusage sync --rebuild --source <source>`。
 
 设置 `LLMUSAGE_LOG=info` 可记录结构化的定价开始/对账/完成文件日志，`debug` 还会记录节流后的页进度。默认 `warn` 级别会在重算持续超过 30 秒时记录一次存活告警；终端进度不受文件日志级别影响。
 

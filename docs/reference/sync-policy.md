@@ -2,7 +2,15 @@
 
 Open **Settings → Data sources** in the Windows app. Search for a tool with **Ctrl+F**. Use **Check paths** to test whether the app can open the expected directory or file and to check for protected legacy history. A directory can be readable even when it has no usage. Monitor-only tools have no parser and cannot be selected.
 
-Changes save automatically. The next ordinary CLI sync, **Sync now** on Windows, **x** in the terminal dashboard and **Sync** on the local web dashboard all use the same settings when pointed at the same runtime directory. Running jobs keep their original selection. Filters change reports only. Disabling a source preserves its records and cursors. A new location changes discovery for future imports. It leaves login, quota and third-party settings alone.
+Source selections save automatically. The next ordinary CLI sync, **Sync now** on Windows, **x** in the terminal dashboard and **Sync** on the local web dashboard all use the same settings when pointed at the same runtime directory. Running jobs keep their original selection. Filters change reports only. Disabling a source preserves its records and cursors. A new location changes discovery for future imports. It leaves login, quota and third-party settings alone.
+
+## Set the import window
+
+In **Settings → Sync**, enter a whole number from 1 to 3650 in **Recent days** and 1 to 32 in **Concurrency**, then select **Save**. A blank field restores all time or automatic concurrency. Search for “parallelism” with **Ctrl+F**. If another client saves a different value for the same field, use **Reload** before editing again.
+
+For example, save 7 days and 2 workers. A report filtered to one model today still syncs seven rolling UTC days from the enabled local sources. SSH imports use each host’s watermark. **Refresh** and the automatic statistics timer only read stored usage.
+
+On Windows, **Sync** shows the effective scope before any import. Review the local parsers, UTC window, concurrency, SSH hosts and whether prices may refresh online. **Back** dismisses the preview. With no targets there is no **Start sync** button. Recheck the preview if inputs or permissions change. After starting, edits apply to the next task. Cancellation leaves committed records intact and can take time while active readers finish.
 
 ## Select a profile
 

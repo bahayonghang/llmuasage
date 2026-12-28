@@ -67,7 +67,7 @@ llmusage serve
 
 OpenCode 同步同时支持旧版 SQLite 表和 v2 的 `session_message` 记录，导入已完成的 assistant 用量与消息内工具调用；本轮尚未完成的消息会在后续同步中导入。终端中的 WARN 标签为黄色、ERROR 为红色；设置 `NO_COLOR` 或 `LLMUSAGE_NO_COLOR` 可禁色，重定向输出和结构化日志文件不含 ANSI 样式。
 
-在 Windows **设置 → 数据来源**选择解析器并检查路径。下一次 CLI、桌面、终端看板和本地网页普通同步会使用同一运行目录下的 `sync-policy.json`。全关会停止本地扫描，历史仍可查询。报表筛选不限制导入。`--source` 和已有路径环境变量只覆盖本次对应项。旧客户端会忽略此文件，使用范围限制前请先升级。详见[共享同步设置](./docs/zh/reference/sync-policy.md)。
+在 Windows **设置 → 数据来源**选择解析器并检查路径。下一次 CLI、桌面、终端看板和本地网页普通同步会使用同一运行目录下的 `sync-policy.json`。在**设置 → 同步**保存最近天数和并发数，两项都留空时不限天数、自动并发。先核对本地来源、UTC 时间窗、SSH 主机和价格联网提示，再选**开始同步**。全关会停止本地扫描，历史仍可查询。报表筛选不限制导入。`--source` 和已有路径环境变量只覆盖本次对应项。旧客户端会忽略此文件，使用范围限制前请先升级。详见[共享同步设置](./docs/zh/reference/sync-policy.md)。
 
 ## 支持的本地来源
 
@@ -191,7 +191,7 @@ llmusage codex-tracer --rebuild
 - Antigravity CLI 空会话会安静完成同步。请求需要按 CLI 目录判定来源时，摘要会说明用量已计入。运行 `llmusage source-status` 可查看最近一次同步的样本。
 - `llmusage sync` 结束时输出最近 7 天的 token 与估算费用，按日期和来源分组。Token 先求和再以十进制 `k/m/b` 缩写，可用 `llmusage daily --json` 查看精确整数。`llmusage sync --verbose` 改为显示按来源的管线明细（文件、事件、字节、耗时）。
 - Antigravity 在解码 usage 前检查已跟踪输入的覆盖情况。所有选中产品均受阻时，同步保留历史并提前返回，不解码 usage；仍执行文件发现和 fingerprint。当前发现范围不包含的已跟踪路径与物理缺失文件分别报告。
-- `llmusage sync --recent-days N` 只导入最近的 UTC 事件窗口（`1..=3650`），且不推进全历史 cursor；`--parallelism` 合法范围为 `1..=32`。
+- `llmusage sync --recent-days N` 只导入最近的 UTC 事件窗口（`1..=3650`），且不推进全历史游标。`--parallelism` 合法范围为 `1..=32`。每个选项只覆盖当次对应项，显式重建不继承已保存的天数。
 - bounded 普通 sync 同样对 legacy 来源 skip+warn，不得清空全历史。
 - `llmusage sync --rebuild` 默认拒绝有损重建，除非同时传入 `--allow-lossy-rebuild`。
 - 普通同步会保留可查询的 Grok 旧账。将原会话恢复到 `~/.grok/sessions`，或将 `GROK_HOME` 指向包含 `sessions` 的目录，再运行 `llmusage sync --rebuild --source grok`。完整重放通过后，在同一事务中替换本机 Grok 历史和计数版本。即使同意丢弃某个缺失文件的历史，其余文件也必须覆盖各自已记录的轮次。

@@ -77,7 +77,11 @@ fn load_dashboard(store: &Store) -> Result<()> {
 
 行为查询和 Explorer 在所选指标或维度需要时会使用标准化 `usage_turn` 与 `usage_tool_call` facts。它们会返回显式 `normalized`、`no_data`、`degraded` 或 `unsupported` 支持状态，而不是把缺失事实伪装成 0。
 
+`Dashboard::record_first_snapshot(filter, scope, page_size, observer)` 可在导入期间从同一次已提交快照读取首屏与汇总。**打开 Dashboard 前**先用同一个 `store::UsageRevisionObserver` 读取版本，核对汇总、首屏一同返回的版本。版本不一致或返回 `None` 时丢弃结果，重新打开。已有游标仅限在原版本下使用，同步结束后重新读取。
+
 ## 进程内 sync jobs
+
+制作确认界面时，先调用 `llmusage::sync::SyncPreview::load(&store)`，展示本地来源及路径数量、UTC 时间窗、并发数、SSH 主机和价格联网提示。预览不会发起网络请求。目标非空并经用户确认后，调用 `preview.start(&jobs, &store)` 再次校验，返回任务 ID 与事件接收端。若输入有变，请重读并再次展示预览。
 
 `SyncOptions::default()` 使用当前运行目录的[共享策略](./sync-policy)。调用者可传入单个 `source`、`recent_days` 或 `parallelism` 仅覆盖本轮的对应项。`JobRegistry` 在接收请求时固定策略，配置损坏会产生失败任务，解析器不会运行。用 `llmusage::runtime::policy::SharedPolicy::load` 读取快照，只将变化的 `PolicyChange` 交给 `save`。发生冲突时重新读取，再核对修改。
 
