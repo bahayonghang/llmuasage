@@ -30,14 +30,20 @@ watermark and usage stay out of policy. #111 must use distinct registration
 identities on replacement, serialize registry changes with the worker lock,
 and recheck identity before applying a change. An ordinary sync intersects
 the map with registered SSH identities. Explicit single-host selection is
-handled by the remote command.
+handled by the remote command. At admission, cap the job at matching identities in a
+read-only snapshot of the host table, including when the map is absent.
+After acquiring the worker lock, intersect with the current registrations.
+A new or replaced registration can first participate in the next job.
 
 ## Access and compatibility
 
 Call `SharedPolicy::load` and submit only dirty `PolicyChange` values to
 `save`. Writers take the separate OS lock on `sync-policy.lock`, reread,
 compare each touched field with the original snapshot, validate the merged
-document, then atomically replace the file. On conflict reload and retry.
+document, then atomically replace the file. Replacement is the only commit
+point. There is no follow-up ledger write or rollback to an absent file.
+Both reads and saves reject a leftover `.sync-policy.json.llmusage-pending`
+marker, even when the document is absent. On conflict reload and retry.
 If damaged, keep the original and restore a known-good version 1 copy.
 Readers must keep history available. Never infer permission from a failed
 read or share a task’s policy across profiles.
@@ -46,7 +52,12 @@ The CLI argument or explicit API field wins for that run only. An environment
 path wins for that parser only and cannot enable it. Jobs keep their validated
 snapshot while waiting on the worker lock. Neither report filters nor the
 automatic parallelism calculation supplies an explicit value. Rebuild keeps
-its existing guards and inherits no time window. The remote shard emitter
+its existing guards and inherits no time window. Resolve conflicts between
+effective input roots before scanning. Only files missing within the current
+local discovery roots transition to missing. Before resetting tracked local
+history, compare its input inventory with the actual replay candidates.
+For SQLite inputs, check coverage of imported local event IDs. Grok and
+Antigravity keep their additional replay checks. The remote shard emitter
 does not load local policy. Old binaries ignore this file. Do not run an old
 client when its broader defaults would be unsafe.
 

@@ -18,11 +18,11 @@ With no policy, all registered parsers participate. This example selects two loc
 }
 ```
 
-An empty `sources.enabled` array disables **local scans**. SSH is independent. Omitting `ssh.hosts` retains the existing behavior of contacting registered hosts. An explicit map requires matching enabled registrations. SQLite owns registration and watermarks. For all fields, bounds and identity checks see [ADR 0019](../adr/0019-runtime-policy).
+An empty `sources.enabled` array disables **local scans**. SSH is independent. Omitting `ssh.hosts` retains the existing behavior of contacting registered hosts. An explicit map requires matching enabled registrations. A queued job can only contact identities already allowed when it was submitted and still registered when it starts. SQLite owns registration and watermarks. For all fields, bounds and identity checks see [ADR 0019](../adr/0019-runtime-policy).
 
 ## Change a location
 
-Use **Folder** or, for OpenCode, **File**. **Use default** clears the saved override. Settings show a count or type instead of the private path. Select absolute local paths without overlapping directories. A supported nonempty environment override takes precedence for its parser, followed by a saved location, then automatic discovery. A path never enables a source.
+Use **Folder** or, for OpenCode, **File**. **Use default** clears the saved override. Settings show a count or type instead of the private path. Select absolute local paths without overlapping directories. A supported nonempty environment override takes precedence for its parser, followed by a saved location, then automatic discovery. A path never enables a source. Keep the resulting input directories distinct, including disabled tools and directory aliases. Changing directories leaves older history and cursors in place. Rebuild can be refused if the selected files or database cannot reproduce that history.
 
 | Parser ID | Select | Process override |
 | --- | --- | --- |
@@ -39,3 +39,5 @@ Use **Folder** or, for OpenCode, **File**. **Use default** clears the saved over
 `llmusage sync --source codex` selects only Codex for this run even if disabled. `--recent-days` and `--parallelism` override only those fields. With no saved values, the window is unbounded and parallelism is automatic. A saved window also prevents interactive loss confirmation. An explicit `--rebuild` keeps its own scope and existing [recovery safeguards](../guide/first-sync#rebuild-safely). Restore the original files and verify the selected location before repair.
 
 If saving fails, reload and check for overlapping locations, concurrent edits or missing write permission. For damaged or unsupported JSON, preserve the original, restore a known-good UTF-8 version 1 copy and reload. Ordinary jobs stop on a read error. Existing reports remain available. Removing the file restores the broader defaults. Keep this file private because it can contain local paths. Never add credentials.
+
+If a previous save left a `.sync-policy.json.llmusage-pending` marker, close all clients and back up the runtime directory. Verify or restore the intended version 1 policy before moving that marker to the backup. Reopen settings and check the scope before syncing.
