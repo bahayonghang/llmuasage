@@ -4,8 +4,8 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::subscription::{
-    DiagnosticHint, FetchContext, MetricHint, QuotaPresentationHints, UsageFetchDiagnostic,
-    UsageFetchReport, UsageMetric, fetch_all_with_presentation,
+    DiagnosticHint, FetchContext, MetricHint, QuotaAccess, QuotaPresentationHints,
+    UsageFetchDiagnostic, UsageFetchReport, UsageMetric, fetch_all_with_presentation,
 };
 use crate::util::resolve_home_dir;
 
@@ -62,15 +62,39 @@ impl QuotaController {
         let request = self.request;
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
-            let result = tokio::select! {
+            let mut result = tokio::select! {
                 _ = cancel.cancelled() => return,
                 result = fetch_all_with_presentation(&ctx, bypass_cache) => result,
             };
-            let update = QuotaUpdate {
-                report: result.outcome.report,
-                presentation: result.presentation,
-            };
-            let _ = tx.send((request, update)).await;
+            let mut initial = true;
+            loop {
+                let current = QuotaAccess::read(&ctx);
+                if initial || current != result.access {
+                    initial = false;
+                    result.restrict_to(current);
+                    let update = QuotaUpdate {
+                        report: result.outcome.report.clone(),
+                        presentation: result.presentation.clone(),
+                        access: Some(current),
+                        source: result
+                            .outcome
+                            .report
+                            .outputs
+                            .first()
+                            .and_then(|o| result.observation(&o.provider)),
+                    };
+                    tokio::select! {
+                        _=cancel.cancelled()=>return,
+                        sent=tx.send((request,update))=>if sent.is_err(){return;},
+                    }
+                }
+                // Observe only the policy while this panel is open. Re-enabling
+                // a provider never initiates a network request on its own.
+                tokio::select! {
+                    _=cancel.cancelled()=>return,
+                    _=tokio::time::sleep(Duration::from_millis(180))=>{},
+                }
+            }
         });
     }
 
@@ -78,7 +102,7 @@ impl QuotaController {
         while let Ok((request, update)) = self.rx.try_recv() {
             if request == self.request {
                 self.fetching = false;
-                self.active_cancel = None;
+
                 return Some(update);
             }
         }
@@ -102,7 +126,15 @@ pub(super) fn production_context(cache_path: std::path::PathBuf) -> FetchContext
     FetchContext::production(resolve_home_dir(), cache_path)
 }
 
+impl Drop for QuotaController {
+    fn drop(&mut self) {
+        self.cancel_active();
+    }
+}
+
 pub(super) struct QuotaUpdate {
+    pub access: Option<QuotaAccess>,
+    pub source: Option<(u64, bool)>,
     pub report: UsageFetchReport,
     pub presentation: QuotaPresentationHints,
 }
@@ -258,6 +290,8 @@ mod tests {
             .try_send((
                 old_request,
                 QuotaUpdate {
+                    access: None,
+                    source: None,
                     report: report.clone(),
                     presentation: presentation.clone(),
                 },
@@ -272,6 +306,8 @@ mod tests {
             .try_send((
                 controller.request,
                 QuotaUpdate {
+                    access: None,
+                    source: None,
                     report: report.clone(),
                     presentation,
                 },
@@ -287,6 +323,8 @@ mod tests {
             .try_send((
                 controller.request,
                 QuotaUpdate {
+                    access: None,
+                    source: None,
                     report,
                     presentation,
                 },

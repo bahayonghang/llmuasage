@@ -502,6 +502,12 @@ fn remaining_label(metric: &UsageMetric) -> String {
 }
 
 fn diagnostic_message(diagnostic: &UsageFetchDiagnostic) -> String {
+    if diagnostic.message.contains('@')
+        || diagnostic.message.contains("://")
+        || diagnostic.message.chars().any(char::is_control)
+    {
+        return text("Quota unavailable", "额度不可用").to_owned();
+    }
     quota::diagnostic_hint(diagnostic)
         .map(|hint| copy::diagnostic(&diagnostic.provider, &hint, &diagnostic.message))
         .unwrap_or_else(|| copy::original(&diagnostic.message))
@@ -519,7 +525,7 @@ fn account_name(output: &UsageOutput, hide_emails: bool) -> String {
             .map(str::trim)
             .filter(|value| !value.is_empty())
     {
-        return label.to_string();
+        return email_display(Some(label), hide_emails);
     }
     email_display(output.email.as_deref(), hide_emails)
 }

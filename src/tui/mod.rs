@@ -340,7 +340,11 @@ fn event_loop(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, store: &Sto
                 update_overlay_scroll(&mut state);
                 state.open_sync_status();
             }
-            Action::ToggleUsageEmails => state.toggle_usage_emails(),
+            Action::ToggleUsageEmails => {
+                if state.active_panel == Panel::Trends && state.quota_report.is_some() {
+                    state.toggle_usage_emails();
+                }
+            }
             Action::ToggleAutoRefresh => state.toggle_auto_refresh(),
             Action::StartSync => {
                 let message = sync.start_or_cancel(store);
@@ -404,7 +408,11 @@ fn maybe_fetch_quota(
     state: &mut AppState,
     force: bool,
 ) {
+    state.hide_usage_emails = true;
+    state.quota_report = None;
     if state.active_panel != Panel::Trends {
+        quota.cancel_active();
+        state.quota_fetching = false;
         return;
     }
     let ctx = quota::production_context(store.paths.subscription_cache_path());
@@ -430,6 +438,7 @@ fn apply_quota_updates(
         }
         return false;
     };
+    state.hide_usage_emails = true;
     let report = update.report;
     *presentation = Some(update.presentation);
     state.quota_fetching = false;
@@ -444,6 +453,44 @@ fn apply_quota_updates(
             report.outputs.len(),
             report.diagnostics.len()
         )
+    };
+    let message = match update.access {
+        Some(access) if !access.valid() => crate::common::i18n::text(
+            "Cannot read sync-policy.json. Restore a valid policy.",
+            "无法读取共享设置。请先还原有效配置。",
+        )
+        .to_owned(),
+        Some(access) => {
+            let disabled = access
+                .providers()
+                .filter_map(|(name, enabled)| (!enabled).then_some(name))
+                .collect::<Vec<_>>();
+            let mut label = if disabled.is_empty() {
+                message
+            } else {
+                format!(
+                    "{} · {}",
+                    crate::common::i18n::text("Disabled", "已停用"),
+                    disabled.join(", ")
+                )
+            };
+            if let Some((at, cached)) = update.source
+                && let Some(time) = chrono::DateTime::from_timestamp(at as i64, 0)
+            {
+                let source = if cached {
+                    crate::common::i18n::text("Cached", "缓存")
+                } else {
+                    crate::common::i18n::text("Live", "实时")
+                };
+                label = format!(
+                    "{label} · {} · {source} {}",
+                    report.outputs[0].provider,
+                    time.format("%F %T UTC")
+                );
+            }
+            label
+        }
+        None => message,
     };
     state.quota_report = Some(report);
     update_scroll_total(state, Panel::Trends);
@@ -937,6 +984,78 @@ mod tests {
             .iter()
             .map(|cell| cell.symbol())
             .collect()
+    }
+
+    #[tokio::test]
+    async fn quota_tui_masks_on_leave_and_rechecks_policy_while_visible() -> Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        use crate::subscription::FetchContext;
+        let root = tempfile::tempdir()?;
+        let paths = crate::AppPaths::with_root(root.path().to_owned())?;
+        std::fs::create_dir_all(&paths.cache_dir)?;
+        let store = Store::new(&paths)?;
+        let cache = paths.subscription_cache_path();
+        std::fs::write(
+            &cache,
+            serde_json::to_vec(&serde_json::json!({
+                "fetched_at":chrono::Utc::now().timestamp(),
+                "report":{"outputs":[{"provider":"Codex","email":"private@example.invalid","metrics":[]}],
+                "diagnostics":[{"provider":"Claude","message":"private@example.invalid"}]}
+            }))?,
+        )?;
+        let mut context = FetchContext::production(root.path().join("empty"), cache);
+        let api = &mut context.endpoints;
+        for url in [
+            &mut api.claude_usage,
+            &mut api.kimi_usage,
+            &mut api.grok_task_usage,
+            &mut api.grok_subscriptions,
+            &mut api.codex_usage,
+        ] {
+            *url = "http://127.0.0.1:1".into();
+        }
+        let mut state = AppState::new();
+        let mut controller = QuotaController::new()?;
+        let mut presentation = None;
+        for leave in [true, false] {
+            state.active_panel = Panel::Trends;
+            controller.fetch_if_needed(context.clone());
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while controller.is_fetching() {
+                    apply_quota_updates(&mut controller, &mut state, &mut presentation);
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await?;
+            let mut terminal = Terminal::new(TestBackend::new(158, 44))?;
+            terminal.draw(|frame| draw::draw(frame, &state))?;
+            assert!(!buffer_text(&terminal).contains("private@"));
+            assert!(state.hide_usage_emails);
+            state.toggle_usage_emails();
+            terminal.draw(|frame| draw::draw(frame, &state))?;
+            assert!(buffer_text(&terminal).contains("private@"));
+            if leave {
+                state.active_panel = Panel::Overview;
+                maybe_fetch_quota(&mut controller, &store, &mut state, false);
+            } else {
+                SharedPolicy::load(&paths)?
+                    .save(&[PolicyChange::QuotaEnabled("codex".into(), false)])?;
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    while !apply_quota_updates(&mut controller, &mut state, &mut presentation) {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                })
+                .await?;
+            }
+            assert!(state.hide_usage_emails);
+            assert!(
+                state
+                    .quota_report
+                    .as_ref()
+                    .is_none_or(|r| r.outputs.is_empty())
+            );
+        }
+        Ok(())
     }
 
     #[test]
