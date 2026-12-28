@@ -135,7 +135,7 @@ The browser dashboard includes behavior panels and a local usage-analysis workbe
 
 ## Desktop app
 
-The native GPUI app shares the CLI's `llmusage.db`. It opens **Overview** without starting `llmusage serve`, binding a dashboard port or loading WebView2. **Usage records** and **Sessions** keep your filters. Use **Recent sessions** to find sessions outside the top ten.
+The native GPUI app shares the CLI's `llmusage.db`. It opens **Overview** without starting `llmusage serve`, binding a dashboard port or loading WebView2. **Usage records** and **Sessions** keep your filters. In **Sessions**, rank the top ten by tokens, cost or active minutes. Open **Recent sessions** to find any matching session. Select a row to see its records and press `Esc` to return to that row.
 
 In **Behavior analysis**, switch between Activity, Tools, Suggestions and Compare. Each section shows its evidence status. Retry a failed section while keeping other results from the same report version.
 
