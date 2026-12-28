@@ -12,6 +12,7 @@ use crate::theme::Sky;
 /// services express selection, marked text and composition in UTF-16 units.
 pub(super) struct Field {
     pub value: String,
+    pub id: &'static str,
     pub focus: FocusHandle,
     label: &'static str,
     hint: &'static str,
@@ -30,6 +31,7 @@ impl Field {
         cx: &App,
     ) -> Self {
         Self {
+            id: "edit-value",
             focus: cx.focus_handle().tab_index(order).tab_stop(true),
             cursor: value.len(),
             anchor: 0,
@@ -282,8 +284,8 @@ impl gpui::View for FieldView {
         let entity = self.field;
         let field = entity.read(cx);
         div()
-            .id("edit-value")
-            .accessibility_id("edit-value")
+            .id(field.id)
+            .accessibility_id(field.id)
             .role(Role::TextInput)
             .aria_label(field.label)
             .aria_value(field.value.clone())

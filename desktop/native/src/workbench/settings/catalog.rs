@@ -7,14 +7,16 @@ pub(super) enum Category {
     Appearance,
     Reading,
     Sources,
+    Sync,
 }
 
 impl Category {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::General,
         Self::Appearance,
         Self::Reading,
         Self::Sources,
+        Self::Sync,
     ];
 
     pub fn label(self, p: Preferences) -> &'static str {
@@ -23,6 +25,7 @@ impl Category {
             Self::Appearance => p.tr("外观", "Appearance"),
             Self::Reading => p.tr("阅读", "Reading"),
             Self::Sources => p.tr("数据来源", "Data sources"),
+            Self::Sync => p.tr("同步", "Sync"),
         }
     }
 
@@ -31,7 +34,8 @@ impl Category {
             Self::General => ("general", Icon::Settings),
             Self::Appearance => ("appearance", Icon::Theme),
             Self::Reading => ("reading", Icon::Reading),
-            Self::Sources => ("sources", Icon::Sync),
+            Self::Sources => ("sources", Icon::Sources),
+            Self::Sync => ("sync", Icon::Sync),
         }
     }
 }
@@ -47,13 +51,14 @@ pub(super) enum Row {
     Scale,
     Density,
     Sources,
+    Sync,
 }
 
 pub(super) const SIZES: [u8; 7] = [12, 13, 14, 15, 16, 17, 18];
 pub(super) const SCALES: [u8; 9] = [80, 90, 100, 110, 120, 125, 130, 140, 150];
 
 impl Row {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Language,
         Self::Refresh,
         Self::Theme,
@@ -63,12 +68,14 @@ impl Row {
         Self::Scale,
         Self::Density,
         Self::Sources,
+        Self::Sync,
     ];
 
     pub fn category(self) -> Category {
         match self {
             Self::Language | Self::Refresh => Category::General,
             Self::Sources => Category::Sources,
+            Self::Sync => Category::Sync,
             Self::Theme | Self::Material => Category::Appearance,
             Self::Family | Self::Size | Self::Scale | Self::Density => Category::Reading,
         }
@@ -97,6 +104,7 @@ impl Row {
             Self::Scale => ("ui-scale", Icon::Scale),
             Self::Density => ("density", Icon::Density),
             Self::Sources => ("local-sources", Icon::Sync),
+            Self::Sync => ("sync-defaults", Icon::Sync),
         }
     }
 
@@ -119,11 +127,16 @@ impl Row {
             Self::Scale => p.tr("应用缩放", "App scale"),
             Self::Density => p.tr("密度", "Density"),
             Self::Sources => p.tr("本地同步来源", "Local sync sources"),
+            Self::Sync => p.tr("同步范围与并发", "Sync window and concurrency"),
         }
     }
 
     pub fn description(self, p: Preferences) -> &'static str {
         match self {
+            Self::Sync => p.tr(
+                "仅影响下次普通同步。报表筛选不再限制导入，统计刷新只读。",
+                "Applies to the next ordinary sync. Report filters no longer limit imports. Refresh only reads statistics.",
+            ),
             Self::Sources => p.tr(
                 "更改自动保存，下次同步生效。停用后仍可查询历史。",
                 "Changes save automatically for the next sync. Disabled sources keep their history.",
@@ -182,6 +195,7 @@ impl Row {
                 p.tr("宽松", "Relaxed"),
             ],
             Self::Sources => super::sources::action_labels(p),
+            Self::Sync => super::sync::labels(p).to_vec(),
             Self::Family => vec![],
         }
         .into_iter()
@@ -191,7 +205,7 @@ impl Row {
 
     pub fn summary(self, p: Preferences, interval: u64, reading: &crate::prefs::Reading) -> String {
         let index = match self {
-            Self::Sources => {
+            Self::Sources | Self::Sync => {
                 return p
                     .tr(
                         "桌面 · CLI · TUI · 本地 Web",
@@ -231,6 +245,9 @@ impl Row {
             Self::Size => "text_size font size 正文 文字大小",
             Self::Scale => "ui_scale zoom 界面缩放 放大 缩小",
             Self::Density => "density spacing 行高 间距",
+            Self::Sync => {
+                "sync.recent_days parallelism auto unlimited days threads 自动 不限 并发 线程 天数"
+            }
             Self::Sources => {
                 "local folders paths shared passive file directory sync monitor auto detect 启用 停用 同步 目录 文件 监测 检测 被动 共享 自动发现"
             }

@@ -3,6 +3,7 @@
 mod catalog;
 mod reading;
 mod sources;
+mod sync;
 mod view;
 
 use std::time::Duration;
@@ -33,6 +34,7 @@ pub(super) struct Pane {
     expanded: Option<Row>,
     font_page: usize,
     sources: sources::SourcePane,
+    sync: sync::SyncPane,
     reset: FocusHandle,
     actions: super::controls::CommandStops,
     jump: Option<Row>,
@@ -134,6 +136,7 @@ impl Workbench {
             rows,
             font_page: 0,
             sources: Default::default(),
+            sync: Default::default(),
             reset,
             actions: Default::default(),
             expanded: None,
@@ -145,6 +148,7 @@ impl Workbench {
         self.settings = Some(pane);
         self.load_families(cx);
         self.request_sources(sources::Action::Reload, cx);
+        self.sync_settings(false, cx);
         cx.notify();
     }
 
@@ -167,7 +171,11 @@ impl Workbench {
         };
         pane.clear(window, cx);
         pane.category = category;
-        pane.expanded = (category == Category::Sources).then_some(Row::Sources);
+        pane.expanded = match category {
+            Category::Sources => Some(Row::Sources),
+            Category::Sync => Some(Row::Sync),
+            _ => None,
+        };
         window.focus(&pane.categories[category as usize], cx);
         cx.notify();
     }
@@ -326,6 +334,7 @@ impl Workbench {
 
     fn localize_search(&self, cx: &mut Context<Self>) {
         if let Some(pane) = &self.settings {
+            pane.sync.translate(self.prefs, cx);
             pane.search.update(cx, |field, _| {
                 field.set_labels(search_label(self.prefs), search_hint(self.prefs))
             });
@@ -365,7 +374,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let change = match row {
-            Row::Sources => return,
+            Row::Sources | Row::Sync => return,
             Row::Language => return self.change_locale(index == 1, cx),
             Row::Theme => {
                 self.prefs.follow_system = index == 0;
