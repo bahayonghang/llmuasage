@@ -53,7 +53,8 @@ macro_rules! message {
     (RemoteList $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "{}\thost_id={}\ttransport={}\tenabled={}\tlast_contacted={}\twatermark={}\tstatus={}", "{}\thost_id={}\t传输={}\t启用={}\t最近联系={}\t水位={}\t状态={}" $(, $($args)*)?) };
     (RemoteRemovedUsage $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Removed host '{}' and deleted its imported usage rows.", "已移除主机 '{}' 并删除其导入的用量记录。" $(, $($args)*)?) };
     (RemoteRemoved $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Removed host '{}'. Imported usage was kept.", "已移除主机 '{}'，已保留导入的用量记录。" $(, $($args)*)?) };
-    (RemoteNone $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "No SSH hosts enabled.", "没有启用的 SSH 主机。" $(, $($args)*)?) };
+    (RemoteNone $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "No ssh hosts registered.", "尚未注册 SSH 主机。" $(, $($args)*)?) };
+    (RemoteDisabled $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "No SSH hosts enabled.", "没有启用的 SSH 主机。" $(, $($args)*)?) };
     (RemoteImported $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Imported host {} (shards={}, skipped_lines={})", "已导入主机 {}（分片={}，跳过行={}）" $(, $($args)*)?) };
     (CleanEmpty $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Nothing to clean\n", "没有可清理内容\n" $(, $($args)*)?) };
     (CleanPreview $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Disk unchanged. To delete Deletable items, run llmusage clean --yes.\n", "未修改磁盘。要删除「可删除」项，请运行 llmusage clean --yes。\n" $(, $($args)*)?) };

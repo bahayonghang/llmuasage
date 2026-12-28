@@ -720,3 +720,94 @@ fn registration_rolls_back_if_policy_is_changed_during_handshake() -> Result<()>
     assert!(policy.host_enabled(&legacy));
     Ok(())
 }
+
+#[test]
+fn testing_a_draft_never_registers_or_advances_existing_history() -> Result<()> {
+    use llmusage::remote::{HostIssue, ManagedHosts, SshOperation};
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    seed_remote_codex(&store, "lab", "/remote/file", "codex:r:1")?;
+    store
+        .hosts()
+        .set_watermark("lab", Some("2026-08-21T12:00:00Z"))?;
+    let before = store.hosts().list()?;
+    let path = app.paths.root_dir.join("sync-policy.json");
+    let config = br#"{"version":1,"ssh":{"hosts":{}}}"#;
+    fs::write(&path, config)?;
+    let hosts = ManagedHosts::load(&app.paths).unwrap();
+    assert_eq!(hosts.list().len(), 1);
+    assert!(!hosts.enabled(&hosts.list()[0]));
+    let check = hosts.test("station", "work.invalid", &accepted()).unwrap();
+    assert_eq!(check.protocol(), 2);
+    assert!(!check.matches("other", "work.invalid"));
+    assert!(!check.matches("station", "changed.invalid"));
+    let mut mismatch = accepted();
+    mismatch.handshake.stdout =
+        r#"{"shard_protocol":90,"schema_version":25,"llmusage_version":"test"}"#.into();
+    assert!(matches!(
+        hosts.test("other", "work.invalid", &mismatch),
+        Err(HostIssue::Protocol)
+    ));
+    let mut denied = accepted();
+    denied.version.status = 255;
+    denied.version.stderr = "PRIVATE_PATH".into();
+    assert!(matches!(
+        hosts.test("other", "work.invalid", &denied),
+        Err(HostIssue::Connection)
+    ));
+    let operation = SshOperation::default();
+    assert!(operation.cancel());
+    assert_eq!(
+        hosts.register(&check, "station", "changed.invalid", &operation),
+        Err(HostIssue::Changed)
+    );
+    assert_eq!(
+        hosts.register(&check, "station", "work.invalid", &operation),
+        Err(HostIssue::Cancelled)
+    );
+    assert_eq!(store.hosts().list()?, before);
+    assert_eq!(fs::read(&path)?, config);
+    assert_eq!(store.host_source_event_count("lab", SourceKind::Codex)?, 1);
+    Ok(())
+}
+
+#[test]
+fn host_edits_reject_stale_identity_but_preserve_unrelated_grants() -> Result<()> {
+    use llmusage::remote::{HostIssue, ManagedHosts, register_remote_host};
+    use llmusage::runtime::policy::{SharedPolicy, host_identity};
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    for id in ["atlas", "lab"] {
+        store.hosts().upsert(&ssh_host(id, id))?;
+    }
+    let old = ManagedHosts::load(&app.paths).unwrap();
+    let lab = &old.list()[1];
+    let busy = store
+        .acquire_worker_lock_with(std::time::Duration::ZERO, llmusage::store::HolderKind::Cli)?;
+    assert_eq!(old.set_enabled(lab, false), Err(HostIssue::Busy));
+    drop(busy);
+    old.set_enabled(lab, false).unwrap();
+    assert!(old.set_enabled(lab, true).is_err());
+    let policy = SharedPolicy::load(&app.paths)?;
+    assert!(!policy.host_enabled(lab));
+    assert!(policy.host_enabled(&old.list()[0]));
+    let fresh = ManagedHosts::load(&app.paths).unwrap();
+    fresh.remove(lab).unwrap();
+    let replaced = register_remote_host(&store, "lab", "new.invalid", "llmusage", &accepted())?;
+    assert_ne!(host_identity(lab), host_identity(&replaced));
+    assert!(!policy.host_enabled(&replaced));
+    assert_eq!(fresh.remove(lab), Err(HostIssue::Changed));
+    assert_eq!(fresh.set_enabled(lab, false), Err(HostIssue::Changed));
+    assert!(SharedPolicy::load(&app.paths)?.host_enabled(&replaced));
+    assert!(
+        fresh
+            .remove(&store.hosts().get_by_label("local")?.unwrap())
+            .is_err()
+    );
+    assert!(store.hosts().get_by_label("local")?.is_some());
+    Ok(())
+}

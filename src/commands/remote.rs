@@ -238,7 +238,16 @@ fn sync_remotes_with_source(
             .collect(),
     };
     if hosts.is_empty() {
-        println!("{}", message!(RemoteNone));
+        if fenced
+            .hosts()
+            .list()?
+            .iter()
+            .any(|host| host.transport == "ssh")
+        {
+            println!("{}", message!(RemoteDisabled));
+        } else {
+            println!("{}", message!(RemoteNone));
+        }
         drop(heartbeat);
         drop(lock);
         return Ok(());

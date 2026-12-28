@@ -2,7 +2,9 @@ use std::{
     collections::BTreeMap,
     io::{BufRead, BufReader, Read},
     process::{Command, Stdio},
+    sync::atomic::{AtomicU8, Ordering},
     thread,
+    time::{Duration, Instant},
 };
 
 use crate::{
@@ -106,18 +108,120 @@ impl RemoteCommandRunner for SshCommandRunner {
             &request.ssh_target,
             &request.argv,
         )?;
-        let output = Command::new("ssh")
-            .args(&args)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|source| LlmusageError::ConfigInvalid {
-                detail: format!("failed to spawn ssh: {source}"),
-            })?;
-        Ok(CommandOutput {
-            status: output.status.code().unwrap_or(1),
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: truncate_stderr(&String::from_utf8_lossy(&output.stderr)),
-        })
+        run_command(&args, &SshOperation::default())
+    }
+}
+
+fn ssh_command(args: &[String]) -> Command {
+    let mut command = Command::new("ssh");
+    // Use existing trust and credentials. Do not prompt, learn a new key,
+    // open a terminal or start configured port forwards for these requests.
+    command
+        .args([
+            "-o",
+            "StrictHostKeyChecking=yes",
+            "-o",
+            "UpdateHostKeys=no",
+            "-o",
+            "ClearAllForwardings=yes",
+            "-T",
+        ])
+        .args(args)
+        .stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    command
+}
+
+const PENDING: u8 = 0;
+const CANCELLED: u8 = 1;
+const COMMITTING: u8 = 2;
+
+/// One bounded SSH operation. Cancellation and entry into the commit phase
+/// race on the same state so a successful cancellation cannot publish a grant.
+pub struct SshOperation {
+    state: AtomicU8,
+    deadline: Instant,
+}
+
+impl Default for SshOperation {
+    fn default() -> Self {
+        Self {
+            state: AtomicU8::new(PENDING),
+            deadline: Instant::now() + Duration::from_secs(20),
+        }
+    }
+}
+
+impl SshOperation {
+    pub fn cancel(&self) -> bool {
+        self.state
+            .compare_exchange(PENDING, CANCELLED, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    pub(super) fn check(&self) -> Result<()> {
+        if self.state.load(Ordering::Acquire) != PENDING {
+            return Err(std::io::Error::from(std::io::ErrorKind::Interrupted).into());
+        }
+        if Instant::now() >= self.deadline {
+            return Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(&self) -> Result<()> {
+        self.check()?;
+        self.state
+            .compare_exchange(PENDING, COMMITTING, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::Interrupted))?;
+        Ok(())
+    }
+}
+
+impl RemoteCommandRunner for SshOperation {
+    fn run(&self, request: &RemoteCommandRequest) -> Result<CommandOutput> {
+        let args = ssh_args(
+            DEFAULT_SSH_CONNECT_TIMEOUT_SECS,
+            &request.ssh_target,
+            &request.argv,
+        )?;
+        run_command(&args, self)
+    }
+}
+
+fn run_command(args: &[String], operation: &SshOperation) -> Result<CommandOutput> {
+    operation.check()?;
+    let mut child = ssh_command(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    let mut stderr = child.stderr.take().expect("piped stderr");
+    let out = thread::spawn(move || read_truncated(&mut stdout, STDERR_LIMIT));
+    let err = thread::spawn(move || read_truncated(&mut stderr, STDERR_LIMIT));
+    loop {
+        let status = operation
+            .check()
+            .and_then(|()| child.try_wait().map_err(Into::into));
+        match status {
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+            Ok(Some(status)) if out.is_finished() && err.is_finished() => {
+                return Ok(CommandOutput {
+                    status: status.code().unwrap_or(1),
+                    stdout: out.join().unwrap_or_default(),
+                    stderr: err.join().unwrap_or_default(),
+                });
+            }
+            _ => thread::sleep(Duration::from_millis(20)),
+        }
     }
 }
 
@@ -207,9 +311,7 @@ impl ShardSource for SshShardSource {
             remote_argv.push(since.to_string());
         }
         let args = ssh_args(self.connect_timeout_secs, ssh_target, &remote_argv)?;
-        let mut child = Command::new("ssh")
-            .args(&args)
-            .stdin(Stdio::null())
+        let mut child = ssh_command(&args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
