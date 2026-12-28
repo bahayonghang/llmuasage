@@ -331,6 +331,77 @@ def verify_labels(win):
     focused_edges(win, row, selected_frame)
 
 
+def verify_empty_clear(win):
+    win.click("Group by · Source")
+    win.click("Model")
+    win.click("Metric · Attributed cost · USD")
+    win.click("Total tokens")
+    win.see("models across two pages", "Ranking · Next", "9,007,199,254,741,167")
+    win.tab_to("usage-page-3", "usage-analysis")
+    win.key(wc.VK_RETURN)
+    win.focus("next rank", "usage-rank-8", "Ranking · Previous")
+    win.key(wc.VK_SPACE)
+    win.see("selected second page", contains=["Selected · Total tokens"])
+    for _ in range(5):
+        win.key(wc.VK_PRIOR)
+    win.click("Page filters · 0")
+    for name, field in (("Session ID", "session"), ("Tool name", "tool")):
+        win.click(name + " · All")
+        win.click("Clear")
+        nodes = win.focus("clear empty " + field, "usage-" + field, "Page filters · 0")
+        selected = [n["id"] for n in nodes if n["id"].startswith("usage-rank-") and n["selected"]]
+        require(selected == ["usage-rank-8"], f"Clearing empty {field} lost selected page and rank")
+    win.capture(1280, "light", "empty-clear")
+    win.click("Session ID · All")
+    win.enter("tail")
+    win.key(wc.VK_RETURN)
+    win.see("restrict to tail", "Session ID · tail", "Page filters · 1", "36")
+    win.click("Session ID · tail")
+    win.click("Clear")
+    nodes = win.focus("clear an active condition", "usage-session",
+                      "Page filters · 0", "9,007,199,254,741,167", "Ranking · Next")
+    require(not any(n["selected"] for n in nodes if n["id"].startswith("usage-rank-")),
+            "Changed session filter preserved a stale selection")
+
+
+def verify_attributed(win):
+    win.click("Group by · Source")
+    win.click("Tool name")
+    win.click("Metric · Attributed cost · USD")
+    win.click("Total tokens")
+    exact = "9,007,199,254,741,023"
+    win.see("mixed token amounts", "9,007,199,254,741,034", "Scale · 0 → " + exact,
+            contains=["Non-tool · " + exact, "2026-06-01 · Non-tool · " + exact,
+                      "Read · 5.5", "2026-05-31 · Read · 5.5"])
+    win.tab_to("usage-rank-0", "usage-analysis")
+    win.key(wc.VK_SPACE)
+    win.see("mixed token rank", contains=["Selected · Total tokens", "Non-tool · " + exact])
+    win.capture(1280, "light", "mixed-tokens")
+
+
+def verify_reconciliation(win):
+    win.click("Group by · Source")
+    win.click("Session")
+    win.click("Metric · Attributed cost · USD")
+    win.click("Total tokens")
+    win.see("source session IDs", "74", contains=["codex:tail · 36", "codex:shared · 24",
+                                                "claude:shared · 14"])
+    win.capture(1280, "light", "sessions")
+    win.click("Group by · Session")
+    win.click("Model")
+    win.click("Metric · Total tokens")
+    win.click("Attributed cost · USD")
+    win.click("Rank limit · 8")
+    win.ctrl("A")
+    win.enter("1")
+    win.key(wc.VK_RETURN)
+    win.see("other contains one known price", "Rank limit · 1", contains=["Other · $0.01"])
+    win.tab_to("usage-rank-1", "usage-analysis")
+    win.key(wc.VK_SPACE)
+    win.see("other exact selected value", "Selected · Attributed cost · USD · Priced 1/3 · $0.01")
+    win.capture(1280, "light", "other")
+
+
 def delay(db):
     # Add latency to tool labels on this temporary database only.
     with closing(sqlite3.connect(db)) as conn, conn:
@@ -382,18 +453,29 @@ def late(win, db):
 
 
 def sessions(args, env, db, receipt):
-    if args.case in ("tools", "late"):
+    if args.case in ("tools", "late", "attributed"):
         facts = SCENARIO.with_name("usage-analysis-tools.sql")
         receipt["tools_sha256"] = digest(facts)
         with closing(sqlite3.connect(db)) as conn:
             conn.executescript(facts.read_text(encoding="utf-8"))
         if args.case == "late":
             delay(db)
-        receipt["fixture_sha256"] = digest(db)
-    if args.case == "labels":
+    total = "74"
+    if args.case in ("labels", "clear"):
         extend_copy(db)
-        receipt["fixture_sha256"] = digest(db)
-    english = args.case in ("narrow", "labels")
+        total = "9,007,199,254,741,167"
+    if args.case in ("attributed", "reconcile"):
+        with closing(sqlite3.connect(db)) as conn, conn:
+            for table in ("usage_event", "usage_bucket_30m"):
+                if args.case == "attributed":
+                    total = "9,007,199,254,741,048"
+                    conn.execute(f"UPDATE {table} SET total_tokens=?,input_tokens=? WHERE model='gamma'",
+                                 (2**53 + 1, 2**53 + 1))
+                else:
+                    conn.execute(f"UPDATE {table} SET pricing_status='static',cost_with_cache_usd=0.01,"
+                                 "cost_without_cache_usd=0.01 WHERE model='gamma'")
+    receipt["fixture_sha256"] = digest(db)
+    english = args.case in ("narrow", "labels", "clear", "attributed", "reconcile")
     theme = "light" if english else "dark"
     save(db.parent / "desktop.json", dict(
         theme=theme, locale="en" if english else "zh", backdrop="solid", range_preset="custom", auto_refresh_ms=0,
@@ -404,14 +486,12 @@ def sessions(args, env, db, receipt):
         with win.observer():
             win.layout(1280)
             name = "Usage analysis" if english else "用量分析"
-            win.see("initial range", name, "9,007,199,254,741,167" if args.case == "labels" else "74")
+            win.see("initial range", name, total)
             win.private_input(args.desktop, theme, "solid")
             win.click(name)
             if english:
-                if args.case == "labels":
-                    verify_labels(win)
-                else:
-                    narrow(win)
+                {"labels": verify_labels, "narrow": narrow, "clear": verify_empty_clear,
+                 "attributed": verify_attributed, "reconcile": verify_reconciliation}[args.case](win)
                 return win.close()
             win.see("known cost and price coverage", "指标 · 归因费用 · USD", "分组 · 来源",
                     contains=["$0.375", "已计价 2 / 5"])
@@ -501,7 +581,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
-    parser.add_argument("--case", choices=("sessions", "tools", "late", "narrow", "labels", "controls", "timing"),
+    parser.add_argument("--case", choices=("sessions", "tools", "late", "narrow", "labels", "controls",
+                                         "timing", "clear", "attributed", "reconcile"),
                         default="sessions")
     parser.add_argument("--simulated-contrast", action="store_true")
     parser.add_argument("--samples", type=int, default=20)

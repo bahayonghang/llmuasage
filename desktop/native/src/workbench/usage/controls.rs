@@ -367,13 +367,16 @@ impl Workbench {
                                         sky,
                                     )
                                     .on_click(cx.listener(move |view, _, window, cx| {
-                                        if setting == Setting::Session {
-                                            view.usage.query.filters.session_id = None;
+                                        let filters = &mut view.usage.query.filters;
+                                        let removed = if setting == Setting::Session {
+                                            filters.session_id.take()
                                         } else {
-                                            view.usage.query.filters.tool_name = None;
-                                        }
+                                            filters.tool_name.take()
+                                        };
                                         view.close_usage_picker(window, cx);
-                                        view.rerun_usage(cx);
+                                        if removed.is_some() {
+                                            view.rerun_usage(cx);
+                                        }
                                     })),
                             )
                         })
