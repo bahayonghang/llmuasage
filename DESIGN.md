@@ -292,9 +292,10 @@ reachable at 720 × 800 with 18 px text and 150% app scale.
 
 Use the same date controls, applied scope and view tabs as Usage records.
 Keep the active tab underlined and keyboard focus separate. Put the current
-report version and priced record count beside the evidence status. A local
-retry keeps that version visible while other sections remain usable. Replace
-the entire reading if a different revision arrives. Never expose database
+report version and priced record count beside the evidence status. Announce
+when pricing coverage is still loading even if the active section is ready.
+A local retry keeps the version visible while other sections remain usable.
+Replace all results if a different revision arrives. Never expose database
 identifiers or file paths as version labels.
 
 Use words for pending, failed, missing and limited evidence. Keep recorded
@@ -303,6 +304,11 @@ fails. Say when a denominator is missing or a model sample is small. Keep
 the basis for each estimate beside the result. Wrap long names without
 changing the accessible name. Align numeric columns, keep amounts with
 units and let keyboard readers scroll the report independently.
+
+The 50-group limit can hide records with no linked tools. Mark tool
+coverage as unknown when the table fills without such a row. Keep any
+findings. With incomplete evidence, an empty list of suggestions cannot
+establish a perfect score or zero potential savings.
 
 ### Reading usage records
 
