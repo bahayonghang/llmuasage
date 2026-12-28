@@ -386,6 +386,24 @@ fn multiple_session_roots_and_explicit_opencode_file_do_not_fall_through() -> Re
         .output()?;
     assert!(result.status.success());
     assert_eq!(fs::read(&file)?, path_before);
+    // The new DB is readable and initialized, but cannot replay the old ID.
+    let replacement = fixture.home.join("other-source.sqlite");
+    fs::copy(&file, &replacement)?;
+    rusqlite::Connection::open(&replacement)?.execute("UPDATE message SET id='other'", [])?;
+    let rebuilt = isolated_sync(&fixture)
+        .env("OPENCODE_DB", &replacement)
+        .args(["--rebuild", "--source", "opencode"])
+        .output()?;
+    assert!(!rebuilt.status.success());
+    assert_eq!(count("opencode")?, 1);
+    assert!(
+        isolated_sync(&fixture)
+            .args(["--rebuild", "--source", "opencode"])
+            .output()?
+            .status
+            .success()
+    );
+    assert_eq!(count("opencode")?, 1);
     assert!(
         policy
             .save(&[PolicyChange::Location(
@@ -467,5 +485,218 @@ fn faulty_source_inventory_omits_private_paths_from_jobs_logs_and_html() -> Resu
             assert!(!String::from_utf8_lossy(&fs::read(entry.path())?).contains(marker));
         }
     }
+    Ok(())
+}
+
+#[test]
+fn changed_discovery_keeps_outside_history_and_refuses_destructive_rebuild() -> Result<()> {
+    for source in [SourceKind::Claude, SourceKind::Pi] {
+        let fixture = ReportCliFixture::new()?;
+        let original = fixture.home.join("former");
+        let next = fixture.home.join("active");
+        fs::create_dir_all(&original)?;
+        fs::create_dir_all(&next)?;
+        let claude = r#"{"timestamp":"2026-04-22T02:00:00Z","message":{"model":"claude-sonnet-4","usage":{"input_tokens":60,"output_tokens":20}}}"#;
+        let pi = r#"{"type":"message","timestamp":"2026-01-02T00:00:00.000Z","message":{"role":"assistant","model":"gpt-5","usage":{"input":10,"output":5}}}"#;
+        let folders = if source == SourceKind::Claude {
+            fs::write(original.join("first.jsonl"), format!("{claude}\n"))?;
+            vec![original.clone()]
+        } else {
+            fs::write(original.join("first.jsonl"), format!("{pi}\n"))?;
+            fs::write(next.join("second.jsonl"), format!("{pi}\n"))?;
+            vec![original.clone(), next.clone()]
+        };
+        let policy = SharedPolicy::load(&fixture.paths)?.save(&[
+            PolicyChange::Enabled([source].into()),
+            PolicyChange::Location(source, Some(SourceLocation::Folders(folders.clone()))),
+        ])?;
+        assert!(isolated_sync(&fixture).output()?.status.success());
+        let store = Store::new(&fixture.paths)?;
+        let count = || store.host_source_event_count("local", source);
+        let files = || store.source_files().counts(source, "local");
+        let cursors = || -> Result<_> {
+            Ok(store
+                .cursors()
+                .load_file_cursors(source, "local")?
+                .into_iter()
+                .map(|(key, c)| (key, (c.offset, c.file_fingerprint, c.updated_at)))
+                .collect::<std::collections::BTreeMap<_, _>>())
+        };
+        let before = cursors()?;
+        assert_eq!(before.len(), folders.len());
+        let alternate = fixture.home.join("empty-home");
+        fs::create_dir_all(&alternate)?;
+        if source == SourceKind::Pi {
+            let command = isolated_sync(&fixture)
+                .env("PI_AGENT_DIR", alternate)
+                .args(["--rebuild", "--source", "pi"])
+                .output()?;
+            assert!(
+                !command.status.success(),
+                "Environment override lost history"
+            );
+            assert_eq!(before, cursors()?);
+        }
+        assert_eq!(count()? as usize, folders.len());
+        // The usage writer timestamps inventories to seconds. Force the
+        // subsequent sweep past the initial mark without a sleep.
+        store.open_connection()?.execute(
+            "UPDATE source_file SET last_seen_at='2000-01-01T00:00:00Z'",
+            [],
+        )?;
+        let mut policy = policy;
+        for setting in [Some(SourceLocation::Folders(vec![next.clone()])), None] {
+            policy = policy.save(&[PolicyChange::Location(source, setting)])?;
+            assert!(isolated_sync(&fixture).output()?.status.success());
+            assert_eq!(files()?.missing, 0, "outside the new discovery roots");
+            assert_eq!(files()?.live as usize, folders.len());
+            assert_eq!(before, cursors()?);
+            let rebuild = isolated_sync(&fixture)
+                .args(["--rebuild", "--source", source.as_str()])
+                .output()?;
+            assert!(
+                !rebuild.status.success(),
+                "unreplayable {source} history was reset"
+            );
+            assert_eq!(count()? as usize, folders.len());
+            assert_eq!(before, cursors()?);
+        }
+        policy.save(&[PolicyChange::Location(
+            source,
+            Some(SourceLocation::Folders(folders.clone())),
+        )])?;
+        assert!(
+            isolated_sync(&fixture)
+                .args(["--rebuild", "--source", source.as_str()])
+                .output()?
+                .status
+                .success()
+        );
+        assert_eq!(count()? as usize, folders.len());
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_grok_rebuild_redacts_the_folder_in_failed_events_and_run_history() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let marker = "not-for-display";
+    let grok = fixture.home.join(marker);
+    let session = grok.join("sessions/w/s");
+    fs::create_dir_all(&session)?;
+    fs::write(session.join("updates.jsonl"), b"[]\n")?;
+    SharedPolicy::load(&fixture.paths)?.save(&[
+        PolicyChange::Enabled([SourceKind::Grok].into()),
+        PolicyChange::Location(SourceKind::Grok, Some(SourceLocation::Folders(vec![grok]))),
+    ])?;
+    let result = isolated_sync(&fixture)
+        .args(["--rebuild", "--source", "grok"])
+        .output()?;
+    assert!(!result.status.success());
+    let events = String::from_utf8(result.stdout)?;
+    assert!(events.contains("failed validation") && !events.contains(marker));
+    assert!(!String::from_utf8_lossy(&result.stderr).contains(marker));
+    let store = Store::new(&fixture.paths)?;
+    let records = store.run_log().recent_runs(1)?;
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].status, "failed");
+    assert!(
+        records[0]
+            .error
+            .as_deref()
+            .is_some_and(|detail| detail.contains("failed validation"))
+    );
+    assert!(!format!("{records:?}").contains(marker));
+    Ok(())
+}
+
+#[test]
+fn unresolved_first_replacement_never_reopens_the_default_scope() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let file = fixture.paths.root_dir.join("sync-policy.json");
+    let marker = fixture
+        .paths
+        .root_dir
+        .join(".sync-policy.json.llmusage-pending");
+    let saved =
+        SharedPolicy::load(&fixture.paths)?.save(&[PolicyChange::Enabled(Default::default())])?;
+    let before = fs::read(&file)?;
+    fs::write(&marker, b"absent\n")?;
+    assert!(SharedPolicy::load(&fixture.paths).is_err());
+    assert!(saved.save(&[PolicyChange::Parallelism(Some(2))]).is_err());
+    assert_eq!(before, fs::read(&file)?);
+    fs::rename(&file, fixture.paths.root_dir.join("retained-copy"))?;
+    assert!(SharedPolicy::load(&fixture.paths).is_err());
+    assert!(!isolated_sync(&fixture).output()?.status.success());
+    assert_eq!(fs::read(&marker)?, b"absent\n");
+    Ok(())
+}
+
+#[test]
+fn noncanonical_host_digests_block_ordinary_execution() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let file = fixture.paths.root_dir.join("sync-policy.json");
+    let policy = serde_json::json!({"version":1,"sources":{"enabled":[]},"ssh":{"hosts":{
+        "lab":{"enabled":true,"identity":"A".repeat(64)}
+    }}});
+    fs::write(&file, policy.to_string())?;
+    assert!(SharedPolicy::load(&fixture.paths).is_err());
+    assert!(!isolated_sync(&fixture).output()?.status.success());
+    Ok(())
+}
+
+#[test]
+fn saved_paths_cannot_rediscover_an_excluded_default_or_environment_root() -> Result<()> {
+    for override_home in [false, true] {
+        let fixture = ReportCliFixture::new()?;
+        let user = fixture
+            .home
+            .join(if override_home { "external" } else { ".codex" });
+        let sessions = user.join("sessions");
+        fs::create_dir_all(&sessions)?;
+        fs::write(
+            sessions.join("rollout-other.jsonl"),
+            r#"{"timestamp":"2026-04-22T02:00:00Z","message":{"model":"claude-sonnet-4","usage":{"input_tokens":60,"output_tokens":20}}}
+"#,
+        )?;
+        let policy = serde_json::json!({"version":1,"sources":{"enabled":["claude"],
+            "paths":{"claude":{"folders":[sessions]}}}});
+        fs::write(
+            fixture.paths.root_dir.join("sync-policy.json"),
+            policy.to_string(),
+        )?;
+        let mut cmd = isolated_sync(&fixture);
+        if override_home {
+            cmd.env("CODEX_HOME", user);
+        }
+        let out = cmd.output()?;
+        assert!(!out.status.success());
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("source_started"));
+    }
+    Ok(())
+}
+
+#[test]
+fn changed_discovery_aliases_cannot_bypass_disabled_sources() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let codex = fixture.home.join("private-logs");
+    fs::create_dir_all(codex.join("sessions"))?;
+    #[cfg(windows)]
+    let alias = fixture.home.join("PRIVATE-LOGS");
+    #[cfg(unix)]
+    let alias = {
+        let alias = fixture.home.join("symlink");
+        std::os::unix::fs::symlink(&codex, &alias)?;
+        alias
+    };
+    let policy = serde_json::json!({"version":1,"sources":{"enabled":["claude"],
+        "paths":{"claude":{"folders":[alias.join("sessions")]}}}});
+    fs::write(
+        fixture.paths.root_dir.join("sync-policy.json"),
+        policy.to_string(),
+    )?;
+    let out = isolated_sync(&fixture).env("CODEX_HOME", codex).output()?;
+    assert!(!out.status.success());
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("source_started"));
     Ok(())
 }

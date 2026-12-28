@@ -1295,6 +1295,79 @@ mod presentation_tests {
     use std::sync::Mutex;
 
     #[tokio::test]
+    async fn shared_policy_queued_job_cannot_contact_new_or_replaced_ssh_registrations()
+    -> anyhow::Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        use crate::{JobRegistry, JobStatus, SyncOptions};
+        struct SimulatedRemote(MemoryShardSource);
+        impl crate::sync::executor::SyncExecutor for SimulatedRemote {
+            fn run_once<'a>(
+                &'a self,
+                _app: &'a AppContext,
+                store: &'a Store,
+                wait: u64,
+                options: &'a SyncRunOptions,
+                sender: Option<&'a mut mpsc::Sender<SyncEvent>>,
+                cancel: &'a CancellationToken,
+            ) -> crate::sync::executor::BoxFuture<'a, anyhow::Result<SyncSummary>> {
+                Box::pin(run_once_locked_with_remote_source(
+                    store, wait, options, sender, cancel, &self.0, None,
+                ))
+            }
+        }
+        let registry = JobRegistry::new(std::sync::Arc::new(SimulatedRemote(MemoryShardSource {
+            stdout: String::new(),
+            stderr: String::new(),
+            status: 1,
+        })));
+        let host = |id: &str, target: &str| Host {
+            host_id: id.into(),
+            label: id.into(),
+            transport: "ssh".into(),
+            ssh_target: Some(target.into()),
+            command: "unused".into(),
+            added_at: "2026-08-20T00:00:00Z".into(),
+            last_contacted_at: None,
+            last_error: None,
+            import_watermark: None,
+        };
+        for existing in [false, true] {
+            let temp = tempfile::tempdir()?;
+            let app = AppContext::with_cli_home(Some(temp.path().join("home")))?;
+            let store = Store::new(&app.paths)?;
+            store.bootstrap()?;
+            SharedPolicy::load(&app.paths)?.save(&[PolicyChange::Enabled(Default::default())])?;
+            let lock =
+                store.acquire_worker_lock_with(Duration::from_secs(1), HolderKind::Library)?;
+            if existing {
+                lock.fenced_store().hosts().upsert(&host("kept", "same"))?;
+                lock.fenced_store().hosts().upsert(&host("other", "old"))?;
+            }
+            let (id, mut events) = registry.try_start(&store, SyncOptions::default())?;
+            loop {
+                let event = events.recv().await.expect("job must reach worker wait");
+                if matches!(event, SyncEvent::LockWaiting { .. }) {
+                    break;
+                }
+            }
+            lock.fenced_store().hosts().upsert(&host("new", "added"))?;
+            lock.fenced_store()
+                .hosts()
+                .upsert(&host("other", "changed"))?;
+            drop(lock);
+            let mut seen = Vec::new();
+            while let Some(event) = events.recv().await {
+                if let SyncEvent::RemoteHostStarted { host_id, .. } = event {
+                    seen.push(host_id);
+                }
+            }
+            assert_eq!(registry.snapshot(&id).unwrap().status, JobStatus::Completed);
+            assert_eq!(seen, if existing { vec!["kept"] } else { vec![] });
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn remote_skip_facts_preserve_events_contacts_partial_commits_and_watermarks()
     -> anyhow::Result<()> {
         let header = ShardRecord::header(
