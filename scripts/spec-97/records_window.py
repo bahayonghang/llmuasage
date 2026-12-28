@@ -1,0 +1,330 @@
+"""Records acceptance on an isolated Win32 desktop. No global input or desktop capture."""
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import sys
+from tempfile import TemporaryDirectory
+from time import sleep
+
+import win32api
+import win32con as wc
+import win32gui as gui
+
+from shell_window import (
+    USER, ShellWindow, assert_private, check_exe, digest, fixture, launch,
+    private_desktop, require, save,
+)
+
+
+def stress(db):
+    """Decorate two synthetic events in the disposable copy. Keep the 96-event cursor."""
+    with closing(sqlite3.connect(db)) as connection, connection:
+        stmt = connection.execute("""UPDATE usage_event SET model=?, session_label=?, project_label=?,
+            pricing_status='static', cost_with_cache_usd=0.000000009
+            WHERE event_key='codex:boundary:3'""", (
+            "model-" + "long." * 17 + "model-end",
+            "session-" + "long." * 14 + "session-end",
+            "project-" + "long." * 13 + "project-end"))
+        second = connection.execute("""UPDATE usage_event SET pricing_status='static'
+            WHERE event_key='codex:boundary:2'""")
+        require(stmt.rowcount == second.rowcount == 1, "Wrong edge fixture")
+
+
+def column_ink(path, nodes, width, theme):
+    """Read physical glyph edges on three known events, independent of the Rust cell sizes."""
+    from PIL import Image
+    pane = next(n for n in nodes if n["role"] == "ControlType.Pane")
+    by_id = {n["id"]: n for n in nodes if n["id"]}
+    with Image.open(path) as shot:
+        image = shot.convert("L")
+    scale = image.width / width
+    require(pane["width"] == image.width and pane["height"] == image.height, "Ambiguous client")
+    edges = []
+    wide = width >= 1280
+    for key in ["records-header", "event-row-0", "event-row-1", "event-row-2"]:
+        node = by_id[key]
+        x = round(node["x"] - node["width"] / 2 - pane["x"] + image.width / 2)
+        y = round(node["y"] - pane["y"] + image.height / 2)
+        dy = round(10 * scale)
+        runs = []
+        for col in range(x, x + round(node["width"])):
+            samples = [image.getpixel((col, row)) for row in range(y - dy, y + dy)]
+            if not (max(samples) > 100 if theme == "dark" else min(samples) < 170):
+                continue
+            if not runs or col - runs[-1][1] > 8 * scale:
+                runs.append([col, col])
+            else:
+                runs[-1][1] = col
+        require(len(runs) >= (8 if wide else 4), "Missing ink or merged columns")
+        token, cost = (runs[-4:-2] if wide else runs[-2:])
+        require(cost[0] - token[1] >= 8 * scale, "Token and cost overlap")
+        gap = runs[-2][0] - cost[1] if wide else None
+        require(not wide or gap >= 20 * scale, "Cost runs into session")
+        edges.append({"token_right": token[1], "cost_right": cost[1], "session_gap": gap})
+    for key in ("token_right", "cost_right"):
+        values = [edge[key] for edge in edges]
+        require(max(values) - min(values) <= 3 * scale, f"Misaligned {key}")
+    return edges
+
+
+
+def check_layout(win, locale, theme, width):
+    win.layout(width)
+    nodes = win.see(f"{locale} {width}", contains=["3,028"])
+    win.capture(width, theme, locale)
+    by_id = {n["id"]: n for n in nodes if n["id"]}
+    require(len(by_id) == sum(bool(n["id"]) for n in nodes), "Duplicate automation IDs")
+    for key in ["toolbar-sync", "refresh", "filters", "export", "page"]:
+        require(key in by_id, f"No {key}")
+    require(by_id["toolbar-sync"]["y"] > by_id["page"]["y"] + 44 and
+            by_id["toolbar-sync"]["x"] < by_id["page"]["x"], "Sync still in page commands")
+    require(max(abs(by_id[k]["y"] - by_id["page"]["y"])
+                for k in ("filters", "refresh", "export")) < 2, "Commands not aligned")
+
+    for key in ("filters", "refresh", "export", "toolbar-sync", "sync-status"):
+        n = by_id[key]
+        require(n["enabled"] and n["focusable"] and min(n["height"], n["width"]) * 96 / win.dpi >= 44,
+                f"{key} disabled or undersized")
+    for key, role in [("all", "RadioButton"), ("events-tab", "TabItem"),
+                      ("records-prev", "Button"), ("records-next", "Button")]:
+        require(key in by_id and by_id[key]["role"] == "ControlType." + role, f"Missing {key} {role}")
+    require(by_id["events-tab"]["selected"], "Events tab not selected")
+    require(by_id["all"]["selected"] and not by_id["today"]["selected"], "Wrong date selection")
+    require(not by_id["records-prev"]["enabled"] and by_id["records-next"]["enabled"],
+            "Both arrows must reflect the first page")
+    if width >= 1280:
+        require(abs(by_id["events-tab"]["y"] - by_id["records-next"]["y"]) <= 2,
+                "Pager and tabs occupy separate rows")
+        require(abs(by_id["all"]["y"] - by_id["applied-scope"]["y"]) <= 2,
+                "Period and applied scope occupy separate rows")
+    require(any("5/96" in n["name"] for n in nodes), "Wrong coverage")
+    require(any(("Partial" if locale == "en" else "部分计价") in n["name"] for n in nodes),
+            "Missing partial cost qualifier")
+    rows = [n for n in nodes if n["id"].startswith("event-row-")]
+    require(len(rows) == 20, "Wrong page size")
+    for key, part in enumerate(["<$0.00000001", "$0.00", "Unpriced" if locale == "en" else "未计价"]):
+        require(part in rows[key]["name"], f"Lost {part}")
+    table = by_id["records-table"]
+    header = by_id["records-header"]
+    top = header["y"] + header["height"] / 2
+    bottom = min(table["y"] + table["height"] / 2, gui.ClientToScreen(win.hwnd, win.size())[1])
+    complete = [n for n in rows if n["y"] - n["height"] / 2 >= top
+                and n["y"] + n["height"] / 2 <= bottom]
+    require(len(complete) >= 6, "Fewer than six complete events")
+    for n in complete:
+        require(n["role"] == "ControlType.Button" and n["focusable"] and n["enabled"], "Inaccessible row")
+        require(n["width"] <= table["width"] and n["height"] * 96 / win.dpi >= 44, "Wrong row size")
+    shot = win.receipt["images"][-1]
+    shot["columns_px"] = column_ink(win.out / shot["file"], nodes, width, theme)
+    win.receipt["steps"][-1].update(viewport_bottom=bottom, header_bottom=top, complete=len(complete))
+
+
+def check_disclosure(nodes):
+    text = [n["name"] for n in nodes if n["role"] == "ControlType.Text"]
+    for name in ["model-end", "session-end", "project-end", "0.000000009 USD",
+                 "2026-11-02 01:07:13 -05:00", "2026-11-02T06:07:13Z", "codex:boundary:3"]:
+        require(any(name in line for line in text), f"Detail text missing {name}")
+
+
+def interactions(win, locale, theme, db):
+    def tr(zh, en):
+        return zh if locale == "zh" else en
+
+    next_page = tr("下一页", "Next page")
+    previous = tr("上一页", "Previous page")
+    expand = tr("展开记录", "Expand record")
+    win.click(tr("趋势与排行", "Trend and ranks"))
+    nodes = win.see("trend tab", tr("趋势与排行", "Trend and ranks"))
+    require(next(n for n in nodes if n["id"] == "trend-tab")["selected"], "Tab did not activate")
+    with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+        win.press(wc.VK_TAB)
+        sleep(.15)
+    nodes = win.see("focus event tab", tr("趋势与排行", "Trend and ranks"))
+    require(next(n for n in nodes if n["id"] == "events-tab")["focused"], "Reverse Tab")
+    require(next(n for n in nodes if n["id"] == "trend-tab")["selected"], "Focus activated tab")
+    win.press(wc.VK_RETURN)
+    nodes = win.see("events again", contains=[expand + " 1 ·"])
+    pointer(win, nodes, locale, theme)
+    win.invoke("records-next")
+    nodes = win.see("second page", contains=[expand + " 21 ·"])
+    require([n["id"] for n in nodes if n["focused"]] == ["event-row-0"], "Next lost row focus")
+    win.click(previous, nodes)
+    win.see("previous page", contains=[expand + " 1 ·"])
+    win.press(wc.VK_RETURN)
+    nodes = win.see("keyboard disclosure", contains=["model-end", "session-end", "project-end",
+                    "0.000000009 USD", "2026-11-02 01:07:13 -05:00", "codex:boundary:3"])
+    require([n["id"] for n in nodes if n["focused"]] == ["event-row-0"], "Opening lost focus")
+    check_disclosure(nodes)
+    win.capture(720, theme, locale + "-detail")
+    def field(items, suffix):
+        return next(n for n in items if n["role"] == "ControlType.Text" and suffix in n["name"])
+
+    for _ in range(4):
+        win.press(wc.VK_RIGHT)
+        sleep(.08)
+    win.press(wc.VK_NEXT)
+    bottom = win.see("keyboard reads detail tail", contains=["session-end", "project-end"])
+    model, project = field(bottom, "model-end"), field(bottom, "project-end")
+    require(model["x"] < field(nodes, "model-end")["x"] and
+            project["y"] < field(nodes, "project-end")["y"], "Arrow or page scroll failed")
+    win.capture(720, theme, locale + "-tail")
+    win.press(wc.VK_ESCAPE)
+    nodes = win.see("escape returns to row", contains=[expand + " 1 ·"])
+    require([n["id"] for n in nodes if n["focused"]] == ["event-row-0"], "Escape lost row focus")
+    win.press(wc.VK_SPACE)
+    win.see("space opens", contains=["codex:boundary:3"])
+    win.press(wc.VK_SPACE)
+    nodes = win.see("space closes", contains=[expand + " 1 ·"])
+    require([n["id"] for n in nodes if n["focused"]] == ["event-row-0"], "Space lost row focus")
+    for page in range(2, 6):
+        win.click(next_page, nodes)
+        nodes = win.see(f"page {page}", contains=[f"{expand} {(page - 1) * 20 + 1} ·"])
+    require(not next(n for n in nodes if n["id"] == "records-next")["enabled"], "No last page")
+    win.capture(720, theme, locale + "-last")
+    from first_window import change_one_token
+    change_one_token(db, 1)
+    win.click(previous, nodes)
+    retry = tr("重新加载第一页", "Reload first page")
+    nodes = win.see("revision rejects cursor", retry)
+    win.click(retry, nodes)
+    win.see("reload result", contains=["3,029", expand + " 1 ·"])
+    change_one_token(db, -1)
+
+def pointer(win, nodes, locale, theme):
+    first = next(n for n in nodes if n["id"] == "event-row-0")
+    point = gui.ScreenToClient(win.hwnd, (round(first["x"]), round(first["y"])))
+    win.check()
+    require(0 < point[0] < win.size()[0] and 0 < point[1] < win.size()[1], "Row off client")
+    pos = win32api.MAKELONG(*point)
+    for msg, state, name in [(wc.WM_MOUSEMOVE, 0, "hover"), (wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, "press")]:
+        win.check()
+        gui.PostMessage(win.hwnd, msg, state, pos)
+        sleep(.18)
+        win.capture(720, theme, f"{locale}-{name}")
+    win.check()
+    gui.PostMessage(win.hwnd, wc.WM_LBUTTONUP, 0, pos)
+    win.see("pointer activation", contains=["codex:boundary:3"])
+    win.press(wc.VK_ESCAPE)
+    win.see("pointer escape", contains=["Expand record" if locale == "en" else "展开记录"])
+    win.check()
+    gui.PostMessage(win.hwnd, wc.WM_MOUSEMOVE, 0, win32api.MAKELONG(200, 40))
+
+
+def states(args, env, db, receipt):
+    """Force failure without opening a personal database or running a real sync."""
+    prefs = db.parent / "desktop.json"
+    save(prefs, {"theme": "dark", "backdrop": "solid", "locale": "zh"})
+    with closing(sqlite3.connect(db)) as lock:
+        lock.execute("BEGIN IMMEDIATE")
+        with launch(args.exe, env) as pid:
+            win = ShellWindow(pid, env, args.out, receipt)
+            win.layout(1280)
+            nodes = win.see("busy startup", contains=["数据库正忙"])
+            win.click("用量记录", nodes)
+            win.see("loading", "正在读取用量记录…")
+            win.capture(1280, "dark", "loading")
+            nodes = win.see("read failure", "重试", contains=["数据库正忙"])
+            win.capture(1280, "dark", "failed")
+            lock.rollback()
+            win.click("重试", nodes)
+            nodes = win.see("successful retry", contains=["展开记录 1 ·", "3,028"])
+            # Drop no data. Temporarily hide the revision table only in this
+            # disposable copy, so a failed Next must retain the first page.
+            lock.execute("ALTER TABLE usage_revision RENAME TO fixture_revision")
+            try:
+                win.click("下一页", nodes)
+                nodes = win.see("stale result", "重试", contains=["显示上次结果", "展开记录 1 ·"])
+                win.capture(1280, "dark", "stale")
+            finally:
+                lock.execute("ALTER TABLE fixture_revision RENAME TO usage_revision")
+            win.click("重试", nodes)
+            nodes = win.see("retry after revision change", "重新加载第一页")
+            win.click("重新加载第一页", nodes)
+            win.see("reloaded", contains=["展开记录 1 ·"])
+            win.close()
+
+    for case in ("filtered", "empty"):
+        if case == "empty":
+            db.rename(db.with_name("unused-seed.db"))
+        save(prefs, dict(locale="en", theme="light", backdrop="solid",
+                         filter={"model": "absent-model"} if case == "filtered" else {}))
+        with launch(args.exe, env) as pid:
+            win = ShellWindow(pid, env, args.out, receipt)
+            win.layout(1280)
+            nodes = win.see(case + " launch", "Usage records")
+            win.click("Usage records", nodes)
+            phrase = "No records match" if case == "filtered" else "No usage recorded"
+            nodes = win.see(case, contains=[phrase])
+            require(not any(n["id"] in ("records-next", "records-prev", "event-row-0")
+                            for n in nodes), "Empty selection still has results")
+            win.capture(1280, "light", case)
+            win.close()
+
+
+
+def exercise(args, env, db, receipt):
+    stress(db)
+    for locale, theme in [("zh", "dark"), ("en", "light")]:
+        save(db.parent / "desktop.json", dict(theme=theme, locale=locale, backdrop="solid",
+                                             filter={"timezone": "America/New_York"}))
+        with launch(args.exe, env) as pid:
+            win = ShellWindow(pid, env, args.out, receipt)
+            win.layout(1280)
+            win.query = win.query.replace("::ListItem) {", """::ListItem -or
+             $c.ControlType -eq [System.Windows.Automation.ControlType]::RadioButton) {""")
+            win.see(f"overview {locale}", "3,028")
+            win.private_input(args.desktop, theme, "solid")
+            win.press(wc.VK_TAB)
+            nodes = win.see("Tab does not navigate", "3,028")
+            require([n["id"] for n in nodes if n["focused"]] == ["nav-records"], "Tab focus")
+            win.press(wc.VK_RETURN)
+            win.see("usage records", contains=["Expand record" if locale == "en" else "展开记录"])
+            for width in [1280, 720]:
+                check_layout(win, locale, theme, width)
+            interactions(win, locale, theme, db)
+            win.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("exe", "db", "out"):
+        parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--states", action="store_true", help="Run failure and empty cases only")
+    parser.add_argument("--desktop", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if not args.desktop:
+        status = private_desktop()
+        if status and (args.out / "receipt.json").exists():
+            print(json.loads((args.out / "receipt.json").read_bytes()).get("error"))
+        return status
+    assert_private(args.desktop)
+    check_exe(args.exe)
+    require(USER.SetThreadDpiAwarenessContext(-4), "Per-monitor DPI required")
+    args.out.mkdir(parents=True, exist_ok=False)
+    receipt = dict(passed=False, windows=sys.getwindowsversion().build, lane="private-desktop",
+                   launches=[], steps=[], images=[], exe_sha256=digest(args.exe))
+    try:
+        with TemporaryDirectory() as work:
+            env, db = fixture(args.db, Path(work))
+            receipt["input_sha256"] = digest(db)
+            anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
+            try:
+                if args.states:
+                    states(args, env, db, receipt)
+                else:
+                    exercise(args, env, db, receipt)
+            finally:
+                gui.DestroyWindow(anchor)
+        receipt["passed"] = True
+    except Exception as error:
+        receipt["error"] = f"{type(error).__name__}: {error}"
+        raise
+    finally:
+        save(args.out / "receipt.json", receipt)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

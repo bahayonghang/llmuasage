@@ -255,7 +255,7 @@ def navigation(win):
                      "filters", "export", "今天"):
         win.press(wc.VK_TAB)
         nodes = check_tabs(f"Tab to {expected}", True, "总览")
-        require([n["id"] or n["name"] for n in nodes if n["focused"]] == [expected],
+        require([(n["name"] if expected == "今天" else n["id"]) for n in nodes if n["focused"]] == [expected],
                 f"Unexpected focus at {expected}")
     with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
         win.press(wc.VK_TAB)
