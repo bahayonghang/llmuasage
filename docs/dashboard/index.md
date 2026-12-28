@@ -37,6 +37,12 @@ In **Usage records**, check the date range and time zone above the totals. For a
 
 In **Trend and ranks**, choose Tokens, Records or Estimated cost and group by model or source. The numbers beside each bar refer to the ranking. A gap marks a period without events. During a clock change, check the UTC offset beside each hour. Use `Tab` to inspect a period, rank or active date in **Calendar**, then press `Enter` or `Space` to see its events. Choose **Undo drill-down**, `Esc` or `Alt+Left` to return one level. A new data revision invalidates previous cursors. Reload the first page to continue.
 
+In **Usage analysis**, the dates, time zone and sources at the top apply across reports. Choose a metric, group and time interval, then set **Rank limit** from 1 to 50. **Daily**, **Weekly** and **Monthly** show the same groups over time. **Total** shows the ranking alone. Press `Tab` to focus a point or rank, then `Enter` or `Space` to select it. Use `Page Up` and `Page Down` to read longer results.
+
+- **Include Other** combines groups outside the ranking. Hiding Other keeps the full total. For example, two models with two sessions each can share a session. The total is then three. The app counts distinct sessions within the full range, each group and each time interval. A turn can also use several tools.
+- **Attributed cost** includes known prices only. A free record shows `$0.00`. **Partial** means some records lack prices. Select a row to check how many prices were available. Tool calls on the same record split its cost and Tokens before any tool filter applies.
+- Expand **Page filters** to filter by session ID, tool name, tool kind or Token type, or exclude non-tool records. For a Token type, choose **Total tokens**. **Clear page filters** keeps the metric and ranking. **Reset analysis** restores the default view. Neither action changes the shared range or sync settings.
+
 In **Behavior analysis**, press `Tab` to focus a section and `Enter` or `Space` to open it. Use the arrow keys, `Page Up`, `Page Down`, `Home` and `End` to read the details. **Report version** numbers each set of results in this window. If one section fails, choose **Retry** there. Other sections remain available. **Reading pricing coverage** means costs are still pending, even when the section already shows results. A new database revision invalidates earlier suggestions and comparisons. Choose **Reload all** if the data keeps changing.
 
 - **Activity** groups normalized turns. Records without turns can still contribute to the priced record count.

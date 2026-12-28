@@ -75,6 +75,10 @@ fn load_dashboard(store: &Store) -> Result<()> {
 
 `Dashboard::snapshot(&QueryFilter)` is the stable seam used by the web dashboard and static export. It includes the fixed dashboard sections plus the default Usage analysis payload. Use `Dashboard::explorer(&ExplorerQuery)` for custom usage-analysis queries such as metric/group-by changes, result limits/Other, session filters, tool filters, and token component filters.
 
+For results that match the Windows app, call `Dashboard::explorer_analysis(&ExplorerQuery)`. It returns `llmusage::query::ExplorerAnalysis`. Use `report` for the payload, support and pricing coverage. When available, `integers` provides exact counts or Token amounts for the total, ranked rows and series in the same order. Use these values for labels above the exact integer range of `f64`. Tool attribution can yield fractional Tokens.
+
+The analysis counts distinct sessions separately for the full range, each group, the union of groups in Other and each plotted period. A session ID is scoped to its source. The same rule for overlapping groups applies to turns in tool analysis. The existing `explorer` and `explorer_with_coverage` methods retain their original grouped totals.
+
 Behavior and Explorer queries use normalized `usage_turn` and `usage_tool_call` facts when a chosen metric or dimension needs them. They may report explicit `normalized`, `no_data`, `degraded`, or `unsupported` support states instead of pretending missing facts are zero.
 
 ## In-process sync jobs
