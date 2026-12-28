@@ -83,7 +83,7 @@ pub(crate) struct Selection {
     pub cutoff: DateTime<Utc>,
     pub timezone: ReportTimezone,
     pub totals: StatisticsSummary,
-    revision: String,
+    pub revision: String,
     drill: Drill,
 }
 

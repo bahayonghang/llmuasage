@@ -96,6 +96,8 @@ impl Page {
 
 impl Workbench {
     pub(super) fn leave_page(&mut self) {
+        self.validation = None;
+        self.expired = false;
         self.export.clear();
         self.timer = None;
         match self.page {
@@ -139,6 +141,12 @@ impl Workbench {
 
     pub(super) fn show_page(&mut self, cause: Load, cx: &mut Context<Self>) {
         self.timer = None;
+        if self.settings.is_some() {
+            self.expired |= cause == Load::Sync && self.page != Page::Quota;
+            return;
+        }
+        self.validation = None;
+        self.expired = false;
         if cause != Load::Select {
             self.reader.invalidate_summaries();
             if self.page == Page::Quota {
@@ -237,6 +245,10 @@ impl Workbench {
                     .child(self.command(Control::Rail, chrome, folded, cx)),
             )
             .child(tabs)
+            .child(
+                self.command(Control::Settings, chrome, folded, cx)
+                    .when(!folded, |row| row.justify_start().px(px(12.))),
+            )
             .child(
                 chrome
                     .button("sync-status", status, icon, folded)

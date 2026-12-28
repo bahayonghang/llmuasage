@@ -372,6 +372,12 @@ impl Reader {
         })
     }
 
+    /// Metadata only, on a background thread. The same observer is used by
+    /// the original view and its return path, including file replacement.
+    pub(crate) fn current_revision(&self, paths: &AppPaths) -> Result<String, LoadError> {
+        self.state.revision(&Store::new(paths)?)
+    }
+
     pub(crate) fn invalidate_summaries(&self) {
         let mut cache = self.state.summaries.lock().expect("summary cache poisoned");
         cache.generation += 1;

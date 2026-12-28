@@ -43,6 +43,10 @@ impl Sessions {
         })
     }
 
+    pub fn revision(&self) -> Option<String> {
+        self.version.get().map(|(revision, _)| revision.clone())
+    }
+
     pub fn matches(&self, scope: &Scope, cutoff: DateTime<Utc>) -> bool {
         self.scope == *scope && self.cutoff == cutoff
     }

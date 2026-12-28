@@ -101,8 +101,7 @@ impl Workbench {
         let (id, icon, shortcut) = match control {
             Control::Rail => ("toggle-navigation", Icon::Rail, None),
             Control::Refresh => ("refresh", Icon::Refresh, Some("Control+R")),
-            Control::Language => ("language", Icon::Language, Some("Control+L")),
-            Control::Theme => ("theme", Icon::Theme, Some("Control+T")),
+            Control::Settings => ("settings", Icon::Settings, Some("Control+,")),
             Control::Filters => ("filters", Icon::Filters, Some("Control+F")),
         };
         chrome
@@ -121,7 +120,9 @@ impl Workbench {
                 view.set_hint(Slot::Control(control), *hovered, cx)
             }))
             .on_click(cx.listener(move |this, _, window, cx| {
-                window.focus(&this.focus[control as usize], cx);
+                if control != Control::Settings {
+                    window.focus(&this.focus[control as usize], cx);
+                }
                 this.activate(control, window, cx);
             }))
     }
@@ -177,6 +178,9 @@ impl Workbench {
     }
 
     pub(super) fn hint_name(&self, window: &Window) -> Option<&'static str> {
+        if let Some(pane) = &self.settings {
+            return pane.hint(self.prefs, window);
+        }
         let folded = self.collapsed(window);
         if !window.last_input_was_keyboard() {
             return match self.hint {

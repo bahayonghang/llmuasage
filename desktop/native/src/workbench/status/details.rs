@@ -405,9 +405,7 @@ impl Workbench {
                         sky,
                     )
                     .aria_label(format!("{label} · {}", row.name))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.apply(next.clone(), view.auto_refresh_ms, cx)
-                    })),
+                    .on_click(cx.listener(move |view, _, _, cx| view.apply(next.clone(), cx))),
                 );
             }
             body = body.child(item.id(("distribution", index)));

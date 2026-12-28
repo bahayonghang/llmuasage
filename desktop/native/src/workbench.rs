@@ -9,6 +9,7 @@ mod navigation;
 mod quota;
 mod records;
 mod sessions;
+mod settings;
 mod shell;
 mod slots;
 pub(crate) mod status;
@@ -38,10 +39,20 @@ use crate::{
 
 actions!(
     workbench,
-    [Next, Previous, Refresh, Language, Theme, Filters, Dismiss]
+    [
+        Next, Previous, Refresh, Language, Theme, Filters, Dismiss, Back, Settings
+    ]
 );
 
+pub enum Report {
+    Saved,
+    Unsaved,
+    Damaged,
+    Reloaded(Box<Profile>),
+}
+
 pub enum Save {
+    Reread,
     Preferences(Preferences, Vec<Edit>),
     Csv {
         path: std::path::PathBuf,
@@ -68,6 +79,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-t", Theme, None),
         KeyBinding::new("ctrl-f", Filters, None),
         KeyBinding::new("escape", Dismiss, None),
+        KeyBinding::new("alt-left", Back, None),
+        KeyBinding::new("ctrl-,", Settings, None),
     ]);
 }
 
@@ -75,19 +88,12 @@ pub fn bind_keys(cx: &mut App) {
 enum Control {
     Rail,
     Refresh,
-    Language,
-    Theme,
+    Settings,
     Filters,
 }
 
 impl Control {
-    const ALL: [Self; 5] = [
-        Self::Rail,
-        Self::Refresh,
-        Self::Language,
-        Self::Theme,
-        Self::Filters,
-    ];
+    const ALL: [Self; 4] = [Self::Rail, Self::Refresh, Self::Settings, Self::Filters];
 
     fn label(self, prefs: Preferences, folded: bool) -> &'static str {
         match self {
@@ -95,9 +101,7 @@ impl Control {
             Self::Rail => prefs.tr("收起导航", "Hide navigation"),
             Self::Refresh => prefs.tr("刷新", "Refresh"),
             Self::Filters => prefs.tr("筛选", "Filters"),
-            Self::Language => prefs.tr("English", "中文"),
-            Self::Theme if prefs.light => prefs.tr("深色模式", "Dark mode"),
-            Self::Theme => prefs.tr("浅色模式", "Light mode"),
+            Self::Settings => prefs.tr("设置", "Settings"),
         }
     }
 }
@@ -125,6 +129,9 @@ pub struct Workbench {
     prefs: Preferences,
     save: Sender<Save>,
     save_failed: bool,
+    settings: Option<settings::Pane>,
+    validation: Option<Task<()>>,
+    expired: bool,
     export: export::Export,
     scope: Scope,
     cutoff: DateTime<Utc>,
@@ -176,7 +183,7 @@ impl Workbench {
         paths: Arc<AppPaths>,
         initial: Profile,
         save: Sender<Save>,
-        reports: Receiver<bool>,
+        reports: Receiver<Report>,
         sync: status::SyncLife,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -191,6 +198,9 @@ impl Workbench {
             prefs: initial.prefs,
             save,
             save_failed: false,
+            settings: None,
+            validation: None,
+            expired: false,
             export: export::Export::default(),
             scope: initial.scope,
             auto_refresh_ms: initial.auto_refresh_ms,
@@ -224,10 +234,7 @@ impl Workbench {
             while let Ok(saved) = reports.recv().await {
                 if this
                     .update(cx, |view, cx| {
-                        if view.save_failed == saved {
-                            view.save_failed = !saved;
-                            cx.notify();
-                        }
+                        view.handle_report(saved, cx);
                     })
                     .is_err()
                 {
@@ -250,7 +257,12 @@ impl Workbench {
     // polling when disabled, or outstanding timer retaining a closed window.
     fn schedule(&mut self, cx: &mut Context<Self>) {
         self.timer = None;
-        if self.page == Page::Quota || self.auto_refresh_ms == 0 || self.pending.is_some() {
+        if self.settings.is_some()
+            || self.expired
+            || self.page == Page::Quota
+            || self.auto_refresh_ms == 0
+            || self.pending.is_some()
+        {
             return;
         }
         let pause = cx
@@ -325,12 +337,11 @@ impl Workbench {
         cx.notify();
     }
 
-    fn apply(&mut self, scope: Scope, cadence: u64, cx: &mut Context<Self>) {
+    fn apply(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let changed = apply_scope(&mut self.scope, scope, &mut self.cutoff, Utc::now);
-        self.auto_refresh_ms = cadence;
         self.save(Save::Preferences(
             self.prefs,
-            vec![Edit::Filters(self.scope.clone()), Edit::Refresh(cadence)],
+            vec![Edit::Filters(self.scope.clone())],
         ));
         if changed {
             self.export.clear();
@@ -345,21 +356,22 @@ impl Workbench {
 
     fn activate(&mut self, control: Control, window: &mut Window, cx: &mut Context<Self>) {
         match control {
-            Control::Filters if self.page == Page::Quota => return,
+            Control::Settings => self.open_settings(window, cx),
+            Control::Filters if self.settings.is_some() => self.search_settings(window, cx),
+            _ if self.settings.is_some() => (),
+            Control::Filters if self.page == Page::Quota => (),
             Control::Filters => {
                 if self.editor.is_some() {
                     self.close_editor(window, cx);
                 } else {
                     self.open_editor(window, cx);
                 }
-                return;
             }
             Control::Rail => {
                 self.folded = Some(!self.collapsed(window));
                 cx.notify();
-                return;
             }
-            Control::Refresh if self.page == Page::Quota => return self.load_quota(true, cx),
+            Control::Refresh if self.page == Page::Quota => self.load_quota(true, cx),
             Control::Refresh => {
                 self.export.clear();
                 self.cutoff = Utc::now();
@@ -368,26 +380,59 @@ impl Workbench {
                     self.stale = None;
                 }
                 self.reload(true, cx);
-                return;
             }
-            Control::Language => {
-                self.export.clear();
-                self.prefs.english = !self.prefs.english;
-            }
-            Control::Theme => self.prefs.toggle_theme(),
         }
-        self.save(Save::Preferences(
-            self.prefs,
-            vec![if control == Control::Language {
-                Edit::Locale(self.prefs.english)
-            } else {
-                Edit::Theme {
-                    light: self.prefs.light,
-                    follow: false,
+    }
+
+    fn root_element(
+        &self,
+        chrome: Chrome,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        let sky = chrome.sky;
+        div()
+            .id("workbench")
+            .role(Role::Application)
+            .aria_label("llmusage")
+            .on_action(cx.listener(|_, _: &Next, window, cx| window.focus_next(cx)))
+            .on_action(cx.listener(|_, _: &Previous, window, cx| window.focus_prev(cx)))
+            .on_action(cx.listener(|view, _: &Refresh, window, cx| {
+                view.activate(Control::Refresh, window, cx)
+            }))
+            .on_action(
+                cx.listener(|view, _: &Language, _, cx| {
+                    view.change_locale(!view.prefs.english, cx)
+                }),
+            )
+            .on_action(cx.listener(|view, _: &Theme, _, cx| view.switch_theme(cx)))
+            .on_action(cx.listener(|view, _: &Filters, window, cx| {
+                view.activate(Control::Filters, window, cx)
+            }))
+            .on_action(cx.listener(|view, _: &Settings, window, cx| view.open_settings(window, cx)))
+            .on_action(cx.listener(|view, _: &Back, window, cx| {
+                if view.settings.is_some() {
+                    view.back_settings(window, cx);
+                } else {
+                    cx.propagate();
                 }
-            }],
-        ));
-        cx.notify();
+            }))
+            .on_action(cx.listener(|view, _: &Dismiss, window, cx| {
+                if view.settings.is_some() {
+                    view.back_settings(window, cx);
+                } else {
+                    view.dismiss(window, cx);
+                }
+            }))
+            .size_full()
+            .flex()
+            .font(self.font.clone())
+            .text_size(px(14.))
+            .line_height(px(24.))
+            .text_color(rgb(sky.ink))
+            .bg(chrome.root)
+            .flex_col()
+            .child(self.caption(chrome, window))
     }
 
     fn identity(&self, sky: Sky) -> Div {
@@ -439,6 +484,10 @@ impl Render for Workbench {
         let appearance = platform::appearance(window, prefs.light, prefs.solid || prefs.damaged);
         let sky = Sky::new(prefs.light, appearance.contrast);
         let chrome = sky.chrome(appearance.mica);
+        let root = self.root_element(chrome, window, cx);
+        if self.settings.is_some() {
+            return root.child(self.settings_panel(chrome, appearance, window, cx));
+        }
         let width = window.viewport_size().width;
         let folded = self.collapsed(window);
         // Keep keyboard and UIA focus in view even on an inactive desktop.
@@ -464,8 +513,8 @@ impl Render for Workbench {
             Some(prefs.tr("无法读取偏好。原文件已保留，本次更改不会保存。", "Preferences could not be read. The original file is unchanged; these changes are temporary."))
         } else if self.save_failed {
             Some(prefs.tr(
-                "未能保存偏好。请检查目录的写入权限。",
-                "Preferences were not saved. Check folder permissions.",
+                "更改仅本次生效。请在设置中重试保存。",
+                "Changes apply to this session only. Retry saving in Settings.",
             ))
         } else {
             None
@@ -482,6 +531,7 @@ impl Render for Workbench {
             .p(px(gap))
             .gap(px(12.))
             .when_some(notice, |body, message| body.child(text!(message)))
+            .when(self.expired, |body| body.child(self.reload_notice(sky, cx)))
             .when(self.editor.is_some(), |body| {
                 body.child(self.filter_editor(sky, cx))
             })
@@ -532,55 +582,25 @@ impl Render for Workbench {
                 })
                 .child(self.render_insights(sky, compact, window, cx))
             });
-        div()
-            .id("workbench")
-            .role(Role::Application)
-            .aria_label("llmusage")
-            .on_action(cx.listener(|_, _: &Next, window, cx| window.focus_next(cx)))
-            .on_action(cx.listener(|_, _: &Previous, window, cx| window.focus_prev(cx)))
-            .on_action(cx.listener(|view, _: &Refresh, window, cx| {
-                view.activate(Control::Refresh, window, cx)
-            }))
-            .on_action(cx.listener(|view, _: &Language, window, cx| {
-                view.activate(Control::Language, window, cx)
-            }))
-            .on_action(
-                cx.listener(|view, _: &Theme, window, cx| {
-                    view.activate(Control::Theme, window, cx)
-                }),
-            )
-            .on_action(cx.listener(|view, _: &Filters, window, cx| {
-                view.activate(Control::Filters, window, cx)
-            }))
-            .on_action(cx.listener(|view, _: &Dismiss, window, cx| view.dismiss(window, cx)))
-            .size_full()
-            .flex()
-            .font(self.font.clone())
-            .text_size(px(14.))
-            .line_height(px(24.))
-            .text_color(rgb(sky.ink))
-            .bg(chrome.root)
-            .flex_col()
-            .child(self.caption(chrome, window))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .pr(px(12.))
-                    .pb(px(12.))
-                    .child(self.rail(folded, chrome, cx))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(8.))
-                            .child(header)
-                            .child(content),
-                    ),
-            )
+        root.child(
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .pr(px(12.))
+                .pb(px(12.))
+                .child(self.rail(folded, chrome, cx))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(8.))
+                        .child(header)
+                        .child(content),
+                ),
+        )
     }
 }
 

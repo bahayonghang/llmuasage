@@ -1,0 +1,353 @@
+//! A separate settings surface. The workspace stays mounted in the model so
+//! drafts, cutoff, cursor history, scroll handles and detail focus survive.
+mod catalog;
+mod view;
+
+use std::time::Duration;
+
+use gpui::{
+    AppContext, Context, Div, Entity, FocusHandle, ScrollHandle, Subscription, Task,
+    WeakFocusHandle, Window, div, prelude::*, px,
+};
+
+use super::{
+    Control, Edit, Page, Preferences, Report, Save, Sky, Workbench, field::Field, live_status,
+};
+use crate::model::LoadError;
+use catalog::{Category, Row};
+
+pub(super) struct Pane {
+    invoker: WeakFocusHandle,
+    revision: Option<Task<Result<String, LoadError>>>,
+    category: Category,
+    categories: [FocusHandle; Category::ALL.len()],
+    back: FocusHandle,
+    search: Entity<Field>,
+    _observe: Subscription,
+    trigger: FocusHandle,
+    show_search: bool,
+    scroll: [ScrollHandle; Category::ALL.len()],
+    results: ScrollHandle,
+    rows: [FocusHandle; Row::ALL.len()],
+    expanded: Option<Row>,
+    jump: Option<Row>,
+    highlight: Option<Task<()>>,
+    hint: Option<&'static str>,
+}
+
+fn search_label(p: Preferences) -> &'static str {
+    p.tr("搜索设置", "Search settings")
+}
+
+fn search_hint(p: Preferences) -> &'static str {
+    p.tr("搜索设置  Ctrl+F", "Search  Ctrl+F")
+}
+
+impl Pane {
+    fn searching(&self, cx: &Context<Workbench>) -> bool {
+        self.jump.is_none() && !self.search.read(cx).value.trim().is_empty()
+    }
+
+    fn clear(&mut self, window: &Window, cx: &mut Context<Workbench>) {
+        self.jump = None;
+        self.highlight = None;
+        self.show_search = false;
+        self.search.update(cx, |field, cx| field.clear(window, cx));
+    }
+
+    pub(super) fn hint(&self, p: Preferences, window: &Window) -> Option<&'static str> {
+        if window.viewport_size().width > px(760.) {
+            return None;
+        }
+        if !window.last_input_was_keyboard() {
+            return self.hint;
+        }
+        if self.trigger.is_focused(window) {
+            return Some(search_label(p));
+        }
+        if self.back.is_focused(window) {
+            return Some(p.tr("返回", "Back"));
+        }
+        Category::ALL
+            .into_iter()
+            .find(|c| self.categories[*c as usize].is_focused(window))
+            .map(|c| c.label(p))
+    }
+}
+
+impl Workbench {
+    pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.is_some() {
+            return;
+        }
+        self.timer = None;
+        self.validation = None;
+        self.hint = None;
+        let revision = if self.page == Page::Quota {
+            self.leave_quota();
+            None
+        } else {
+            let reader = self.reader.clone();
+            let paths = self.paths.clone();
+            let pinned = match self.page {
+                Page::Records => self.records.revision(),
+                Page::Sessions => self.sessions.revision(),
+                _ => self
+                    .summary
+                    .as_ref()
+                    .and_then(|s| s.as_ref().ok()?.revision.clone()),
+            };
+            Some(cx.background_spawn(async move {
+                pinned.map_or_else(|| reader.current_revision(&paths), Ok)
+            }))
+        };
+        let invoker = window
+            .focused(cx)
+            .as_ref()
+            .unwrap_or(&self.focus[Control::Settings as usize])
+            .downgrade();
+        let p = self.prefs;
+        let search = cx.new(|cx| Field::new(String::new(), search_label(p), search_hint(p), 6, cx));
+        let observe = cx.observe(&search, |view, _, cx| {
+            if let Some(pane) = &mut view.settings {
+                pane.jump = None;
+                pane.highlight = None;
+                pane.results.set_offset(Default::default());
+                cx.notify();
+            }
+        });
+        let handle = |order| cx.focus_handle().tab_index(order).tab_stop(true);
+        let pane = Pane {
+            invoker,
+            revision,
+            category: Category::General,
+            categories: Category::ALL.map(|c| handle(8 + c as isize)),
+            back: handle(4),
+            trigger: handle(5),
+            search,
+            _observe: observe,
+            show_search: false,
+            scroll: Default::default(),
+            results: ScrollHandle::default(),
+            rows: Row::ALL.map(|row| handle(row.order())),
+            expanded: None,
+            jump: None,
+            highlight: None,
+            hint: None,
+        };
+        window.focus(&pane.back, cx);
+        self.settings = Some(pane);
+        cx.notify();
+    }
+
+    pub(super) fn search_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pane) = &mut self.settings {
+            pane.jump = None;
+            pane.highlight = None;
+            pane.show_search = true;
+            window.focus(&pane.search.read(cx).focus.clone(), cx);
+            cx.notify();
+        }
+    }
+
+    fn select_category(&mut self, category: Category, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = &mut self.settings else {
+            return;
+        };
+        pane.clear(window, cx);
+        pane.category = category;
+        pane.expanded = None;
+        window.focus(&pane.categories[category as usize], cx);
+        cx.notify();
+    }
+
+    fn reveal_setting(&mut self, row: Row, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = &mut self.settings else {
+            return;
+        };
+        if pane.searching(cx) {
+            pane.jump = Some(row);
+            pane.category = row.category();
+            pane.show_search = false;
+            let delay = cx.background_executor().timer(Duration::from_millis(1800));
+            pane.highlight = Some(cx.spawn(async move |this, cx| {
+                delay.await;
+                let _ = this.update(cx, |view, cx| {
+                    if let Some(pane) = &mut view.settings {
+                        pane.highlight = None;
+                        cx.notify();
+                    }
+                });
+            }));
+            pane.expanded = Some(row);
+        } else {
+            pane.highlight = None;
+            pane.expanded = (pane.expanded != Some(row)).then_some(row);
+        }
+        pane.scroll[pane.category as usize].scroll_to_item(row.position());
+        window.focus(&pane.rows[row as usize], cx);
+        cx.notify();
+    }
+
+    pub(super) fn back_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = &mut self.settings else {
+            return;
+        };
+        if pane.search.read(cx).composing() {
+            cx.propagate();
+            return;
+        }
+        if pane.jump.take().is_some() {
+            pane.highlight = None;
+            pane.expanded = None;
+            pane.show_search = true;
+            window.focus(&pane.search.read(cx).focus.clone(), cx);
+        } else if pane.searching(cx) || pane.show_search {
+            pane.clear(window, cx);
+            if window.viewport_size().width <= px(760.) {
+                window.focus(&pane.trigger, cx);
+            } else {
+                window.focus(&pane.search.read(cx).focus.clone(), cx);
+            }
+        } else if let Some(row) = pane.expanded.take() {
+            window.focus(&pane.rows[row as usize], cx);
+        } else {
+            let pane = self.settings.take().unwrap();
+            let caller = pane.invoker.upgrade();
+            window.focus(
+                caller
+                    .as_ref()
+                    .unwrap_or(&self.focus[Control::Settings as usize]),
+                cx,
+            );
+            if let Some(before) = pane.revision {
+                let reader = self.reader.clone();
+                let paths = self.paths.clone();
+                self.validation = Some(cx.spawn(async move |this, cx| {
+                    let original = before.await;
+                    let unchanged = cx
+                        .background_spawn(async move {
+                            original.is_ok_and(|token| {
+                                reader.current_revision(&paths).ok() == Some(token)
+                            })
+                        })
+                        .await;
+                    let _ = this.update(cx, |view, cx| {
+                        view.expired |= !unchanged;
+                        view.schedule(cx);
+                        cx.notify();
+                    });
+                }));
+            } else {
+                // Re-entering Quota starts from its current shared cache. The
+                // previous request and disclosure state were dropped on exit.
+                self.load_quota(false, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn reload_notice(&self, sky: Sky, cx: &Context<Self>) -> Div {
+        let p = self.prefs;
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(8.))
+            .child(live_status(
+                "workspace-expired",
+                p.tr(
+                    "数据已变化或无法核验，请重新加载。",
+                    "Data changed or could not be verified. Reload to continue.",
+                ),
+            ))
+            .child(
+                super::filters::action(
+                    "reload-workspace",
+                    p.tr("重新加载", "Reload"),
+                    super::Slot::Body.order(),
+                    false,
+                    sky,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.reload(true, cx))),
+            )
+    }
+
+    pub(super) fn handle_report(&mut self, report: Report, cx: &mut Context<Self>) {
+        match report {
+            Report::Saved if !self.save_failed => return,
+            Report::Saved => self.save_failed = false,
+            Report::Unsaved => self.save_failed = true,
+            Report::Damaged => {
+                self.prefs.damaged = true;
+                self.save_failed = false;
+            }
+            Report::Reloaded(profile) => {
+                self.prefs = profile.prefs;
+                self.auto_refresh_ms = profile.auto_refresh_ms;
+                self.save_failed = false;
+                self.export.clear();
+                self.localize_search(cx);
+                self.schedule(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn localize_search(&self, cx: &mut Context<Self>) {
+        if let Some(pane) = &self.settings {
+            pane.search.update(cx, |field, _| {
+                field.set_labels(search_label(self.prefs), search_hint(self.prefs))
+            });
+        }
+    }
+
+    pub(super) fn change_locale(&mut self, english: bool, cx: &mut Context<Self>) {
+        self.prefs.english = english;
+        self.export.clear();
+        self.localize_search(cx);
+        self.save(Save::Preferences(self.prefs, vec![Edit::Locale(english)]));
+        cx.notify();
+    }
+
+    pub(super) fn switch_theme(&mut self, cx: &mut Context<Self>) {
+        self.prefs.toggle_theme();
+        self.save_theme(cx);
+    }
+
+    fn save_theme(&mut self, cx: &mut Context<Self>) {
+        self.save(Save::Preferences(
+            self.prefs,
+            vec![Edit::Theme {
+                light: self.prefs.light,
+                follow: self.prefs.follow_system,
+            }],
+        ));
+        cx.notify();
+    }
+
+    fn choose(&mut self, row: Row, index: usize, window: &Window, cx: &mut Context<Self>) {
+        let change = match row {
+            Row::Language => return self.change_locale(index == 1, cx),
+            Row::Theme => {
+                self.prefs.follow_system = index == 0;
+                self.prefs.light = index == 1;
+                self.prefs.system_changed(matches!(
+                    window.appearance(),
+                    gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
+                ));
+                return self.save_theme(cx);
+            }
+            Row::Material => {
+                self.prefs.solid = index == 1;
+                Edit::Backdrop(self.prefs.solid)
+            }
+            Row::Refresh => {
+                self.auto_refresh_ms = [0, 30_000, 60_000][index];
+                Edit::Refresh(self.auto_refresh_ms)
+            }
+        };
+        self.save(Save::Preferences(self.prefs, vec![change]));
+        cx.notify();
+    }
+}

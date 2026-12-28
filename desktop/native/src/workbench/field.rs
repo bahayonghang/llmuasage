@@ -48,6 +48,22 @@ impl Field {
         })
     }
 
+    pub fn set_labels(&mut self, label: &'static str, hint: &'static str) {
+        self.label = label;
+        self.hint = hint;
+    }
+
+    pub fn clear(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.anchor = 0;
+        self.cursor = self.value.len();
+        self.mark = None;
+        self.replace(None, "", window, cx);
+    }
+
+    pub fn composing(&self) -> bool {
+        self.mark.is_some()
+    }
+
     fn selection(&self) -> Range<usize> {
         self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
     }
@@ -95,7 +111,7 @@ impl Field {
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mark.is_some() {
+        if self.mark.is_some() || event.keystroke.modifiers.alt {
             return;
         }
         let mods = event.keystroke.modifiers;
@@ -267,6 +283,7 @@ impl gpui::View for FieldView {
         let field = entity.read(cx);
         div()
             .id("edit-value")
+            .accessibility_id("edit-value")
             .role(Role::TextInput)
             .aria_label(field.label)
             .aria_value(field.value.clone())

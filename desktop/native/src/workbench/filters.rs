@@ -144,16 +144,17 @@ impl Dimension {
 }
 
 struct Picker {
+    scroll: gpui::ScrollHandle,
     dimension: Dimension,
     field: Entity<Field>,
     _observe: Subscription,
 }
 
 pub(super) struct Editor {
+    scroll: gpui::ScrollHandle,
     invoker: WeakFocusHandle,
     triggers: [FocusHandle; Dimension::ALL.len()],
     draft: Scope,
-    cadence: u64,
     loading: Arc<Cancel>,
     options: Option<Result<Options, LoadError>>,
     picker: Option<Picker>,
@@ -212,11 +213,11 @@ impl Workbench {
     fn start_editor(&mut self, invoker: WeakFocusHandle, cx: &mut Context<Self>) {
         let loading = Arc::new(Cancel::default());
         self.editor = Some(Editor {
+            scroll: gpui::ScrollHandle::default(),
             invoker,
             triggers: Dimension::ALL
                 .map(|dim| cx.focus_handle().tab_index(dim.order()).tab_stop(true)),
             draft: self.scope.clone(),
-            cadence: self.auto_refresh_ms,
             loading: loading.clone(),
             options: None,
             picker: None,
@@ -289,7 +290,7 @@ impl Workbench {
                     } else if view.scope.preset != id {
                         let mut scope = view.scope.clone();
                         scope.select(id);
-                        view.apply(scope, view.auto_refresh_ms, cx);
+                        view.apply(scope, cx);
                     }
                 }))
             }))
@@ -313,6 +314,7 @@ impl Workbench {
         let focus = field.read(cx).focus.clone();
         window.focus(&focus, cx);
         editor.picker = Some(Picker {
+            scroll: gpui::ScrollHandle::default(),
             dimension,
             field,
             _observe: observe,
@@ -346,6 +348,7 @@ impl Workbench {
         let choices = options.map(|o| dimension.options(o)).unwrap_or_default();
         let list = div()
             .id("values")
+            .track_scroll(&picker.scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -439,9 +442,8 @@ impl Workbench {
             return;
         }
         let scope = std::mem::take(&mut editor.draft);
-        let cadence = editor.cadence;
         self.close_editor(window, cx);
-        self.apply(scope, cadence, cx);
+        self.apply(scope, cx);
     }
 
     pub(super) fn filter_editor(&mut self, sky: Sky, cx: &Context<Self>) -> Div {
@@ -467,45 +469,7 @@ impl Workbench {
             }
             fields = fields.child(pair);
         }
-        let auto = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .gap(px(4.))
-            .child(text!(p.tr("自动刷新", "Auto-refresh")))
-            .child(
-                div().flex().gap(px(4.)).children(
-                    [(0, p.tr("关", "Off")), (30_000, "30 s"), (60_000, "60 s")]
-                        .into_iter()
-                        .enumerate()
-                        .map(|(ix, (period, label))| {
-                            action(
-                                ("interval", ix),
-                                label,
-                                Dimension::Zone.order() + 1 + ix as isize,
-                                editor.cadence == period,
-                                sky,
-                            )
-                            .on_click(cx.listener(
-                                move |view, _, _, cx| {
-                                    if let Some(editor) = &mut view.editor {
-                                        editor.cadence = period;
-                                        cx.notify();
-                                    }
-                                },
-                            ))
-                        }),
-                ),
-            );
-        fields = fields.child(
-            div()
-                .flex()
-                .gap(px(12.))
-                .w_full()
-                .child(dimension_button(Dimension::Zone, editor, p, sky, cx))
-                .child(auto),
-        );
+        fields = fields.child(dimension_button(Dimension::Zone, editor, p, sky, cx));
         let status = match editor.options.as_ref() {
             None => Some(p.tr("正在读取可选值…", "Loading choices…")),
             Some(Err(error)) => Some(error.message(p)),
@@ -536,6 +500,7 @@ impl Workbench {
             .child(
                 div()
                     .id("filter-form")
+                    .track_scroll(&editor.scroll)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()

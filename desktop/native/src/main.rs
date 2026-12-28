@@ -57,19 +57,47 @@ fn start() -> anyhow::Result<()> {
     // Appearance-only changes must merge with the latest on-disk filters;
     // never drop an earlier scope update when a theme change follows it.
     let (save, changes) = async_channel::unbounded();
-    let (report, results) = async_channel::bounded(1);
+    let (report, results) = async_channel::unbounded();
     let flush = save.clone();
     let profile = paths.clone();
+    let damaged = initial.prefs.damaged;
     let writer = std::thread::Builder::new().spawn(move || {
+        let mut pending: Vec<prefs::Edit> = Vec::new();
+        let mut read_only = damaged;
         while let Ok(next) = changes.recv_blocking() {
             let result = match next {
-                Save::Preferences(prefs, edits) => prefs::update(&profile, prefs, &edits),
+                Save::Preferences(prefs, edits) => {
+                    if read_only {
+                        continue;
+                    }
+                    for edit in edits {
+                        pending.retain(|old| {
+                            std::mem::discriminant(old) != std::mem::discriminant(&edit)
+                        });
+                        pending.push(edit);
+                    }
+                    if prefs::update(&profile, prefs, &pending).is_ok() {
+                        pending.clear();
+                        workbench::Report::Saved
+                    } else if prefs::load(&profile).prefs.damaged {
+                        read_only = true;
+                        pending.clear();
+                        workbench::Report::Damaged
+                    } else {
+                        workbench::Report::Unsaved
+                    }
+                }
+                Save::Reread => {
+                    let restored = prefs::load(&profile);
+                    read_only = restored.prefs.damaged;
+                    workbench::Report::Reloaded(Box::new(restored))
+                }
                 Save::Csv { path, bytes, done } => {
                     let _ = done.try_send(platform::csv::persist(&path, &bytes).is_ok());
                     continue;
                 }
             };
-            let _ = report.force_send(result.is_ok());
+            let _ = report.try_send(result);
         }
     })?;
     let sync = workbench::status::SyncLife::default();

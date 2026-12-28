@@ -357,7 +357,19 @@ impl Drop for Effects {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Appearance {
     pub mica: bool,
+    pub fallback: Fallback,
     pub contrast: Option<Contrast>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Fallback {
+    #[default]
+    Unavailable,
+    Unsupported,
+    Disabled,
+    HighContrast,
+    Solid,
+    Dwm,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -376,6 +388,11 @@ impl Appearance {
     ) -> Self {
         Self {
             mica: high_contrast == Some(false) && enable_mica(),
+            fallback: if high_contrast == Some(true) {
+                Fallback::HighContrast
+            } else {
+                Fallback::Unavailable
+            },
             contrast: (high_contrast == Some(true)).then(colors),
         }
     }
@@ -482,18 +499,29 @@ pub fn appearance(window: &mut Window, light: bool, solid: bool) -> Appearance {
         )
     };
     let mut requested = previous.mica;
-    let resolved = Appearance::resolve(contrast, system_colors, || {
+    let mut fallback = if solid {
+        Fallback::Solid
+    } else if caption.is_err() {
+        Fallback::Dwm
+    } else {
+        Fallback::Unsupported
+    };
+    let mut resolved = Appearance::resolve(contrast, system_colors, || {
         !solid
             && caption.is_ok()
             && try_mica(
                 state.version.as_ref(),
                 || {
-                    state
+                    let enabled = state
                         .effects
-                        .as_ref()?
-                        .settings
-                        .AdvancedEffectsEnabled()
-                        .ok()
+                        .as_ref()
+                        .and_then(|e| e.settings.AdvancedEffectsEnabled().ok());
+                    fallback = match enabled {
+                        Some(true) => Fallback::Dwm,
+                        Some(false) => Fallback::Disabled,
+                        None => Fallback::Unavailable,
+                    };
+                    enabled
                 },
                 || {
                     if !previous.mica {
@@ -504,6 +532,9 @@ pub fn appearance(window: &mut Window, light: bool, solid: bool) -> Appearance {
                 },
             )
     });
+    if contrast == Some(false) {
+        resolved.fallback = fallback;
+    }
     if requested && !resolved.mica {
         // GPUI's Opaque resets the accent policy, not the DWM backdrop.
         window.set_background_appearance(WindowBackgroundAppearance::Opaque);

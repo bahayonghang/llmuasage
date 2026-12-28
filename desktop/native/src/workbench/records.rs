@@ -76,6 +76,10 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn revision(&self) -> Option<String> {
+        Some(self.page.as_ref()?.position.selection.revision.clone())
+    }
+
     fn refresh(&mut self) {
         self.loading = None;
         self.detail = None;

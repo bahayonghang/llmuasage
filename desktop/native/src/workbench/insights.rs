@@ -364,7 +364,7 @@ impl Workbench {
                             selected.clone_from(&key);
                         }
                         view.insights.cursor = 0;
-                        view.apply(scope, view.auto_refresh_ms, cx);
+                        view.apply(scope, cx);
                         view.insights.restore = Some((dimension, key.clone(), start + index));
                     }))
                     .child(div().flex_1().min_w_0().child(text!(name.clone())))

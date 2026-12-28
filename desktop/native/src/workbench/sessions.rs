@@ -78,6 +78,10 @@ struct Target {
 }
 
 impl State {
+    pub(super) fn revision(&self) -> Option<String> {
+        self.selection.as_ref()?.revision()
+    }
+
     fn activity(&self) -> bool {
         self.members.is_none()
             && !self.directory.active
