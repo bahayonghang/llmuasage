@@ -10,6 +10,7 @@ use super::{Calendar, Chart, Drill, Mark, Preferences, Sky, Target, Workbench};
 use crate::{
     model::records::Selection,
     readings::{cost, grouped},
+    workbench::controls::Reveal,
 };
 
 // The query returns only observed combinations. Index them once, off the UI
@@ -88,6 +89,8 @@ pub(super) struct View<'a, 'b> {
     pub p: Preferences,
     pub sky: Sky,
     pub targets: &'a [Target],
+    pub scroll: &'a gpui::ScrollHandle,
+    pub reveal_target: Option<usize>,
     pub selection: &'a Selection,
     pub cx: &'a Context<'b, Workbench>,
 }
@@ -241,6 +244,7 @@ impl View<'_, '_> {
         }
         let mut list = div()
             .min_w_0()
+            .when(stack, |el| el.w_full())
             .when(!stack, |el| el.w(relative(0.39)))
             .child(
                 div()
@@ -261,29 +265,51 @@ impl View<'_, '_> {
             let amount = reading(metric, &rank.metrics, p);
             list = list.child(
                 self.item(count + index, name, Mark::Name(label.to_owned()), drill)
+                    .accessibility_id(format!("record-rank-{index}"))
                     .aria_value(amount.clone())
+                    .w_full()
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .gap_x(px(8.))
                     .child(div().size(px(8.)).bg(self.rank_fill(index)))
                     .child((index + 1).to_string())
-                    .child(div().flex_1().min_w(px(80.)).child(label.to_owned()))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w(self.sky.metrics.text(80.))
+                            .truncate()
+                            .child(label.to_owned()),
+                    )
+                    .child(
+                        div()
+                            .id(("rank-amount", index))
+                            .accessibility_id(format!("record-rank-{index}-amount"))
+                            .role(Role::Label)
+                            .aria_value(amount.clone())
+                            .max_w_full()
+                            .ml(gpui::auto())
                             .text_right()
                             .font_family(self.sky.numbers)
                             .child(amount),
                     ),
             );
         }
+        // Both groups start with a heading. Resolve actual child bounds after
+        // layout so scrolling the surrounding sheet cannot displace the focus.
+        let period = self.reveal_target.filter(|&i| i < count).map(|i| i + 1);
+        let rank = self
+            .reveal_target
+            .and_then(|i| i.checked_sub(count))
+            .map(|i| i + 1);
         div()
             .flex()
+            .w_full()
             .items_start()
             .gap(px(16.))
             .when(stack, |el| el.flex_col())
-            .child(chart)
-            .child(list)
+            .child(Reveal::child(chart, period, self.scroll))
+            .child(Reveal::child(list, rank, self.scroll))
     }
 
     pub(super) fn calendar(&self, calendar: &Calendar, shown: Range<usize>) -> Div {

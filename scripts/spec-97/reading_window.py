@@ -28,6 +28,16 @@ def visible(nodes, key, viewport):
             f"{key} outside {viewport} at {item['x']},{item['y']}")
 
 
+def rank_bounds(nodes):
+    sheet = next(n for n in nodes if n["id"] == "reading-sheet")
+    ranks = [n for n in nodes if n["role"] == "ControlType.Button"
+             and n["name"].startswith("Model · ")]
+    require(ranks and all(sheet["left"] <= n["left"] and n["right"] <= sheet["right"]
+                          for n in ranks), "Rank extends outside the reading sheet")
+    long_rank, = [n for n in ranks if "model-end" in n["name"]]
+    return long_rank["id"]
+
+
 def stacked_columns(win):
     """Check solid ink in the numeric line, independent of AccessKit row labels."""
     shot = win.receipt["images"][-1]
@@ -106,7 +116,7 @@ class ReadingWindow(SettingsWindow):
 
     def shot(self, name, width, theme, *required):
         nodes = self.see(name, *required)
-        if name in ("big-cost", "big-trend") and width == 720 and theme == "light":
+        if name in ("big-cost", "big-trend", "big-rank-tokens", "big-rank-cost") and width == 720 and theme == "light":
             self.capture_zoom(name)
         else:
             self.capture(width, theme, name)
@@ -132,6 +142,17 @@ class ReadingWindow(SettingsWindow):
             image["complete_rows"] = sum(n["y"] - n["height"] / 2 >= top
                                          and n["y"] + n["height"] / 2 <= bottom for n in rows)
         return ids
+
+    def rank(self, name):
+        rank = rank_bounds(self.receipt["steps"][-1]["uia"])
+        self.tab_to(rank, "record-breakdown")
+        ids = self.shot(name, 720, "light")
+        visible(ids.values(), rank, "reading-sheet")
+        amount = rank + "-amount"
+        visible(ids.values(), amount, rank)
+        expected = "8" if name == "big-rank-tokens" else "<$0.00000001 · Priced 1/1"
+        require(ids[amount]["name"] == ids[rank]["value"] == expected,
+                "Rank value or automation text differs from the original measurement")
 
     def locate(self, key):
         for _ in range(16):
@@ -284,9 +305,13 @@ def journey(args, env, receipt, file):
         win.see("metric buttons", "Estimated cost")
         win.tab_to("metric-5", "reading-sheet")
         win.shot("big-trend", 720, "light")
+        win.rank("big-rank-tokens")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.tab_to("metric-5", "reading-sheet")
         win.key(wc.VK_RETURN)
         win.see("show cost", contains=["Estimated cost · By model"])
         win.shot("big-cost", 720, "light")
+        win.rank("big-rank-cost")
         with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
             win.tab_to("events-tab", "reading-sheet")
         win.key(wc.VK_RETURN)

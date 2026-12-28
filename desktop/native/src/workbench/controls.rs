@@ -41,14 +41,18 @@ impl Reveal {
                 return;
             };
             let viewport = scroll.bounds();
-            let delta =
-                if bounds.top() < viewport.top() || bounds.size.height > viewport.size.height {
-                    viewport.top() - bounds.top()
-                } else if bounds.bottom() > viewport.bottom() {
-                    viewport.bottom() - bounds.bottom()
-                } else {
-                    return;
-                };
+            // Keep the two-pixel ring clear of fractional DPI rounding at
+            // either edge of the nested scroll viewport.
+            let margin = px(4.);
+            let delta = if bounds.top() < viewport.top() + margin
+                || bounds.size.height > viewport.size.height
+            {
+                viewport.top() + margin - bounds.top()
+            } else if bounds.bottom() > viewport.bottom() - margin {
+                viewport.bottom() - margin - bounds.bottom()
+            } else {
+                return;
+            };
             let scroll = scroll.clone();
             let mut offset = scroll.offset();
             offset.y += delta;

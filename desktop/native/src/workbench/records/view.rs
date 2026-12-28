@@ -187,13 +187,13 @@ impl Workbench {
         let tab_focus = state.explorer.reveal_tab(&self.reveal);
         let tabs = Reveal::child(tabs, tab_focus.then_some(0), &self.sheet_scroll);
         if !state.explorer.show_rows() {
+            if state.explorer.reveal_chart(&self.reveal) {
+                self.sheet_scroll.scroll_to_bottom();
+            }
             let chart =
                 state
                     .explorer
                     .render(&page.position.selection, p, sky, compact, window, cx);
-            if state.explorer.reveal_chart(&self.reveal) {
-                self.sheet_scroll.scroll_to_bottom();
-            }
             return content
                 .child(tabs)
                 .child(chart.when(reflow, |panel| {

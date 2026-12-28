@@ -57,6 +57,7 @@ pub(super) struct Explorer {
     scroll: ScrollHandle,
     controls: Vec<FocusHandle>,
     targets: Vec<Target>,
+    reveal_target: Option<usize>,
 }
 
 struct Target {
@@ -239,16 +240,18 @@ impl Explorer {
         self.controls.iter().take(3).any(|tab| reveal.targets(tab))
     }
 
-    pub(super) fn reveal_chart(&self, reveal: &crate::workbench::controls::Reveal) -> bool {
-        self.controls
+    pub(super) fn reveal_chart(&mut self, reveal: &crate::workbench::controls::Reveal) -> bool {
+        self.reveal_target = self
+            .targets
             .iter()
-            .skip(3)
-            .take(5)
-            .any(|control| reveal.targets(control))
+            .position(|target| reveal.targets(&target.focus));
+        self.reveal_target.is_some()
             || self
-                .targets
+                .controls
                 .iter()
-                .any(|target| reveal.targets(&target.focus))
+                .skip(3)
+                .take(5)
+                .any(|control| reveal.targets(control))
     }
 
     pub(super) fn show_rows(&self) -> bool {
@@ -506,8 +509,10 @@ impl Explorer {
                 .tab_stop(true);
             let anchor = ScrollAnchor::for_handle(self.scroll.clone());
             let reveal = anchor.clone();
-            let subscription = cx.on_focus(&focus, window, move |_, window, cx| {
-                if window.last_input_was_keyboard() {
+            let subscription = cx.on_focus(&focus, window, move |view, window, cx| {
+                if view.records.explorer.panel.mode == Mode::Calendar
+                    && window.last_input_was_keyboard()
+                {
                     reveal.scroll_to(window, cx);
                     window.on_next_frame(|window, _| window.refresh());
                 }
@@ -532,6 +537,9 @@ impl Explorer {
         }
         let mut body = div()
             .id("record-breakdown")
+            .accessibility_id("record-breakdown")
+            .role(gpui::Role::Group)
+            .aria_label(p.tr("记录分布", "Record distribution"))
             .flex_1()
             .min_h_0()
             .min_w_0()
@@ -541,6 +549,8 @@ impl Explorer {
             p,
             sky,
             targets: &self.targets,
+            reveal_target: self.reveal_target,
+            scroll: &self.scroll,
             selection,
             cx,
         };
