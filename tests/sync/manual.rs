@@ -167,6 +167,49 @@ async fn opencode_channel_selection_cannot_change_between_preview_and_start() ->
     Ok(())
 }
 
+fn while_policy_locked<T>(paths: &AppPaths, attempt: impl FnOnce() -> T) -> Result<T> {
+    let lock = fs::File::create(paths.root_dir.join("sync-policy.lock"))?;
+    lock.lock()?;
+    let (release, wait) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let done = wait.recv_timeout(Duration::from_secs(2));
+        drop(lock);
+        done.is_ok()
+    });
+    let result = attempt();
+    let _ = release.send(());
+    assert!(
+        holder.join().unwrap(),
+        "operation waited for the policy lock"
+    );
+    Ok(result)
+}
+
+#[test]
+fn busy_sync_settings_cannot_queue_a_late_write() -> Result<()> {
+    use llmusage::runtime::policy::{PolicyChange, SharedPolicy};
+
+    let home = TempDir::new()?;
+    let paths = AppPaths::with_root(home.path().to_owned())?;
+    let file = paths.root_dir.join("sync-policy.json");
+    let initial = include_bytes!("../fixtures/policy/subset.json");
+    fs::write(&file, initial)?;
+    let policy = SharedPolicy::try_load(&paths)?;
+    let changes = [PolicyChange::RecentDays(Some(28))];
+    assert!(while_policy_locked(&paths, || policy.try_save(&changes))?.is_err());
+    assert_eq!(fs::read(&file)?, initial);
+    let saved = policy.try_save(&changes)?;
+    assert_eq!(saved.recent_days(), Some(28));
+    assert_eq!(saved.parallelism(), Some(2));
+    assert!(
+        policy
+            .try_save(&[PolicyChange::RecentDays(Some(15))])
+            .is_err()
+    );
+    assert_eq!(SharedPolicy::load(&paths)?.recent_days(), Some(28));
+    Ok(())
+}
+
 #[tokio::test]
 async fn contended_policy_lock_cannot_hold_an_unregistered_job() -> Result<()> {
     let home = TempDir::new()?;
@@ -177,21 +220,8 @@ async fn contended_policy_lock_cannot_hold_an_unregistered_job() -> Result<()> {
     )?;
     let store = Store::new(&paths)?;
     let preview = SyncPreview::load(&store)?;
-    let lock = fs::File::create(paths.root_dir.join("sync-policy.lock"))?;
-    lock.lock()?;
-    let (release, wait) = std::sync::mpsc::channel();
-    let holder = std::thread::spawn(move || {
-        let done = wait.recv_timeout(Duration::from_secs(2));
-        drop(lock);
-        done.is_ok()
-    });
     let jobs = JobRegistry::default();
-    let failed = preview.start(&jobs, &store).is_err();
-    let _ = release.send(());
-    assert!(
-        holder.join().unwrap() && failed,
-        "blocked admission behind the external policy lock"
-    );
+    assert!(while_policy_locked(&paths, || preview.start(&jobs, &store))?.is_err());
     assert!(jobs.list_recent(1).is_empty());
     assert!(SyncPreview::load(&store)?.has_targets());
     Ok(())

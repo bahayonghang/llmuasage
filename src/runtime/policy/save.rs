@@ -28,21 +28,39 @@ pub enum PolicyChange {
 }
 
 impl SharedPolicy {
+    fn writer_file(root: &std::path::Path) -> std::io::Result<fs::File> {
+        fs::create_dir_all(root)?;
+        fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(root.join("sync-policy.lock"))
+    }
+
+    pub(crate) fn writer_lock(root: &std::path::Path) -> Result<fs::File> {
+        let file = Self::writer_file(root).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
+        FileExt::lock(&file).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
+        Ok(file)
+    }
+
     /// Re-read under the same cross-process writer lock. Merge unrelated
     /// changes, reject conflicts, then validate the whole document before
     /// replacing it atomically. A damaged original is never auto-repaired.
     pub fn save(&self, changes: &[PolicyChange]) -> Result<Self> {
-        let lock = fs::create_dir_all(&self.root)
-            .and_then(|()| {
-                fs::OpenOptions::new()
-                    .create(true)
-                    .truncate(false)
-                    .read(true)
-                    .write(true)
-                    .open(self.root.join("sync-policy.lock"))
-            })
-            .map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
-        FileExt::lock(&lock).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
+        let _lock = Self::writer_lock(&self.root)?;
+        self.save_locked(changes)
+    }
+
+    /// Like `save`, but fail immediately if another client holds the lock.
+    /// No edit remains queued when an interactive client reports a conflict.
+    pub fn try_save(&self, changes: &[PolicyChange]) -> Result<Self> {
+        let file = Self::writer_file(&self.root).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
+        file.try_lock().map_err(std::io::Error::from)?;
+        self.save_locked(changes)
+    }
+
+    fn save_locked(&self, changes: &[PolicyChange]) -> Result<Self> {
         let current = Self::read_snapshot(&AppPaths::with_root(self.root.clone())?)?;
         ensure!(!self.existed || current.existed, CONFLICT);
         let mut draft = current.raw.clone();

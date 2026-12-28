@@ -112,7 +112,7 @@ impl Workbench {
         let prior = state.policy.clone();
         let job = cx.background_spawn(async move {
             match changes {
-                Some(items) if !items.is_empty() => prior?.save(&items).ok(),
+                Some(items) if !items.is_empty() => prior?.try_save(&items).ok(),
                 _ => SharedPolicy::try_load(&paths).ok(),
             }
         });
