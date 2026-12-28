@@ -123,21 +123,29 @@ impl Workbench {
                 ),
             ));
         }
-        body = body.child(div().text_color(rgb(sky.secondary)).child(p.tr(
+        let label = |id: &'static str, text: String| {
+            div()
+                .id(id)
+                .flex_shrink_0()
+                .role(gpui::Role::Label)
+                .aria_label(text.clone())
+                .child(text)
+        };
+        body = body.child(label("sync-notice", p.tr(
             "报表筛选不再限制同步。只导入新用量，跳过旧口径来源并保留历史。统计刷新只读。",
-            "Report filters no longer limit sync. Legacy sources are skipped and history stays intact. Refresh only reads statistics.")));
+            "Report filters no longer limit sync. Legacy sources are skipped and history stays intact. Refresh only reads statistics.").into()).text_color(rgb(sky.secondary)));
         match &state.preview {
             None => body = body.child(live_status("sync-reading",p.tr("正在核对范围…","Checking scope…"))),
             Some(Err(_)) => body = body.child(live_status("sync-invalid",p.tr(
                 "无法核对范围。请检查共享配置、目录和主机登记，返回后重试。",
                 "Cannot verify scope. Check policy, paths and registrations, then go back and retry."))),
             Some(Ok(preview)) => {
-                let section = |title:&'static str, detail:String| {
-                    div().flex().flex_col().gap(px(4.)).flex_shrink_0().child(sky.section(title)).child(detail)
+                let section = |id: &'static str, title:&'static str, detail:String| {
+                    div().flex().flex_col().gap(px(4.)).flex_shrink_0().child(sky.section(title)).child(label(id, detail))
                 };
                 if !preview.has_targets() {
                     body = body.child(live_status("sync-empty",p.tr("没有同步目标","No targets")))
-                        .child(p.tr("请在设置中启用本地来源或 SSH 主机。","Enable a local source or SSH host in Settings."));
+                        .child(label("sync-remedy", p.tr("请在设置中启用本地来源或 SSH 主机。","Enable a local source or SSH host in Settings.").into()));
                 } else {
                     let approval = state.request.clone();
                     bar = bar.child(sky.primary("sync-confirm",p.tr("开始同步","Start sync"), &state.approve)
@@ -163,10 +171,10 @@ impl Workbench {
                     else {format!("{name} ({} {count})",p.tr("指定路径","paths"))}
                 }).collect::<Vec<_>>();
                 let local = if sources.is_empty() {p.tr("本地全部停用","All local sources disabled").to_owned()} else {sources.join(" · ")};
-                body = body.child(section(p.tr("本地时间范围与并发","Local window and workers"),scope))
-                    .child(section(p.tr("本地来源","Local sources"),local))
-                    .child(section(p.tr("SSH 主机","SSH hosts"), remotes))
-                    .child(section(p.tr("价格","Pricing"),if preview.online_pricing() {
+                body = body.child(section("sync-window", p.tr("本地时间范围与并发","Local window and workers"),scope))
+                    .child(section("sync-locals", p.tr("本地来源","Local sources"),local))
+                    .child(section("sync-hosts", p.tr("SSH 主机","SSH hosts"), remotes))
+                    .child(section("sync-prices", p.tr("价格","Pricing"),if preview.online_pricing() {
                         p.tr("缓存过期时可能联网更新公开价格。","May fetch public prices online when the cache expires.")
                     } else {p.tr("不联网更新价格。","No online price updates.")}.to_owned()));
             }

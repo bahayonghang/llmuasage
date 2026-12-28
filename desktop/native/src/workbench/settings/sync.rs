@@ -181,7 +181,14 @@ impl Workbench {
                         .flex_col()
                         .gap(px(4.))
                         .child(titles[i])
-                        .child(div().text_color(rgb(sky.secondary)).child(hint))
+                        .child(
+                            div()
+                                .id(("sync-hint", i))
+                                .role(gpui::Role::Label)
+                                .aria_label(hint)
+                                .text_color(rgb(sky.secondary))
+                                .child(hint),
+                        )
                         .child(Field::view(field, sky)),
                 );
             }
