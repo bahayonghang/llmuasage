@@ -7,7 +7,7 @@
 use rusqlite::{OptionalExtension, params};
 
 use super::Store;
-use crate::error::Result;
+use crate::error::{LlmusageError, Result};
 use crate::util::now_utc;
 
 /// Stable host_id written by v23 for this machine's own usage rows.
@@ -141,13 +141,81 @@ impl<'a> HostStore<'a> {
         Ok(())
     }
 
-    /// Deletes a host row. Usage rows for that host are left in place.
-    pub fn remove(&self, host_id: &str) -> Result<()> {
-        self.store.write_transaction(|tx| {
-            tx.execute("DELETE FROM host WHERE host_id = ?1", [host_id])?;
-            Ok(())
-        })?;
+    /// The host ID prefixes imported keys, cursors and accounting markers.
+    /// Older removals left no proof that a destination owns those records.
+    pub(crate) fn check_history(&self, host: &Host) -> Result<()> {
+        let conn = self.store.open_connection()?;
+        let previous = super::schema::read_meta_value(&conn, &retired_key(&host.host_id))?;
+        if previous.as_deref() == Some(destination(host).as_str()) {
+            return Ok(());
+        }
+        let retained: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM usage_event WHERE host_id = ?1)
+                OR EXISTS(SELECT 1 FROM usage_turn WHERE host_id = ?1)
+                OR EXISTS(SELECT 1 FROM usage_tool_call WHERE host_id = ?1)
+                OR EXISTS(SELECT 1 FROM source_file WHERE host_id = ?1)
+                OR EXISTS(SELECT 1 FROM source_cursor WHERE host_id = ?1)
+                OR EXISTS(SELECT 1 FROM source_sync_status WHERE host_id = ?1)",
+            [&host.host_id],
+            |row| row.get(0),
+        )?;
+        if retained {
+            return Err(LlmusageError::ConfigInvalid {
+                detail: "This label has retained history. Use a new label for a different destination. / 该标识存在保留的历史，更换目标请使用新标识。".into(),
+            });
+        }
         Ok(())
+    }
+
+    /// Insert only. Policy failure aborts the insert, and a failed DB commit
+    /// leaves only a grant for an identity absent from the registry.
+    pub(crate) fn register_ssh(
+        &self,
+        host: &Host,
+        publish: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        self.store.write_transaction(|tx| {
+            tx.execute(
+                "INSERT INTO host(host_id, label, transport, ssh_target, command, added_at)
+                 VALUES (?1, ?2, 'ssh', ?3, ?4, ?5)",
+                params![
+                    host.host_id,
+                    host.label,
+                    host.ssh_target,
+                    host.command,
+                    host.added_at
+                ],
+            )?;
+            publish()
+        })
+    }
+
+    /// Deletes an SSH host row. Usage rows for that host are left in place.
+    pub fn remove(&self, host_id: &str) -> Result<()> {
+        self.retire_ssh(host_id, || Ok(()))
+    }
+
+    pub(crate) fn retire_ssh(
+        &self,
+        host_id: &str,
+        publish: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        if host_id == LOCAL_HOST_ID {
+            return Err(LlmusageError::ConfigInvalid {
+                detail: "cannot remove the local host".into(),
+            });
+        }
+        self.store.write_transaction(|tx| {
+            let old = Self::list_in(tx)?
+                .into_iter()
+                .find(|h| h.host_id == host_id && h.transport == "ssh");
+            if let Some(host) = old {
+                super::schema::write_meta_value(tx, &retired_key(host_id), &destination(&host))?;
+                tx.execute("DELETE FROM host WHERE host_id = ?1", [host_id])?;
+                publish()?;
+            }
+            Ok(())
+        })
     }
 
     /// Persists the local import watermark for one host.
@@ -162,14 +230,14 @@ impl<'a> HostStore<'a> {
         Ok(())
     }
 
-    /// Records a contact attempt. `last_error = None` means the attempt succeeded.
+    /// An error records a failed attempt without advancing the last success.
     pub fn record_contact(&self, host_id: &str, last_error: Option<&str>) -> Result<()> {
         let contacted_at = now_utc();
         self.store.write_transaction(|tx| {
             tx.execute(
                 r#"
                 UPDATE host
-                SET last_contacted_at = ?2,
+                SET last_contacted_at = CASE WHEN ?3 IS NULL THEN ?2 ELSE last_contacted_at END,
                     last_error = ?3
                 WHERE host_id = ?1
                 "#,
@@ -179,6 +247,16 @@ impl<'a> HostStore<'a> {
         })?;
         Ok(())
     }
+}
+
+fn retired_key(id: &str) -> String {
+    format!("retired_ssh_destination.{id}")
+}
+
+fn destination(host: &Host) -> String {
+    crate::util::hash_string(
+        &serde_json::json!([host.label, host.ssh_target, host.command]).to_string(),
+    )
 }
 
 fn map_host_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Host> {
@@ -248,7 +326,20 @@ mod tests {
             remote.import_watermark.as_deref(),
             Some("2026-08-20T01:00:00Z")
         );
-        assert!(remote.last_contacted_at.is_some());
+        assert!(remote.last_contacted_at.is_none());
+        store.hosts().record_contact("devbox", None)?;
+        let success = store.hosts().get_by_label("devbox")?.unwrap();
+        assert!(success.last_contacted_at.is_some());
+        assert!(success.last_error.is_none());
+        store.hosts().record_contact("devbox", Some("offline"))?;
+        assert_eq!(
+            store
+                .hosts()
+                .get_by_label("devbox")?
+                .unwrap()
+                .last_contacted_at,
+            success.last_contacted_at
+        );
 
         store.hosts().remove("devbox")?;
         assert!(store.hosts().get_by_label("devbox")?.is_none());

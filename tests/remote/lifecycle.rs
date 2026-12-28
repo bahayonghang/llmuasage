@@ -229,6 +229,8 @@ fn unreachable_remote_does_not_fail_sync_or_sweep_source_files() -> Result<()> {
         );
         assert_eq!(after.missing, 0);
         let host = store.hosts().get_by_label("devbox")?.expect("devbox");
+        assert_eq!(host.last_contacted_at, None, "SSH failed before contact");
+        assert_eq!(host_lifecycle_status(&host), "unreachable");
         assert!(
             host.last_error
                 .as_deref()
@@ -638,5 +640,83 @@ fn shared_policy_precedes_writing_a_library_run() -> Result<()> {
     );
     assert!(result.unwrap_err().to_string().contains("sync-policy.json"));
     assert_eq!(version()?, before);
+    Ok(())
+}
+
+fn accepted() -> llmusage::remote::ScriptedCommandRunner {
+    use llmusage::remote::{CommandOutput, HandshakeResponse, ScriptedCommandRunner};
+    let ok = |stdout| CommandOutput {
+        status: 0,
+        stdout,
+        stderr: String::new(),
+    };
+    ScriptedCommandRunner {
+        version: ok("llmusage 2.2.0".into()),
+        handshake: ok(serde_json::to_string(&HandshakeResponse::local()).unwrap()),
+    }
+}
+
+#[test]
+fn removed_history_cannot_be_inherited_by_a_different_destination() -> Result<()> {
+    use llmusage::remote::register_remote_host;
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    seed_remote_codex(&store, "lab", "/remote/file", "codex:r:1")?;
+    let output = crate::test_process::llmusage_command()
+        .arg("--home")
+        .arg(&app.paths.root_dir)
+        .args(["remote", "remove", "lab"])
+        .output()?;
+    assert!(output.status.success());
+    assert_eq!(store.host_source_event_count("lab", SourceKind::Codex)?, 1);
+    assert!(register_remote_host(&store, "lab", "other.invalid", "llmusage", &accepted()).is_err());
+    assert!(store.hosts().get_by_label("lab")?.is_none());
+    let restored = register_remote_host(&store, "lab", "me@lab", "llmusage", &accepted())?;
+    assert!(restored.import_watermark.is_none());
+    assert_eq!(store.host_source_event_count("lab", SourceKind::Codex)?, 1);
+    Ok(())
+}
+
+#[test]
+fn registration_rolls_back_if_policy_is_changed_during_handshake() -> Result<()> {
+    use llmusage::remote::{
+        CommandOutput, RemoteCommandRequest, RemoteCommandRunner, register_remote_host,
+    };
+    use llmusage::runtime::policy::SharedPolicy;
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let legacy = ssh_host("existing", "existing");
+    store.hosts().upsert(&legacy)?;
+    struct Conflict(PathBuf);
+    impl RemoteCommandRunner for Conflict {
+        fn run(&self, request: &RemoteCommandRequest) -> llmusage::error::Result<CommandOutput> {
+            if request.argv.last().is_some_and(|arg| arg == "handshake") {
+                fs::write(&self.0, r#"{"version":1,"ssh":{"hosts":{}}}"#)?;
+            }
+            accepted().run(request)
+        }
+    }
+    let path = app.paths.root_dir.join("sync-policy.json");
+    assert!(
+        register_remote_host(
+            &store,
+            "lab",
+            "lab.invalid",
+            "llmusage",
+            &Conflict(path.clone())
+        )
+        .is_err()
+    );
+    assert!(store.hosts().get_by_label("lab")?.is_none());
+    assert!(!SharedPolicy::load(&app.paths)?.host_enabled(&legacy));
+    fs::write(path, r#"{"version":1,"future":true}"#)?;
+    let lab = register_remote_host(&store, "lab", "lab.invalid", "llmusage", &accepted())?;
+    let policy = SharedPolicy::load(&app.paths)?;
+    assert!(policy.host_enabled(&lab));
+    assert!(policy.host_enabled(&legacy));
     Ok(())
 }

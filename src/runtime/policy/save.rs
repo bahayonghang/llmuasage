@@ -45,6 +45,12 @@ impl SharedPolicy {
         FileExt::lock(&lock).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
         let current = Self::read_snapshot(&AppPaths::with_root(self.root.clone())?)?;
         ensure!(!self.existed || current.existed, CONFLICT);
+        if changes
+            .iter()
+            .any(|change| matches!(change, PolicyChange::Host(..) | PolicyChange::ForgetHost(_)))
+        {
+            ensure!(self.has_host_map() == current.has_host_map(), CONFLICT);
+        }
         let mut draft = current.raw.clone();
         for change in changes {
             change.apply(&self.raw, &current.raw, &mut draft)?;

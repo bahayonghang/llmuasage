@@ -28,6 +28,26 @@ pub fn validate_ssh_target(ssh_target: &str) -> Result<()> {
             ),
         });
     }
+    let value = ssh_target.strip_prefix("ssh://").unwrap_or(ssh_target);
+    let (user, host) = value
+        .split_once('@')
+        .map_or((None, value), |(user, host)| (Some(user), host));
+    if ssh_target.len() > 512
+        || host.is_empty()
+        || host.starts_with('-')
+        || user.is_some_and(|user| user.is_empty() || user.contains(':'))
+        || host.contains('@')
+        || value.contains(['/', '\\'])
+        || value.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(c, ';' | '|' | '&' | '`' | '$' | '"' | '\'')
+        })
+    {
+        return Err(LlmusageError::ConfigInvalid {
+            detail: "Use an SSH alias or user@host without a password. / 请输入 SSH 别名或 user@host，不要包含密码。".into(),
+        });
+    }
     Ok(())
 }
 

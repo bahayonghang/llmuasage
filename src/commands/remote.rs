@@ -85,15 +85,7 @@ fn add(app: &AppContext, label: &str, ssh_target: &str, command: &str) -> Result
     .map_err(registration_error)?;
     drop(heartbeat);
     drop(lock);
-    println!(
-        "{}",
-        message!(
-            RemoteRegistered,
-            host.label,
-            host.host_id,
-            host.ssh_target.as_deref().unwrap_or("")
-        )
-    );
+    println!("{}", message!(RemoteRegistered, host.label, host.host_id));
     Ok(())
 }
 
@@ -113,6 +105,7 @@ fn registration_error(failure: crate::remote::register::RegistrationFailure) -> 
 fn list(app: &AppContext) -> Result<()> {
     let store = Store::new(&app.paths)?;
     store.require_initialized()?;
+    let policy = crate::runtime::policy::SharedPolicy::load(&app.paths)?;
     for host in store.hosts().list()? {
         println!(
             "{}",
@@ -121,11 +114,14 @@ fn list(app: &AppContext) -> Result<()> {
                 host.label,
                 host.host_id,
                 host.transport,
-                host.ssh_target.as_deref().unwrap_or("-"),
-                host.command,
+                if host.transport == "ssh" {
+                    policy.host_enabled(&host).to_string()
+                } else {
+                    "-".into()
+                },
                 host.last_contacted_at.as_deref().unwrap_or("-"),
                 host.import_watermark.as_deref().unwrap_or("-"),
-                host.last_error.as_deref().unwrap_or("-")
+                super::source_status::host_lifecycle_status(&host)
             )
         );
     }
@@ -155,6 +151,7 @@ fn remove(app: &AppContext, label: &str, delete_usage: bool, yes: bool) -> Resul
     if host.host_id == LOCAL_HOST_ID || host.transport == "local" {
         return Err(Diagnostic::new("cannot remove the local host", "不能移除本地主机").into());
     }
+    let policy = crate::runtime::policy::SharedPolicy::load(&app.paths)?;
     if delete_usage {
         for kind in [
             SourceKind::Codex,
@@ -174,13 +171,13 @@ fn remove(app: &AppContext, label: &str, delete_usage: bool, yes: bool) -> Resul
             fenced.reset_for_source(kind, &host.host_id)?;
         }
     }
-    fenced.hosts().remove(&host.host_id)?;
+    crate::remote::retire_host(&fenced, &policy, &host)?;
     drop(heartbeat);
     drop(lock);
     if delete_usage {
         println!("{}", message!(RemoteRemovedUsage, label));
     } else {
-        println!("{}", message!(RemoteRemoved, label, label));
+        println!("{}", message!(RemoteRemoved, label));
     }
     Ok(())
 }
@@ -190,7 +187,20 @@ fn sync_remotes_with_source(
     host_label: Option<&str>,
     source: &dyn ShardSource,
 ) -> Result<()> {
+    use crate::runtime::policy::{SharedPolicy, host_identity};
+
     let store = Store::new(&app.paths)?;
+    // Explicit selection overrides enablement for one run, never a replacement
+    // that happened to acquire the same label while we waited for the lock.
+    let selected = if let Some(label) = host_label {
+        crate::store::HostStore::registered_before_sync(&app.paths.db_path)?
+            .into_iter()
+            .find(|host| host.label == label)
+            .map(|host| host_identity(&host))
+    } else {
+        None
+    };
+    let policy = SharedPolicy::admitted(&app.paths)?;
     let lock =
         store.acquire_worker_lock_with(std::time::Duration::from_secs(30), HolderKind::Cli)?;
     let fenced = lock.fenced_store();
@@ -211,13 +221,20 @@ fn sync_remotes_with_source(
                 )
                 .into());
             }
+            if selected != Some(host_identity(&host)) {
+                return Err(Diagnostic::new(
+                    "Host registration changed. Check the label and retry.",
+                    "主机登记已变更，请核对标识后重试。",
+                )
+                .into());
+            }
             vec![host]
         }
         None => fenced
             .hosts()
             .list()?
             .into_iter()
-            .filter(|host| host.transport == "ssh")
+            .filter(|host| policy.host_enabled(host))
             .collect(),
     };
     if hosts.is_empty() {

@@ -2,7 +2,6 @@ use crate::{
     error::{LlmusageError, Result},
     registry,
     store::{Host, Store},
-    util::now_utc,
 };
 
 use super::protocol::{HandshakeResponse, SHARD_PROTOCOL_VERSION, protocol_mismatch_error};
@@ -65,7 +64,7 @@ fn validate_new_host_id_with_facts(
     store: &Store,
     host_id: &str,
 ) -> std::result::Result<(), RegistrationFailure> {
-    if host_id.is_empty() {
+    if !host_id.bytes().any(|b| b.is_ascii_alphanumeric()) {
         return Err(RegistrationFailure::known(
             LlmusageError::ConfigInvalid {
                 detail: "host label normalizes to an empty host_id".to_string(),
@@ -74,7 +73,9 @@ fn validate_new_host_id_with_facts(
         ));
     }
     for descriptor in registry::registered_source_descriptors() {
-        if descriptor.kind.as_str() == host_id {
+        if descriptor.kind.as_str() == host_id
+            || descriptor.kind.as_str().replace('_', "-") == host_id
+        {
             return Err(RegistrationFailure::known(
                 LlmusageError::ConfigInvalid {
                     detail: format!(
@@ -140,21 +141,47 @@ pub(crate) fn register_remote_host_with_facts(
     command: &str,
     runner: &dyn RemoteCommandRunner,
 ) -> std::result::Result<Host, RegistrationFailure> {
+    let operation = store.write_operation(crate::store::HolderKind::Library)?;
+    let store = &operation.store;
+    let policy = crate::runtime::policy::SharedPolicy::load(&store.paths)
+        .map_err(super::hosts::policy_error)?;
     let host_id = normalize_host_id(label);
+    if label.trim() != label || label.len() > 128 || label.chars().any(char::is_control) {
+        return Err(LlmusageError::ConfigInvalid {
+            detail: "Invalid SSH label. / 主机标识无效。".into(),
+        }
+        .into());
+    }
     validate_new_host_id_with_facts(store, &host_id)?;
     validate_ssh_target(ssh_target).map_err(|error| {
-        RegistrationFailure::known(
-            error,
-            RegistrationFact::SshTarget {
-                target: ssh_target.into(),
-            },
-        )
+        if ssh_target.starts_with('-') {
+            RegistrationFailure::known(
+                error,
+                RegistrationFact::SshTarget {
+                    target: "…".into()
+                },
+            )
+        } else {
+            error.into()
+        }
     })?;
     let command = if command.trim().is_empty() {
         "llmusage"
     } else {
         command
     };
+    let host = Host {
+        host_id,
+        label: label.to_string(),
+        transport: "ssh".to_string(),
+        ssh_target: Some(ssh_target.to_string()),
+        command: command.to_string(),
+        added_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
+        last_contacted_at: None,
+        last_error: None,
+        import_watermark: None,
+    };
+    store.hosts().check_history(&host)?;
     let command_argv = split_remote_command(command);
     if command_argv.is_empty() {
         return Err(RegistrationFailure::known(
@@ -220,18 +247,9 @@ pub(crate) fn register_remote_host_with_facts(
         ));
     }
 
-    let host = Host {
-        host_id,
-        label: label.to_string(),
-        transport: "ssh".to_string(),
-        ssh_target: Some(ssh_target.to_string()),
-        command: command.to_string(),
-        added_at: now_utc(),
-        last_contacted_at: None,
-        last_error: None,
-        import_watermark: None,
-    };
-    store.hosts().upsert(&host)?;
+    store.hosts().register_ssh(&host, || {
+        super::hosts::publish(store, &policy, &host, Some(true))
+    })?;
     Ok(host)
 }
 
@@ -299,7 +317,7 @@ mod tests {
             transport: "ssh".to_string(),
             ssh_target: Some("me@devbox".to_string()),
             command: "llmusage".to_string(),
-            added_at: now_utc(),
+            added_at: crate::util::now_utc(),
             last_contacted_at: None,
             last_error: None,
             import_watermark: None,

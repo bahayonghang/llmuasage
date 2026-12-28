@@ -4,11 +4,13 @@
 //! `src/commands/remote.rs`.
 
 pub(crate) mod diagnostic;
+mod hosts;
 pub mod importer;
 pub mod protocol;
 pub mod register;
 pub mod transport;
 
+pub(crate) use hosts::retire_host;
 pub use importer::{IMPORT_WATERMARK_OVERLAP_HOURS, ImportOutcome, RemoteImporter};
 pub use protocol::{
     HandshakeResponse, SHARD_PROTOCOL_VERSION, ShardDecoder, ShardRecord, encode_record,
