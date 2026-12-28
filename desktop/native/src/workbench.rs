@@ -281,6 +281,7 @@ impl Workbench {
     fn schedule(&mut self, cx: &mut Context<Self>) {
         self.timer = None;
         if self.settings.is_some()
+            || self.reviewing_sync()
             || self.expired
             || self.page == Page::Quota
             || self.auto_refresh_ms == 0
@@ -379,6 +380,9 @@ impl Workbench {
     }
 
     fn activate(&mut self, control: Control, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reviewing_sync() {
+            return;
+        }
         match control {
             Control::Settings => self.open_settings(window, cx),
             Control::Filters if self.settings.is_some() => self.search_settings(window, cx),
@@ -433,16 +437,22 @@ impl Workbench {
             .on_action(cx.listener(|view, _: &Filters, window, cx| {
                 view.activate(Control::Filters, window, cx)
             }))
-            .on_action(cx.listener(|view, _: &Settings, window, cx| view.open_settings(window, cx)))
+            .on_action(cx.listener(|view, _: &Settings, window, cx| {
+                view.activate(Control::Settings, window, cx)
+            }))
             .on_action(cx.listener(|view, _: &Back, window, cx| {
-                if view.settings.is_some() {
+                if view.reviewing_sync() {
+                    view.exit_sync_review(window, cx);
+                } else if view.settings.is_some() {
                     view.back_settings(window, cx);
                 } else if !view.cancel_export(window, cx) && !view.back_records(window, cx) {
                     cx.propagate();
                 }
             }))
             .on_action(cx.listener(|view, _: &Dismiss, window, cx| {
-                if view.settings.is_some() {
+                if view.reviewing_sync() {
+                    view.exit_sync_review(window, cx);
+                } else if view.settings.is_some() {
                     view.back_settings(window, cx);
                 } else if !view.cancel_export(window, cx) && !view.back_records(window, cx) {
                     view.dismiss(window, cx);
@@ -515,6 +525,9 @@ impl Render for Workbench {
         self.recover_preview_focus(window, cx);
         self.reveal.update(window, cx, metrics);
         let root = self.root_element(chrome, window, cx);
+        if self.reviewing_sync() {
+            return root.child(self.sync_review(chrome, window, cx));
+        }
         if self.settings.is_some() {
             return root.child(self.settings_panel(chrome, appearance, window, cx));
         }

@@ -1,3 +1,4 @@
+mod confirm;
 mod details;
 
 use std::cell::OnceCell;
@@ -12,7 +13,7 @@ pub(crate) use crate::model::status::SyncLife;
 use crate::{
     model::{
         Cancel, LoadError,
-        status::{Phase, Report, Section, import_options},
+        status::{Phase, Report, Section},
     },
     prefs::Preferences,
     scope::Scope,
@@ -24,6 +25,8 @@ use super::{Chrome, Load, Page, Workbench, icon::Icon};
 pub(super) struct State {
     sync: SyncLife,
     phase: Phase,
+    job: u64,
+    review: Option<confirm::Review>,
     toolbar_focus: OnceCell<FocusHandle>,
     center_focus: OnceCell<FocusHandle>,
     scope: Option<(Scope, DateTime<Utc>)>,
@@ -45,6 +48,8 @@ impl State {
         Self {
             sync,
             phase: Phase::Idle,
+            job: 0,
+            review: None,
             toolbar_focus: OnceCell::new(),
             center_focus: OnceCell::new(),
             scope: None,
@@ -86,6 +91,9 @@ impl Phase {
             Phase::Idle => (p.tr("同步空闲", "Sync idle"), Icon::Idle),
             Phase::Waiting(_) => (p.tr("等待同步", "Sync waiting"), Icon::Waiting),
             Phase::Cancelling => (p.tr("正在取消同步", "Sync stopping"), Icon::Stopping),
+            Phase::Completed { partial: true, .. } => {
+                (p.tr("部分完成", "Partial sync"), Icon::Warning)
+            }
             Phase::Completed { .. } => (p.tr("同步完成", "Sync complete"), Icon::Done),
             Phase::Failed(_) => (p.tr("同步出错", "Sync error"), Icon::Warning),
             Phase::Cancelled => (p.tr("同步已取消", "Sync cancelled"), Icon::Close),
@@ -109,7 +117,7 @@ impl Phase {
             Self::Progress { source, files, imported } => format!("{} · {} · {} {files} · {} {imported}", tr("正在同步", "Syncing"), source.as_str(), tr("已扫描", "Scanned"), tr("已导入", "Imported")),
             Self::Remote => tr("正在导入远程主机…", "Importing remote usage…").into(),
             Self::Cancelling => tr("正在取消，等待已启动的读取结束…", "Cancelling · Waiting for readers to stop…").into(),
-            Self::Completed { seen, inserted, stored } => format!("{} · {} {seen} · {} {inserted} · {} {stored}", tr("同步完成", "Sync complete"), tr("发现", "Seen"), tr("新增", "Added"), tr("已存", "Stored")),
+            Self::Completed { seen, inserted, stored, partial } => format!("{} · {} {seen} · {} {inserted} · {} {stored}", if *partial { tr("部分完成，请检查来源和远端", "Partial sync. Check sources and remotes.") } else {tr("同步完成", "Sync complete")}, tr("发现", "Seen"), tr("新增", "Added"), tr("已存", "Stored")),
             Self::Cancelled => tr("同步已取消，已提交记录保留。", "Sync cancelled. Committed records were kept.").into(),
             Self::Failed(LoadError::Failed) => tr("同步失败。请检查来源状态、诊断和目录权限后重试。", "Sync failed. Check source status, diagnostics and folder permissions before retrying.").into(),
             Self::Failed(error) => format!("{} · {}", tr("同步失败", "Sync failed"), error.message(p)),
@@ -217,18 +225,22 @@ impl Workbench {
                     view.status.sync.cancel();
                     cx.notify();
                 } else {
-                    view.start_import(cx);
+                    view.review_sync(focus.clone(), false, cx);
                 }
             }))
             .into_any_element()
     }
 
-    fn start_import(&mut self, cx: &mut Context<Self>) {
-        let options = import_options(&self.scope);
+    fn start_import(
+        &mut self,
+        preview: llmusage::sync::SyncPreview,
+        invoker: FocusHandle,
+        cx: &mut Context<Self>,
+    ) {
         let result = self
             .status
             .sync
-            .start(&self.reader, self.paths.clone(), options);
+            .start(&self.reader, self.paths.clone(), preview);
         let events = match result {
             Ok(events) => events,
             Err(error) => {
@@ -238,6 +250,8 @@ impl Workbench {
                 return;
             }
         };
+        self.status.job += 1;
+        let job = self.status.job;
         self.status.phase = Phase::Starting;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -249,12 +263,18 @@ impl Workbench {
                 let terminal = phase.terminal();
                 if this
                     .update(cx, |view, cx| {
+                        if view.status.job != job || !view.syncing() {
+                            return;
+                        }
                         let current = &mut view.status.phase;
                         if !terminal && *current == Phase::Cancelling {
                             return;
                         }
                         *current = phase;
-                        if terminal {
+                        if *current == Phase::Failed(LoadError::Changed) && view.settings.is_none()
+                        {
+                            view.review_sync(invoker.clone(), true, cx);
+                        } else if terminal {
                             view.show_page(Load::Sync, cx);
                         }
                         cx.notify();
@@ -500,6 +520,7 @@ mod tests {
                 seen: 1,
                 inserted: 1,
                 stored: 1,
+                partial: false,
             },
             Phase::Cancelled,
             Phase::Failed(LoadError::Failed),

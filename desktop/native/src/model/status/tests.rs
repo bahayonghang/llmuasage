@@ -6,24 +6,34 @@ use super::*;
 use crate::{model::Reader, scope::Scope};
 
 #[test]
-fn ordinary_sync_ignores_every_report_preset_and_source() {
+fn ordinary_sync_ignores_every_report_preset_and_source() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let paths = AppPaths::with_root(home.path().to_owned())?;
+    std::fs::write(
+        paths.root_dir.join("sync-policy.json"),
+        include_bytes!("../../../../../tests/fixtures/policy/subset.json"),
+    )?;
     for preset in ["today", "rolling24h", "1d", "7d", "30d", "all", "custom"] {
-        let options = import_options(&Scope {
-            source: "codex".into(),
-            model: "other-model".into(),
-            project_hash: "other-project".into(),
-            host_id: "other-host".into(),
-            preset: preset.into(),
-            since: "2026-01-01".into(),
-            until: "2026-01-03".into(),
-            ..Scope::default()
-        });
-        assert_eq!(options.recent_days, None);
-        assert_eq!(options.source, None);
-        assert!(!options.rebuild);
-        assert_eq!(options.parallelism, None);
+        let options = import_preview(
+            &paths,
+            &Scope {
+                source: "codex".into(),
+                model: "other-model".into(),
+                project_hash: "other-project".into(),
+                host_id: "other-host".into(),
+                preset: preset.into(),
+                since: "2026-01-01".into(),
+                until: "2026-01-03".into(),
+                ..Scope::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(options.recent_days(), Some(7));
+        assert_eq!(options.parallelism(), Some(2));
+        assert_eq!(options.sources().count(), 3);
+        assert_eq!(options.hosts().count(), 0);
     }
-    assert_eq!(import_options(&Scope::default()).source, None);
+    Ok(())
 }
 
 // Exercise the real source discovery path without mutating the test runner's
@@ -103,9 +113,32 @@ fn exercise_import(root: &Path) -> anyhow::Result<()> {
         ..Scope::default()
     };
     let start = |life: &SyncLife| {
-        life.start(&reader, paths.clone(), import_options(&scope))
-            .unwrap()
+        life.start(
+            &reader,
+            paths.clone(),
+            import_preview(&paths, &scope).unwrap(),
+        )
+        .unwrap()
     };
+    assert!(!import_preview(&paths, &scope).unwrap().online_pricing());
+    // This child has its own synthetic process environment. Preview-only online
+    // grants deliberately never start a job or touch the public network.
+    let offline = import_preview(&paths, &scope).unwrap();
+    unsafe {
+        std::env::set_var("LLMUSAGE_PRICING_REFRESH", "on");
+    }
+    let online = import_preview(&paths, &scope).unwrap();
+    assert!(online.online_pricing());
+    let never = llmusage::JobRegistry::default();
+    let mut pinned = store.clone();
+    pinned.paths.db_path = pinned.paths.db_path.canonicalize()?;
+    assert!(offline.start(&never, &pinned).is_err());
+    unsafe {
+        std::env::set_var("LLMUSAGE_PRICING_REFRESH", "off");
+    }
+    assert!(online.start(&never, &pinned).is_err());
+    assert!(never.list_recent(1).is_empty());
+    assert!(!paths.root_dir.join("pricing-cache-litellm.json").exists());
     let session = root.join("codex/sessions");
     for i in 0..96 {
         let folder = session.join(format!("{i:03}"));
@@ -136,8 +169,12 @@ fn exercise_import(root: &Path) -> anyhow::Result<()> {
     let wait = receive(&pending, |p| matches!(p, Phase::Waiting(Some(_))));
     assert!(matches!(wait, Phase::Waiting(Some(holder)) if holder.contains("cli")));
     assert!(
-        life.start(&reader, paths.clone(), import_options(&scope))
-            .is_err()
+        life.start(
+            &reader,
+            paths.clone(),
+            import_preview(&paths, &scope).unwrap()
+        )
+        .is_err()
     );
     life.cancel();
     assert_eq!(receive(&pending, Phase::terminal), Phase::Cancelled);
@@ -235,7 +272,7 @@ fn sync_refuses_a_newer_database_before_taking_a_write_lease() -> anyhow::Result
         .start(
             &Reader::default(),
             paths.clone(),
-            import_options(&Scope::default()),
+            import_preview(&paths, &Scope::default()).unwrap(),
         )
         .unwrap();
     assert_eq!(

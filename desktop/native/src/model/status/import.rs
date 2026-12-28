@@ -8,8 +8,9 @@ use std::{
 
 use async_channel::{Receiver, Sender};
 use llmusage::{
-    AppPaths, JobEvent, JobRegistry, JobStatus, SourceKind, Store, SyncOptions,
+    AppPaths, JobEvent, JobRegistry, JobStatus, SourceKind, Store,
     store::{UsageRevisionObserver, latest_schema_version, read_schema_version},
+    sync::SyncPreview,
 };
 use rusqlite::{Connection, OpenFlags};
 
@@ -20,8 +21,15 @@ use crate::{
 
 /// The report scope is presentation state only. Supplying a source or a
 /// lookback would override the shared policy for this run.
-pub(crate) fn import_options(_scope: &Scope) -> SyncOptions {
-    SyncOptions::default()
+pub(crate) fn import_preview(paths: &AppPaths, _scope: &Scope) -> Result<SyncPreview, LoadError> {
+    // Resolve the network ceiling before the first preview, not after consent.
+    // No network I/O until a confirmed job has targets and a worker lease.
+    llmusage::sync::enable_live_pricing_refresh();
+    let mut store = Store::new(paths)?;
+    if store.paths.db_path.try_exists()? {
+        store.paths.db_path = store.paths.db_path.canonicalize()?;
+    }
+    SyncPreview::load(&store).map_err(|_| LoadError::Failed)
 }
 
 // Only typed, display-safe values cross into GPUI. A progress event can carry
@@ -48,6 +56,7 @@ pub(crate) enum Phase {
         seen: usize,
         inserted: usize,
         stored: usize,
+        partial: bool,
     },
     Cancelled,
     Failed(LoadError),
@@ -99,7 +108,7 @@ impl SyncLife {
         &self,
         reader: &Reader,
         paths: Arc<AppPaths>,
-        options: SyncOptions,
+        preview: SyncPreview,
     ) -> Result<Receiver<Phase>, LoadError> {
         let mut worker = self.worker.lock().map_err(|_| LoadError::Failed)?;
         if worker
@@ -120,7 +129,7 @@ impl SyncLife {
         let handle = thread::Builder::new()
             .name("local-import".into())
             .spawn(move || {
-                let result = run(&reader, paths, options, &registry, &running, &tx);
+                let result = run(&reader, paths, preview, &registry, &running, &tx);
                 done.store(true, Ordering::Release);
                 let _ = tx.force_send(match result {
                     Ok(phase) => phase,
@@ -158,7 +167,7 @@ impl SyncLife {
 fn run(
     reader: &Reader,
     paths: Arc<AppPaths>,
-    options: SyncOptions,
+    preview: SyncPreview,
     registry: &JobRegistry,
     control: &Control,
     updates: &Sender<Phase>,
@@ -203,14 +212,17 @@ fn run(
         if control.cancelled.load(Ordering::SeqCst) {
             return Ok(Phase::Cancelled);
         }
-        llmusage::sync::enable_live_pricing_refresh();
-        let (id, mut events) =
-            registry
-                .try_start(&store, options)
-                .map_err(|error| match error {
-                    llmusage::JobStartError::Active(_) => LoadError::Locked,
-                    llmusage::JobStartError::InvalidRequest(_) => LoadError::Failed,
-                })?;
+        let (id, mut events) = preview.start(registry, &store).map_err(|error| {
+            match error.downcast_ref::<llmusage::JobStartError>() {
+                Some(llmusage::JobStartError::Active(_)) => LoadError::Locked,
+                _ => LoadError::Changed,
+            }
+        })?;
+        let mut missing = preview
+            .sources()
+            .map(|(kind, _)| kind)
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut partial = false;
         let id = control.id.get_or_init(|| id);
         // Close the race between admission and publishing the job ID.
         if control.cancelled.load(Ordering::SeqCst) {
@@ -239,12 +251,26 @@ fn run(
                     files: files_scanned,
                     imported: records_imported,
                 },
+                JobEvent::SourceFinished { source, stats } => {
+                    missing.remove(&source);
+                    partial |= !stats.absent && stats.last_error.is_some();
+                    continue;
+                }
                 JobEvent::RemoteHostStarted { .. } => Phase::Remote,
+                JobEvent::RemoteHostSkipped { .. } => {
+                    partial = true;
+                    continue;
+                }
+                JobEvent::RemoteHostFinished { stats, .. } => {
+                    partial |= stats.iter().any(|s| !s.absent && s.last_error.is_some());
+                    continue;
+                }
                 JobEvent::Finished { summary } => {
                     completion = Some(Phase::Completed {
                         seen: summary.total_seen,
                         inserted: summary.total_inserted,
                         stored: summary.stored_events,
+                        partial: partial || !missing.is_empty(),
                     });
                     continue;
                 }
