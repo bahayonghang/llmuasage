@@ -21,6 +21,7 @@ from shell_window import (USER, assert_private, check_exe, digest, fixture, laun
 
 TOOL = "Read" + "项目工具-Model-" * 12 + "end"
 MODEL = "Synthetic" + "模型-Report-" * 10 + "end"
+RECORD_TABS = ("events-tab", "trend-tab", "calendar-tab")
 
 
 def check_tab_label(frame, box, name):
@@ -31,7 +32,7 @@ def check_tab_label(frame, box, name):
 
 
 class BehaviorWindow(ReadingWindow):
-    def capture(self, width, mode, panel=None):
+    def capture(self, width, mode, panel=None, *, hovered_record=None):
         if not self.receipt["simulated_contrast"]:
             return super().capture(width, mode, panel)
         self.check()
@@ -52,12 +53,23 @@ class BehaviorWindow(ReadingWindow):
         if panel != "startup-inactive":
             checked = {}
             for node in self.snapshot():
-                if not node["id"].startswith("behavior-tab-"):
+                match = (node["id"] in RECORD_TABS if hovered_record else
+                         node["id"].startswith("behavior-tab-"))
+                if not match:
                     continue
                 x, y = gui.ScreenToClient(self.hwnd, (round(node["left"]), round(node["y"])))
                 box = (x + 9, y - 9, x + round(node["width"]) - 9, y + 9)
                 checked[node["id"]] = check_tab_label(frame, box, node["id"])
-            require(len(checked) == 4, "Missing tab under simulated contrast")
+            if hovered_record:
+                require(set(checked) == set(RECORD_TABS), "Missing records tab")
+                # Check the padding separately. A missed mouse move can leave
+                # unselected text readable on a neutral background.
+                left, top, _, _ = checked[hovered_record]["box"]
+                fill = frame.getpixel((left - 3, top + 9))
+                require(fill == ((255,) * 3 if mode == "dark" else (0,) * 3), "No hover fill")
+                self.receipt["images"][-1].update(hovered=hovered_record, fill=fill)
+            else:
+                require(len(checked) == 4, "Missing tab under simulated contrast")
             self.receipt["images"][-1]["tab_pixels"] = checked
 
 
@@ -385,6 +397,33 @@ def limits(args, env, db, receipt):
         check_scroll(win, "tools", "No linked tool", "$0.25 · Partial")
 
 
+def record_tabs(args, env, db, receipt):
+    """Exercise the same selection control on the records page."""
+    require(args.injected_contrast, "Provide a separate simulated build")
+    save(db.parent / "desktop.json", dict(range_preset="all", auto_refresh_ms=0,
+                                          filter={"timezone": "UTC"}))
+    with opened(args, env, receipt) as win:
+        win.click("用量记录")
+        for theme, names in (("dark", ("事件明细", "趋势与排行", "活动日历")),
+                             ("light", ("Events", "Trend and ranks", "Calendar"))):
+            if theme == "light":
+                win.ctrl("L")
+                win.ctrl("T")
+            win.see("Records " + theme, *names)
+            for index in (1, 2, 0):
+                target = RECORD_TABS[index]
+                win.hover(target)
+                win.capture(1280, theme, target + "-hover", hovered_record=target)
+                win.click(names[index], [n for n in win.snapshot() if n["id"] == target])
+                nodes = win.focus("Selected " + names[index], target, *names)
+                selected_ids = [n["id"] for n in nodes if n["id"] in RECORD_TABS and n["selected"]]
+                require(selected_ids == [target], "Wrong records tab")
+                win.layout(720)
+                win.hover(target)
+                win.capture(720, theme, target + "-selected", hovered_record=target)
+                win.layout(1280)
+
+
 def coverage(args, env, db, receipt):
     save(db.parent / "desktop.json", dict(range_preset="all", auto_refresh_ms=0,
                                           filter={"timezone": "UTC"}))
@@ -441,6 +480,7 @@ def main():
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument("--limits", action="store_const", dest="exercise", const=limits)
     scenario.add_argument("--coverage", action="store_const", dest="exercise", const=coverage)
+    scenario.add_argument("--record-tabs", action="store_const", dest="exercise", const=record_tabs)
     parser.set_defaults(exercise=exercise)
     parser.add_argument("--injected-contrast", action="store_true", help="Label a separate simulated build")
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
