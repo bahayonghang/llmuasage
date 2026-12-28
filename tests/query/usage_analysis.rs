@@ -219,3 +219,86 @@ fn token_component_filter_also_limits_the_token_type_legend() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn date_boundaries_and_additive_totals_match_ranked_and_hidden_groups() -> Result<()> {
+    use ExplorerMetric::{AttributedCostUsd, Calls, TotalTokens};
+    use llmusage::query::ExplorerGranularity::{Day, Month, Total, Week};
+    let (_home, store) = crossed_sessions()?;
+    let dashboard = Dashboard::open(&store)?;
+    let mut query = ExplorerQuery {
+        filter: QueryFilter {
+            timezone: ReportTimezone::Utc,
+            since: Some("2026-05-31".parse()?),
+            until: Some("2026-06-01".parse()?),
+            ..Default::default()
+        },
+        group_by: ExplorerDimension::Model,
+        limit: 1,
+        ..Default::default()
+    };
+    for (period, before, after) in [
+        (Day, "2026-05-31", "2026-06-01"),
+        (Week, "2026-21", "2026-22"),
+        (Month, "2026-05", "2026-06"),
+        (Total, "", ""),
+    ] {
+        query.granularity = period;
+        for (metric, leader, total, first) in [
+            (Calls, "alpha", 5., 2.),
+            (TotalTokens, "beta", 74., 30.),
+            (AttributedCostUsd, "alpha", 0.375, 0.375),
+        ] {
+            query.metric = metric;
+            for include_other in [true, false] {
+                query.include_other = include_other;
+                let report = dashboard.explorer_analysis(&query)?.report;
+                let data = report.payload;
+                assert_eq!(report.samples, 5);
+                assert_eq!(data.totals.value, total);
+                assert_eq!(data.rows[0].key, leader);
+                assert_eq!(data.rows[0].value, first);
+                assert_eq!(data.rows.len(), 1 + usize::from(include_other));
+                if include_other {
+                    assert!(data.rows[1].is_other);
+                    assert_eq!(data.rows[1].value, total - first);
+                }
+                if let Some(price) = report.pricing {
+                    assert_eq!((price.total.priced, price.total.samples), (2, 5));
+                    assert_eq!((price.rows[0].priced, price.rows[0].samples), (2, 2));
+                    if include_other {
+                        assert_eq!((price.rows[1].priced, price.rows[1].samples), (0, 3));
+                    }
+                }
+                if period == Total {
+                    assert!(data.series.is_empty());
+                    continue;
+                }
+                for row in &data.rows {
+                    let points = data
+                        .series
+                        .iter()
+                        .filter(|point| point.is_other == row.is_other);
+                    assert_eq!(points.map(|p| p.value).sum::<f64>(), row.value);
+                }
+                assert_eq!(data.series.last().unwrap().bucket, after);
+                let may = data.series.iter().find(|point| point.bucket == before);
+                if include_other || metric != TotalTokens {
+                    let point = may.unwrap();
+                    assert_eq!(point.is_other, metric == TotalTokens);
+                    assert_eq!(
+                        point.value,
+                        match metric {
+                            Calls => 1.,
+                            TotalTokens => 11.,
+                            _ => 0.375,
+                        }
+                    );
+                } else {
+                    assert!(may.is_none());
+                }
+            }
+        }
+    }
+    Ok(())
+}
