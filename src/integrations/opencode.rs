@@ -222,7 +222,7 @@ pub(crate) fn discover_in_roots(roots: Vec<PathBuf>, home_dir: &Path) -> Vec<Pat
     discovered
 }
 
-fn candidate_storage_dirs(home_dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn candidate_storage_dirs(home_dir: &Path) -> Vec<PathBuf> {
     let mut roots = vec![official_storage_dir(home_dir)];
     let legacy = legacy_storage_dir(home_dir);
     if legacy != roots[0] {

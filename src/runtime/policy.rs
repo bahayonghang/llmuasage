@@ -2,7 +2,9 @@
 mod inspect;
 mod json;
 mod location;
+pub(crate) use inspect::input_roots;
 pub use inspect::{LocationStatus, SourceInspection};
+pub(crate) use location::validate_discovery;
 mod save;
 pub use location::{SourceLocation, environment_location, path_owner};
 pub use save::PolicyChange;
@@ -180,6 +182,14 @@ impl SharedPolicy {
 
     pub fn effective_location(&self, source: SourceKind) -> Option<SourceLocation> {
         environment_location(source).or_else(|| self.location(source).cloned())
+    }
+
+    pub(crate) fn effective_locations(&self) -> BTreeMap<SourceKind, SourceLocation> {
+        registry::registered_source_descriptors()
+            .iter()
+            .filter(|d| d.capabilities.parser)
+            .filter_map(|d| self.effective_location(d.kind).map(|value| (d.kind, value)))
+            .collect()
     }
 
     pub fn location(&self, source: SourceKind) -> Option<&SourceLocation> {

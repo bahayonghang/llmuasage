@@ -50,6 +50,20 @@ impl SharedPolicy {
     }
 }
 
+/// The same input roots used for detection, without listing a directory or
+/// opening the database of an excluded source.
+pub(crate) fn input_roots(source: SourceKind, location: Option<SourceLocation>) -> Vec<PathBuf> {
+    if source == SourceKind::Opencode {
+        return location.map(|loc| loc.paths().to_vec()).unwrap_or_else(|| {
+            integrations::opencode::candidate_storage_dirs(&resolve_home_dir())
+        });
+    }
+    probe_paths(source, location)
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect()
+}
+
 fn probe_paths(source: SourceKind, location: Option<SourceLocation>) -> Vec<(PathBuf, bool)> {
     let home = resolve_home_dir();
     let root = |fallback: &str| {

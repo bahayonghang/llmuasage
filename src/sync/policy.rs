@@ -35,15 +35,11 @@ tokio::task_local! {
 }
 
 impl Discovery {
-    pub(super) fn new(policy: &SharedPolicy, options: &super::SyncRunOptions) -> Self {
-        let paths = registry::registered_source_descriptors()
-            .iter()
-            .filter_map(|source| {
-                policy
-                    .effective_location(source.kind)
-                    .map(|v| (source.kind, v))
-            })
-            .collect();
+    pub(super) fn new(
+        policy: &SharedPolicy,
+        options: &super::SyncRunOptions,
+    ) -> anyhow::Result<Self> {
+        let paths = policy.effective_locations();
         // Preserve the historical three-root reconciliation for legacy
         // profiles and explicit repair. A configured subset authorizes only
         // those passive input roots, even when a parser is shared.
@@ -53,7 +49,21 @@ impl Discovery {
                 .map(|one| [one].into())
                 .unwrap_or_else(|| policy.enabled_sources().clone())
         });
-        Self { paths, allowed }
+        let selected = |kind| {
+            options.source.map_or_else(
+                || options.rebuild || policy.enabled_sources().contains(&kind),
+                |only| only == kind,
+            )
+        };
+        let parsers = registry::registered_source_descriptors()
+            .iter()
+            .filter(|d| d.capabilities.parser);
+        if (policy.explicit_sources() || parsers.clone().any(|d| policy.location(d.kind).is_some()))
+            && parsers.clone().any(|d| selected(d.kind))
+        {
+            crate::runtime::policy::validate_discovery(&paths, selected)?;
+        }
+        Ok(Self { paths, allowed })
     }
 
     pub(super) async fn run<F: Future>(self, future: F) -> F::Output {

@@ -89,6 +89,44 @@ pub(super) fn validate_locations(locations: &BTreeMap<SourceKind, SourceLocation
     Ok(())
 }
 
+/// Compare parser inputs, not product homes. For example the three Gemini
+/// products own disjoint conversation directories under their shared home.
+/// Canonicalization only resolves aliases. Never enumerate inactive inputs.
+pub(crate) fn validate_discovery(
+    locations: &BTreeMap<SourceKind, SourceLocation>,
+    selected: impl Fn(SourceKind) -> bool,
+) -> Result<()> {
+    let mut seen: Vec<(SourceKind, PathBuf)> = Vec::new();
+    for descriptor in crate::registry::registered_source_descriptors()
+        .iter()
+        .filter(|d| d.capabilities.parser)
+    {
+        let source = descriptor.kind;
+        let mut current = Vec::new();
+        for path in super::input_roots(source, locations.get(&source).cloned()) {
+            let raw = key(&path);
+            let resolved = if !path.to_string_lossy().starts_with(['\\', '/']) || !cfg!(windows) {
+                std::fs::canonicalize(&path).ok().map(|value| key(&value))
+            } else {
+                None
+            };
+            let keys = std::iter::once(raw).chain(resolved).collect::<Vec<_>>();
+            for candidate in &keys {
+                ensure!(
+                    !seen.iter().chain(&current).any(|(other, prior)| {
+                        (selected(source) || selected(*other))
+                            && (candidate.starts_with(prior) || prior.starts_with(candidate))
+                    }),
+                    INVALID
+                );
+            }
+            current.extend(keys.into_iter().map(|key| (source, key)));
+        }
+        seen.extend(current);
+    }
+    Ok(())
+}
+
 /// Environment paths are process-local. They never change source enablement or
 /// the saved document, and are used only by the passive parser.
 pub fn environment_location(source: SourceKind) -> Option<SourceLocation> {

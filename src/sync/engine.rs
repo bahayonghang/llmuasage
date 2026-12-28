@@ -244,7 +244,7 @@ async fn run_once_locked_with_remote_source(
     feedback: Option<NoticeSink<'_>>,
 ) -> Result<SyncSummary> {
     let policy = super::policy::current(&store.paths)?;
-    let discovery = super::policy::Discovery::new(&policy, options);
+    let discovery = super::policy::Discovery::new(&policy, options)?;
     discovery
         .run(Box::pin(run_with_discovery(
             store,
