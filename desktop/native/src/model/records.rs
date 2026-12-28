@@ -4,8 +4,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use llmusage::{
     AppPaths, QueryFilter, ReportTimezone, SourceKind,
     query::{
-        HeatmapPoint, LogRecord, LogsQuery, RecordScope, StatisticsDistribution, StatisticsMetric,
-        StatisticsPeriod, StatisticsSplit, StatisticsSummary,
+        HeatmapPoint, LogRecord, LogsPage, LogsQuery, RecordScope, StatisticsDistribution,
+        StatisticsMetric, StatisticsPeriod, StatisticsSplit, StatisticsSummary,
     },
 };
 
@@ -163,6 +163,37 @@ pub(crate) struct Position {
     cursor: Option<String>,
 }
 
+impl Position {
+    fn first(
+        scope: Scope,
+        cutoff: DateTime<Utc>,
+        drill: Drill,
+        timezone: ReportTimezone,
+        totals: StatisticsSummary,
+        revision: String,
+    ) -> Self {
+        Self {
+            selection: Arc::new(Selection {
+                scope,
+                cutoff,
+                drill,
+                timezone,
+                totals,
+                revision,
+            }),
+            cursor: None,
+        }
+    }
+
+    fn page(self, logs: LogsPage) -> Page {
+        Page {
+            position: self,
+            rows: logs.records,
+            next_cursor: logs.next_cursor,
+        }
+    }
+}
+
 pub(crate) enum Request {
     First(Scope, DateTime<Utc>, Drill),
     Drill(Arc<Selection>, Drill),
@@ -236,22 +267,15 @@ impl Reader {
                 if paths.db_path.canonicalize()? != store.paths.db_path {
                     return Err(LoadError::Changed);
                 }
-                let selection = Arc::new(Selection {
+                let position = Position::first(
                     scope,
                     cutoff,
                     drill,
+                    resolved.filter.timezone,
                     totals,
                     revision,
-                    timezone: resolved.filter.timezone,
-                });
-                Ok(Some(Page {
-                    position: Position {
-                        selection,
-                        cursor: None,
-                    },
-                    rows: logs.records,
-                    next_cursor: logs.next_cursor,
-                }))
+                );
+                Ok(Some(position.page(logs)))
             })?;
             if let Some(page) = page {
                 return Ok(page);
@@ -270,18 +294,15 @@ impl Reader {
             let first = |scope: Scope, cutoff, drill: Drill, mut resolved: Resolved| {
                 drill.apply(&mut resolved.filter);
                 let dashboard = read.dashboard(resolved.window)?;
-                let selection = Arc::new(Selection {
+                let totals = dashboard.record_summary(&resolved.filter, &drill.exact)?;
+                let position = Position::first(
                     scope,
                     cutoff,
-                    timezone: resolved.filter.timezone.clone(),
-                    totals: dashboard.record_summary(&resolved.filter, &drill.exact)?,
-                    revision: read.revision.to_owned(),
                     drill,
-                });
-                let position = Position {
-                    selection,
-                    cursor: None,
-                };
+                    resolved.filter.timezone.clone(),
+                    totals,
+                    read.revision.to_owned(),
+                );
                 Ok::<_, LoadError>((dashboard, resolved.filter, position))
             };
             let (dashboard, filter, position) = match request {
@@ -308,11 +329,7 @@ impl Reader {
                 },
                 &position.selection.drill.exact,
             )?;
-            Ok(Page {
-                position,
-                rows: logs.records,
-                next_cursor: logs.next_cursor,
-            })
+            Ok(position.page(logs))
         };
         // Only a new selection can move to a newer snapshot. Drill and At
         // must stay pinned to the selection the user actually saw.
