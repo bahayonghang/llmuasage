@@ -6,7 +6,6 @@ rust-version = "1.95"
 autotests = false
 description = "Local-first AI CLI usage analytics with Rust, SQLite, and zero upload."
 repository = "https://github.com/bahayonghang/llmuasage"
-homepage = "https://github.com/bahayonghang/llmuasage"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
 

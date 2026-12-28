@@ -615,7 +615,7 @@ fn dimension_button(
         .min_w_0()
         .flex_col()
         .gap(px(4.))
-        .child(text!(dim.label(p)))
+        .child(text!(id = ("dimension-label", dim as usize), dim.label(p)))
         .child(
             action(
                 ("dimension", dim as usize),

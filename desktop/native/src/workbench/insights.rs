@@ -268,7 +268,7 @@ impl Workbench {
         rows: &[StatisticsRank],
         sky: Sky,
         cx: &Context<Self>,
-    ) -> Div {
+    ) -> gpui::Stateful<Div> {
         let p = self.prefs;
         let (start, title, other, current) = match dimension {
             Dimension::Source => (
@@ -304,6 +304,7 @@ impl Workbench {
                 .flex_shrink_0()
                 .child(text!(grouped(row.metrics.total_tokens as u64)));
             let line = div()
+                .id(("rank", index))
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -334,8 +335,7 @@ impl Workbench {
             let target = &controls[start + index];
             let key = name.clone();
             list = list.child(
-                line.id(("rank", start + index))
-                    .track_focus(&target.focus)
+                line.track_focus(&target.focus)
                     .anchor_scroll(Some(target.anchor.clone()))
                     .role(Role::Button)
                     .aria_label(label)
@@ -371,6 +371,7 @@ impl Workbench {
                     .child(value),
             );
         }
-        list
+        // 按维度隔离标题和所有行；第六行“其余”没有对应的焦点槽位。
+        list.id(("ranking", dimension as usize))
     }
 }

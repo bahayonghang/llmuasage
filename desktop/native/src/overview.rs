@@ -215,9 +215,11 @@ fn body(data: &Summary, applied: &Scope, prefs: Preferences, sky: Sky, compact: 
                 (prefs.tr("项目", "Project"), &applied.project_hash),
             ]
             .into_iter()
-            .filter(|(_, value)| !value.is_empty())
-            .map(|(name, value)| {
+            .enumerate()
+            .filter(|(_, (_, value))| !value.is_empty())
+            .map(|(index, (name, value))| {
                 div()
+                    .id(("scope-dimension", index))
                     .min_w_0()
                     .max_w_full()
                     .truncate()
