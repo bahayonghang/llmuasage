@@ -1,7 +1,9 @@
 """Check GPUI Sessions on a private, non-input desktop using disposable #98 copies."""
 import argparse
+from contextlib import closing, contextmanager
 import json
 from pathlib import Path
+import sqlite3
 import sys
 from tempfile import TemporaryDirectory
 from time import sleep
@@ -9,8 +11,8 @@ from time import sleep
 import win32con as wc
 import win32gui as gui
 
-from reading_window import opened
-from shell_window import (USER, assert_private, check_exe, digest, fixture,
+from reading_window import ReadingWindow, opened, visible
+from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
                           private_desktop, require, save)
 from first_window import change_one_token
 
@@ -32,6 +34,12 @@ def reveal(win, prefix):
     raise RuntimeError("Missing session row " + prefix)
 
 
+def check_rows(ids, viewport, prefix):
+    nodes = list(ids.values())
+    for i in range(6):
+        visible(nodes, prefix + str(i), viewport)
+
+
 def changed_rank(args, env, db, receipt):
     save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid",
          auto_refresh_ms=0, range_preset="all", filter={"timezone": "UTC"}))
@@ -41,6 +49,8 @@ def changed_rank(args, env, db, receipt):
         first, nodes = reveal(win, "打开会话 1 · ")
         win.click(first, nodes)
         win.see("Exact members", "返回会话排行", "下一页", contains=["codex:tied:00:24"])
+        ids = win.shot("members", 1280, "dark")
+        check_rows(ids, "members-table", "session-event-")
         win.click("下一页")
         win.see("Member tail", "上一页", contains=["codex:tied:00:04"])
         change_one_token(db, 1)
@@ -55,10 +65,252 @@ def changed_rank(args, env, db, receipt):
         reveal(win, "打开会话 1 · ")
 
 
+def layout(args, env, db, receipt):
+    save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid",
+         auto_refresh_ms=0, range_preset="all", filter={"timezone": "UTC"}))
+    with opened(args, env, receipt, "dark") as win:
+        win.click("会话")
+        win.see("Active report", "每日活动", "每周活动", "活动与排行", "最近会话",
+                contains=["打开会话 1 · ", "3,028 Token", "3/96", "UTC"])
+        ids = win.shot("activity", 1280, "dark")
+        tabs = [ids.get(key, {}) for key in ("session-activity", "session-recent")]
+        require([tab.get("role") for tab in tabs] == ["ControlType.TabItem"] * 2
+                and [tab["selected"] for tab in tabs] == [True, False],
+                "Missing or ambiguous session tabs")
+        require(ids["sort-tokens"]["selected"] and not ids["sort-minutes"]["selected"],
+                "Token order is not marked")
+        require("session-rank-0" in ids and "session-rank-9" in ids, "Wrong rank size")
+        win.click("活跃分钟")
+        win.see("Duration ranking", contains=["4 Token · 10 分钟"])
+        after = win.shot("duration", 1280, "dark")
+        for key in ("sort-minutes", "session-rank-0"):
+            before_pt = ids[key]["x"], ids[key]["y"]
+            after_pt = after[key]["x"], after[key]["y"]
+            require(before_pt == after_pt, f"Moved during sorting: {key}")
+            x, y = gui.ScreenToClient(win.hwnd, tuple(map(round, after_pt)))
+            width, height = win.size()
+            require(.05*width < x < .95*width and .36*height < y < .92*height, "Rank clipped")
+        require(after["sort-minutes"]["selected"], "Minutes order is not marked")
+        check_rows(after, "sessions-page", "session-rank-")
+        win.click("估算费用")
+        win.see("Cost ranking", contains=["打开会话 1 · ", "$0.25"])
+        require(win.shot("cost", 1280, "dark")["sort-cost"]["selected"],
+                "Cost order is not marked")
+        win.click("每周活动")
+        win.see("Weekly", "星期与小时", absent=["日期与读数"])
+        win.key(wc.VK_TAB)
+        win.focus("Keyboard into weekly plot", "session-hours")
+        win.key(wc.VK_HOME)
+        win.see("Week begins Monday", contains=["周一 00:00 · "])
+        win.shot("weekly", 1280, "dark")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.tab_to("session-day-tab", "sessions-page")
+        win.key(wc.VK_RETURN)
+        win.click("记录")
+        win.see("Daily records", contains=["2026-11-02 · 记录 · "])
+        win.click("最近会话")
+        recent = win.shot("recent", 1280, "dark", "第 1 页 · 20 个会话")
+        check_rows(recent, "recent-list", "recent-session-")
+        require(not recent["recent-prev"]["enabled"] and recent["recent-next"]["enabled"],
+                "Wrong pager state")
+        win.click("下一页")
+        win.see("Next twenty", "第 2 页 · 20 个会话")
+        win.click("今天")
+        win.see("Reject cursor across a date change", "从第一页重新读取",
+                absent=["第 2 页 · 20 个会话"])
+        win.click("从第一页重新读取")
+        win.see("Restart on the new range", "当前范围内没有会话。")
+
+
+def recent_page(win, number, expected):
+    rows = expected[(number - 1)*20:number*20]
+    nodes = win.see(f"Ordered page {number}", f"第 {number} 页 · {len(rows)} 个会话",
+                    contains=[f"打开最近会话 {(number-1)*20 + 1} · "])
+    ids = {n["id"]: n for n in nodes if n["id"]}
+    names = [n["name"] for n in nodes if n["id"].startswith("recent-session-")]
+    require(len(names) == len(rows), f"Wrong page size {number}")
+    for index, (name, expected_row) in enumerate(zip(names, rows)):
+        ordinal = (number - 1) * 20 + index + 1
+        require(name.startswith(f"打开最近会话 {ordinal} · {expected_row['key']} · ")
+                and expected_row["last"] in name.replace(".000000000Z", "Z")
+                and f" · {expected_row['tokens']:,} Token · " in name,
+                f"Incorrect recent session at {ordinal}: {name}")
+    require(ids["recent-prev"]["enabled"] == (number > 1)
+            and ids["recent-next"]["enabled"] == (number*20 < len(expected)),
+            f"Wrong pager state at page {number}")
+    return ids
+
+
+def pose(node):
+    return node["name"], node["x"], node["y"]
+
+
+def directory(args, env, db, receipt):
+    save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid",
+         auto_refresh_ms=0, range_preset="all", filter={"timezone": "UTC"}))
+    oracle = args.db.parent / "expected.json"
+    manifest = json.loads((args.db.parents[1] / "manifest.json").read_bytes())
+    require(digest(oracle) == manifest["sha256"]["edge/expected.json"], "Unsealed directory oracle")
+    expected = json.loads(oracle.read_bytes())["all"]["recent"]
+    require(len(expected) == len({row["key"] for row in expected}) == 63, "Expected 63 keys")
+    with opened(args, env, receipt, "dark") as win:
+        win.click("会话")
+        win.click("最近会话")
+        for number in range(1, 5):
+            if number > 1:
+                win.click("下一页")
+            recent_page(win, number, expected)
+            if number in (1, 2):
+                index = 12
+                ordinal = 20 * (number-1) + index + 1
+                key = f"recent-session-{index}"
+                if number == 1:
+                    reveal(win, f"打开最近会话 {ordinal} · ")
+                else:
+                    win.tab_to(key, "recent-list")
+                before = win.shot(f"row-{ordinal}", 1280, "dark")[key]
+                if number == 1:
+                    win.click(before["name"])
+                else:
+                    win.key(wc.VK_RETURN)
+                row = expected[ordinal-1]
+                nodes = win.see(f"Members at {ordinal}", "返回最近会话", row["key"],
+                                contains=row["members"])
+                members = [n["name"].split(" · ")[-1] for n in nodes
+                           if n["id"].startswith("session-event-")]
+                require(members == row["members"], f"Wrong members at {ordinal}: {members}")
+                if number == 1:
+                    win.click("返回最近会话")
+                else:
+                    win.key(wc.VK_ESCAPE)
+                recent_page(win, number, expected)
+                after = win.shot(f"restored-{ordinal}", 1280, "dark")[key]
+                require(after["focused"] and pose(before) == pose(after),
+                        f"Lost original row at {ordinal}: {pose(before)}, {pose(after)}")
+        win.shot("tail", 1280, "dark")
+        win.click("上一页")
+        recent_page(win, 3, expected)
+        change_one_token(db, 1)
+        win.click("下一页")
+        nodes = win.see("Expired recent cursor", "从第一页重新读取")
+        require(not any(n["id"].startswith("recent-session-") for n in nodes), "Stale rows")
+        win.click("从第一页重新读取")
+        win.see("First page after external write", "第 1 页 · 20 个会话")
+
+
+@contextmanager
+def open_large(args, env, receipt, theme, tokens):
+    with launch(args.exe, env) as pid:
+        win = ReadingWindow(pid, env, args.out, receipt)
+        with win.observer():
+            win.layout(1280)
+            receipt["dpi"] = win.dpi
+            win.see("Initial overview", f"{tokens:,}", timeout=30)
+            win.private_input(args.desktop, theme, "solid")
+            yield win
+            win.close()
+
+
+def narrow(args, env, db, receipt):
+    save(db.parent / "desktop.json", dict(locale="en", theme="light", backdrop="solid",
+         auto_refresh_ms=0, range_preset="all", filter={"timezone": "UTC"},
+         text_size=18, ui_scale=150, density="relaxed"))
+    with opened(args, env, receipt, "light") as win:
+        win.layout(720)
+        win.click("Sessions")
+        win.see("Narrow sessions", "Recent sessions", contains=["Open session 1 · "])
+        win.shot("narrow", 720, "light")
+        win.click("Activity and ranking")
+        win.tab_to("session-rank-6", "sessions-page")
+        before = win.shot("keyboard-rank", 720, "light")["session-rank-6"]
+        win.key(wc.VK_RETURN)
+        win.see("Keyboard drill", "Back to session ranking", contains=["member record"])
+        win.shot("keyboard-members", 720, "light")
+        win.key(wc.VK_ESCAPE)
+        win.focus("Restore keyboard rank", "session-rank-6", before["name"])
+        after = win.shot("keyboard-restored", 720, "light")["session-rank-6"]
+        require(pose(before) == pose(after), "Keyboard return moved rank")
+        win.click("Recent sessions")
+        win.shot("keyboard-recent", 720, "light", "Page 1 · 20 sessions")
+
+
+def large(args, env, db, receipt):
+    root = args.db.parents[1]
+    manifest = json.loads((root / "manifest.json").read_bytes())
+    name = args.case
+    key = f"{name}/llmusage.db"
+    require(digest(root / key) == manifest["sha256"][key], "Fixture seal changed")
+    db.write_bytes((root / key).read_bytes())
+    receipt["input_sha256"] = digest(db)
+    require(receipt["input_sha256"] == manifest["sha256"][key], "Input changed")
+    expected = manifest["expected"][name]
+    ranking = expected["facts"]["duration"]
+    tokens = expected["all"]["tokens"]
+    # All three larger synthetic datasets have native IDs and uniform timestamps.
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro&immutable=1", uri=True)) as con:
+        recent = [dict(key=k, last=t, tokens=s) for k, t, s in con.execute("""
+            SELECT source||':'||session_id AS k, MAX(event_at), SUM(total_tokens)
+            FROM usage_event GROUP BY k ORDER BY MAX(event_at) DESC, k LIMIT 61""")]
+        keys = {}
+        for session, _, _ in ranking:
+            keys[session] = [r[0] for r in con.execute("""
+                SELECT event_key FROM usage_event WHERE source=? AND session_id=?
+                ORDER BY event_at DESC, event_key DESC LIMIT 20""", session.split(":", 1))]
+    require(len(recent) == 61 and len(keys) == 10 and all(keys.values()), "Invalid large fixture")
+    save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid",
+         auto_refresh_ms=0, range_preset="all", filter={"timezone": "UTC"}))
+    with open_large(args, env, receipt, "dark", tokens) as win:
+        win.click("会话")
+        win.see("Token ranking", "活动与排行", "每日活动", "每周活动",
+                contains=[f"{tokens:,} Token", "打开会话 10 · "], timeout=30)
+        before = win.shot("tokens", 1280, "dark")
+        check_rows(before, "sessions-page", "session-rank-")
+        win.click("活跃分钟")
+        first = ranking[0]
+        win.see("Duration ranking", contains=[f"{first[2]:,} Token · {first[1]:,} 分钟",
+                "打开会话 10 · "], timeout=30)
+        after = win.shot("duration", 1280, "dark")
+        for key in ("sort-minutes", "session-rank-0"):
+            require(pose(before[key])[1:] == pose(after[key])[1:], f"Moved during sort: {key}")
+        for i, (session, minutes, total) in enumerate(ranking):
+            label, nodes = reveal(win, f"打开会话 {i+1} · ")
+            require(f" · {total:,} Token · {minutes:,} 分钟 · " in label, f"Rank {i+1} totals")
+            win.click(label, nodes)
+            nodes = win.see(f"Exact members at {i+1}", "返回会话排行", session,
+                            contains=keys[session][:1])
+            found = [n["name"].split(" · ")[-1] for n in nodes
+                     if n["id"].startswith("session-event-")]
+            require(found == keys[session], f"Members at rank {i+1}")
+            if name == "wide" and i == 0:
+                before_names = win.shot("members-start", 1280, "dark")
+                win.key(wc.VK_END)
+                after_names = win.shot("members-end", 1280, "dark")
+                # UIA rescales off-monitor rectangles at negative coordinates.
+                # Check a real move, the clamped end, then an exact return.
+                start = before_names["session-event-0"]
+                end = after_names["session-event-0"]
+                win.key(wc.VK_RIGHT)
+                beyond = win.shot("members-clamped", 1280, "dark")["session-event-0"]
+                win.key(wc.VK_HOME)
+                reset = win.shot("members-reset", 1280, "dark")["session-event-0"]
+                require(end["x"] < start["x"] and pose(end) == pose(beyond)
+                        and pose(start) == pose(reset), "Long names did not reach both ends")
+            win.click("返回会话排行")
+            win.focus(f"Return to {i+1}", f"session-rank-{i}", label)
+        win.click("最近会话")
+        for number, action in [(1, None), (2, "下一页"), (3, "下一页"), (2, "上一页")]:
+            if action:
+                win.click(action)
+            recent_page(win, number, recent)
+        check_rows(win.shot("recent", 1280, "dark"), "recent-list", "recent-session-")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--case", default="changed-rank", choices=[
+        "changed-rank", "layout", "directory", "narrow", "main", "stress", "wide"])
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not args.desktop:
@@ -70,7 +322,7 @@ def main():
     check_exe(args.exe)
     require(USER.SetThreadDpiAwarenessContext(-4), "No per-monitor DPI support")
     args.out.mkdir(parents=True, exist_ok=False)
-    receipt = dict(passed=False, windows=sys.getwindowsversion().build, lane="private-desktop",
+    receipt = dict(passed=False, case=args.case, windows=sys.getwindowsversion().build, lane="private-desktop",
                    launches=[], steps=[], images=[], exe_sha256=digest(args.exe))
     try:
         with TemporaryDirectory(dir=args.out) as work:
@@ -79,7 +331,9 @@ def main():
             receipt["input_sha256"] = digest(db)
             anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
             try:
-                changed_rank(args, env, db, receipt)
+                scenario = {"changed-rank": changed_rank, "layout": layout,
+                            "directory": directory, "narrow": narrow}
+                scenario.get(args.case, large)(args, env, db, receipt)
             finally:
                 gui.DestroyWindow(anchor)
         receipt["passed"] = True
