@@ -26,6 +26,7 @@ pub(super) struct State {
     data: Option<QuotaFetchOutcome>,
     error: Option<LoadError>,
     disclosures: Vec<Option<Disclosure>>,
+    retired: Vec<FocusHandle>,
     scroll: ScrollHandle,
 }
 
@@ -44,6 +45,10 @@ impl Drop for State {
 
 impl State {
     fn bind(&mut self, data: QuotaFetchOutcome, cx: &mut Context<Workbench>) {
+        // Keep a disappearing button's handle until the next frame so
+        // keyboard input can return to the details group on revocation.
+        self.retired
+            .extend(self.disclosures.drain(..).flatten().map(|d| d.focus));
         self.disclosures = data
             .outcome
             .report
@@ -160,9 +165,17 @@ impl Workbench {
         &mut self,
         sky: Sky,
         compact: bool,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self
+            .quota
+            .retired
+            .drain(..)
+            .any(|handle| handle.is_focused(window))
+        {
+            window.focus(&self.actions.focus("quota-data", 199, cx), cx);
+        }
         let state = &self.quota;
         let p = self.prefs;
         let mut column = div()
@@ -365,6 +378,12 @@ impl State {
                 p.tr("全部停用", "All disabled")
             } else if data.outcome.cache_hit {
                 p.tr("已读取缓存", "Cached")
+            } else if data
+                .access
+                .providers()
+                .any(|(name, _)| data.observation(name).is_some_and(|(_, cached)| cached))
+            {
+                p.tr("缓存与本次查询", "Cached and live")
             } else {
                 p.tr("本次查询", "Live check")
             };
