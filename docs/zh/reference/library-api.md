@@ -77,11 +77,11 @@ fn load_dashboard(store: &Store) -> Result<()> {
 
 行为查询和 Explorer 在所选指标或维度需要时会使用标准化 `usage_turn` 与 `usage_tool_call` facts。它们会返回显式 `normalized`、`no_data`、`degraded` 或 `unsupported` 支持状态，而不是把缺失事实伪装成 0。
 
-导入期间可用报表的同一个 `store::UsageRevisionObserver` 调用 `Dashboard::open_record_first(&store, &observer, timeout, window)`。返回的 `RecordFirstRead` 持有数据库连接并借用原观察器。注册其 `interrupt_handle()` 后调用一次 `read(&filter, &scope, page_size)`，汇总、记录和版本均来自同一已提交快照。任一步返回 `None` 时，丢弃本次结果并在原截止时间内重新打开。既有游标仍限原版本使用，同步完成后刷新。
+导入期间可用报表的同一个 `store::UsageRevisionObserver` 调用 `Dashboard::open_record_first(&store, &observer, timeout, window)`。返回的 `RecordFirstRead` 持有只读数据库连接并借用原观察器。注册其 `interrupt_handle()` 后调用一次 `read(&filter, &scope, page_size)`，汇总、记录和版本均来自同一已提交快照。任一步返回 `None` 时，丢弃本次结果并在原截止时间内重新打开。既有游标仍限原版本使用，同步完成后刷新。
 
 ## 进程内 sync jobs
 
-制作确认界面时，先调用 `llmusage::sync::SyncPreview::load(&store)`，展示本地来源及路径数量、UTC 时间窗、并发数、SSH 主机和价格联网提示。预览不会发起网络请求。目标非空并经用户确认后，调用 `preview.start(&jobs, &store)` 再次校验，返回任务 ID 与事件接收端。若输入有变，请重读并再次展示预览。
+制作确认界面时，先调用 `llmusage::sync::SyncPreview::load(&store)`，展示本地来源及路径数量、UTC 时间窗、并发数、SSH 主机和价格联网提示。预览不会发起网络请求。目标非空并经用户确认后，调用 `preview.start(&jobs, &store)` 再次校验，返回任务 ID 与事件接收端。若输入有变，请重读并再次展示预览。预览和确认使用 `SharedPolicy::try_load`，策略锁被占用时立即返回错误。同一目录有多个 OpenCode 通道库时还会校验实际选中的数据库。
 
 `SyncOptions::default()` 使用当前运行目录的[共享策略](./sync-policy)。调用者可传入单个 `source`、`recent_days` 或 `parallelism` 仅覆盖本轮的对应项。`JobRegistry` 在接收请求时固定策略，配置损坏会产生失败任务，解析器不会运行。用 `llmusage::runtime::policy::SharedPolicy::load` 读取快照，只将变化的 `PolicyChange` 交给 `save`。发生冲突时重新读取，再核对修改。
 

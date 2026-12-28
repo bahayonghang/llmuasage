@@ -12,6 +12,8 @@ For example, save 7 days and 2 workers. A report filtered to one model today sti
 
 On Windows, **Sync** shows the effective scope before any import. Review the local parsers, UTC window, concurrency, SSH hosts and whether prices may refresh online. **Back** dismisses the preview. With no targets there is no **Start sync** button. Recheck the preview if inputs or permissions change. After starting, edits apply to the next task. Cancellation leaves committed records intact and can take time while active readers finish.
 
+On the **Status** page, local counts show how many records were found and added. Remote counts show completed hosts and the records those hosts reported before local deduplication. The stored count covers the whole database. If a host was removed while waiting or a parser could not read some records, check the partial result before retrying.
+
 ## Select a profile
 
 The CLI uses `--home`, then `LLMUSAGE_HOME`, then `~/.llmusage`. Use the same `LLMUSAGE_HOME` when starting the Windows app. The policy lives in `sync-policy.json` under that directory, separate from `desktop.json` and the usage database. Earlier applications ignore it and can use a broader scope. Upgrade each client before depending on a restriction.
