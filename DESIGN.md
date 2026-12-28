@@ -211,26 +211,61 @@ colours. Use the following opaque light / dark pairs:
 | Output | `#317A45` on `#EBF8EC` | `#7CD18F` on `#233527` |
 
 Use Segoe UI with Microsoft YaHei UI and symbol fallbacks, and tabular
-readings. Body is 14 px on 24 px; titles are 16 or 24 px semibold, primary
-readings 36 px regular. Work on a 4 px grid: 8 px within a group, 16–32 px
-between groups, 44 px action targets. Keep the native caption and resizing.
-Start at 1280 × 800 within the work area. At 720 × 800 keep the current page
-and action names visible, compact the rail and stack plots above rankings.
+readings. Body is 14 px on 24 px. Section and page headings are 16 and 24 px
+semibold (600). The primary reading is 36 px regular (400). Keep numbers
+with their units. Use a 4 px grid, 4–8 px within a group and 16–32 px
+between groups. Business controls have separate targets at least 44 × 44
+logical px. Allow at most one solid primary action per screen.
 
-Pin the identity above three navigation groups: Overview, Usage records and
-Sessions; Behavior and Usage analysis; Status and Quota. Add destinations
-only when functional. Mark selection with shape and text. Tab and Shift+Tab
-follow visual order; Enter and Space activate. A 2 px or thicker focus outline
-is distinct from selection. Return focus to the invoker after dismissal.
+### Window and material
 
-Target Windows 10 22H2 x64 with a solid field. On Windows 11 x64, use Mica
-only when supported with transparency enabled. Unknown capabilities, errors or disabled
-transparency mean solid fill; high contrast uses system colours and explicit
-shapes. Keep all plot and popup surfaces opaque. Check final composite ratios
-(4.5:1 text, 3:1 large type, essential graphics and controls). Switch immediately
-without decorative animation or continuous frame requests.
+Draw the title bar in GPUI. Keep the same window identity, per-profile single
+instance and native resize edges. In the top 48 px keep the brand and free
+space draggable, including a continuous strip below the three 46 × 32 px
+caption buttons. Preserve native drag, double-click, system menu, Alt+Space
+and Snap Layouts. Give each caption action one native pointer handler, a
+localized accessible name and keyboard activation. Distinguish inactive
+chrome and restore/maximize. Keep business commands in the page header
+below. Start at 1280 × 800, clamping initial and minimum sizes to the work area.
 
-These are design requirements. The [Windows 11 core checks](./docs/reports/spec-77/candidate.md) do not establish Windows 10 behavior, foreground focus, Mica, all display settings or idle frame counts.
+On Windows 11 desktop build 22621 or later with transparency enabled, use
+one system Mica backdrop through a clear root. Leave open space in the
+title bar, navigation and page header transparent. Protect individual
+labels and icons locally. Never tint the whole window, capture the desktop
+to fake glass, stack blurs or request continuous frames. Keep the reading
+sheet, charts, menus, tips, popups and notices opaque. Re-evaluate on
+activation, system changes and user changes. High contrast wins and uses
+system colours and shapes. Explicit solid, disabled transparency, Windows
+10, unsupported or unknown capabilities and failed read-back all use a
+solid field immediately.
+
+Measure text (4.5:1), large type, controls, focus and essential graphics
+(3:1) against their final composited backgrounds, including black and white
+extremes. Compare unrounded ratios. Check pixels in unobstructed foreground
+light and dark captures against solid controls on the same wallpaper.
+Non-input desktop screenshots and DWM flags alone cannot establish Mica.
+
+### Navigation and commands
+
+Pin the brand and collapse button. Use a 232 px rail with a 56 px icon
+mode by choice or automatically at 760 px and below. Align the workspace
+and header. Scroll only the middle groups (Workspace, Analysis, Operations)
+for Overview, Usage records, Sessions, Behavior analysis, Usage analysis,
+Status and Quota in order. Keep the same sync job visible in the footer
+and Status. Add Settings there only once functional. Use original local
+line icons on one grid with consistent stroke. Keep the 3 px active marker
+slot reserved, text aligned, hover and press distinct, and a separate
+focus outline at least 2 px thick. Show compact names on hover and keyboard
+focus. Keep labels and commands accessible at 720 × 800 and 668 × 480.
+
+Use one ordered set of navigation and command slots before body controls.
+Tab and Shift+Tab move focus without selecting. Enter and Space activate
+once. Return focus to the invoker after dismissal. Keep sync, refresh,
+filters, export, language and appearance accessible wherever applicable
+as layouts change. The independent Settings page takes over preferences
+when available, with a searchable 232 px category rail and an independently
+scrollable detail column up to 980 px, switching to sequential navigation
+at narrow widths.
 
 ## Contrast reference
 
