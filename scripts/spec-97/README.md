@@ -6,10 +6,13 @@
 E=../llmusage-spec-97-evidence
 S=scripts/spec-97
 F=docs/reports/spec-97/98.json
+python -B "$S/check_baseline.py"
 python -B "$S/compare.py" "$F" "$E/98/read-check.json" --scope rust --baseline-only --rust "$E/98/base/samples.jsonl"
 python -B "$S/compare.py" "$F" "$E/98/window-check.json" --scope windows --baseline-only --windows "$E/98/scenarios.jsonl" --stress-diagnosis "$E"
 python -B "$S/compare.py" "$F" "$E/116/paired.json" --rust "$E/116/pair/samples.jsonl" --windows "$E/116/scenarios.jsonl" --stress-diagnosis "$E"
 ```
+
+`check_baseline.py` 在临时目录导出固定修订 `22f0ef8` 的桌面源码和 #77 驱动，再复制本次检出的 #98 脚本和冻结协议。这样即使候选移动了输入处理，仍可按原始位置测试探针。已归档证据默认来自同级 `llmusage-spec-97-evidence`，也可设置 `SPEC97_EVIDENCE`。未提供必要档案时，相关测试会显示跳过，不能作为基线验收。
 
 窗口命令需要另行采集的前台事件。当前 `frames.py` 能记录语义回执、像素观察上界和空闲 DXGI 跟踪，单独运行它不能生成完整的窗口计时。缺少实际显示、查询和布局事件时保留未测状态。单元测试用临时合成数据验证比较器，不能计入基线。
 
