@@ -149,7 +149,10 @@ impl Workbench {
                     .child(live_status("records-error", message).flex_1().min_w_0())
                     .child(
                         sky.primary("records-retry", label, state.retry.handle(39, cx))
-                            .on_click(cx.listener(move |this, _, _, cx| this.browse(step, cx))),
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.records.explorer.focus_mode(window, cx);
+                                this.browse(step, cx);
+                            })),
                     ),
             );
         }
@@ -167,13 +170,16 @@ impl Workbench {
             content = content.child(state.breadcrumbs(p, sky, cx));
         }
         let Some(page) = &state.page else {
-            if !state.explorer.show_rows() {
-                // Keep the focused mode control mounted during an asynchronous undo.
+            if !state.explorer.show_rows() || state.explorer.mode_focused(window) {
+                // Keep the focused tab mounted during an asynchronous undo or retry.
                 content = content.child(state.explorer.controls(state.navigating(), p, sky, cx));
             }
             return content.into_any_element();
         };
         if page.rows.is_empty() {
+            if state.explorer.mode_focused(window) {
+                window.focus(&self.scope_focus, cx);
+            }
             let message = if self.scope.has_constraints() || !state.trail.is_empty() {
                 p.tr(
                     "没有符合筛选条件的记录。",

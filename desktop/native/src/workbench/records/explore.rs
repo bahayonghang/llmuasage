@@ -259,13 +259,7 @@ impl Explorer {
         self.panel.mode == Mode::Events
     }
 
-    pub(super) fn controls(
-        &mut self,
-        busy: bool,
-        p: Preferences,
-        sky: Sky,
-        cx: &mut Context<Workbench>,
-    ) -> Div {
+    fn ensure_controls(&mut self, cx: &Context<Workbench>) {
         if self.controls.is_empty() {
             self.controls = (0..9)
                 .map(|i| {
@@ -274,6 +268,27 @@ impl Explorer {
                 })
                 .collect();
         }
+    }
+
+    pub(super) fn focus_mode(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
+        self.ensure_controls(cx);
+        window.focus(&self.controls[self.panel.mode as usize], cx);
+    }
+
+    pub(super) fn mode_focused(&self, window: &Window) -> bool {
+        self.controls
+            .get(self.panel.mode as usize)
+            .is_some_and(|f| f.is_focused(window))
+    }
+
+    pub(super) fn controls(
+        &mut self,
+        busy: bool,
+        p: Preferences,
+        sky: Sky,
+        cx: &mut Context<Workbench>,
+    ) -> Div {
+        self.ensure_controls(cx);
         div().flex().flex_wrap().child(
             div()
                 .id("records-tabs")
