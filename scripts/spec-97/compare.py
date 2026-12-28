@@ -281,6 +281,19 @@ def validate(row, name, case, evidence):
     evidence.check(row, case)
 
 
+def check_sync_pairs(groups):
+    # Each individual row already verified the sibling receipt and snapshot digests.
+    # Both actions must originate in the same launch folder and import.
+    def launches(profile, name):
+        return [(r["round"], r["side"], Path(r["evidence"]).parent)
+                for r in groups.get((profile, name), ())
+                if not (profile == "stress" and r["side"] == "base")]
+
+    for profile in PROFILES:
+        require(launches(profile, "sync.browse") == launches(profile, "sync.finish"),
+                "unmatched sync launches " + profile)
+
+
 def compare(rows, contract, hotspot, *, paired=True, evidence_root=None, baseline_exe=None,
             stress_diagnosis=None, probes=None):
     if probes is not None:
@@ -312,6 +325,8 @@ def compare(rows, contract, hotspot, *, paired=True, evidence_root=None, baselin
         failure.setdefault("terminal_timeouts", []).append(
             {"round": raw["round"], "receipt_sha256": raw["receipt_sha256"]})
     evidence.check_launch_pairs(contract)
+    if probes:
+        check_sync_pairs(groups)
     require(len({row["device"] for row in rows}) == 1, "missing samples or device mismatch")
     for key, case in contract.items():
         profile, name = key

@@ -10,6 +10,7 @@ from calibrate_frames import overview_ready, readback
 from fixtures import DB, require, verify
 from frame_probe.timing import action, endpoints, load_trace
 from scenarios import fingerprint
+from window_evidence import evidence_file
 
 PAIRS = {
     "content_ms": ("start", "content"),
@@ -30,7 +31,8 @@ def names(path, step):
     return [v["name"] for v in values]
 
 
-def confirmed(folder, data, name, expected, checks, ref):
+def confirmed(folder, data, sample, expected, checks, ref):
+    name = sample["scenario"]
     if name == "startup.migrate":
         require(
             "还没有用量记录" in " ".join(names(folder, name)) and ref == 0,
@@ -44,33 +46,14 @@ def confirmed(folder, data, name, expected, checks, ref):
             "wrong idle summary",
         )
     elif name.startswith("sync."):
-        initial = expected["before_sync"]
-        require(
-            f"{initial['tokens']:,}" in names(folder, "sync.initial"),
-            "wrong initial summary",
-        )
-        if name == "sync.browse":
-            found = names(folder, name)
-            require(
-                "取消" in found
-                and "再次同步" not in found
-                and f"{ref['tokens']:,} Token" in " ".join(found)
-                and f"{ref['events']:,}" in " ".join(found)
-                and ref["until"] in " ".join(found),
-                "wrong historical page",
-            )
-        else:
-            require("再次同步" in names(folder, name), "missing completion")
-            final = names(folder, "sync.all")
-            require(
-                all(
-                    f"{expected['all'][k] + ref[k + '_added']:,}" in final
-                    for k in ("tokens", "events")
-                ),
-                "wrong import",
-            )
+        from frame_probe.sync_readback import observed_sync
+
+        result = observed_sync(folder, data, sample)
+        require(result == ref, "wrong sync result")
+        return result
     else:
         require(checks[name]["ok"], "incorrect result: " + name)
+    return ref
 
 
 def make_row(
@@ -79,10 +62,21 @@ def make_row(
     name = "cold.overview" if scenario == "idle" else scenario
     profile = receipt["profile"]
     act = action(receipt, name)
-    confirmed(
+    sample = {
+        "scenario": scenario,
+        "profile": profile,
+        "side": side,
+        "replay_start_qpc_ns": act["start_qpc_ns"],
+        "fixture_manifest_sha256": stamp,
+        "uia_sha256": {
+            x.name[:-9]: digest(evidence_file(path, x.name))
+            for x in path.glob("*.uia.json")
+        },
+    }
+    result = confirmed(
         path,
         receipt,
-        scenario,
+        sample,
         manifest["expected"].get(profile),
         checks,
         case["reference"],
@@ -126,14 +120,12 @@ def make_row(
     raw = {
         **row,
         **extra,
-        "result": case["reference"],
+        "result": result,
         "pid": launch["pid"],
         "hwnd": launch["hwnd"],
-        "replay_start_qpc_ns": act["start_qpc_ns"],
+        **sample,
         "exe_sha256": receipt["exe_sha256"],
         "receipt_sha256": digest(path / "receipt.json"),
-        "fixture_manifest_sha256": stamp,
-        "uia_sha256": {x.name[:-9]: digest(x) for x in path.glob("*.uia.json")},
     }
     dest = path / (scenario + ".json")
     with dest.open("x", encoding="utf8", newline="\n") as out:

@@ -290,6 +290,10 @@ class Evidence:
 
                 for file in ("sandbox/user/.llmusage/spec97.tsv", "pm.json", "pm.csv", "pm.log"):
                     evidence_file(folder, file)
+                if row["scenario"] in ("sync.browse", "sync.finish"):
+                    from frame_probe.sync_readback import observed_sync
+
+                    require(observed_sync(folder, receipt, raw) == raw["result"], "wrong sync result")
                 verify_sample(folder, raw, receipt)
             start, end = check_timings(raw, row["metrics"], receipt, measured=bool(self.probes))
         key = row["profile"], row["scenario"]
