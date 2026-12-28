@@ -19,7 +19,7 @@ python -B "$S/compare.py" "$F" "$E/98/read-check.json" --scope rust --baseline-o
 所有命令行比较均校验冻结协议的文件摘要。窗口比较必须指定 `--base-probe` 和 `--stress-diagnosis`，双侧比较还需提供候选的构建摘要和测量目录。空闲、内存和 CPU 仍取未加探针的 Release，其他窗口计时只接受相应修订的测量程序。每条非空闲记录须有同一目录下的 `pm.json`、`pm.log`、`pm.csv` 及 `sandbox/user/.llmusage/spec97.tsv`。在事件文件的 `capture_sha256` 中按文件名记录前三个文件的字节摘要，TSV 对应回执的 `trace_sha256`。比较器用原始跟踪重算输入送达、查询、布局、绘制和实际显示时刻。
 
 ```bash
-python -B "$S/compare.py" "$F" "$E/98/measured.json" --scope windows --baseline-only --windows "$E/98/scenarios.jsonl" --stress-diagnosis "$E" --base-probe "$E/probes/b06"
+python -B "$S/compare.py" "$F" "$E/98/measured.json" --scope windows --baseline-only --windows "$E/frames/scenarios.jsonl" --stress-diagnosis "$E" --base-probe "$E/probes/b06"
 python -B "$S/compare.py" "$F" "$E/116/measured.json" --windows "$E/116/scenarios.jsonl" --rust "$E/116/pair/samples.jsonl" --stress-diagnosis "$E" --base-probe "$E/probes/b06" --candidate-probe "$C" --candidate-revision "$REV" --candidate-release "$EXE" --candidate-sha256 "$EXE_SHA" --candidate-probe-seal "$SEAL"
 ```
 
