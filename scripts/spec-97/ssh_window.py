@@ -5,6 +5,7 @@ from time import sleep, monotonic
 import win32api
 from contextlib import closing, contextmanager
 import json
+import msvcrt
 from pathlib import Path
 import shutil
 import sqlite3
@@ -139,6 +140,18 @@ def verify_panel(out, receipt, name, ink, accent, focus):
     frame["ssh_samples"] = result
 
 
+@contextmanager
+def exclusive_policy(home):
+    with (home / "sync-policy.lock").open("a+b") as lock:
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        try:
+            yield
+        finally:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 def run(args, env, receipt, db):
     mode = Path(env["SSH_FIXTURE"]) / "mode"
     policy = db.parent / "sync-policy.json"
@@ -165,7 +178,13 @@ def run(args, env, receipt, db):
     with opened(args, env, receipt, "light") as win:
         win.ctrl(",")
         win.see("entry", "Data sources")
-        win.find("ssh", "remote-hosts", "SSH hosts")
+        win.ctrl("F")
+        win.focus("search box", "edit-value")
+        win.enter("Disabled")
+        win.see("find Disabled", "SSH hosts", "Search results")
+        # Both source settings and SSH expose Disabled. Choose the SSH result.
+        win.choose_id("remote-hosts")
+        win.focus("reveal SSH result", "remote-hosts")
         win.shot("ssh-list", 1280, "light", "Test connection", "Save host")
         require(not calls(env), "Navigation or search contacted SSH")
         win.key(wc.VK_TAB)
@@ -191,6 +210,24 @@ def run(args, env, receipt, db):
             require(len(calls(env)) == 2, "Expired result contacted SSH")
             win.choose_id("ssh-test")
             visible(win, "retest expired result", "Test passed")
+        for cancel in (True, False):
+            start = monotonic()
+            before = len(calls(env))
+            with exclusive_policy(db.parent):
+                win.choose_id("ssh-save")
+                until("Missing locked handshake", lambda: len(calls(env)) == before + 2)
+                visible(win, "policy lock busy", "Checking again")
+                if cancel:
+                    win.choose_id("ssh-cancel")
+                    visible(win, "cancel locked save", "Cancelled.")
+                else:
+                    visible(win, "policy lock timeout", "timed out", timeout=26)
+                    receipt["policy_timeout"] = round(monotonic() - start, 2)
+            sleep(.4)
+            no_writes("locked-cancel" if cancel else "locked-timeout")
+            disabled(win)
+            win.choose_id("ssh-test")
+            visible(win, "retry locked save", "Test passed")
         click_control(win, "ssh-label")
         win.key(wc.VK_END)
         win.enter("2")
@@ -269,6 +306,24 @@ def run(args, env, receipt, db):
         win.shot("ssh-saved", 1280, "light", "deskprobe · Enabled")
         require("deskprobe" in invoke(env, "remote", "list"), "CLI missing host")
         before = calls(env)
+        # Legacy v25 wrote even failed attempts to last_contacted_at.
+        legacy_time = "2025-05-01T00:00:00Z"
+        with closing(sqlite3.connect(db)) as con, con:
+            con.execute("UPDATE host SET last_contacted_at=?, last_error=? WHERE host_id='deskprobe'",
+                        (legacy_time, "PRIVATE_STDERR secret.invalid /private/key"))
+        win.choose_id("ssh-reload")
+        visible(win, "unknown legacy contact", "Import failed")
+        require(legacy_time not in json.dumps(receipt) and
+                legacy_time not in invoke(env, "remote", "list"), "Unverified legacy contact")
+        locked = snapshot(db)
+        with exclusive_policy(db.parent):
+            click_control(win, "ssh-0-toggle")
+            visible(win, "toggle blocked", "settings are busy")
+            win.choose_id("ssh-0-remove")
+            win.choose_id("ssh-confirm")
+            visible(win, "removal blocked", "settings are busy")
+        sleep(.4)
+        require(snapshot(db) == locked, "Blocked edit applied later")
         click_control(win, "ssh-0-toggle")
         win.see("disabled", "deskprobe · Disabled")
         invoke(env, "remote", "sync")
@@ -288,6 +343,12 @@ def run(args, env, receipt, db):
             contact = con.execute("select last_contacted_at from host where host_id='deskprobe'").fetchone()
         require(contact and contact[0], "Missing successful timestamp")
         visible(win, "successful timestamp", contact[0])
+        mode.write_text("deny")
+        invoke(env, "remote", "sync", "--host", "deskprobe", success=False)
+        mode.write_text("ok")
+        win.choose_id("ssh-reload")
+        visible(win, "later failure", "Import failed")
+        visible(win, "last success retained", contact[0])
         win.choose_id("ssh-0-remove")
         visible(win, "impact", "Imported history will remain")
         win.key(wc.VK_ESCAPE)
@@ -298,7 +359,14 @@ def run(args, env, receipt, db):
     with opened(args, env, receipt, "dark") as win:
         win.ctrl(",")
         win.see("reopen", "数据来源")
-        win.click("SSH")
+        win.ctrl("F")
+        win.enter("已停用")
+        win.see("find 已停用", "SSH 主机")
+        win.choose_id("remote-hosts")
+        win.see("restored by search", "deskprobe · 已启用")
+        win.key(wc.VK_ESCAPE)
+        win.focus("return to search", "edit-value")
+        click_control(win, "ssh")
         win.see("restored", "deskprobe · 已启用")
         win.layout(720)
         win.shot("ssh-narrow", 720, "dark", "测试连接")

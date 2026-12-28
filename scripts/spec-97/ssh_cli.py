@@ -83,6 +83,19 @@ def pricing_and_replay(root, env):
         invoke(env, "remote", "sync", "--host", "lab")
         require(rows() == facts, "Re-attaching the same destination duplicated history")
         print("isolated history and local pricing verified", facts)
+        # Destructive removal is explicit here, never on a user-owned database.
+        invoke(env, "remote", "remove", "lab", "--delete-usage", "--yes")
+        require(rows() == facts[1:], "Explicit removal touched another host")
+        invoke(env, "remote", "add", "lab", "new.invalid")
+        complete = stream.read_text()
+        stream.write_text("".join(complete.splitlines(keepends=True)[:-1]))
+        invoke(env, "remote", "sync", "--host", "lab", success=False)
+        require(rows() == facts, "Expected one committed partial shard")
+        stream.write_text(complete)
+        invoke(env, "remote", "sync", "--host", "lab", success=False)
+        watermark, = con.execute("select import_watermark from host where host_id='lab'").fetchone()
+        require(rows() == facts and watermark is None, "New host inherited old accounting trust")
+        print("partial shard remains uncertified after a destination change")
 
 
 def trial(args):
