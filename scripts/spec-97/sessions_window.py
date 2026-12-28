@@ -12,9 +12,18 @@ import win32con as wc
 import win32gui as gui
 
 from reading_window import ReadingWindow, opened, visible
+from records_window import stress
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
                           private_desktop, require, save)
 from first_window import change_one_token
+
+
+def profile(db, *, enlarged=False):
+    prefs = dict(locale="zh", theme="dark", backdrop="solid", auto_refresh_ms=0,
+                 range_preset="all", filter={"timezone": "UTC"})
+    if enlarged:
+        prefs.update(locale="en", theme="light", text_size=18, ui_scale=150, density="relaxed")
+    save(db.parent / "desktop.json", prefs)
 
 
 def reveal(win, prefix):
@@ -41,8 +50,7 @@ def check_rows(ids, viewport, prefix):
 
 
 def changed_rank(args, env, db, receipt):
-    save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid",
-         auto_refresh_ms=0, range_preset="all", filter={"timezone": "UTC"}))
+    profile(db)
     with opened(args, env, receipt, "dark") as win:
         win.click("会话")
         win.see("Token ranking", "活动与排行", contains=["3,028 Token"])
@@ -66,8 +74,7 @@ def changed_rank(args, env, db, receipt):
 
 
 def layout(args, env, db, receipt):
-    save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid",
-         auto_refresh_ms=0, range_preset="all", filter={"timezone": "UTC"}))
+    profile(db)
     with opened(args, env, receipt, "dark") as win:
         win.click("会话")
         win.see("Active report", "每日活动", "每周活动", "活动与排行", "最近会话",
@@ -146,8 +153,7 @@ def pose(node):
 
 
 def directory(args, env, db, receipt):
-    save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid",
-         auto_refresh_ms=0, range_preset="all", filter={"timezone": "UTC"}))
+    profile(db)
     oracle = args.db.parent / "expected.json"
     manifest = json.loads((args.db.parents[1] / "manifest.json").read_bytes())
     require(digest(oracle) == manifest["sha256"]["edge/expected.json"], "Unsealed directory oracle")
@@ -212,9 +218,7 @@ def open_large(args, env, receipt, theme, tokens):
 
 
 def narrow(args, env, db, receipt):
-    save(db.parent / "desktop.json", dict(locale="en", theme="light", backdrop="solid",
-         auto_refresh_ms=0, range_preset="all", filter={"timezone": "UTC"},
-         text_size=18, ui_scale=150, density="relaxed"))
+    profile(db, enlarged=True)
     with opened(args, env, receipt, "light") as win:
         win.layout(720)
         win.click("Sessions")
@@ -257,8 +261,7 @@ def large(args, env, db, receipt):
                 SELECT event_key FROM usage_event WHERE source=? AND session_id=?
                 ORDER BY event_at DESC, event_key DESC LIMIT 20""", session.split(":", 1))]
     require(len(recent) == 61 and len(keys) == 10 and all(keys.values()), "Invalid large fixture")
-    save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid",
-         auto_refresh_ms=0, range_preset="all", filter={"timezone": "UTC"}))
+    profile(db)
     with open_large(args, env, receipt, "dark", tokens) as win:
         win.click("会话")
         win.see("Token ranking", "活动与排行", "每日活动", "每周活动",
@@ -305,12 +308,140 @@ def large(args, env, db, receipt):
         check_rows(win.shot("recent", 1280, "dark"), "recent-list", "recent-session-")
 
 
+def enlarged_end_visible(node, view, dpi):
+    bottom = node["y"] + node["height"] / 2
+    top = view["y"] - view["height"] / 2
+    # Require space for an entire final text line above the bottom edge.
+    line = 24 * 18 / 14 * 1.5 * dpi / 96
+    return top + line - 1 <= bottom <= top + view["height"] + 1
+
+
+def keyboard_to(win, target):
+    for _ in range(24):
+        win.key(wc.VK_TAB)
+        if any(n["id"] == target and n["focused"] for n in win.snapshot()):
+            win.focus("Focus " + target, target)
+            return
+    raise RuntimeError("Missing keyboard target " + target)
+
+
+def chart_targets(args, env, db, receipt):
+    profile(db)
+    failures = []
+    with opened(args, env, receipt, "dark") as win:
+        win.click("会话")
+        nodes = win.see("Group positions", "项目", "模型", "日期与读数", "每周活动")
+        titles = {n["name"]: n for n in nodes if n["name"] in ("项目", "模型")}
+        if titles["项目"]["y"] != titles["模型"]["y"] or titles["项目"]["x"] >= titles["模型"]["x"]:
+            failures.append("Project and model headings are not side by side")
+        win.click("每周活动")
+        win.see("Weekly navigator", "星期与小时")
+        win.key(wc.VK_TAB)
+        win.focus("Weekly focus", "session-hours")
+        win.key(wc.VK_HOME)
+        win.see("First hour", contains=["周一 00:00 · "])
+        win.click("星期与小时")
+        win.shot("weekly-click", 1280, "dark")
+        if not any("周一 01:00 · " in n["name"] for n in win.snapshot()):
+            failures.append("A click targets a small hour cell instead of the whole chart")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            keyboard_to(win, "session-day-tab")
+        win.key(wc.VK_RETURN)
+        win.see("Daily navigator", "日期与读数")
+        keyboard_to(win, "session-days")
+        win.key(wc.VK_END)
+        win.click("日期与读数")
+        win.shot("daily-click", 1280, "dark")
+        if not any("2026-11-01 · Token · " in n["name"] for n in win.snapshot()):
+            failures.append("Daily click does not advance from the last date to the first")
+        win.click("日期与读数")
+        if not any("2026-11-02 · Token · " in n["name"] for n in win.snapshot()):
+            failures.append("Second click on the same point did not advance the daily chart")
+        if not failures:
+            keyboard_to(win, "session-projects")
+            win.shot("comparison", 1280, "dark")
+    require(not failures, ", ".join(failures))
+
+
+def enlarged(args, env, db, receipt):
+    stress(db)
+    with closing(sqlite3.connect(db)) as con, con:
+        con.execute("""UPDATE usage_event SET project_hash='fixture-project'
+                       WHERE event_key='codex:boundary:3'""")
+    profile(db, enlarged=True)
+    failures = []
+    with opened(args, env, receipt, "light") as win:
+        win.layout(720)
+        win.click("Sessions")
+        win.see("Enlarged group names", "Recent sessions", contains=["project-end", "model-end"])
+        win.click("Activity and ranking")
+        keyboard_to(win, "session-days")
+        win.shot("enlarged-plot", 720, "light")
+        win.key(wc.VK_NEXT)
+        ids = win.shot("enlarged-plot-end", 720, "light")
+        if not enlarged_end_visible(ids["session-days"], ids["sessions-page"], win.dpi):
+            failures.append("Bottom of enlarged plot is inaccessible")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            keyboard_to(win, "session-week-tab")
+        win.key(wc.VK_RETURN)
+        win.see("Enlarged weekly", "Day and hour")
+        keyboard_to(win, "session-hours")
+        for _ in range(8):
+            current = {n["id"]: n for n in win.snapshot() if n["id"]}
+            if enlarged_end_visible(current["session-hours"], current["sessions-page"], win.dpi):
+                break
+            win.key(wc.VK_NEXT)
+        else:
+            failures.append("Bottom of enlarged weekly chart is inaccessible")
+        win.shot("enlarged-week-end", 720, "light")
+        for group in ("project", "model"):
+            win.key(wc.VK_TAB)
+            key = "session-" + group + "s"
+            if not any(n["id"] == key and n["focused"] for n in win.snapshot()):
+                failures.append("No keyboard access to " + group + " names")
+                continue
+            for _ in range(25):
+                nodes = win.snapshot()
+                item, = [n for n in nodes if n["role"] == "ControlType.Text"
+                         and n["name"].endswith(group + "-end")]
+                view = next(n for n in nodes if n["id"] == "sessions-page")
+                if enlarged_end_visible(item, view, win.dpi):
+                    break
+                win.key(wc.VK_DOWN)
+            else:
+                failures.append("Missing end of " + group + " name")
+            win.shot(group + "-end", 720, "light")
+        win.click("Recent sessions")
+        win.see("Coverage", "Page 1 · 20 sessions", contains=["Priced 2/4"])
+        keyboard_to(win, "recent-session-0")
+        win.shot("recent-name", 720, "light")
+        win.key(wc.VK_NEXT)
+        ids = win.shot("recent-fees", 720, "light")
+        row = ids["recent-session-0"]
+        if not row["focused"] or not enlarged_end_visible(row, ids["recent-list"], win.dpi):
+            failures.append("Bottom of recent row is inaccessible")
+        win.key(wc.VK_RETURN)
+        nodes = win.see("Precise USD", "Back to recent sessions", contains=["codex:boundary:3"])
+        win.shot("member-precision", 720, "light")
+        texts = [n["name"] for n in nodes if n["role"] == "ControlType.Text"]
+        for value in ("model-end", "project-end", "session-end", "0.000000009 USD",
+                      "2026-11-02T06:07:13Z", "codex:boundary:3"):
+            if not any(value in text for text in texts):
+                failures.append("Missing member detail " + value)
+        win.key(wc.VK_ESCAPE)
+        win.see("Back at enlarged row", "Page 1 · 20 sessions")
+        after = win.shot("recent-restored", 720, "light")["recent-session-0"]
+        if not after["focused"] or pose(after) != pose(row):
+            failures.append("Lost scroll position at bottom of enlarged row")
+    require(not failures, ", ".join(failures))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--case", default="changed-rank", choices=[
-        "changed-rank", "layout", "directory", "narrow", "main", "stress", "wide"])
+        "changed-rank", "layout", "directory", "narrow", "main", "stress", "wide", "targets", "enlarged"])
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not args.desktop:
@@ -332,7 +463,8 @@ def main():
             anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
             try:
                 scenario = {"changed-rank": changed_rank, "layout": layout,
-                            "directory": directory, "narrow": narrow}
+                            "directory": directory, "narrow": narrow,
+                            "targets": chart_targets, "enlarged": enlarged}
                 scenario.get(args.case, large)(args, env, db, receipt)
             finally:
                 gui.DestroyWindow(anchor)
