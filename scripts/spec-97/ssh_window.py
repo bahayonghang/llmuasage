@@ -181,6 +181,16 @@ def run(args, env, receipt, db):
         no_writes("success")
         require(calls(env) == ["llmusage --version", "llmusage remote handshake"], "Extra commands")
         win.shot("ssh-tested", 1280, "light")
+        if args.expiry:
+            started = monotonic()
+            sleep(301)
+            win.key(wc.VK_TAB)
+            disabled(win)
+            receipt["expiry_seconds"] = round(monotonic() - started, 2)
+            no_writes("expired")
+            require(len(calls(env)) == 2, "Expired result contacted SSH")
+            win.choose_id("ssh-test")
+            visible(win, "retest expired result", "Test passed")
         click_control(win, "ssh-label")
         win.key(wc.VK_END)
         win.enter("2")
@@ -316,6 +326,8 @@ def main():
     for key in ("exe", "cli", "ssh", "db", "out"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
+    parser.add_argument("--expiry", action="store_true",
+                        help="Also wait through the five-minute test validity period")
     args = parser.parse_args()
     if not args.desktop:
         return private_desktop()
