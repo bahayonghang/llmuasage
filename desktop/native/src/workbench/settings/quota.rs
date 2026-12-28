@@ -33,6 +33,13 @@ pub(super) fn labels(p: Preferences) -> Vec<String> {
         .collect()
 }
 
+fn pressed(sky: Sky, style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    style
+        .rounded(px(2.))
+        .bg(rgb(sky.rail))
+        .text_color(rgb(sky.ink))
+}
+
 #[derive(Default)]
 pub(super) struct QuotaPane {
     policy: Option<Arc<SharedPolicy>>,
@@ -126,6 +133,7 @@ impl Workbench {
                 return Unavailable(control.cursor_not_allowed(), true).into_any_element();
             }
             control
+                .when(!sky.high_contrast, |el| el.active(move |s| pressed(sky, s)))
                 .on_click(cx.listener(move |view, _, window: &mut Window, cx| {
                     window.focus(&focus, cx);
                     view.request_quota_setting(command.change(selected), cx);
@@ -244,6 +252,30 @@ impl Command {
             Self::Toggle(i) => Some(PolicyChange::QuotaEnabled(PROVIDERS[i].into(), !selected)),
             Self::Duration(seconds) => Some(PolicyChange::QuotaTtl(seconds)),
             Self::Reset => Some(PolicyChange::QuotaTtl(DEFAULT_QUOTA_TTL_SECONDS)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Refineable, Style, StyleRefinement};
+
+    #[test]
+    fn quota_press_changes_the_hover_fill_and_preserves_keyboard_focus() {
+        for light in [true, false] {
+            let sky = Sky::new(light, None);
+            let hover = StyleRefinement::default()
+                .bg(rgb(sky.input_wash))
+                .text_color(rgb(sky.input));
+            let mut control = Style::default();
+            control.refine(&sky.focus_outline(StyleRefinement::default()));
+            control.refine(&hover);
+            let before = control.background.clone();
+            control.refine(&pressed(sky, StyleRefinement::default()));
+            assert_ne!(control.background, before);
+            assert_eq!(control.text.color, Some(rgb(sky.ink).into()));
+            assert_eq!(control.border_color, Some(rgb(sky.focus).into()));
         }
     }
 }
