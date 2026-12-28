@@ -5,8 +5,8 @@ use gpui::{
 use llmusage::query::{HourOfWeekCell, SessionAnalysis, SessionDay};
 
 use super::{
-    DAY, State, WEEK, Workbench,
-    view::{retry, section, title},
+    DAY, METRIC, State, WEEK, Workbench,
+    view::{retry, section},
 };
 use crate::{prefs::Preferences, readings::grouped, theme::Sky, workbench::live_status};
 
@@ -83,6 +83,7 @@ impl Plot {
         let target = &state.targets[slot];
         div()
             .id(id)
+            .accessibility_id(id)
             .track_focus(&target.focus)
             .anchor_scroll(Some(target.anchor.clone()))
             .role(Role::Button)
@@ -134,13 +135,22 @@ impl State {
         sky: Sky,
         cx: &Context<Workbench>,
     ) -> Div {
-        let mut controls = div().flex().flex_wrap().items_center().gap(px(4.));
+        let mut controls = div()
+            .id("daily-metrics")
+            .role(Role::RadioGroup)
+            .aria_label(p.tr("活动指标", "Activity metric"))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(4.));
         for (slot, metric) in [Metric::Tokens, Metric::Records, Metric::Sessions]
             .into_iter()
             .enumerate()
         {
+            let id = ["daily-tokens", "daily-records", "daily-sessions"][slot];
+            let slot = METRIC + slot;
             controls = controls.child(
-                self.choice(slot, metric.label(p), self.metric == metric, sky)
+                self.choice(slot, id, metric.label(p), self.metric == metric, sky)
                     .on_click(cx.listener(move |view, _, window, cx| {
                         window.focus(&view.sessions.targets[slot].focus, cx);
                         view.sessions.metric = metric;
@@ -162,7 +172,7 @@ impl State {
         let mut bars = div()
             .flex()
             .items_end()
-            .h(px(92.))
+            .h(sky.metrics.px(92.))
             .border_b_1()
             .border_color(rgb(sky.secondary));
         for (i, day) in days.iter().enumerate() {
@@ -198,7 +208,7 @@ impl State {
                     ),
             );
         }
-        let heading = p.tr("每日活动", "Daily activity");
+        let heading = p.tr("日期与读数", "Date and value");
         let hint = if p.english {
             format!("Last {n} active dates · Arrow keys to inspect")
         } else {
@@ -236,7 +246,6 @@ impl State {
                     .flex_wrap()
                     .justify_between()
                     .gap(px(8.))
-                    .child(title(heading))
                     .child(controls),
             )
             .child(div().text_color(rgb(sky.secondary)).child(hint))
@@ -244,8 +253,7 @@ impl State {
     }
 
     pub(super) fn weekly(&self, p: Preferences, sky: Sky, cx: &Context<Workbench>) -> Div {
-        let label = p.tr("每周活动", "Weekly activity");
-        let panel = section().child(title(label));
+        let panel = section();
         match &self.week.result {
             None => panel.child(live_status(
                 "week-loading",
@@ -301,7 +309,7 @@ impl State {
         let mut grid = Plot::Weekly
             .control(
                 self,
-                p.tr("每周活动", "Weekly activity"),
+                p.tr("星期与小时", "Day and hour"),
                 &value,
                 cells.len(),
                 sky,
@@ -315,14 +323,14 @@ impl State {
             .child(
                 div()
                     .flex()
-                    .pl(px(40.))
+                    .pl(sky.metrics.text(40.))
                     .children(["00", "06", "12", "18"].map(|hour| div().flex_1().child(hour))),
             );
         for (d, row) in cells.as_chunks::<24>().0.iter().enumerate() {
             let mut line = div()
                 .flex()
-                .h(px(24.))
-                .child(div().w(px(40.)).child(days[d]));
+                .h(sky.metrics.text(24.))
+                .child(div().w(sky.metrics.text(40.)).child(days[d]));
             for (h, cell) in row.iter().enumerate() {
                 let i = d * 24 + h;
                 line = line.child(

@@ -6,7 +6,7 @@ use gpui::{
 
 use super::{
     Panel, ROW, Workbench,
-    view::{retry, section},
+    view::{PageButton, retry, section},
 };
 use crate::{
     model::records::PAGE_SIZE,
@@ -127,7 +127,9 @@ impl Members {
     ) -> Div {
         let page = self.cursors.len() + 1;
         let pages = self.total.div_ceil(PAGE_SIZE as usize);
-        let label = if p.english {
+        let label = if p.english && self.total == 1 {
+            format!("1 member record · Page {page} / {pages}")
+        } else if p.english {
             format!("{} member records · Page {page} / {pages}", self.total)
         } else {
             format!("{} 条成员记录 · 第 {page} / {pages} 页", self.total)
@@ -154,37 +156,22 @@ impl Members {
                 .on_click(cx.listener(|view, _, window, cx| view.return_from_members(window, cx))),
             )
             .child(live_status("session-page", label));
-        if page > 1 {
-            controls = controls.child(
-                self.actions
-                    .button(
-                        cx,
-                        "session-prev",
-                        p.tr("上一页", "Previous page"),
-                        41,
-                        false,
-                        sky,
-                    )
-                    .on_click(
-                        cx.listener(|view, _, window, cx| view.move_members(false, window, cx)),
-                    ),
-            );
-        }
-        if matches!(&events.result, Some(Ok(page)) if page.next_cursor.is_some()) {
-            controls = controls.child(
-                self.actions
-                    .button(
-                        cx,
-                        "session-next",
-                        p.tr("下一页", "Next page"),
-                        42,
-                        false,
-                        sky,
-                    )
-                    .on_click(
-                        cx.listener(|view, _, window, cx| view.move_members(true, window, cx)),
-                    ),
-            );
+        let has_next = matches!(&events.result, Some(Ok(page)) if page.next_cursor.is_some());
+        for (id, next, enabled, order) in [
+            ("session-prev", false, page > 1, 41),
+            ("session-next", true, has_next, 42),
+        ] {
+            let button = PageButton {
+                id,
+                next,
+                enabled,
+                busy: events.loading.is_some(),
+            };
+            controls = controls.child(button.render(p, sky, |el| {
+                el.track_focus(&self.actions.focus(id, order, cx)).on_click(
+                    cx.listener(move |view, _, window, cx| view.move_members(next, window, cx)),
+                )
+            }));
         }
         let body = div()
             .flex()
@@ -207,7 +194,8 @@ impl Members {
                     "down" => offset.y -= px(64.),
                     "pageup" => offset.y += scroll.bounds().size.height,
                     "pagedown" => offset.y -= scroll.bounds().size.height,
-                    "home" => offset.y = px(0.),
+                    "home" => offset = Default::default(),
+                    "end" => offset.x = -scroll.max_offset().x,
                     "left" => offset.x += px(80.),
                     "right" => offset.x -= px(80.),
                     _ => return,
@@ -240,13 +228,29 @@ impl Members {
             }
             Some(Ok(page)) => &page.records,
         };
-        let mut list = div()
+        let viewport = div()
             .id("members-table")
+            .accessibility_id("members-table")
+            .role(Role::Group)
             .flex_1()
             .min_h_0()
             .min_w_0()
+            .flex()
+            .items_start()
             .overflow_scroll()
             .track_scroll(&self.scroll);
+        // Let the content size itself to the longest line. A block constrained
+        // to the viewport clips the text without creating any scroll range.
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .min_w(gpui::relative(1.))
+            .child(
+                div()
+                    .whitespace_nowrap()
+                    .child(live_status("session-key", self.key.clone())),
+            );
         for (index, row) in rows.iter().enumerate() {
             let ordinal = (page - 1) * PAGE_SIZE as usize + index + 1;
             let amount = cost(
@@ -256,22 +260,34 @@ impl Members {
                 p.english,
             );
             let reading = format!(
-                "{ordinal}. {} · {} · {} {} · {amount}",
+                "{ordinal}. {} · {} {} · {amount} · {}",
                 row.source,
-                row.model,
                 grouped(row.total_tokens as u64),
-                p.tr("Token", "tokens")
+                p.tr("Token", "tokens"),
+                row.model
             );
+            let names = [row.session_label.as_deref(), row.project_label.as_deref()]
+                .into_iter()
+                .flatten()
+                .filter(|s| !s.trim().is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let reading = if names.is_empty() {
+                reading
+            } else {
+                format!("{reading} · {names}")
+            };
             let event = format!("{} · {}", row.event_at, row.event_key);
             list = list.child(
                 section()
                     .id(("session-event", index))
+                    .accessibility_id(format!("session-event-{index}"))
                     .role(Role::Group)
                     .aria_label(format!("{reading} · {event}"))
                     .border_b_1()
                     .border_color(rgb(sky.divider))
-                    .py(px(8.))
-                    .gap(px(4.))
+                    .py(sky.metrics.gap(4.))
+                    .gap(sky.metrics.gap(4.))
                     .whitespace_nowrap()
                     .child(text!(id = ("member-values", index), reading))
                     .child(
@@ -282,6 +298,6 @@ impl Members {
                     ),
             );
         }
-        body.child(list)
+        body.child(viewport.child(list))
     }
 }
