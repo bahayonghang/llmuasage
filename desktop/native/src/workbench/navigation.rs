@@ -184,7 +184,6 @@ impl Workbench {
             .w(px(if compact { 168. } else { 216. }))
             .px(px(if compact { 12. } else { 20. }))
             .py(px(24.))
-            .child(self.identity(sky))
             .child(tabs)
             .child(self.button(Control::Rail, sky, cx))
     }

@@ -34,9 +34,13 @@ fn options(cx: &App) -> WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         // Let the native shell activate after GPUI attaches its UIA adapter.
         focus: false,
-        window_min_size: Some(size(px(668.), px(480.))),
+        window_min_size: Some(size(
+            px(668.).min(bounds.size.width),
+            px(480.).min(bounds.size.height),
+        )),
         titlebar: Some(TitlebarOptions {
             title: Some("llmusage".into()),
+            appears_transparent: true,
             ..Default::default()
         }),
         app_id: Some("com.bahayonghang.llmusage".into()),

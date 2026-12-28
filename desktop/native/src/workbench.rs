@@ -1,7 +1,9 @@
 mod behavior;
+mod caption;
 mod export;
 mod field;
 mod filters;
+mod icon;
 mod insights;
 mod navigation;
 mod quota;
@@ -595,10 +597,18 @@ impl Render for Workbench {
             .line_height(px(24.))
             .text_color(rgb(sky.ink))
             .bg(rgb(sky.rail).opacity(if appearance.mica { Sky::MICA_TINT } else { 1.0 }))
-            .pr(px(12.))
-            .py(px(12.))
-            .when(!self.folded, |body| body.child(self.rail(compact, sky, cx)))
-            .child(content)
+            .flex_col()
+            .child(self.caption(sky, window))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .pr(px(12.))
+                    .pb(px(12.))
+                    .when(!self.folded, |body| body.child(self.rail(compact, sky, cx)))
+                    .child(content),
+            )
     }
 }
 
