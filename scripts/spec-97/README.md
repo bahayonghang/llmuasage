@@ -13,6 +13,21 @@ python -B "$S/compare.py" "$F" "$E/116/paired.json" --rust "$E/116/pair/samples.
 
 窗口命令需要另行采集的前台事件。当前 `frames.py` 能记录语义回执、像素观察上界和空闲 DXGI 跟踪，单独运行它不能生成完整的窗口计时。缺少实际显示、查询和布局事件时保留未测状态。单元测试用临时合成数据验证比较器，不能计入基线。
 
+## 双侧测量探针
+
+默认模式沿用原程序的回执，拒绝带测量探针的记录。只有显式传入 `--base-probe` 才启用双侧测量。空闲、内存和 CPU 仍取未加探针的 Release，其他窗口计时只接受相应修订的测量程序。每条非空闲记录须有同一目录下的 `pm.json`、`pm.log`、`pm.csv` 及 `sandbox/user/.llmusage/spec97.tsv`。在事件文件的 `capture_sha256` 中按文件名记录前三个文件的字节摘要，TSV 对应回执的 `trace_sha256`。比较器用原始跟踪重算输入送达、查询、布局、绘制和实际显示时刻。
+
+```bash
+python -B "$S/compare.py" "$F" "$E/98/measured.json" --scope windows --baseline-only --windows "$E/98/scenarios.jsonl" --stress-diagnosis "$E" --base-probe "$E/probes/b05"
+python -B "$S/compare.py" "$F" "$E/116/measured.json" --windows "$E/116/scenarios.jsonl" --rust "$E/116/pair/samples.jsonl" --stress-diagnosis "$E" --base-probe "$E/probes/b05" --candidate-probe "$C" --candidate-revision "$REV" --candidate-release "$EXE" --candidate-sha256 "$EXE_SHA" --candidate-probe-seal "$SEAL"
+```
+
+原版可执行文件为 `$E/baseline/llmusage-native.exe`，摘要沿用冻结的 `98.json`。基准探针固定到 b05 的 `release.json` 字节摘要。b04 等较早的试采单列。候选须另行封存未修改的可执行文件 `EXE`、测量目录 `C`、两者共同的 Git 提交 `REV`，以及从构建记录独立取得的原程序 SHA-256 `EXE_SHA` 和 `C/release.json` SHA-256 `SEAL`。这些外部摘要是信任起点，校验测量档案不能证明构建机自身可信。
+
+每个探针目录保留 `release.json`、`inputs.json`、`build.log`、`llmusage-native.exe`、`tree/` 和 `deps/`。前者列出 `revision`、`sha256`、`locks`、`inputs`、`build_log`，后两项分别为输入清单与日志的字节摘要。按[隔离构建步骤](../../docs/reports/spec-97/98-foreground.md)准备，保留相同的工具和归档换行符。比较器核对原始 Git 归档、应用测点、GPUI 钩子、冻结的两份锁文件和当前 `frames.py` 的字节摘要。两侧原版与测量版程序均不可互换。
+
+仅在测量模式下，`filter.open` 的四项选项查询可在同份回执中紧邻的 `filter.form` 发起后、打开列表输入送达前全部完成。反馈和内容仍从打开列表的输入送达时刻开始，不能把跨次操作、缺失查询或跨越输入送达的预取计入。
+
 ## 压力库同步中浏览
 
 按 [#98 的单项决定](../../docs/reports/spec-97/98-sync.md)，原版窗口命令必须传入 `--stress-diagnosis` 指向仓外证据根。比较器校验冻结的 `98.json`（统一 LF）、`diagnosis/summary-final.json` 和后者索引的全部原始记录。缺档、修改场景或另交原版 `stress / sync.browse` 样本均会失败。保留旧版 12 次超时、49 次版本变化和证据索引。输出 `windows.stress["sync.browse"].base` 的 `status` 为 `failed`、`n` 为 0，无 p95 或相对增幅。比较器成功退出仅表示所选范围的规则已核对，旧版此格仍为失败。

@@ -10,8 +10,8 @@ from fixtures import require
 from scenarios import WINDOW, fingerprint
 
 
-def read_capture(root, name, expected):
-    require(root is not None and isinstance(name, str) and name.endswith(".json"), "missing evidence")
+def evidence_file(root, name):
+    require(root is not None and isinstance(name, str) and name, "missing evidence")
     path = root
     for part in name.replace("\\", "/").split("/"):
         require(
@@ -31,14 +31,19 @@ def read_capture(root, name, expected):
             "evidence links are not allowed",
         )
     require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "expected regular evidence file")
-    data = path.read_bytes()
+    return path
+
+
+def read_capture(root, name, expected):
+    require(isinstance(name, str) and name.endswith(".json"), "missing evidence")
+    data = evidence_file(root, name).read_bytes()
     require(sha256(data).hexdigest() == expected, "wrong evidence digest")
     capture = json.loads(data)
     require(isinstance(capture, dict), "invalid evidence")
     return capture
 
 
-def replay_action(raw, receipt, name):
+def observed_action(receipt, name):
     matches = [a for a in receipt.get("actions", []) if a.get("id") == name]
     require(len(matches) == 1, "missing or duplicate replay action")
     action = matches[0]
@@ -48,14 +53,31 @@ def replay_action(raw, receipt, name):
         and not action.get("error")
         and type(posted) is int
         and type(observed) is int
-        and 0 < posted < observed
-        and posted == raw.get("replay_start_qpc_ns"),
+        and 0 < posted < observed,
         "wrong replay action",
     )
     return posted, observed
 
 
-def check_timings(raw, metrics, receipt):
+def replay_action(raw, receipt, name):
+    posted, observed = observed_action(receipt, name)
+    require(posted == raw.get("replay_start_qpc_ns"), "wrong replay action")
+    return posted, observed
+
+
+def check_prefetch(receipt, events, posted):
+    # The form starts the worker. Opening its list still owns the feedback and display clocks.
+    actions = receipt["actions"]
+    ids = [a.get("id") for a in actions]
+    index = ids.index("filter.open")
+    require(receipt.get("scenario") == "explore" and ids.count("filter.form") == 1
+            and index > 0 and ids[index - 1] == "filter.form", "unrelated filter prefetch")
+    begin, observed = observed_action(receipt, "filter.form")
+    require(observed <= posted and begin <= events["query_start"] < events["query_end"] <= events["start"],
+            "prefetch outside timing interval")
+
+
+def check_timings(raw, metrics, receipt, *, measured=False):
     events = raw.get("events_qpc_ns")
     intervals = {
         "content_ms": ("start", "content"),
@@ -84,7 +106,10 @@ def check_timings(raw, metrics, receipt):
     for metric, (begin, end) in intervals.items():
         duration = events[end] - events[begin]
         require(duration > 0 and duration / 1_000_000 == metrics[metric], "wrong timing " + metric)
-        if metric in ("query_ms", "migration_ms"):
+        if (measured and raw["scenario"] == "filter.open" and metric == "query_ms"
+                and events[begin] < events["start"]):
+            check_prefetch(receipt, events, posted)
+        elif metric in ("query_ms", "migration_ms"):
             require(
                 events["start"] <= events[begin] < events[end] <= events["layout"],
                 "read outside timing interval",
@@ -160,13 +185,15 @@ def check_idle(raw, row, receipt, trace):
 
 
 class Evidence:
-    def __init__(self, root, baseline):
+    def __init__(self, root, baseline, probes=None):
+        self.probes = probes
         self.root = Path(root).resolve(strict=True) if root is not None else None
         self.seen = set()
         self.last = {}
         self.startups = {}
         self.builds = {"base": baseline} if baseline else {}
-        self.dpi = self.driver = None
+        self.dpi = None
+        self.driver = probes["driver"] if probes else None
 
     def check(self, row, case):
         try:
@@ -221,7 +248,15 @@ class Evidence:
         if row["scenario"] == "idle":
             start, end = check_idle(raw, row, receipt, sibling("dxgi"))
         else:
-            start, end = check_timings(raw, row["metrics"], receipt)
+            if self.probes:
+                folder = (self.root / row["evidence"].replace("\\", "/")).parent
+                require(raw["present_source"] == "presentmon_displayed", "missing measured display")
+                from frame_probe.timing import verify_sample
+
+                for file in ("sandbox/user/.llmusage/spec97.tsv", "pm.json", "pm.csv", "pm.log"):
+                    evidence_file(folder, file)
+                verify_sample(folder, raw, receipt)
+            start, end = check_timings(raw, row["metrics"], receipt, measured=bool(self.probes))
         key = row["profile"], row["scenario"]
         require(self.last.get(key, 0) < start, "reused or out-of-order action")
         self.last[key] = end
@@ -258,10 +293,17 @@ class Evidence:
         )
         self.driver = driver
         exe = receipt.get("exe_sha256", "")
+        measured = bool(self.probes) and row["scenario"] != "idle"
+        require(receipt.get("instrumented", False) is measured
+                and (measured or "trace_sha256" not in receipt), "wrong measurement mode")
+        if self.probes:
+            expected = self.probes[row["side"]]["measured" if measured else "idle"]
+        else:
+            expected = self.builds.setdefault(row["side"], exe)
         require(
             re.fullmatch("[0-9a-f]{64}", exe)
             and exe == raw.get("exe_sha256")
-            and exe == self.builds.setdefault(row["side"], exe),
+            and exe == expected,
             "wrong replay build",
         )
         launches = receipt.get("launches", [])
