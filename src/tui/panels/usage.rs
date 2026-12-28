@@ -387,22 +387,18 @@ fn render_accounts_table(
     }
 
     let narrow = inner.width < 88;
-    let visible = if narrow {
-        usize::from(inner.height.saturating_sub(1))
-    } else {
-        super::visible_table_rows(inner)
-    };
-    let start = scroll
-        .offset
-        .min(outputs.len().saturating_sub(visible.min(outputs.len())));
-    let rows = outputs
-        .iter()
-        .enumerate()
-        .skip(start)
-        .take(visible)
-        .map(|(index, output)| {
-            account_row(output, index, scroll.selected == index, hide_emails, narrow)
-        });
+    // The inner area already excludes borders. Only the wide header has a bottom margin.
+    let header_rows = if narrow { 1 } else { 2 };
+    let visible = usize::from(inner.height.saturating_sub(header_rows));
+    let rows = scroll.visible_range(outputs.len(), visible).map(|index| {
+        account_row(
+            &outputs[index],
+            index,
+            scroll.selected == index,
+            hide_emails,
+            narrow,
+        )
+    });
 
     if narrow {
         let header = Row::new([q(Msg::NarrowHeader), q(Msg::Limit), q(Msg::Reset)])
@@ -978,9 +974,8 @@ mod tests {
         text
     }
 
-    #[test]
-    fn quota_80x24_keeps_readings_and_resets_beside_the_selected_update_time() {
-        let sample = |provider: &str, remaining: f64, reset: &str| UsageOutput {
+    fn sample(provider: &str, remaining: f64, reset: &str) -> UsageOutput {
+        UsageOutput {
             provider: provider.into(),
             account: None,
             credential_source: None,
@@ -993,7 +988,11 @@ mod tests {
                 remaining_label: None,
                 resets_at: Some(reset.into()),
             }],
-        };
+        }
+    }
+
+    #[test]
+    fn quota_80x24_keeps_readings_and_resets_beside_the_selected_update_time() {
         let report = Some(UsageFetchReport {
             outputs: vec![
                 sample("Alpha", 75., "2030-01-02 12:34 UTC"),
@@ -1044,6 +1043,56 @@ mod tests {
                 .count();
             assert_eq!(rows, 2, "Expected both table and selected card\n{text}");
         }
+    }
+
+    #[test]
+    fn quota_table_keeps_the_last_selection_in_view_when_only_one_row_fits() {
+        let report = Some(UsageFetchReport {
+            outputs: vec![
+                sample("Alpha", 75., "12:00 UTC"),
+                sample("Beta", 32., "13:00 UTC"),
+                sample("Gamma", 64., "14:00 UTC"),
+                sample("Delta", 18., "15:00 UTC"),
+            ],
+            diagnostics: vec![],
+        });
+        let rows = [(80, 24), (104, 24), (80, 22), (104, 22)].map(|(width, height)| {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            // The dashboard estimates the viewport before this panel reserves its cards.
+            let mut scroll = ScrollState {
+                selected: 0,
+                total: 4,
+                visible: usize::from(height - 11),
+                offset: 0,
+            };
+            scroll.select_last();
+            with_language(Language::English, || {
+                terminal
+                    .draw(|frame| {
+                        let [_, area, _] = crate::tui::draw::dashboard_shell_areas(frame.area());
+                        render(frame, area, &report, false, true, &scroll);
+                    })
+                    .unwrap();
+            });
+            terminal_text(&terminal)
+                .lines()
+                .filter(|line| line.contains("% left"))
+                .filter_map(|line| {
+                    ["Alpha", "Beta", "Gamma", "Delta"]
+                        .into_iter()
+                        .find(|&name| line.contains(name))
+                })
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            rows,
+            [
+                vec!["Alpha", "Beta", "Gamma", "Delta"],
+                vec!["Beta", "Gamma", "Delta"],
+                vec!["Gamma", "Delta"],
+                vec!["Delta"],
+            ]
+        );
     }
 
     #[test]
