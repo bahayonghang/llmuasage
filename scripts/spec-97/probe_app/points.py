@@ -1,7 +1,45 @@
 """Checked Rust insertion sites for #98. No runtime data appears in event names."""
 
 
+def _rendered(patch):
+    # Synthetic fixtures only. Keep row order and a stable checksum, never the raw key.
+    anchor = "let appearance = platform::appearance(window, prefs.light);"
+    patch(
+        "workbench.rs",
+        anchor,
+        anchor + """
+        let spec97_page = match self.page {
+            Page::Overview => 1, Page::Records => 2, Page::Sessions => 3,
+            Page::Behavior => 4, Page::Usage => 5, Page::Status => 6, Page::Quota => 7,
+        };
+        gpui::spec97::metric("surface.render", spec97_page, self.editor.is_some() as i64,
+            self.syncing() as i64, self.pending.is_some() as i64);""",
+        "surface.render",
+    )
+    anchor = "let search = input.to_lowercase();"
+    patch(
+        "workbench/filters.rs",
+        anchor,
+        anchor + """
+        gpui::spec97::metric("picker.render", input.len() as i64, options.is_some() as i64, 0, 0);""",
+        "picker.render",
+    )
+    anchor = "for (index, row) in page.rows.iter().enumerate() {"
+    patch(
+        "workbench/records/view.rs",
+        anchor,
+        anchor + """
+            let key = row.event_key.as_bytes();
+            let id = key.iter().fold(0xcbf29ce484222325u64, |h, b|
+                (h ^ u64::from(*b)).wrapping_mul(0x100000001b3));
+            gpui::spec97::metric("records.row.render", index as i64, key.len() as i64,
+                id as i64, page.rows.len() as i64);""",
+        "records.row.render",
+    )
+
+
 def instrument(patch):
+    _rendered(patch)
     anchor = "if report.outputs.is_empty() && report.diagnostics.is_empty() {"
     patch(
         "workbench/quota.rs",

@@ -1,0 +1,6 @@
+# Hashes in the measurement archive bind the checked-out bytes.
+frames.py text eol=lf
+probe_app/*.py text eol=lf
+frame_probe/prepare.py text eol=lf
+frame_probe/trace.rs text eol=lf
+frame_probe/swap.rs text eol=lf

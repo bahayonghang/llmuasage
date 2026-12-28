@@ -17,6 +17,17 @@ class AppProbeTest(unittest.TestCase):
         source = Path(__file__).resolve().parents[3] / "desktop/native/src"
         self.src = copytree(source, self.root / "desktop/native/src")
 
+    def test_rendered_page_and_each_row_have_frame_local_identity(self):
+        apply(self.root)
+        view = (self.src / "workbench/records/view.rs").read_text("utf8")
+        loop = view.index("for (index, row) in page.rows.iter().enumerate() {")
+        marker = view.index('"records.row.render"')
+        self.assertTrue(loop < marker < view.index("widths.row(state, index, row", loop))
+        self.assertIn("row.event_key.as_bytes()", view[loop:marker])
+        for path, label in (("workbench.rs", "surface.render"),
+                            ("workbench/filters.rs", "picker.render")):
+            self.assertEqual((self.src / path).read_text("utf8").count(label), 1)
+
     def test_offline_quota_marker_is_scoped_to_the_empty_result(self):
         apply(self.root)
         text = (self.src / "workbench/quota.rs").read_text(encoding="utf-8")
