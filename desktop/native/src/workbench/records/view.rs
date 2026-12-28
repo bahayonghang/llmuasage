@@ -22,7 +22,14 @@ fn timestamp(row: &LogRecord, timezone: &ReportTimezone) -> String {
     let Ok(at) = DateTime::parse_from_rfc3339(&row.event_at) else {
         return row.event_at.clone();
     };
-    let format = "%Y-%m-%d %H:%M:%S %:z";
+    local_time(at, timezone, "%Y-%m-%d %H:%M:%S %:z")
+}
+
+pub(super) fn local_time(
+    at: DateTime<chrono::FixedOffset>,
+    timezone: &ReportTimezone,
+    format: &str,
+) -> String {
     match timezone {
         ReportTimezone::Iana(zone) => at.with_timezone(zone).format(format).to_string(),
         ReportTimezone::Fixed(zone) => at.with_timezone(zone).format(format).to_string(),
@@ -190,10 +197,9 @@ impl Workbench {
             if state.explorer.reveal_chart(&self.reveal) {
                 self.sheet_scroll.scroll_to_bottom();
             }
-            let chart =
-                state
-                    .explorer
-                    .render(&page.position.selection, p, sky, compact, window, cx);
+            let chart = state
+                .explorer
+                .render(&page.position.selection, p, sky, width, window, cx);
             return content
                 .child(tabs)
                 .child(chart.when(reflow, |panel| {

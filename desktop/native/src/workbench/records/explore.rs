@@ -195,6 +195,7 @@ impl State {
                 .track_focus(&self.explorer.controls[8])
                 .on_click(cx.listener(|view, _, window, cx| view.undo_drill(window, cx))),
             )
+            .child(p.tr("临时范围", "Drill-down"))
             .child(trail)
     }
 }
@@ -321,25 +322,13 @@ impl Explorer {
         sky: Sky,
         cx: &Context<Workbench>,
     ) -> gpui::Stateful<Div> {
-        action(
-            ("records-panel", index),
-            name,
-            41 + index as isize,
-            active,
-            sky,
-        )
-        .track_focus(&self.controls[index])
-        .aria_selected(active)
-        .when(index >= 3, |item| {
-            item.accessibility_id(format!("metric-{index}"))
-                .min_w(sky.metrics.text(if name.is_ascii() && name.len() > 9 {
-                    148.
-                } else {
-                    104.
-                }))
-                .max_w_full()
-        })
-        .on_click(cx.listener(move |this, _, window, cx| this.record_control(index, window, cx)))
+        let id = ["metric-3", "metric-4", "metric-5", "metric-6", "metric-7"][index - 3];
+        sky.selection(id, name, gpui::Role::RadioButton, active, false)
+            .track_focus(&self.controls[index])
+            .max_w_full()
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.record_control(index, window, cx)),
+            )
     }
 
     fn chart_controls(&self, p: Preferences, sky: Sky, cx: &Context<Workbench>) -> Div {
@@ -367,7 +356,23 @@ impl Explorer {
                 &[p.tr("按模型", "By model"), p.tr("按来源", "By source")][..],
             ),
         ] {
-            let mut group = div().flex().flex_wrap().max_w_full().gap(px(4.));
+            let (id, label) = if start == 3 {
+                ("record-metric", p.tr("趋势指标", "Trend metric"))
+            } else {
+                ("record-split", p.tr("排行维度", "Rank by"))
+            };
+            let mut group = div()
+                .id(id)
+                .accessibility_id(id)
+                .role(gpui::Role::RadioGroup)
+                .aria_label(label)
+                .flex()
+                .flex_wrap()
+                .max_w_full()
+                .gap(px(4.))
+                .rounded(px(8.))
+                .p(px(4.))
+                .bg(gpui::rgb(sky.rail));
             for (n, label) in names.iter().enumerate() {
                 let index = start + n;
                 group = group.child(self.control(
@@ -388,7 +393,7 @@ impl Explorer {
         selection: &Selection,
         p: Preferences,
         sky: Sky,
-        compact: bool,
+        width: Pixels,
         window: &mut Window,
         cx: &mut Context<Workbench>,
     ) -> Div {
@@ -550,16 +555,25 @@ impl Explorer {
             sky,
             targets: &self.targets,
             reveal_target: self.reveal_target,
+            focused: self
+                .targets
+                .iter()
+                .position(|target| target.focus.is_focused(window)),
             scroll: &self.scroll,
             selection,
             cx,
         };
         body = body.child(match data {
-            Data::Calendar(calendar) => view.calendar(calendar, shown),
+            Data::Calendar(calendar) => {
+                let cell_width = sky.metrics.text(76.).max(sky.metrics.target());
+                let columns = ((f32::from(width) + 4.) / (f32::from(cell_width) + 4.)) as usize;
+                view.calendar(calendar, shown, columns.clamp(1, 7))
+            }
             Data::Trend(plot) => view.trend(
                 plot,
                 shown,
-                compact || window.viewport_size().width < px(1160.),
+                width < sky.metrics.text(720.).max(px(720.))
+                    || window.viewport_size().width < px(1160.),
             ),
         });
         panel.child(body)
