@@ -75,7 +75,9 @@ fn load_dashboard(store: &Store) -> Result<()> {
 
 `Dashboard::snapshot(&QueryFilter)` is the stable seam used by the web dashboard and static export. It includes the fixed dashboard sections plus the default Usage analysis payload. Use `Dashboard::explorer(&ExplorerQuery)` for custom usage-analysis queries such as metric/group-by changes, result limits/Other, session filters, tool filters, and token component filters.
 
-For results that match the Windows app, call `Dashboard::explorer_analysis(&ExplorerQuery)`. It returns `llmusage::query::ExplorerAnalysis`. Use `report` for the payload, support and pricing coverage. When available, `integers` provides exact counts or Token amounts for the total, ranked rows and series in the same order. Use these values for labels above the exact integer range of `f64`. Tool attribution can yield fractional Tokens.
+For results that match the Windows app, call `Dashboard::explorer_analysis(&ExplorerQuery)`. It returns `llmusage::query::ExplorerAnalysis`. Its `report` field contains the payload, support status and pricing coverage.
+
+`ExplorerAnalysis.counts` has type `Option<ExplorerCounts>`. When present, `total`, `rows` and `series` provide exact `ExplorerCount` values in report order, including fractional Tokens assigned to tools. Use them for labels and comparisons to avoid `f64` rounding. The `Display` implementation shows the full integer part and up to 12 decimal places. A trailing `…` indicates omitted digits. Comparisons still use the exact value.
 
 The analysis counts distinct sessions separately for the full range, each group, the union of groups in Other and each plotted period. A session ID is scoped to its source. The same rule for overlapping groups applies to turns in tool analysis. The existing `explorer` and `explorer_with_coverage` methods retain their original grouped totals.
 
