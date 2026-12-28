@@ -51,6 +51,9 @@ impl Drop for Slot {
 pub(super) struct State {
     serial: u64,
     version: Option<(String, String)>,
+    // Local display number. The storage token includes the file identity.
+    edition: u64,
+    reconciling: bool,
     slots: [Slot; READS.len()],
     selected: usize,
     scroll: ScrollHandle,
@@ -59,6 +62,7 @@ pub(super) struct State {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Status {
     Loading,
+    PendingTools,
     Observed,
     Empty,
     NoTurns,
@@ -73,6 +77,7 @@ enum Finish {
     Ignored,
     Updated,
     ReloadPeers,
+    ReloadAll,
 }
 
 impl State {
@@ -82,6 +87,7 @@ impl State {
 
     fn clear(&mut self) {
         self.version = None;
+        self.reconciling = false;
         self.slots = Default::default();
     }
 
@@ -90,7 +96,8 @@ impl State {
         let cancel = Cancel::default();
         self.slots[section as usize] = Slot {
             request: self.serial,
-            retry: matches!(self.slots[section as usize].result, Some(Err(_))),
+            retry: self.version.is_some()
+                && matches!(self.slots[section as usize].result, Some(Err(_))),
             pending: Some(cancel.clone()),
             result: None,
         };
@@ -111,16 +118,26 @@ impl State {
             let version = (snapshot.revision, snapshot.timezone);
             if self.version.as_ref().is_some_and(|old| *old != version) {
                 if !retry {
+                    // Independent readers may finish in either order. Neither
+                    // token sorts by time, so restart once from a fresh fence.
+                    if !self.reconciling {
+                        effect = Finish::ReloadAll;
+                    }
                     return Err(LoadError::Changed);
                 }
                 self.clear();
+                self.reconciling = true;
                 effect = Finish::ReloadPeers;
             }
-            self.version = Some(version);
-            Ok(snapshot.report)
+            if self.version.is_none() {
+                self.edition += 1;
+                self.version = Some(version);
+            }
+            snapshot.report
         });
         if matches!(report, Err(LoadError::Changed)) {
             self.clear();
+            self.reconciling = true;
             for slot in &mut self.slots {
                 slot.result = Some(Err(LoadError::Changed));
             }
@@ -158,11 +175,12 @@ impl State {
         cost(Some(amount), priced as u64, events as u64, prefs.english)
     }
 
-    fn tool_evidence(&self) -> Option<bool> {
-        let Report::Tools(tools) = self.report(Section::Tools)? else {
-            return None;
-        };
-        Some(tools.breakdown.iter().any(|row| row.calls > 0))
+    fn no_turns(&self) -> Status {
+        match self.coverage() {
+            Some(s) if s.event_count == 0 => Status::Empty,
+            None if self.status(Section::Coverage) == Status::Loading => Status::Loading,
+            _ => Status::NoTurns,
+        }
     }
 
     fn status(&self, section: Section) -> Status {
@@ -171,7 +189,6 @@ impl State {
             Some(Err(error)) => return Status::Failure(*error),
             Some(Ok(data)) => data,
         };
-        let has_usage = self.coverage().is_some_and(|s| s.event_count > 0);
         match data {
             Report::Coverage(_) => Status::Observed,
             Report::Tools(t) if !t.support.supported => Status::Empty,
@@ -188,30 +205,16 @@ impl State {
                 "low_sample" => Status::LowSample,
                 _ => Status::Observed,
             },
-            Report::Activity(a) if !a.support.supported => {
-                if has_usage {
-                    Status::NoTurns
-                } else {
-                    Status::Empty
-                }
-            }
-            Report::Suggestions(s) if !s.support.supported => {
-                if has_usage {
-                    Status::NoTurns
-                } else {
-                    Status::Empty
-                }
-            }
+            Report::Activity(a) if !a.support.supported => self.no_turns(),
+            Report::Suggestions(s) if !s.support.supported => self.no_turns(),
             Report::Activity(a) if a.breakdown.iter().any(|r| r.category == "general") => {
                 Status::Limited
             }
-            Report::Activity(_) | Report::Suggestions(_) => {
-                if self.tool_evidence() == Some(false) {
-                    Status::Limited
-                } else {
-                    Status::Observed
-                }
-            }
+            Report::Activity(_) | Report::Suggestions(_) => match self.status(Section::Tools) {
+                Status::Loading => Status::PendingTools,
+                Status::Observed => Status::Observed,
+                _ => Status::Limited,
+            },
         }
     }
 }
@@ -227,6 +230,13 @@ impl Section {
         }
     }
 }
+
+const TAB_IDS: [&str; 4] = [
+    "behavior-tab-activity",
+    "behavior-tab-tools",
+    "behavior-tab-suggestions",
+    "behavior-tab-compare",
+];
 
 impl Workbench {
     pub(super) fn leave_behavior(&mut self) {
@@ -259,8 +269,9 @@ impl Workbench {
                 match view.behavior.finish(section, id, result) {
                     Finish::Ignored => return,
                     Finish::Updated => {}
-                    Finish::ReloadPeers => {
-                        for peer in READS.into_iter().filter(|peer| *peer != section) {
+                    reload @ (Finish::ReloadPeers | Finish::ReloadAll) => {
+                        let all = matches!(reload, Finish::ReloadAll);
+                        for peer in READS.into_iter().filter(|peer| all || *peer != section) {
                             view.read_behavior(peer, cx);
                         }
                     }
@@ -321,7 +332,21 @@ impl Workbench {
                         false,
                         sky,
                     )
-                    .on_click(cx.listener(move |view, _, _, cx| {
+                    .accessibility_id(if section == Section::Coverage {
+                        "retry-behavior-coverage"
+                    } else {
+                        "retry-behavior"
+                    })
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        // The retry button disappears while the read is pending.
+                        let selected = view.behavior.selected;
+                        window.focus(
+                            &view
+                                .actions
+                                .focus(TAB_IDS[selected], 100 + selected as isize, cx),
+                            cx,
+                        );
+                        view.behavior.scroll.set_offset(Default::default());
                         if error == LoadError::Changed {
                             view.load_behavior(false, cx);
                         } else {
@@ -349,34 +374,31 @@ impl Workbench {
             .aria_label(p.tr("行为分析", "Behavior analysis"))
             .flex()
             .flex_wrap()
-            .gap(px(4.))
+            .flex_shrink_0()
+            .gap(sky.metrics.gap(4.))
             .children(PANELS.into_iter().enumerate().map(|(index, section)| {
                 let active = current == section;
                 let title = section.title(p);
-                let label = match state.status(section) {
-                    Status::Failure(_) => format!("{title} !"),
-                    Status::Loading => format!("{title}…"),
-                    _ => title.to_owned(),
-                };
-                self.actions
-                    .button(
-                        cx,
-                        ("behavior-tab", index),
-                        label,
-                        100 + index as isize,
-                        active,
-                        sky,
-                    )
-                    .role(Role::Tab)
-                    .aria_selected(active)
-                    .aria_label(format!("{title} · {}", state.status(section).label(p)))
+                let status = state.status(section);
+                let id = TAB_IDS[index];
+                let focus = self.actions.focus(id, 100 + index as isize, cx);
+                sky.selection(id, title, Role::Tab, active, false)
+                    .track_focus(&focus)
+                    .cursor_pointer()
+                    .when(matches!(status, Status::Failure(_)), |el| el.child(" !"))
+                    .when(status == Status::Loading, |el| el.child("…"))
+                    .aria_label(format!("{title} · {}", status.label(p)))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.behavior.selected = index;
                         view.behavior.scroll.set_offset(point(px(0.), px(0.)));
                         cx.notify();
                     }))
             }));
-        let mut content = div().flex().flex_col().gap(px(8.));
+        let mut content = div()
+            .flex()
+            .flex_col()
+            .gap(sky.metrics.gap(12.))
+            .child(state.legend(current, p, sky));
         if let Status::Failure(error) = state.status(Section::Coverage)
             && error != LoadError::Changed
         {
@@ -393,7 +415,7 @@ impl Workbench {
             .min_h_0()
             .flex()
             .flex_col()
-            .gap(px(12.))
+            .gap(sky.metrics.gap(16.))
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.modifiers.control || event.keystroke.modifiers.alt {
                     return;
@@ -401,10 +423,11 @@ impl Workbench {
                 let scroll = &view.behavior.scroll;
                 let old = scroll.offset().y;
                 let bottom = -scroll.max_offset().y;
-                let step = (scroll.bounds().size.height - px(24.)).max(px(24.));
+                let line = view.reading.metrics().text(24.);
+                let step = (scroll.bounds().size.height - line).max(line);
                 let next = match event.keystroke.key.as_str() {
-                    "up" => old + px(24.),
-                    "down" => old - px(24.),
+                    "up" => old + line,
+                    "down" => old - line,
                     "pageup" => old + step,
                     "pagedown" => old - step,
                     "home" => px(0.),
@@ -419,6 +442,7 @@ impl Workbench {
             .child(
                 div()
                     .id("behavior-detail")
+                    .accessibility_id("behavior-detail")
                     .role(Role::TabPanel)
                     .aria_label(current.title(p))
                     .flex_1()
