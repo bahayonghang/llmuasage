@@ -169,6 +169,8 @@ Creates the local runtime and bootstraps the usage database. It does not modify 
 
 ### `llmusage sync`
 
+Ordinary sync uses [shared sync settings](./sync-policy). `--source`, `--recent-days` and `--parallelism` override their own fields for one run. A supported path environment variable takes precedence over a saved location and then automatic discovery. An empty local selection leaves enabled remotes independent. Older clients ignore this file.
+
 ```powershell
 llmusage sync
 llmusage sync --source codex
@@ -186,11 +188,11 @@ llmusage sync --rebuild --allow-lossy-rebuild
 
 `--source`, `--recent-days`, and `--parallelism` use the same validation contract as `POST /api/jobs` and the public `JobRegistry` API. Invalid values fail with stable codes: `unknown_source`, `invalid_recent_days`, or `invalid_parallelism`.
 
-Imports local sources, then pulls registered SSH remotes. One unreachable remote is skipped with a warning; the process exit code stays success if local sync succeeded. Uncontacted remotes are not swept to `missing` and do not block `--rebuild`. `--json-events` also emits `remote_host_started`, `remote_host_finished`, and `remote_host_skipped`.
+Imports local sources, then pulls enabled registered SSH remotes. One unreachable remote is skipped with a warning; the process exit code stays success if local sync succeeded. Uncontacted remotes are not swept to `missing` and do not block `--rebuild`. `--json-events` also emits `remote_host_started`, `remote_host_finished`, and `remote_host_skipped`.
 
 OpenCode supports the legacy `message`/`session` tables and v2 `session_message`/`session_v2`. V2 imports completed assistant messages, including `model.id`, token channels, and inline tools; unfinished messages remain eligible after completion. Repeated sync deduplicates message and tool facts. `--recent-days` does not advance the persistent cursor. An uninitialized SQLite database is reported without clearing imported history; unknown or incomplete schemas still fail explicitly.
 
-Before source scanning, bootstrap may upgrade an unpinned embedded pricing catalog and reprice historical events. Ordinary sync detects selected legacy token-accounting sources, keeps that source's existing data, skips that source's writes for the round, and warns that repair is `llmusage sync --rebuild --source <source>`. When stdin, stdout, and stderr are all terminals, with no `--json-events`, `--rebuild`, or `--recent-days`, users can explicitly accept loss for `antigravity` or `antigravity_ide` to rebuild that product in the same run; all other legacy sources remain skipped. Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP) must use this ordinary-sync vs explicit-rebuild split.
+Before source scanning, bootstrap may upgrade an unpinned embedded pricing catalog and reprice historical events. Ordinary sync detects selected legacy token-accounting sources, keeps that source's existing data, skips that source's writes for the round, and warns that repair is `llmusage sync --rebuild --source <source>`. When stdin, stdout, and stderr are all terminals, with no `--json-events`, `--rebuild`, or effective day limit (including saved settings), users can explicitly accept loss for `antigravity` or `antigravity_ide` to rebuild that product in the same run; all other legacy sources remain skipped. Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP) must use this ordinary-sync vs explicit-rebuild split.
 
 Human stderr reports catalog versions, processed/total events, bucket reconciliation, explicit-repair warnings for skipped legacy sources, remote-host skip warnings, and elapsed completion time. `--json-events` writes the same lifecycle to NDJSON-only stdout, including remote-host events and the existing pricing events. Ordinary sync does not emit `token_accounting_repair_finished` as success. A current catalog or pinned snapshot/overlay emits no pricing events. `--allow-lossy-rebuild` on the CLI requires explicit `--rebuild` and is ignored by ordinary sync (use the interactive terminal prompt to confirm Antigravity lossy rebuild during ordinary sync).
 
@@ -228,7 +230,7 @@ llmusage remote sync
 llmusage remote sync --host <label>
 ```
 
-Registers, lists, removes, or imports SSH remote hosts. `add` probes `ssh <target> <command> --version` and `remote handshake` before it writes a host row. `remote sync` imports shards only; it does not run local parsers. `llmusage sync` already includes every registered SSH host after the local driver.
+Registers, lists, removes, or imports SSH remote hosts. `add` probes `ssh <target> <command> --version` and `remote handshake` before it writes a host row. `remote sync` imports shards only; it does not run local parsers. `llmusage sync` includes every enabled registered SSH host after the local driver.
 
 ## Status and diagnostics
 
@@ -350,7 +352,7 @@ llmusage dash
 
 Interactive terminal dashboard. The old hidden `tui` command is a deprecated alias. Both use the current runtime root's saved language once at startup, including all nine panels, navigation, help/settings, source picker, sync overlay, quota, and loading/empty/error states. Exit and reopen to apply a changed `lang`; there is no runtime language switch. Browser and desktop language remain independent.
 
-Controls: `tab`/`shift-tab` or `1`-`9` switch views; `j`/`k`, arrows, Page Up/Page Down, Home/End, or the mouse wheel select rows; `o` cycles sortable columns and `O` reverses direction; `h`/`l` change the active time window where applicable; `s` opens the source picker; `r` refreshes dashboard data; `R` toggles data auto-refresh; `m` toggles hidden Usage emails; `y` opens Source Sync / Platform Monitor; `x` runs sync through the existing sync worker lock for the current source filter; `?` opens help/settings; and `q` exits. Daily/Monthly Enter opens detail and Esc returns; Stats Enter selects a day, graph clicks open its breakdown, and Esc closes that selection.
+Controls: `tab`/`shift-tab` or `1`-`9` switch views; `j`/`k`, arrows, Page Up/Page Down, Home/End, or the mouse wheel select rows; `o` cycles sortable columns and `O` reverses direction; `h`/`l` change the active time window where applicable; `s` opens the source picker; `r` refreshes dashboard data; `R` toggles data auto-refresh; `m` toggles hidden Usage emails; `y` opens Source Sync / Platform Monitor; `x` runs sync through the existing sync worker lock with shared settings; `?` opens help/settings; and `q` exits. Daily/Monthly Enter opens detail and Esc returns; Stats Enter selects a day, graph clicks open its breakdown, and Esc closes that selection.
 
 Usage fetches quota on entry, using a five-minute cache when fresh; `r` bypasses that cache. `R` does not poll quota APIs. Existing CLI credentials are read-only, emails are hidden by default, and provider/model/account values remain unchanged. The `y` overlay shows source sync and monitored platforms; `x` does not automatically accept a lossy rebuild. Language changes do not alter shortcuts, sorting, selection, mouse navigation, themes, or NoColor behavior.
 

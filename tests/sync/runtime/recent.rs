@@ -167,14 +167,23 @@ async fn recent_window_filters_old_events_without_advancing_full_history_cursor(
 async fn source_filtered_sync_keeps_other_sources_intact() -> Result<()> {
     let _env = SourceEnvFixture::new()?;
     let (_tmp, store) = make_store()?;
-    seed_source_file(&store, SourceKind::Codex, "/codex/stale.jsonl")?;
+    let stale = _env
+        ._root
+        .path()
+        .join("home/.codex/sessions/rollout-stale.jsonl");
+    seed_source_file(&store, SourceKind::Codex, &stale.to_string_lossy())?;
+    seed_source_file(&store, SourceKind::Codex, "/outside/retained.jsonl")?;
     seed_source_file(&store, SourceKind::Claude, "/claude/keep.jsonl")?;
+    store.open_connection()?.execute(
+        "UPDATE source_file SET last_seen_at='2000-01-01T00:00:00Z'",
+        [],
+    )?;
     assert_eq!(
         store
             .source_files()
             .counts(SourceKind::Codex, "local")?
             .live,
-        1
+        2
     );
     assert_eq!(
         store
@@ -204,6 +213,7 @@ async fn source_filtered_sync_keeps_other_sources_intact() -> Result<()> {
     let codex = store.source_files().counts(SourceKind::Codex, "local")?;
     let claude = store.source_files().counts(SourceKind::Claude, "local")?;
     assert_eq!(codex.missing, 1);
+    assert_eq!(codex.live, 1);
     assert_eq!(claude.live, 1);
     assert_eq!(claude.missing, 0);
     Ok(())

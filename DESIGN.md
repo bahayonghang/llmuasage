@@ -288,6 +288,28 @@ least 44 × 44 logical px even when zooming out. Reflow a crowded header,
 stack record fields and scroll enlarged content. Keep Back and Reset
 reachable at 720 × 800 with 18 px text and 150% app scale.
 
+### Reading behavior analysis
+
+Use the same date controls, applied scope and view tabs as Usage records.
+Keep the active tab underlined and keyboard focus separate. Put the current
+report version and priced record count beside the evidence status. Announce
+when pricing coverage is still loading even if the active section is ready.
+A local retry keeps the version visible while other sections remain usable.
+Replace all results if a different revision arrives. Never expose database
+identifiers or file paths as version labels.
+
+Use words for pending, failed, missing and limited evidence. Keep recorded
+turns, attributed costs and recommendations legible when a related section
+fails. Say when a denominator is missing or a model sample is small. Keep
+the basis for each estimate beside the result. Wrap long names without
+changing the accessible name. Align numeric columns, keep amounts with
+units and let keyboard readers scroll the report independently.
+
+The 50-group limit can hide records with no linked tools. Mark tool
+coverage as unknown when the table fills without such a row. Keep any
+findings. With incomplete evidence, an empty list of suggestions cannot
+establish a perfect score or zero potential savings.
+
 ### Reading usage records
 
 Keep the page heading and report commands together. Pin the sync action
@@ -306,6 +328,21 @@ and original identifiers in the detail. Escape closes it and leaves focus
 on the same row. Count only rows entirely between the header and the bottom
 of the scroll viewport. Six must fit at 1280 × 800 with an expanded rail
 and a full 20-event page at default settings in either language.
+
+### Exploring usage and exporting CSV
+
+Keep Events, Trend and ranks, and Calendar on the same opaque sheet. Label
+the metric and grouping separately. Match series numbers to rank numbers.
+Show local offsets on hourly marks and test for gaps between actual instants.
+Keep empty intervals distinct from zero readings. Mark the current keyboard
+point with text and an outline. Wrap the calendar before targets shrink.
+
+Keep the global applied scope visible above temporary drill-downs. Undo
+one step at a time, restoring the originating mark, scroll and page only
+while its data revision is valid. Give Overview, Usage records and Sessions
+the same secondary CSV action. Review the complete applied range, exact
+Token total and price coverage before Save As. Keep cancel, retry and the
+original action's focus available across asynchronous reads and writes.
 
 ## Contrast reference
 

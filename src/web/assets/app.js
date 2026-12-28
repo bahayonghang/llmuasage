@@ -2184,26 +2184,6 @@ function setupExport(state) {
   });
 }
 
-function syncOptionsFromState(state) {
-  const options = {};
-  if (state.filters?.source) {
-    options.source = state.filters.source;
-  }
-  const recentDays = {
-    '1d': 1,
-    '7d': 7,
-    '30d': 30,
-  }[state.rangePreset] || {
-    day: 1,
-    week: 7,
-    month: 30,
-  }[state.trendWindow];
-  if (recentDays) {
-    options.recent_days = recentDays;
-  }
-  return options;
-}
-
 async function postJson(path, body = {}) {
   const response = await fetch(path, {
     method: 'POST',
@@ -2339,7 +2319,7 @@ function setupSyncJob(state) {
     try {
       const payload = cancelling
         ? await postJson(`/api/jobs/${encodeURIComponent(state.activeJobId)}/cancel`, {})
-        : await postJson('/api/jobs', syncOptionsFromState(state));
+        : await postJson('/api/jobs', {});
       if (!cancelling || (state.activeJobId === jobId && !isTerminalJob(state.activeJobSnapshot))) {
         state.activeJobId = payload.job_id || jobId;
         state.activeJobSnapshot = payload.snapshot;

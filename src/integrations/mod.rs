@@ -20,6 +20,7 @@ pub use atomic::{
     recover_and_cleanup_residue, remove_file_atomic_and_record, write_file_atomic,
     write_file_atomic_and_record,
 };
+pub(crate) use atomic::{replace_snapshot, snapshot_pending};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct IntegrationAction {

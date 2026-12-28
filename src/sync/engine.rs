@@ -97,7 +97,9 @@ pub async fn run_store_once_with_remote_source(
     remote_source: &dyn ShardSource,
     sender: Option<&mut mpsc::Sender<SyncEvent>>,
 ) -> Result<SyncSummary> {
-    options.validate()?;
+    let policy = super::policy::current(&store.paths)?;
+    let resolved = policy.resolve(options)?;
+    let options = &resolved;
     let lock_started = Instant::now();
     let lock = store.acquire_worker_lock_with(Duration::from_secs(30), HolderKind::Cli)?;
     let fenced_store = lock.fenced_store();
@@ -114,8 +116,9 @@ pub async fn run_store_once_with_remote_source(
     let summary = run_tracked(
         &fenced_store,
         command_name,
-        async {
-            run_once_locked_with_remote_source(
+        super::policy::scope(
+            Some(policy),
+            Box::pin(run_once_locked_with_remote_source(
                 &fenced_store,
                 lock_wait_ms,
                 options,
@@ -123,9 +126,8 @@ pub async fn run_store_once_with_remote_source(
                 &cancel,
                 remote_source,
                 None,
-            )
-            .await
-        },
+            )),
+        ),
         |item| Some(item.summary_text()),
     )
     .await?;
@@ -172,15 +174,20 @@ pub(crate) async fn run_once_with_feedback(
     cancel: &CancellationToken,
     feedback: Option<NoticeSink<'_>>,
 ) -> Result<SyncSummary> {
+    let policy = super::policy::current(&store.paths)?;
+    let resolved = policy.resolve(options)?;
     let operation = store.write_operation(HolderKind::Library)?;
-    run_once_locked_with_remote_source(
-        &operation.store,
-        lock_wait_ms,
-        options,
-        sender,
-        cancel,
-        &SshShardSource::default(),
-        feedback,
+    super::policy::scope(
+        Some(policy),
+        Box::pin(run_once_locked_with_remote_source(
+            &operation.store,
+            lock_wait_ms,
+            &resolved,
+            sender,
+            cancel,
+            &SshShardSource::default(),
+            feedback,
+        )),
     )
     .await
 }
@@ -192,6 +199,7 @@ pub(crate) async fn run_once_with_feedback(
 /// control flow: same-second consecutive syncs lose that comparison
 /// (`common/util.rs`).
 struct RemoteRunOutcome {
+    targets: Vec<crate::store::Host>,
     contacted: BTreeSet<String>,
     skipped: BTreeMap<String, String>,
 }
@@ -230,12 +238,65 @@ async fn run_once_locked_with_remote_source(
     store: &Store,
     lock_wait_ms: u64,
     options: &SyncRunOptions,
-    mut sender: Option<&mut mpsc::Sender<SyncEvent>>,
+    sender: Option<&mut mpsc::Sender<SyncEvent>>,
     cancel: &CancellationToken,
     remote_source: &dyn ShardSource,
     feedback: Option<NoticeSink<'_>>,
 ) -> Result<SyncSummary> {
+    let policy = super::policy::current(&store.paths)?;
+    let discovery = super::policy::Discovery::new(&policy, options)?;
+    discovery
+        .run(Box::pin(run_with_discovery(
+            store,
+            lock_wait_ms,
+            options,
+            sender,
+            cancel,
+            remote_source,
+            feedback,
+            &policy,
+        )))
+        .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_with_discovery(
+    store: &Store,
+    lock_wait_ms: u64,
+    options: &SyncRunOptions,
+    mut sender: Option<&mut mpsc::Sender<SyncEvent>>,
+    cancel: &CancellationToken,
+    remote_source: &dyn ShardSource,
+    feedback: Option<NoticeSink<'_>>,
+    policy: &crate::runtime::policy::SharedPolicy,
+) -> Result<SyncSummary> {
+    let resolved = policy.resolve(options)?;
+    let options = &resolved;
     let request = options.validate()?;
+    let selected = |source| {
+        options.source.map_or_else(
+            || options.rebuild || policy.enabled_sources().contains(&source),
+            |only| source == only,
+        )
+    };
+    let remote_hosts = store
+        .hosts()
+        .list()?
+        .into_iter()
+        .filter(|host| policy.host_enabled(host))
+        .collect::<Vec<_>>();
+    if !options.rebuild
+        && options.source.is_none()
+        && policy.enabled_sources().is_empty()
+        && remote_hosts.is_empty()
+    {
+        return Ok(SyncSummary {
+            sources: Vec::new(),
+            total_seen: 0,
+            total_inserted: 0,
+            stored_events: stored_event_count(store, None)?,
+        });
+    }
     crate::sync::pricing_refresh::refresh_pricing_if_needed(store, options).await?;
     /*
      * ========================================================================
@@ -252,11 +313,7 @@ async fn run_once_locked_with_remote_source(
 
     let mut parsers = registry::registered_parsers()
         .into_iter()
-        .filter(|parser| {
-            options
-                .source
-                .is_none_or(|source| parser.source() == source)
-        })
+        .filter(|parser| selected(parser.source()))
         .collect::<Vec<_>>();
     let parser_sources = parsers
         .iter()
@@ -265,6 +322,7 @@ async fn run_once_locked_with_remote_source(
     refuse_omp_before_pi_split_migration(store, &parser_sources)?;
 
     let mut remote_outcome = RemoteRunOutcome {
+        targets: remote_hosts,
         contacted: BTreeSet::from([LOCAL_HOST_ID.to_string()]),
         skipped: BTreeMap::new(),
     };
@@ -280,8 +338,16 @@ async fn run_once_locked_with_remote_source(
             }
         }
     }
+    // Pin one boundary: preflight must never count rows the actual replay skips.
+    let recent_cutoff = request.recent_cutoff(chrono::Utc::now());
     let mut skipped_legacy = if options.rebuild {
-        preflight_rebuild(store, options, &parser_sources, &remote_outcome.contacted)?;
+        preflight_rebuild(
+            store,
+            options,
+            &parser_sources,
+            &remote_outcome.contacted,
+            recent_cutoff.map(|time| time.timestamp_millis()),
+        )?;
         BTreeSet::new()
     } else {
         let legacy = legacy_token_accounting_sources_for(store, &parser_sources)?;
@@ -295,7 +361,7 @@ async fn run_once_locked_with_remote_source(
         legacy.into_iter().collect()
     };
 
-    let antigravity_selected = options.source.is_none_or(SourceKind::is_antigravity);
+    let antigravity_selected = parser_sources.iter().any(|s| s.is_antigravity());
 
     let antigravity_coverage = if antigravity_selected && !options.rebuild {
         Some(crate::parsers::check_antigravity_coverage(store)?)
@@ -316,7 +382,7 @@ async fn run_once_locked_with_remote_source(
         for source in [SourceKind::Antigravity, SourceKind::AntigravityIde] {
             if let Some(cov) = coverage_map
                 .get(&source)
-                .filter(|c| options.source.is_none_or(|s| s == source) && c.can_prompt_for_loss())
+                .filter(|c| selected(source) && c.can_prompt_for_loss())
             {
                 prompt_attempted = true;
                 notices::emit(
@@ -351,7 +417,6 @@ async fn run_once_locked_with_remote_source(
 
     // 2.1 计算并发度并按 source 顺序解析 + 即时写入
     let parallelism = request.parallelism();
-    let recent_cutoff = request.recent_cutoff(chrono::Utc::now());
     let provider_index = crate::domain::provider_map::ProviderIndex::resolve_for_sync(
         options.provider_map.as_deref(),
     )?;
@@ -972,6 +1037,7 @@ fn preflight_rebuild(
     options: &SyncRunOptions,
     parser_sources: &[SourceKind],
     contacted: &BTreeSet<String>,
+    recent_cutoff_ms: Option<i64>,
 ) -> Result<()> {
     let mut rebuild_sources = rebuild_sources(options.source, parser_sources)?;
     if rebuild_sources.contains(&SourceKind::Grok) {
@@ -987,7 +1053,13 @@ fn preflight_rebuild(
                 .validate(options.allow_lossy_rebuild)?;
         }
     }
-    assert_lossless_rebuild(store, options, &rebuild_sources, contacted)
+    assert_lossless_rebuild(
+        store,
+        options,
+        &rebuild_sources,
+        contacted,
+        recent_cutoff_ms,
+    )
 }
 
 fn exclude_legacy_sources_from_write_set(
@@ -1002,12 +1074,13 @@ fn assert_lossless_rebuild(
     options: &SyncRunOptions,
     rebuild_sources: &[SourceKind],
     contacted: &BTreeSet<String>,
+    recent_cutoff_ms: Option<i64>,
 ) -> Result<()> {
     if options.allow_lossy_rebuild {
         return Ok(());
     }
 
-    let risks = lossy_rebuild_risks(store, rebuild_sources, contacted)?;
+    let risks = lossy_rebuild_risks(store, rebuild_sources, contacted, recent_cutoff_ms)?;
     if risks.is_empty() {
         return Ok(());
     }
@@ -1017,7 +1090,7 @@ fn assert_lossless_rebuild(
         "Refusing lossy sync --rebuild because imported usage has missing source files ({details}). \
 Regular `llmusage sync` is safe: it marks missing source files for diagnostics but does not delete usage history. \
 `llmusage sync --rebuild` first deletes rebuildable usage rows and cannot reconstruct records whose original source files are gone. \
-Restore the source files or pass --allow-lossy-rebuild to explicitly accept clearing unrebuildable history."
+Restore the source files and original discovery paths or pass --allow-lossy-rebuild to explicitly accept clearing unrebuildable history."
     )).into())
 }
 
@@ -1025,18 +1098,22 @@ fn lossy_rebuild_risks(
     store: &Store,
     sources: &[SourceKind],
     contacted: &BTreeSet<String>,
+    recent_cutoff_ms: Option<i64>,
 ) -> Result<Vec<crate::store::LossyRebuildRisk>> {
-    let wanted = sources.iter().copied().collect::<BTreeSet<_>>();
     let mut risks = Vec::new();
-    for risk in store.source_files().lossy_rebuild_risks()? {
-        if !wanted.contains(&risk.source) {
-            continue;
-        }
-        if risk.host_id != LOCAL_HOST_ID && !contacted.contains(&risk.host_id) {
-            continue;
-        }
+    for &source in sources {
+        let risk = super::rebuild::local_risk(store, source, sources, recent_cutoff_ms)?;
         if risk.has_risk() {
             risks.push(risk);
+        }
+        for host in contacted
+            .iter()
+            .filter(|host| host.as_str() != LOCAL_HOST_ID)
+        {
+            let risk = store.source_files().lossy_rebuild_risk(source, host)?;
+            if risk.has_risk() {
+                risks.push(risk);
+            }
         }
     }
     Ok(risks)
@@ -1054,12 +1131,7 @@ async fn import_registered_remotes(
     if cancel.is_cancelled() {
         return Ok(());
     }
-    let hosts = store
-        .hosts()
-        .list()?
-        .into_iter()
-        .filter(|host| host.transport == "ssh")
-        .collect::<Vec<_>>();
+    let hosts = std::mem::take(&mut outcome.targets);
     if hosts.is_empty() {
         return Ok(());
     }
@@ -1210,7 +1282,7 @@ fn refuse_omp_before_pi_split_migration(
         parser_sources.contains(&SourceKind::Omp) && !parser_sources.contains(&SourceKind::Pi);
     if selecting_omp_without_pi && store.has_legacy_token_accounting(SourceKind::Pi)? {
         return Err(SyncFailure::new(FailureKind::OmpBeforePiSplit, String::from(
-            "Refusing `--source omp` because stored pi rows still use the pre-split token-accounting contract. Run `llmusage sync --rebuild --source pi` first so those rows can migrate, then retry `llmusage sync --source omp`."
+            "Refusing `--source omp` because stored pi rows still use the pre-split token-accounting contract. If the old Pi rows include Oh My Pi files, review all inputs and run a full `llmusage sync --rebuild`. Otherwise run `llmusage sync --rebuild --source pi` first so those rows can migrate, then retry `llmusage sync --source omp`."
         )).into());
     }
     Ok(())
@@ -1240,6 +1312,79 @@ mod presentation_tests {
         store::{Host, SyncShard},
     };
     use std::sync::Mutex;
+
+    #[tokio::test]
+    async fn shared_policy_queued_job_cannot_contact_new_or_replaced_ssh_registrations()
+    -> anyhow::Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        use crate::{JobRegistry, JobStatus, SyncOptions};
+        struct SimulatedRemote(MemoryShardSource);
+        impl crate::sync::executor::SyncExecutor for SimulatedRemote {
+            fn run_once<'a>(
+                &'a self,
+                _app: &'a AppContext,
+                store: &'a Store,
+                wait: u64,
+                options: &'a SyncRunOptions,
+                sender: Option<&'a mut mpsc::Sender<SyncEvent>>,
+                cancel: &'a CancellationToken,
+            ) -> crate::sync::executor::BoxFuture<'a, anyhow::Result<SyncSummary>> {
+                Box::pin(run_once_locked_with_remote_source(
+                    store, wait, options, sender, cancel, &self.0, None,
+                ))
+            }
+        }
+        let registry = JobRegistry::new(std::sync::Arc::new(SimulatedRemote(MemoryShardSource {
+            stdout: String::new(),
+            stderr: String::new(),
+            status: 1,
+        })));
+        let host = |id: &str, target: &str| Host {
+            host_id: id.into(),
+            label: id.into(),
+            transport: "ssh".into(),
+            ssh_target: Some(target.into()),
+            command: "unused".into(),
+            added_at: "2026-08-20T00:00:00Z".into(),
+            last_contacted_at: None,
+            last_error: None,
+            import_watermark: None,
+        };
+        for existing in [false, true] {
+            let temp = tempfile::tempdir()?;
+            let app = AppContext::with_cli_home(Some(temp.path().join("home")))?;
+            let store = Store::new(&app.paths)?;
+            store.bootstrap()?;
+            SharedPolicy::load(&app.paths)?.save(&[PolicyChange::Enabled(Default::default())])?;
+            let lock =
+                store.acquire_worker_lock_with(Duration::from_secs(1), HolderKind::Library)?;
+            if existing {
+                lock.fenced_store().hosts().upsert(&host("kept", "same"))?;
+                lock.fenced_store().hosts().upsert(&host("other", "old"))?;
+            }
+            let (id, mut events) = registry.try_start(&store, SyncOptions::default())?;
+            loop {
+                let event = events.recv().await.expect("job must reach worker wait");
+                if matches!(event, SyncEvent::LockWaiting { .. }) {
+                    break;
+                }
+            }
+            lock.fenced_store().hosts().upsert(&host("new", "added"))?;
+            lock.fenced_store()
+                .hosts()
+                .upsert(&host("other", "changed"))?;
+            drop(lock);
+            let mut seen = Vec::new();
+            while let Some(event) = events.recv().await {
+                if let SyncEvent::RemoteHostStarted { host_id, .. } = event {
+                    seen.push(host_id);
+                }
+            }
+            assert_eq!(registry.snapshot(&id).unwrap().status, JobStatus::Completed);
+            assert_eq!(seen, if existing { vec!["kept"] } else { vec![] });
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn remote_skip_facts_preserve_events_contacts_partial_commits_and_watermarks()
@@ -1317,6 +1462,12 @@ mod presentation_tests {
                 let (mut tx, mut rx) = mpsc::channel(16);
                 let mut writer = store.begin_sync_run()?;
                 let mut outcome = RemoteRunOutcome {
+                    targets: store
+                        .hosts()
+                        .list()?
+                        .into_iter()
+                        .filter(|host| host.transport == "ssh")
+                        .collect(),
                     contacted: BTreeSet::new(),
                     skipped: BTreeMap::new(),
                 };

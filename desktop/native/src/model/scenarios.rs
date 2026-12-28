@@ -35,6 +35,10 @@ fn analysis_and_status_keep_the_revision_of_the_results_being_read() -> anyhow::
     assert_eq!(usage.revision, initial);
     assert_eq!(status.revision.as_ref(), Some(&initial));
     assert_eq!(behavior.revision, initial);
+    let behavior::Report::Coverage(coverage) = behavior.report.unwrap() else {
+        panic!("expected behavior coverage");
+    };
+    assert_eq!((coverage.event_count, coverage.total_tokens), (1, 1));
     fixture.seed_event(SeedEvent {
         event_key: "second",
         ..Default::default()

@@ -60,7 +60,7 @@ llmusage serve
 What this does:
 
 1. `init` creates `~/.llmusage/` and bootstraps `llmusage.db`; it does not modify third-party tool configuration.
-2. `sync` passively parses local sources incrementally and writes usage rows, 30-minute buckets, source-file diagnostics, and behavior facts. After the local driver it also pulls registered SSH remotes. Ordinary sync keeps legacy token-accounting history, skips that source's writes, and warns that repair is explicit `llmusage sync --rebuild --source <source>`. When stdin, stdout, and stderr are all terminals, with no `--json-events`, `--rebuild`, or `--recent-days`, it asks before rebuilding `antigravity` or `antigravity_ide`.
+2. `sync` passively parses local sources incrementally and writes usage rows, 30-minute buckets, source-file diagnostics, and behavior facts. After the local driver it also pulls enabled registered SSH remotes. Ordinary sync keeps legacy token-accounting history, skips that source's writes, and warns that repair is explicit `llmusage sync --rebuild --source <source>`. When stdin, stdout, and stderr are all terminals, with no `--json-events`, `--rebuild`, or effective day limit (including saved settings), it asks before rebuilding `antigravity` or `antigravity_ide`.
 3. `llmusage` shows the default daily report for the last 7 calendar days.
 4. `serve` keeps existing usage plus any token-accounting warning and starts the dashboard on `127.0.0.1` by default. It does not implicit-rebuild. Use `serve --public` only when you intentionally need remote access: it exposes an unauthenticated, non-TLS aggregate dashboard, but keeps project labels, logs, diagnostics, job state, and all write routes local-only.
 
@@ -69,6 +69,8 @@ Stop `serve` with Ctrl+C. Use `serve --no-open` to open the printed URL yourself
 On the first sync after an embedded pricing catalog upgrade, `sync` reprices historical events before scanning sources. Stderr reports the catalog versions, processed/total events, bucket reconciliation, and completion. `sync --json-events` exposes the same pricing lifecycle as NDJSON-only stdout.
 
 OpenCode sync supports both the legacy SQLite tables and OpenCode v2 `session_message` records. It imports completed assistant usage and inline tools; a later sync picks up messages that finish after the current run. Console WARN tags are yellow and ERROR tags red on a terminal. Set `NO_COLOR` or `LLMUSAGE_NO_COLOR` to disable these colors; redirected output and structured log files contain no ANSI styling.
+
+Select parsers and check paths in **Settings → Data sources** on Windows. The next ordinary CLI, desktop, terminal or local browser sync uses `sync-policy.json` from the same runtime directory. Turning off every local parser stops local scans and preserves history. Report filters do not affect imports. `--source` and supported path variables override only their own fields for that run. Older clients ignore this file. Upgrade before relying on it. See [shared sync settings](./docs/reference/sync-policy.md).
 
 ## Supported local sources
 
@@ -81,7 +83,7 @@ OpenCode sync supports both the legacy SQLite tables and OpenCode v2 `session_me
 | Antigravity App | The `antigravity_app` source reads verified usage from `~/.gemini/antigravity/conversations/*.db`. Copies with matching native request identities count once. |
 | Kimi Code     | `~/.kimi-code/sessions/**/wire.jsonl` (or `KIMI_CODE_HOME`), turn-scoped `usage.record` rows only                                                                    |
 | Pi            | `~/.pi/agent/sessions/**/*.jsonl` (or `PI_AGENT_DIR`) as source `pi`                                                                                                |
-| Oh My Pi      | `~/.omp/agent/sessions/**/*.jsonl` as source `omp`. Overlapping paths belong to `pi`. Ordinary `sync` keeps legacy `pi` rows and skips `pi` writes; repair is `sync --rebuild --source pi`. Later provider/project/cost/behavior backfill uses `sync --rebuild --source omp`. |
+| Oh My Pi      | `~/.omp/agent/sessions/**/*.jsonl` as source `omp`. Overlapping paths belong to `pi`. Ordinary `sync` keeps legacy `pi` rows and skips `pi` writes; repair with `sync --rebuild --source pi` for Pi files only. If the legacy ledger includes OMP files, review all sources before a full `sync --rebuild`. Later provider/project/cost/behavior backfill uses `sync --rebuild --source omp`. |
 | Cindy         | Official `{config}/Cindy/pi-agent-home/sessions` and `{config}/CindyGlobal/pi-agent-home/sessions` as source `cindy`. `config` is `%APPDATA%`, `~/Library/Application Support`, or `$XDG_CONFIG_HOME`/`~/.config`. `LLMUSAGE_CINDY_SESSION_DIRS` replaces those roots. Overlaps with Pi or Oh My Pi stay with those sources. `sessions/shared` is not imported. |
 | Grok Build    | `~/.grok/sessions/*/*/` (or `GROK_HOME`), reading only the session-root `updates.jsonl`, `signals.json`, `summary.json`, `events.jsonl`, and `usage.json` sidecars       |
 | ZCode         | `~/.zcode/cli/db/db.sqlite` (or `ZCODE_HOME`) `model_usage` completed rows                                                                                           |
@@ -125,7 +127,7 @@ Report date filters accept either `YYYYMMDD` or `YYYY-MM-DD`. Use `--sections da
 
 For a single-source view, use `llmusage <source> <period>`, for example `llmusage claude daily` or `llmusage codex monthly`. The supported source hosts are `claude`, `codex`, `opencode`, `antigravity`, and `antigravity-ide`; each supports `daily`, `weekly`, `monthly`, and `session`. They return the same data as `<period> --source <source>`, but remove the Agent comparison layer from text and JSON. `blocks` intentionally remains a top-level command. This uniform source surface is an llmusage extension, not a claim that every source mirrors ccusage's per-source capability matrix.
 
-`llmusage dash` uses a tokscale-style terminal dashboard and reads the same profile's language once at startup. Reopen it after changing `lang`; there is no live language menu. Keyboard controls: `tab`/`shift-tab` or `1`-`9` switch views; `j`/`k`, arrows, Page Up/Page Down, Home/End, or the mouse wheel select rows; `o` cycles sortable columns and `O` reverses direction; `s` opens the source picker; `r` refreshes dashboard data and, in Usage, quota with the cache bypassed; `R` toggles data auto-refresh without polling quota APIs; `m` toggles hidden Usage emails; `y` opens Source Sync / Platform Monitor; `x` runs sync for the current source filter; `?` opens help/settings; and `q` exits. See [dash controls](./docs/reference/cli.md#llmusage-dash).
+`llmusage dash` uses a tokscale-style terminal dashboard and reads the same profile's language once at startup. Reopen it after changing `lang`; there is no live language menu. Keyboard controls: `tab`/`shift-tab` or `1`-`9` switch views; `j`/`k`, arrows, Page Up/Page Down, Home/End, or the mouse wheel select rows; `o` cycles sortable columns and `O` reverses direction; `s` opens the source picker; `r` refreshes dashboard data and, in Usage, quota with the cache bypassed; `R` toggles data auto-refresh without polling quota APIs; `m` toggles hidden Usage emails; `y` opens Source Sync / Platform Monitor; `x` runs sync with shared settings; `?` opens help/settings; and `q` exits. See [dash controls](./docs/reference/cli.md#llmusage-dash).
 
 Browser and desktop dashboard language and exported HTML remain independent. JSON/NDJSON/SSH/HTTP data, stored diagnostics and historical/file logs keep their canonical values; human console and supported log replay text follow `lang`, while third-party or unknown historical details may remain in their original language. Statusline labels follow `lang` with separate language caches.
 
@@ -135,7 +137,11 @@ The browser dashboard includes behavior panels and a local usage-analysis workbe
 
 The native GPUI app shares the CLI's `llmusage.db`. It opens **Overview** without starting `llmusage serve`, binding a dashboard port or loading WebView2. **Usage records** and **Sessions** keep your filters. Use **Recent sessions** to find sessions outside the top ten.
 
+In **Behavior analysis**, switch between Activity, Tools, Suggestions and Compare. Each section shows its evidence status. Retry a failed section while keeping other results from the same report version.
+
 Use the top-left navigation button to keep a compact icon rail. Hover over an icon or tab to it to see its name beside the app title. The footer shows the same sync state as **Status**. Use **Sync** below it to start a job. In **Usage records**, press `Enter` on a row for the full time, model, session, project and exact known cost. Press `Esc` to return to that row.
+
+Select a period, ranked model or active date in **Usage records** to inspect its events. Use **Undo drill-down** or `Esc` to go back one step. **Export CSV** on Overview, Usage records and Sessions previews the full applied scope and its price coverage. Choose **Save As…** to save all six sections. A drill-down leaves the exported range unchanged.
 
 Open **Settings** at the bottom of the sidebar or press `Ctrl+,`. Search in English or Chinese to change the app language, theme, window material or statistics refresh interval. Under **Reading**, preview a local font and adjust text size, app scale and density independently. Use `Esc` to return to your report.
 
@@ -182,7 +188,7 @@ llmusage codex-tracer --rebuild
 ## Safety defaults
 
 - No account login, device token, upload queue, or remote usage API call. SSH remote import is a user-triggered pull of normalized fields from a host you register; it does not upload usage.
-- Ordinary `llmusage sync` defaults to keeping legacy token-accounting history, skipping writes, and warning that repair is explicit `llmusage sync --rebuild --source <source>`. When stdin, stdout, and stderr are all terminals, with no `--json-events`, `--rebuild`, or `--recent-days`, users can explicitly accept loss for `antigravity` or `antigravity_ide` to rebuild that product in the same run; all other legacy sources remain skipped. Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP) use this ordinary-sync vs explicit-rebuild split.
+- Ordinary `llmusage sync` defaults to keeping legacy token-accounting history, skipping writes, and warning that repair is explicit `llmusage sync --rebuild --source <source>`. When stdin, stdout, and stderr are all terminals, with no `--json-events`, `--rebuild`, or effective day limit (including saved settings), users can explicitly accept loss for `antigravity` or `antigravity_ide` to rebuild that product in the same run; all other legacy sources remain skipped. Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP) use this ordinary-sync vs explicit-rebuild split.
 - Normal `llmusage sync` keeps imported usage when original source files are missing.
 - Sync diagnostics distinguish source failures from malformed records, skipped records, and incomplete token accounting. Record diagnostics show at most eight samples per source and report the number omitted. File-level `SKIPPED` in the `sync --verbose` pipeline table has a separate meaning.
 - Empty Antigravity CLI sessions sync quietly. When a request needs the CLI directory to identify its product, sync reports that its tokens were counted. Check `llmusage source-status` for a sample from the latest sync.

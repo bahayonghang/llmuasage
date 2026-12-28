@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "sources": { "enabled": [] },
+  "ssh": { "hosts": {} },
+  "quota": {
+    "providers": { "claude": false, "kimi": false, "grok": false, "codex": false }
+  }
+}

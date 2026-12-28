@@ -21,7 +21,7 @@ Managed by mini-trellis. Edits outside this block are preserved.
 ## Build, Test, and Development Commands
 
 - `cargo run -- <command>`: run the CLI locally, e.g. `cargo run -- sync` or `cargo run -- serve`.
-- Ordinary `llmusage sync` skips legacy token-accounting sources, keeps that source's history, and warns (repair is explicit `llmusage sync --rebuild --source <source>`), unless the user accepts loss for `antigravity` or `antigravity_ide` on a sync whose stdin, stdout, and stderr are all terminals and which passes neither `--json-events`, `--rebuild`, nor `--recent-days`.
+- Ordinary `llmusage sync` skips legacy token-accounting sources, keeps that source's history, and warns (repair is explicit `llmusage sync --rebuild --source <source>`), unless the user accepts loss for `antigravity` or `antigravity_ide` on a sync whose stdin, stdout, and stderr are all terminals and which has no `--json-events`, no `--rebuild` and no effective recent-day window, including shared settings.
 - `just serve`: start the local web dashboard.
 - `just tdev`: run the Windows GPUI client (`desktop-dev`, Rust 1.100.1).
 - `just desktop-build`: build the unsigned x64 NSIS package without installing it. Requires Python 3.11+ and Unicode `makensis` on PATH or in `MAKENSIS`.

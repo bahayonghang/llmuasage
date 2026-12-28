@@ -518,3 +518,123 @@ fn antigravity_source_filter_preserves_a_prior_provider_only_request_key() -> Re
     assert_eq!(totals(&fixture, None)?["totalTokens"], 57_166);
     Ok(())
 }
+
+#[test]
+fn shared_policy_does_not_replay_or_sweep_excluded_family_ledgers() -> Result<()> {
+    use llmusage::{
+        SourceKind,
+        runtime::policy::{PolicyChange, SharedPolicy},
+    };
+
+    let fixture = ReportCliFixture::new()?;
+    let cli = native_db(&fixture, "antigravity-cli", "cli.db", 17, &["cli_normal"])?;
+    let app = native_db(&fixture, "antigravity", "app.db", 1, &["app_live"])?;
+    let policy = SharedPolicy::load(&fixture.paths)?;
+    let all = policy.save(&[PolicyChange::Enabled(policy.enabled_sources().clone())])?;
+    run(&fixture, &["sync"])?;
+    let store = Store::new(&fixture.paths)?;
+    let capture = |source| -> Result<_> {
+        let files = store.source_files().counts(source, "local")?;
+        let cursors = store.cursors().load_file_cursors(source, "local")?;
+        let rows = store.host_source_event_count("local", source)?;
+        let mut cursors = cursors
+            .into_iter()
+            .map(|(key, c)| (key, c.file_fingerprint, c.updated_at))
+            .collect::<Vec<_>>();
+        cursors.sort();
+        Ok((
+            files.live,
+            files.missing,
+            cursors,
+            rows,
+            store.token_accounting_version(source)?,
+        ))
+    };
+    let excluded = [SourceKind::Antigravity, SourceKind::AntigravityApp];
+    let before = excluded
+        .map(capture)
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?;
+    assert!(
+        before
+            .iter()
+            .all(|v| v.0 == 1 && v.1 == 0 && !v.2.is_empty() && v.3 > 0)
+    );
+    fs::rename(cli, fixture.home.join("offline.db"))?;
+    fs::write(app, b"invalid sqlite")?;
+    native_db(&fixture, "antigravity-ide", "ide.db", 1, &["ide_normal"])?;
+    let policy = all.save(&[PolicyChange::Enabled(
+        [
+            SourceKind::AntigravityIde,
+            SourceKind::Claude,
+            SourceKind::Codex,
+        ]
+        .into(),
+    )])?;
+    for _ in 0..2 {
+        let result = run(&fixture, &["sync", "--json-events"])?;
+        assert!(!result.contains("antigravity_app") && !result.contains("incomplete_snapshot"));
+        assert_eq!(
+            totals(&fixture, Some("antigravity_ide"))?["totalTokens"],
+            21126
+        );
+        let after = excluded
+            .map(capture)
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?;
+        assert_eq!(before, after);
+    }
+    let saved = policy.save(&[
+        PolicyChange::Enabled(Default::default()),
+        PolicyChange::RecentDays(Some(1)),
+    ])?;
+    store.set_meta_value("token_accounting_version.antigravity_ide", "2")?;
+    let invalid = super::language_commands::invoke(
+        &fixture,
+        Language::English,
+        &[
+            "sync",
+            "--source",
+            "antigravity_ide",
+            "--rebuild",
+            "--recent-days",
+            "1",
+        ],
+        "off",
+    )?;
+    assert!(!invalid.status.success());
+    assert_eq!(
+        store.token_accounting_version(SourceKind::AntigravityIde)?,
+        Some(2)
+    );
+    // Repair checks all product roots, even when ordinary sync is disabled.
+    // Restore the excluded inputs before asking for an explicit repair.
+    fs::rename(
+        fixture.home.join("offline.db"),
+        fixture
+            .home
+            .join("GEMINI_CLI_HOME/antigravity-cli/conversations/cli.db"),
+    )?;
+    let bad = fixture
+        .home
+        .join("GEMINI_CLI_HOME/antigravity/conversations/app.db");
+    fs::rename(&bad, fixture.home.join("bad-copy"))?;
+    native_db(&fixture, "antigravity", "app.db", 1, &["app_live"])?;
+    run(
+        &fixture,
+        &["sync", "--source", "antigravity_ide", "--rebuild"],
+    )?;
+    assert_eq!(
+        store.token_accounting_version(SourceKind::AntigravityIde)?,
+        Some(3)
+    );
+    assert!(saved.enabled_sources().is_empty());
+    let now = SharedPolicy::load(&fixture.paths)?;
+    assert!(now.enabled_sources().is_empty());
+    assert_eq!(now.recent_days(), Some(1));
+    assert_eq!(
+        totals(&fixture, Some("antigravity_ide"))?["totalTokens"],
+        21126
+    );
+    Ok(())
+}

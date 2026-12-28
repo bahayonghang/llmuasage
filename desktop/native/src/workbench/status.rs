@@ -24,7 +24,6 @@ use super::{Chrome, Load, Page, Workbench, icon::Icon};
 pub(super) struct State {
     sync: SyncLife,
     phase: Phase,
-    import: Option<llmusage::SyncOptions>,
     toolbar_focus: OnceCell<FocusHandle>,
     center_focus: OnceCell<FocusHandle>,
     scope: Option<(Scope, DateTime<Utc>)>,
@@ -46,7 +45,6 @@ impl State {
         Self {
             sync,
             phase: Phase::Idle,
-            import: None,
             toolbar_focus: OnceCell::new(),
             center_focus: OnceCell::new(),
             scope: None,
@@ -230,8 +228,7 @@ impl Workbench {
         let result = self
             .status
             .sync
-            .start(&self.reader, self.paths.clone(), options.clone());
-        self.status.import = Some(options);
+            .start(&self.reader, self.paths.clone(), options);
         let events = match result {
             Ok(events) => events,
             Err(error) => {
@@ -481,35 +478,10 @@ impl Workbench {
 
     fn import_scope(&self, sky: Sky) -> Div {
         let p = self.prefs;
-        let describe = |options: &llmusage::SyncOptions| {
-            let source = options
-                .source
-                .as_deref()
-                .unwrap_or(p.tr("全部来源", "All sources"));
-            let range = match options.recent_days {
-                Some(1) => p.tr("最近 1 天", "Last day"),
-                Some(7) => p.tr("最近 7 天", "Last 7 days"),
-                Some(30) => p.tr("最近 30 天", "Last 30 days"),
-                _ => p.tr("不限天数", "All dates"),
-            };
-            format!("{source} · {range}")
-        };
-        let selected = import_options(&self.scope);
-        let current = self.status.import.as_ref().filter(|options| {
-            self.status.phase.active()
-                || options.source != selected.source
-                || options.recent_days != selected.recent_days
-        });
-        div().flex().flex_col().gap(px(4.))
-            .when_some(current, |el, options| {
-                let title = if self.status.phase.active() { p.tr("本次导入", "Importing") } else { p.tr("上次导入", "Previous import") };
-                el.child(text!(format!("{title} · {}", describe(options))))
-            })
-            .when(!self.status.phase.active(), |el| el.child(text!(format!("{} · {}", p.tr("导入范围", "Import scope"), describe(&selected)))))
-            .child(div().text_color(rgb(sky.secondary)).child(text!(p.tr(
-                "同步只按来源和预设天数导入，不受模型、项目、主机或自定义日期限制。旧口径来源会跳过，历史保留，不执行重建。",
-                "Only source and preset lookback affect sync. Model, project, host and custom dates do not restrict imports. Legacy sources are skipped without rebuilding history.",
-            ))))
+        div().text_color(rgb(sky.secondary)).child(text!(p.tr(
+            "同步采用此运行目录的共享设置，不受报表筛选影响。旧口径来源会跳过，历史保留。",
+            "Sync uses this profile’s shared settings. Report filters do not affect imports. Legacy sources are skipped and history is kept.",
+        )))
     }
 }
 

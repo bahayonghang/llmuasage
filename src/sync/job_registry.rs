@@ -303,9 +303,14 @@ impl JobRegistry {
             executor: self.executor.clone(),
             observer: self.observer.clone(),
         };
-        tokio::spawn(async move {
-            run_job(job_id_for_task, store, request, cancel, tx, state, ctx).await;
-        });
+        // A failed read is a failed job, never an implicit all-sources run.
+        let snapshot = crate::runtime::policy::SharedPolicy::admitted(&store.paths).ok();
+        tokio::spawn(super::policy::scope(
+            snapshot,
+            Box::pin(async move {
+                run_job(job_id_for_task, store, request, cancel, tx, state, ctx).await;
+            }),
+        ));
         (job_id, rx)
     }
 
@@ -429,7 +434,7 @@ async fn run_job(
         rebuild: request.rebuild(),
         source: request.source_kind(),
         recent_days: request.recent_days(),
-        parallelism: Some(request.parallelism()),
+        parallelism: request.explicit_parallelism,
         provider_map: None,
         json_events: false,
         allow_lossy_rebuild: false,
@@ -461,9 +466,16 @@ async fn run_job(
         .await;
     let lock_started = Instant::now();
     let mut pricing_failure = None;
-    let outcome = match acquire_worker_lock_for_job(&store, Duration::from_secs(30), &cancel).await
+    let resolved =
+        super::policy::current(&store.paths).and_then(|policy| policy.resolve(&sync_options));
+    let outcome = match async {
+        let options = resolved?;
+        let lock = acquire_worker_lock_for_job(&store, Duration::from_secs(30), &cancel).await?;
+        Ok(lock.map(|lock| (lock, options)))
+    }
+    .await
     {
-        Ok(Some(lock)) => {
+        Ok(Some((lock, sync_options))) => {
             let fenced_store = lock.fenced_store();
             let heartbeat = lock.start_default_heartbeat();
             let lock_wait_ms = lock_started.elapsed().as_millis().min(u64::MAX as u128) as u64;
@@ -574,7 +586,7 @@ async fn run_job(
             outcome
         }
         Ok(None) => JobRunOutcome::CancelledBeforeStart,
-        Err(err) => JobRunOutcome::Failed(anyhow::Error::new(err)),
+        Err(err) => JobRunOutcome::Failed(err),
     };
     finish_job(
         job_id,
@@ -1388,6 +1400,69 @@ mod tests {
             "cancelled lock-wait jobs must not later acquire the lock and complete"
         );
         assert_eq!(count_rows(&store, "source_sync_status")?, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn shared_policy_pins_defaults_but_keeps_each_explicit_job_field() -> anyhow::Result<()> {
+        struct Capture(mpsc::UnboundedSender<SyncRunOptions>);
+
+        impl crate::sync::executor::SyncExecutor for Capture {
+            fn run_once<'a>(
+                &'a self,
+                _app: &'a AppContext,
+                _store: &'a Store,
+                _wait: u64,
+                options: &'a SyncRunOptions,
+                _sender: Option<&'a mut mpsc::Sender<SyncEvent>>,
+                _cancel: &'a CancellationToken,
+            ) -> crate::sync::executor::BoxFuture<'a, anyhow::Result<SyncSummary>> {
+                self.0.send(options.clone()).unwrap();
+                Box::pin(async {
+                    Ok(SyncSummary {
+                        sources: Vec::new(),
+                        total_seen: 0,
+                        total_inserted: 0,
+                        stored_events: 0,
+                    })
+                })
+            }
+        }
+
+        let temp = TempDir::new()?;
+        let paths = AppPaths::with_root(temp.path().to_path_buf())?;
+        let store = Store::new(&paths)?;
+        let file = paths.root_dir.join("sync-policy.json");
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let registry = JobRegistry::new(Arc::new(Capture(tx)));
+        for (requested_days, requested_workers) in [(None, None), (None, Some(1)), (Some(4), None)]
+        {
+            std::fs::write(
+                &file,
+                include_bytes!("../../tests/fixtures/policy/subset.json"),
+            )?;
+            let (id, mut events) = registry.try_start(
+                &store,
+                SyncOptions {
+                    recent_days: requested_days,
+                    parallelism: requested_workers,
+                    ..Default::default()
+                },
+            )?;
+            std::fs::write(&file, b"{")?;
+            while events.recv().await.is_some() {}
+            assert_eq!(registry.snapshot(&id).unwrap().status, JobStatus::Completed);
+            let observed = rx.try_recv()?;
+            assert_eq!(observed.recent_days, requested_days.or(Some(7)));
+            assert_eq!(observed.parallelism, requested_workers.or(Some(2)));
+            assert!(observed.source.is_none());
+        }
+        let (id, mut events) = registry.try_start(&store, SyncOptions::default())?;
+        while events.recv().await.is_some() {}
+        let failed = registry.snapshot(&id).unwrap();
+        assert_eq!(failed.status, JobStatus::Failed);
+        assert!(failed.error.unwrap().contains("sync-policy.json"));
+        assert!(rx.try_recv().is_err());
         Ok(())
     }
 

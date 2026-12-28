@@ -6,16 +6,23 @@ pub(super) enum Category {
     General,
     Appearance,
     Reading,
+    Sources,
 }
 
 impl Category {
-    pub const ALL: [Self; 3] = [Self::General, Self::Appearance, Self::Reading];
+    pub const ALL: [Self; 4] = [
+        Self::General,
+        Self::Appearance,
+        Self::Reading,
+        Self::Sources,
+    ];
 
     pub fn label(self, p: Preferences) -> &'static str {
         match self {
             Self::General => p.tr("常规", "General"),
             Self::Appearance => p.tr("外观", "Appearance"),
             Self::Reading => p.tr("阅读", "Reading"),
+            Self::Sources => p.tr("数据来源", "Data sources"),
         }
     }
 
@@ -24,6 +31,7 @@ impl Category {
             Self::General => ("general", Icon::Settings),
             Self::Appearance => ("appearance", Icon::Theme),
             Self::Reading => ("reading", Icon::Reading),
+            Self::Sources => ("sources", Icon::Sync),
         }
     }
 }
@@ -38,13 +46,14 @@ pub(super) enum Row {
     Size,
     Scale,
     Density,
+    Sources,
 }
 
 pub(super) const SIZES: [u8; 7] = [12, 13, 14, 15, 16, 17, 18];
 pub(super) const SCALES: [u8; 9] = [80, 90, 100, 110, 120, 125, 130, 140, 150];
 
 impl Row {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Language,
         Self::Refresh,
         Self::Theme,
@@ -53,11 +62,13 @@ impl Row {
         Self::Size,
         Self::Scale,
         Self::Density,
+        Self::Sources,
     ];
 
     pub fn category(self) -> Category {
         match self {
             Self::Language | Self::Refresh => Category::General,
+            Self::Sources => Category::Sources,
             Self::Theme | Self::Material => Category::Appearance,
             Self::Family | Self::Size | Self::Scale | Self::Density => Category::Reading,
         }
@@ -85,6 +96,7 @@ impl Row {
             Self::Size => ("text-size", Icon::Size),
             Self::Scale => ("ui-scale", Icon::Scale),
             Self::Density => ("density", Icon::Density),
+            Self::Sources => ("local-sources", Icon::Sync),
         }
     }
 
@@ -106,11 +118,16 @@ impl Row {
             Self::Size => p.tr("字号", "Text size"),
             Self::Scale => p.tr("应用缩放", "App scale"),
             Self::Density => p.tr("密度", "Density"),
+            Self::Sources => p.tr("本地同步来源", "Local sync sources"),
         }
     }
 
     pub fn description(self, p: Preferences) -> &'static str {
         match self {
+            Self::Sources => p.tr(
+                "更改自动保存，下次同步生效。停用后仍可查询历史。",
+                "Changes save automatically for the next sync. Disabled sources keep their history.",
+            ),
             Self::Language => p.tr(
                 "切换桌面应用的显示语言。",
                 "Choose the language for the desktop app.",
@@ -164,6 +181,7 @@ impl Row {
                 p.tr("标准", "Standard"),
                 p.tr("宽松", "Relaxed"),
             ],
+            Self::Sources => super::sources::action_labels(p),
             Self::Family => vec![],
         }
         .into_iter()
@@ -173,6 +191,14 @@ impl Row {
 
     pub fn summary(self, p: Preferences, interval: u64, reading: &crate::prefs::Reading) -> String {
         let index = match self {
+            Self::Sources => {
+                return p
+                    .tr(
+                        "桌面 · CLI · TUI · 本地 Web",
+                        "Desktop · CLI · TUI · Local web",
+                    )
+                    .into();
+            }
             Self::Family => return reading.family.clone(),
             Self::Size => return format!("{} px", reading.text_size),
             Self::Scale => return format!("{}%", reading.ui_scale),
@@ -205,9 +231,13 @@ impl Row {
             Self::Size => "text_size font size 正文 文字大小",
             Self::Scale => "ui_scale zoom 界面缩放 放大 缩小",
             Self::Density => "density spacing 行高 间距",
+            Self::Sources => {
+                "local folders paths shared passive file directory sync monitor auto detect 启用 停用 同步 目录 文件 监测 检测 被动 共享 自动发现"
+            }
         };
         let needle = query.trim().to_lowercase();
-        aliases.contains(&needle)
+        (self == Self::Sources && super::sources::matches_source(&needle))
+            || aliases.contains(&needle)
             || [false, true].into_iter().any(|english| {
                 let p = Preferences {
                     english,
@@ -227,6 +257,33 @@ impl Row {
 #[cfg(test)]
 mod tests {
     use super::{Preferences, REFRESH_INTERVALS_MS, Row};
+
+    #[test]
+    fn source_search_finds_collapsed_registry_rows_and_monitor_only_tools() {
+        for name in [
+            "codex",
+            "Antigravity IDE",
+            "Cindy",
+            "copilot",
+            "Enabled",
+            "Disabled",
+            "Use default",
+            "Add folder",
+            "Remove folder",
+            "添加目录",
+            "移除目录",
+            "Check paths",
+            "恢复自动",
+            "选文件",
+            "全部停用",
+            "已启用",
+            "来源",
+            "目录",
+            "OpenCode",
+        ] {
+            assert!(Row::Sources.matches(name), "{name}");
+        }
+    }
 
     #[test]
     fn every_saved_refresh_interval_selects_the_matching_choice_in_each_language() {

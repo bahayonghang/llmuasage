@@ -1,4 +1,5 @@
 pub(crate) mod csv;
+pub(crate) mod source_picker;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -100,6 +101,7 @@ impl Instance {
             request: Cell::new(None),
             appearance: Cell::new(Appearance::default()),
             csv: Cell::new(None),
+            picker: Cell::new(None),
         });
         unsafe {
             ensure!(
@@ -193,6 +195,7 @@ fn existing_window(name: &HSTRING) -> Result<Option<HWND>> {
 
 const WAKE: u32 = WM_APP + 1;
 const SAVE_CSV: u32 = WM_APP + 2;
+const PICK_SOURCE: u32 = WM_APP + 3;
 
 fn request_foreground(hwnd: HWND, foreground_at_launch: HWND) {
     // Only the launching process asks, once. Windows may decline the request.
@@ -244,6 +247,7 @@ struct WindowState {
     request: Cell<Option<(bool, bool)>>,
     appearance: Cell<Appearance>,
     csv: Cell<Option<csv::Response>>,
+    picker: Cell<Option<source_picker::Request>>,
 }
 
 fn window_state(hwnd: HWND) -> Option<Rc<WindowState>> {
@@ -285,6 +289,12 @@ unsafe extern "system" fn window_proc(
                 return LRESULT(0);
             }
         },
+        PICK_SOURCE => {
+            if let Some(request) = window_state(hwnd).and_then(|state| state.picker.take()) {
+                request.run(hwnd);
+            }
+            return LRESULT(0);
+        }
         SAVE_CSV => {
             if let Some(send) = window_state(hwnd).and_then(|state| state.csv.take())
                 && !send.is_closed()

@@ -79,6 +79,8 @@ fn load_dashboard(store: &Store) -> Result<()> {
 
 ## 进程内 sync jobs
 
+`SyncOptions::default()` 使用当前运行目录的[共享策略](./sync-policy)。调用者可传入单个 `source`、`recent_days` 或 `parallelism` 仅覆盖本轮的对应项。`JobRegistry` 在接收请求时固定策略，配置损坏会产生失败任务，解析器不会运行。用 `llmusage::runtime::policy::SharedPolicy::load` 读取快照，只将变化的 `PolicyChange` 交给 `save`。发生冲突时重新读取，再核对修改。
+
 `JobRegistry` 提供进程内 sync job 的 start/get/cancel。它不是持久 job 队列；重启后的可恢复状态仍来自 SQLite 中的 usage、cursor、source-file diagnostics 和 run log。
 
 调用方需要区分 admission 与输入校验错误时，应使用 `JobRegistry::try_start`。CLI、Web 和公开 Rust API 共用 `ValidatedSyncRequest`：未知 source、超出 `1..=3650` 的 `recent_days` 或超出 `1..=32` 的 parallelism 都会在创建 job 前失败，并分别返回稳定错误码 `unknown_source`、`invalid_recent_days` 或 `invalid_parallelism`。

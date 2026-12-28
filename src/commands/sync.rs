@@ -264,6 +264,8 @@ where
     R: BufRead + Send + 'static,
     W: Write + Send + 'static,
 {
+    let policy = crate::runtime::policy::SharedPolicy::admitted(&app.paths)?;
+    options = policy.resolve(&options)?;
     options.interactive_terminal = streams.interactive_terminal(&options);
     let renderer = Arc::new(Mutex::new(sync_progress::stderr_renderer()));
     if streams.can_prompt(&options) && options.recovery_prompt.is_none() {
@@ -291,11 +293,17 @@ where
     options.validate()?;
     info!(event_code = "commands.sync.01", "开始执行全量本地真源同步");
     let store = Store::new(&app.paths)?;
-    if options.json_events {
-        run_with_json_events(app, &store, &options).await
-    } else {
-        run_with_human_events(app, &store, &options, renderer, detail).await
-    }
+    crate::sync::policy::scope(
+        Some(policy),
+        Box::pin(async {
+            if options.json_events {
+                run_with_json_events(app, &store, &options).await
+            } else {
+                run_with_human_events(app, &store, &options, renderer, detail).await
+            }
+        }),
+    )
+    .await
 }
 
 async fn run_with_human_events(
@@ -806,6 +814,9 @@ mod tests {
             paths: paths.clone(),
             current_exe: std::env::current_exe()?,
         };
+        // The transport runs against its explicit request, never this profile's
+        // source/host policy. Even an invalid local policy cannot affect it.
+        std::fs::write(paths.root_dir.join("sync-policy.json"), b"{")?;
         let zcode_home = temp.path().join("zcode-empty");
         std::fs::create_dir_all(&zcode_home)?;
         let previous_zcode = std::env::var_os("ZCODE_HOME");

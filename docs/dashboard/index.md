@@ -35,6 +35,15 @@ Use the navigation button to switch between labels and icons. At 760 logical pix
 
 In **Usage records**, check the date range and time zone above the totals. For a long model name or project ID, press `Tab` after **Custom** to focus the applied scope. Use the left and right arrow keys to scroll, or press `Home` or `End` to jump to either end. **Priced** counts events with a known price. A partial cost excludes unpriced events. A known zero reads `$0.00` and a positive cost below the displayed precision reads `<$0.00000001`. In **Events**, move through 20 records per page. At narrow widths the page controls show arrows and the table keeps time, model, Tokens and USD cost. Click a row or press `Enter` or `Space` to reveal the UTC offset, original timestamp, source, identifiers and exact known cost. Scroll the detail with the arrow keys, then press `Esc` to return to the row. If the data changes between pages, use **Reload first page** to start from the current results.
 
+In **Trend and ranks**, choose Tokens, Records or Estimated cost and group by model or source. The numbers beside each bar refer to the ranking. A gap marks a period without events. During a clock change, check the UTC offset beside each hour. Use `Tab` to inspect a period, rank or active date in **Calendar**, then press `Enter` or `Space` to see its events. Choose **Undo drill-down**, `Esc` or `Alt+Left` to return one level. A new data revision invalidates previous cursors. Reload the first page to continue.
+
+In **Behavior analysis**, press `Tab` to focus a section and `Enter` or `Space` to open it. Use the arrow keys, `Page Up`, `Page Down`, `Home` and `End` to read the details. **Report version** numbers each set of results in this window. If one section fails, choose **Retry** there. Other sections remain available. **Reading pricing coverage** means costs are still pending, even when the section already shows results. A new database revision invalidates earlier suggestions and comparisons. Choose **Reload all** if the data keeps changing.
+
+- **Activity** groups normalized turns. Records without turns can still contribute to the priced record count.
+- **Tools** shows up to 50 groups. Call shares use the linked calls displayed. Calls on the same event split its cost. **No linked tool** carries the remaining attributed cost where available. The number of calls for these records is unknown. At 50 groups, **Tool coverage unknown** means additional groups or records without links may fall outside the table.
+- **Suggestions** shows read-only estimates. Individual savings can overlap. Missing tool details limit what can be concluded.
+- **Compare** uses the first two models in the shared report. Either model with fewer than 20 calls or 10 edit turns triggers a low sample warning. Unavailable ratios have insufficient evidence or no denominator.
+
 Run `just desktop-dev` (or `just tdev`) from the repository root. `just desktop-build` creates an unsigned NSIS package without running it. `just tinstall` also launches the installer. Check the [Windows requirements, SmartScreen warning and rollback instructions](../guide/install-and-init#windows-desktop) first.
 
 - In reports, `Ctrl+F` opens **Filters**. Clearing filters keeps your statistics refresh interval.
@@ -190,9 +199,11 @@ Core `/api/dashboard` data should remain responsive even when Activity categorie
 
 ## CSV export and static export
 
-Choose **Export CSV** from Overview, Usage records or Sessions. The report uses the applied toolbar and Overview filters and their cutoff time. Opening a chart period, ranking entry, calendar date or session in Records keeps that report scope. For example, an Overview model filter carries into the CSV, and a subsequent calendar drill keeps the model's full selected range. The browser downloads the file. Windows opens **Save As** for the destination you choose. Export reads any missing sections on demand, including the CSV session ranking. A failed export can be retried.
+Choose **Export CSV** from Overview, Usage records or Sessions. The report uses the applied toolbar and Overview filters and their cutoff time. Opening a chart period, ranking entry, calendar date or session in Records keeps that report scope. For example, an Overview model filter carries into the CSV, and a subsequent calendar drill keeps the model's full selected range. The browser downloads the file. On Windows, review the full applied range, Token total and priced fraction. The preview shows the dates and time zone used for the report. If you selected **Today** before midnight, refresh to include the new day. Use `Tab` to focus the applied scope. Scroll with the arrow keys or `Home` and `End` to read long identifiers and the cutoff for the last 24 hours. Select **Save As…** to choose a destination. Cancel the preview with `Esc` or dismiss the Windows dialog to leave files untouched. Switching pages or changing the applied range discards a pending preview. Once saving starts, changing the range leaves that save in progress. Export reads any missing sections on demand, including the CSV session ranking. A failed export can be retried.
 
-The live dashboard exports the currently loaded summary, daily trends, projects,
+The screen distinguishes unpriced usage, partial pricing and known zero costs. The CSV retains the browser's numeric precision. Counts above 9,007,199,254,740,991 may round in the file. The summary encodes an unpriced cost as `0`. Session amounts retain their stored values.
+
+The live dashboard exports the full summary, daily trends, projects,
 models, sources, and sessions as a UTF-8 BOM CSV. The visual removal of technical
 session IDs does not change the existing machine-readable session field in CSV.
 Untrusted labels are
@@ -206,7 +217,7 @@ The static bundle includes `snapshot.json` with the summary cards, Daily activit
 
 ## Sync jobs
 
-The local browser and Windows app run in-process sync jobs under the same writer lock as CLI sync. On Windows, check the source and day limit in **Status** before choosing **Sync now**. Today and Last 24 h request one recent day, 7 and 30 days request their respective limits, and Custom and All impose no day limit on import. The remaining report filters do not restrict imports. Desktop sync does not rebuild history. Cancelling a wait leaves the other writer alone. Cancelling your own import keeps already committed records.
+The local web dashboard, Windows app, terminal dashboard and CLI share a writer lock and [sync settings](../reference/sync-policy). Check paths and select parsers in **Settings → Data sources** on Windows. **Sync now** ignores report source and date filters and never rebuilds history. Cancelling a wait leaves the other writer alone. Cancelling your own import keeps committed records.
 
 ## Live refresh and HTTP transfer
 

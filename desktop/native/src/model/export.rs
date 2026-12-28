@@ -1,6 +1,6 @@
 use std::{fmt::Write, time::Instant};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use llmusage::{
     AppPaths, Dashboard,
     query::{TopSessionsQuery, TopSessionsSort},
@@ -8,6 +8,20 @@ use llmusage::{
 
 use super::{Budget, Cancel, LOAD_TIMEOUT, LoadError, Read, Reader};
 use crate::scope::{Resolved, Scope};
+
+/// The preview and its exact bytes share one validated read. The desktop
+/// retains integer counts until the legacy CSV serialization boundary.
+pub(crate) struct CsvReport {
+    pub bytes: Vec<u8>,
+    pub revision: String,
+    pub since: Option<NaiveDate>,
+    pub until: Option<NaiveDate>,
+    pub timezone: String,
+    pub tokens: u64,
+    pub priced: u64,
+    pub events: u64,
+    pub cost: Option<f64>,
+}
 
 impl Reader {
     pub(crate) fn export_csv(
@@ -18,7 +32,7 @@ impl Reader {
         sort: TopSessionsSort,
         english: bool,
         cancel: &Cancel,
-    ) -> Result<Vec<u8>, LoadError> {
+    ) -> Result<CsvReport, LoadError> {
         let scope = scope.clone();
         let budget = Budget::foreground(LOAD_TIMEOUT);
         self.project(paths, cancel, budget, move |read| {
@@ -26,6 +40,7 @@ impl Reader {
             let db = read.dashboard(resolved.window)?;
             let totals = Totals::load(read, &db, &scope, cutoff, &resolved)?;
             let filter = resolved.filter;
+            let (since, until) = (filter.since, filter.until);
             let mut csv = totals.csv(english);
 
             read.task.check()?;
@@ -92,15 +107,26 @@ impl Reader {
                 number(&mut csv, session.active_minutes as f64);
                 number(&mut csv, session.cost_usd);
             }
-            Ok(csv.into_bytes())
+            Ok(CsvReport {
+                bytes: csv.into_bytes(),
+                revision: read.revision.to_owned(),
+                since,
+                until,
+                timezone: resolved.timezone,
+                tokens: totals.tokens,
+                priced: totals.priced,
+                events: totals.requests,
+                cost: totals.cost,
+            })
         })
     }
 }
 
 struct Totals {
     sessions: f64,
-    requests: f64,
-    tokens: f64,
+    requests: u64,
+    tokens: u64,
+    priced: u64,
     cost: Option<f64>,
     days: f64,
     share: Option<f64>,
@@ -124,8 +150,9 @@ impl Totals {
         ) {
             return Ok(Self {
                 sessions: s.sessions as f64,
-                requests: s.events as f64,
-                tokens: s.tokens as f64,
+                requests: s.events,
+                tokens: s.tokens,
+                priced: s.priced,
                 cost: s.cost,
                 days: s.active_days as f64,
                 share: s.cache_read_share,
@@ -135,15 +162,16 @@ impl Totals {
         let s = db.statistics_summary(&resolved.filter)?;
         Ok(Self {
             sessions: s.session_count as f64,
-            requests: s.event_count as f64,
-            tokens: s.total_tokens as f64,
+            requests: s.event_count as u64,
+            tokens: s.total_tokens as u64,
+            priced: s.priced_records as u64,
             cost: s.cost_usd,
             days: s.active_days as f64,
             share: s.cache_read_share,
         })
     }
 
-    fn csv(self, english: bool) -> String {
+    fn csv(&self, english: bool) -> String {
         let mut csv = String::from(if english {
             "\u{feff}Summary\r\nMetric,Value"
         } else {
@@ -151,8 +179,8 @@ impl Totals {
         });
         for (en, zh, value) in [
             ("Sessions", "会话数", self.sessions),
-            ("Requests", "请求数", self.requests),
-            ("Token usage", "Token 用量", self.tokens),
+            ("Requests", "请求数", self.requests as f64),
+            ("Token usage", "Token 用量", self.tokens as f64),
             (
                 "Estimated cost",
                 "估算成本",
