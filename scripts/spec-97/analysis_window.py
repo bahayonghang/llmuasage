@@ -364,6 +364,53 @@ def verify_empty_clear(win):
             "Changed session filter preserved a stale selection")
 
 
+def verify_shares(win, siblings):
+    win.click("Group by · Source")
+    win.click("Tool name")
+    win.click("Metric · Attributed cost · USD")
+    win.click("Total tokens")
+    win.click("Rank limit · 8")
+    win.ctrl("A")
+    win.enter("1")
+    win.key(wc.VK_RETURN)
+    win.click("Page filters · 0")
+    win.click("Include non-tool · On")
+    win.click("Page filters · 1")
+    both = "15" if siblings else "9,007,199,254,740,993"
+    share = "15" if siblings else "4,503,599,627,370,496.5"
+    first = "Read" if siblings else "Edit"
+    nodes = win.see("tool shares", "Total · Total tokens", "Rank limit · 1")
+    require(any(n["id"] == "usage-total" and n["name"] == both for n in nodes),
+            "Incorrect tool total")
+    # AccessKit Text nodes do not retain AutomationId. Check each 1280-wide
+    # column against its own plot, even when both captions are identical.
+    for plot in ("usage-plot-0", "usage-plot-1"):
+        column, = [n for n in nodes if n["id"] == plot]
+        require(any(column["left"] <= n["x"] < column["right"]
+                    and n["name"] == "Scale · 0 → " + share for n in nodes),
+                "Incorrect peak for " + plot)
+    for key in ([first] if siblings else [first, "Other"]):
+        for section in ("usage-point-", "usage-rank-"):
+            require(any(n["id"].startswith(section) and f" · {key} · {share} · " in n["name"]
+                        for n in nodes), "Incorrect share for " + key)
+    win.tab_to("usage-rank-0" if siblings else "usage-rank-1", "usage-analysis")
+    win.key(wc.VK_SPACE)
+    win.see("selected tool share", contains=["Selected · Total tokens"])
+    win.capture(1280, "light", "shares")
+    if not siblings:
+        for _ in range(4):
+            win.key(wc.VK_PRIOR)
+        win.click("Page filters · 1")
+        win.click("Tool name · All")
+        win.enter("Read")
+        win.key(wc.VK_RETURN)
+        nodes = win.see("selected tool keeps both siblings in divisor", "Page filters · 2",
+                        share, contains=["Read · " + share])
+        require(any(n["id"] == "usage-total" and n["name"] == share for n in nodes),
+                "Sibling filtering changed the divisor")
+        win.capture(1280, "light", "half")
+
+
 def verify_attributed(win):
     win.click("Group by · Source")
     win.click("Tool name")
@@ -453,7 +500,7 @@ def late(win, db):
 
 
 def sessions(args, env, db, receipt):
-    if args.case in ("tools", "late", "attributed"):
+    if args.case in ("tools", "late", "attributed", "halves", "siblings"):
         facts = SCENARIO.with_name("usage-analysis-tools.sql")
         receipt["tools_sha256"] = digest(facts)
         with closing(sqlite3.connect(db)) as conn:
@@ -461,6 +508,18 @@ def sessions(args, env, db, receipt):
         if args.case == "late":
             delay(db)
     total = "74"
+    if args.case == "siblings":
+        facts = SCENARIO.with_name("usage-analysis-siblings.sql")
+        receipt["siblings_sha256"] = digest(facts)
+        with closing(sqlite3.connect(db)) as conn:
+            conn.executescript(facts.read_text(encoding="utf-8"))
+        total = "78"
+    if args.case == "halves":
+        with closing(sqlite3.connect(db)) as conn, conn:
+            for table in ("usage_event", "usage_bucket_30m"):
+                conn.execute(f"UPDATE {table} SET input_tokens=?, total_tokens=? "
+                             "WHERE model='alpha' AND source='codex'", (2**53 + 1, 2**53 + 1))
+        total = "9,007,199,254,741,056"
     if args.case in ("labels", "clear"):
         extend_copy(db)
         total = "9,007,199,254,741,167"
@@ -475,7 +534,7 @@ def sessions(args, env, db, receipt):
                     conn.execute(f"UPDATE {table} SET pricing_status='static',cost_with_cache_usd=0.01,"
                                  "cost_without_cache_usd=0.01 WHERE model='gamma'")
     receipt["fixture_sha256"] = digest(db)
-    english = args.case in ("narrow", "labels", "clear", "attributed", "reconcile")
+    english = args.case in ("narrow", "labels", "clear", "attributed", "reconcile", "halves", "siblings")
     theme = "light" if english else "dark"
     save(db.parent / "desktop.json", dict(
         theme=theme, locale="en" if english else "zh", backdrop="solid", range_preset="custom", auto_refresh_ms=0,
@@ -491,6 +550,7 @@ def sessions(args, env, db, receipt):
             win.click(name)
             if english:
                 {"labels": verify_labels, "narrow": narrow, "clear": verify_empty_clear,
+                 "halves": lambda w: verify_shares(w, False), "siblings": lambda w: verify_shares(w, True),
                  "attributed": verify_attributed, "reconcile": verify_reconciliation}[args.case](win)
                 return win.close()
             win.see("known cost and price coverage", "指标 · 归因费用 · USD", "分组 · 来源",
@@ -582,7 +642,7 @@ def main():
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--case", choices=("sessions", "tools", "late", "narrow", "labels", "controls",
-                                         "timing", "clear", "attributed", "reconcile"),
+                                         "timing", "clear", "attributed", "reconcile", "halves", "siblings"),
                         default="sessions")
     parser.add_argument("--simulated-contrast", action="store_true")
     parser.add_argument("--samples", type=int, default=20)
