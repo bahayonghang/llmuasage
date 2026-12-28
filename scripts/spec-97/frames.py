@@ -624,6 +624,9 @@ def main():
     parser.add_argument("--recorder", type=path)
     parser.add_argument("--foreground", action="store_true")
     parser.add_argument(
+        "--measure", action="store_true", help="collect opt-in QPC events from a diagnostic build"
+    )
+    parser.add_argument(
         "--reserved",
         action="store_true",
         help="operator explicitly reserved the foreground, still reject input during capture",
@@ -631,6 +634,8 @@ def main():
     parser.add_argument("--launcher-socket", help="optional Cua socket for the owned foreground proxy")
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.measure and args.scenario == "idle":
+        parser.error("use an original uninstrumented executable for idle and stable memory")
     if args.reserved and not args.foreground:
         parser.error("--reserved requires --foreground")
     if args.launcher_socket and not args.foreground:
@@ -673,6 +678,9 @@ def main():
         if args.desktop:
             anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
         env, expected = prepare(args, args.out / "sandbox")
+        if args.measure:
+            env["LLMUSAGE_SPEC97_MEASURE"] = "1"
+            receipt["instrumented"] = True
         if args.launcher_socket:
             from first_window import foreground_launcher
 
@@ -685,6 +693,10 @@ def main():
                 exercise(args, env, expected, receipt)
         else:
             exercise(args, env, expected, receipt)
+        if args.measure:
+            trace = Path(env["LLMUSAGE_HOME"]) / "spec97.tsv"
+            require(trace.is_file(), "missing measurement trace")
+            receipt["trace_sha256"] = workload.digest(trace)
         receipt["semantic_path_complete"] = True
     except Exception as error:
         import traceback
