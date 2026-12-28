@@ -142,6 +142,46 @@ def record_return(args, env, db, receipt):
     require(not failures, f"Lost focus: {failures}")
 
 
+def page_return(args, env, receipt):
+    failures = []
+    with opened(args, env, receipt) as win:
+        def probe(target):
+            nodes = win.see(f"Find {target}", contains=[target])
+            for _ in range(1 + sum(bool(n["focusable"]) for n in nodes)):
+                win.key(wc.VK_TAB)
+                current = [n["name"] for n in win.snapshot() if n["focused"]]
+                if current and current[0].startswith(target):
+                    break
+            else:
+                raise RuntimeError(f"Cannot tab to {target}")
+            win.ctrl(",")
+            win.focus(f"Enter from {target}", "settings-back")
+            win.key(wc.VK_ESCAPE)
+            nodes = win.see(f"Restore {target}", contains=[target])
+            if [n["name"] for n in nodes if n["focused"]] != current:
+                failures.append(target)
+        win.click("筛选")
+        win.click("来源 · 不限")
+        for target in ("使用此值", "清空", "返回", "Codex · codex"):
+            probe(target)
+        win.click("返回")
+        win.click("取消")
+        win.click("会话")
+        probe("最近会话")
+        nodes = win.see("Session rank", contains=["打开会话 1 ·"])
+        rank = next(n["name"] for n in nodes if n["name"].startswith("打开会话 1 ·"))
+        win.click(rank, reveal(win, rank))
+        probe("下一页")
+        win.click("下一页")
+        probe("上一页")
+        for page, target in (("行为分析", "活动分类 ·"), ("用量分析", "包含其他 ·"),
+                             ("用量分析", "2026-10-31 ·"), ("运行状态", "诊断"),
+                             ("运行状态", "状态明细")):
+            win.click(page)
+            probe(target)
+    require(not failures, f"Lost focus: {failures}")
+
+
 def scope_return(args, env, db, receipt):
     # The edge fixture has one event for this model. The applied-scope label
     # is wider than the narrow report, so we can verify the horizontal offset.
@@ -440,6 +480,7 @@ def main():
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--legacy", type=lambda p: Path(p).resolve(), help="Isolated #99 native Release")
     checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--pages", action="store_true", help="Restore focus to report controls")
     checks.add_argument("--records", action="store_true", help="Return from Settings to record controls")
     checks.add_argument("--scope", action="store_true", help="Restore the long applied scope")
     checks.add_argument("--returns", action="store_true", help="Exercise stale reports and editor focus")
@@ -463,7 +504,9 @@ def main():
             receipt["input_sha256"] = digest(db)
             anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
             try:
-                if args.records:
+                if args.pages:
+                    page_return(args, env, receipt)
+                elif args.records:
                     record_return(args, env, db, receipt)
                 elif args.scope:
                     scope_return(args, env, db, receipt)
