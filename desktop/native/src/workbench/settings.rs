@@ -2,6 +2,7 @@
 //! drafts, cutoff, cursor history, scroll handles and detail focus survive.
 mod catalog;
 mod reading;
+mod sources;
 mod view;
 
 use std::time::Duration;
@@ -31,6 +32,7 @@ pub(super) struct Pane {
     rows: [FocusHandle; Row::ALL.len()],
     expanded: Option<Row>,
     font_page: usize,
+    sources: sources::SourcePane,
     reset: FocusHandle,
     actions: super::controls::CommandStops,
     jump: Option<Row>,
@@ -134,6 +136,7 @@ impl Workbench {
             results: ScrollHandle::default(),
             rows,
             font_page: 0,
+            sources: Default::default(),
             reset,
             actions: Default::default(),
             expanded: None,
@@ -144,6 +147,7 @@ impl Workbench {
         window.focus(&pane.back, cx);
         self.settings = Some(pane);
         self.load_families(cx);
+        self.request_sources(sources::Action::Reload, cx);
         cx.notify();
     }
 
@@ -166,7 +170,7 @@ impl Workbench {
         };
         pane.clear(window, cx);
         pane.category = category;
-        pane.expanded = None;
+        pane.expanded = (category == Category::Sources).then_some(Row::Sources);
         window.focus(&pane.categories[category as usize], cx);
         cx.notify();
     }
@@ -364,6 +368,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let change = match row {
+            Row::Sources => return,
             Row::Language => return self.change_locale(index == 1, cx),
             Row::Theme => {
                 self.prefs.follow_system = index == 0;

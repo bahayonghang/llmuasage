@@ -424,7 +424,7 @@ impl Workbench {
         } else {
             summary.clone()
         };
-        let below = stack || row == Row::Family;
+        let below = stack || matches!(row, Row::Family | Row::Sources);
         let header = div()
             .id(id)
             .group("setting-row")
@@ -500,6 +500,9 @@ impl Workbench {
             })
             .child(header)
             .when(expanded, |el| {
+                if row == Row::Sources {
+                    return el.child(self.source_list(pane, sky, stack, cx));
+                }
                 let handles = (0..choices.len())
                     .map(|i| {
                         pane.actions
