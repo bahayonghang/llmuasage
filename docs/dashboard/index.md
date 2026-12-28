@@ -206,7 +206,7 @@ The static bundle includes `snapshot.json` with the summary cards, Daily activit
 
 ## Sync jobs
 
-The local browser and Windows app run in-process sync jobs under the same writer lock as CLI sync. On Windows, check the source and day limit in **Status** before choosing **Sync now**. Today and Last 24 h request one recent day, 7 and 30 days request their respective limits, and Custom and All impose no day limit on import. The remaining report filters do not restrict imports. Desktop sync does not rebuild history. Cancelling a wait leaves the other writer alone. Cancelling your own import keeps already committed records.
+The local web dashboard, Windows app, terminal dashboard and CLI share a writer lock and [sync settings](../reference/sync-policy). Check paths and select parsers in **Settings → Data sources** on Windows. **Sync now** ignores report source and date filters and never rebuilds history. Cancelling a wait leaves the other writer alone. Cancelling your own import keeps committed records.
 
 ## Live refresh and HTTP transfer
 

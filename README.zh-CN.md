@@ -57,7 +57,7 @@ llmusage serve
 含义：
 
 1. `init` 创建 `~/.llmusage/` 并初始化 `llmusage.db`，不会修改第三方工具配置。
-2. `sync` 被动、增量解析本地真源，写入 usage 行、30 分钟 bucket、source-file 诊断和行为事实；本地 driver 之后还会拉取已注册的 SSH 远端。普通 sync 默认保留旧版 token accounting 历史、跳过该来源本轮写入，并提示显式修复；只有 stdin、stdout、stderr 都是终端，且没有 `--json-events`、`--rebuild` 或 `--recent-days` 时，才会询问并同轮重建 Antigravity CLI/IDE。
+2. `sync` 被动、增量解析本地真源，写入 usage 行、30 分钟 bucket、source-file 诊断和行为事实；本地 driver 之后还会拉取策略允许的已注册 SSH 远端。普通 sync 默认保留旧版 token accounting 历史、跳过该来源本轮写入，并提示显式修复；只有 stdin、stdout、stderr 都是终端，且没有 `--json-events`、`--rebuild` 或任何生效的天数限制（含已存设置）时，才会询问并同轮重建 Antigravity CLI/IDE。
 3. `llmusage` 显示默认 daily 报表：所选时区下最近 7 个自然日。
 4. `serve` 会保留已有用量和 token-accounting 警告，然后默认在 `127.0.0.1` 启动浏览器 Dashboard。它不会隐式 rebuild。只有明确需要远程访问时才使用 `serve --public`：它会暴露不带认证和 TLS 的聚合 Dashboard，但 project label、日志、诊断、job 状态和所有写路由仍只允许本地访问。
 
@@ -66,6 +66,8 @@ llmusage serve
 内置定价目录升级后的第一次 sync 会在扫描来源前重算历史事件价格。stderr 会显示目录版本、已处理/总事件数、汇总桶对账和完成状态；`sync --json-events` 会在纯 NDJSON stdout 中提供同一套定价生命周期。
 
 OpenCode 同步同时支持旧版 SQLite 表和 v2 的 `session_message` 记录，导入已完成的 assistant 用量与消息内工具调用；本轮尚未完成的消息会在后续同步中导入。终端中的 WARN 标签为黄色、ERROR 为红色；设置 `NO_COLOR` 或 `LLMUSAGE_NO_COLOR` 可禁色，重定向输出和结构化日志文件不含 ANSI 样式。
+
+在 Windows **设置 → 数据来源**选择解析器并检查路径。下一次 CLI、桌面、终端看板和本地网页普通同步会使用同一运行目录下的 `sync-policy.json`。全关会停止本地扫描，历史仍可查询。报表筛选不限制导入。`--source` 和已有路径环境变量只覆盖本次对应项。旧客户端会忽略此文件，使用范围限制前请先升级。详见[共享同步设置](./docs/zh/reference/sync-policy.md)。
 
 ## 支持的本地来源
 
@@ -122,7 +124,7 @@ llmusage export html --out .\llmusage-report
 
 单来源视图使用 `llmusage <source> <period>`，例如 `llmusage claude daily` 或 `llmusage codex monthly`。支持的 source host 是 `claude`、`codex`、`opencode` 、`antigravity` 和 `antigravity-ide`，每个都支持 `daily`、`weekly`、`monthly`、`session`。它与 `<period> --source <source>` 的数据相同，但会从文本和 JSON 移除 Agent 对比层。`blocks` 有意继续作为顶层命令。这个均匀来源 surface 是 llmusage 的扩展，不表示每个来源都复刻 ccusage 的逐来源能力矩阵。
 
-`llmusage dash` 使用 tokscale 风格的终端 Dashboard，启动时读取同一 profile 的语言一次。修改 `lang` 后需退出重开，不提供运行中的语言菜单。快捷键：`tab`/`shift-tab` 或 `1`-`9` 切换视图；`j`/`k`、方向键、Page Up/Page Down、Home/End 或鼠标滚轮选择行；`o` 循环可排序列，`O` 反转排序方向；`s` 打开来源选择器；`r` 刷新 Dashboard 数据，在 Usage 中还会绕过缓存刷新额度；`R` 切换数据自动刷新，不轮询额度 API；`m` 切换 Usage 邮箱隐藏；`y` 打开来源同步 / 平台监控；`x` 按当前来源筛选运行 sync；`?` 打开帮助/设置；`q` 退出。详见 [dash 操作](./docs/zh/reference/cli.md#llmusage-dash)。
+`llmusage dash` 使用 tokscale 风格的终端 Dashboard，启动时读取同一 profile 的语言一次。修改 `lang` 后需退出重开，不提供运行中的语言菜单。快捷键：`tab`/`shift-tab` 或 `1`-`9` 切换视图；`j`/`k`、方向键、Page Up/Page Down、Home/End 或鼠标滚轮选择行；`o` 循环可排序列，`O` 反转排序方向；`s` 打开来源选择器；`r` 刷新 Dashboard 数据，在 Usage 中还会绕过缓存刷新额度；`R` 切换数据自动刷新，不轮询额度 API；`m` 切换 Usage 邮箱隐藏；`y` 打开来源同步 / 平台监控；`x` 按共享设置运行 sync；`?` 打开帮助/设置；`q` 退出。详见 [dash 操作](./docs/zh/reference/cli.md#llmusage-dash)。
 
 浏览器和桌面看板、导出 HTML 的语言保持独立。JSON/NDJSON/SSH/HTTP 数据、持久化诊断及历史/文件日志保留原始规范值；人读控制台和受支持的日志回放跟随 `lang`，第三方或未知历史详情可能保留原文。Statusline 标签跟随 `lang`，两种语言使用独立缓存。
 
@@ -179,7 +181,7 @@ llmusage codex-tracer --rebuild
 ## 安全默认值
 
 - 不需要账号登录、device token、上传队列或远端用量 API。SSH 远端导入是你触发的、从已注册主机拉取规范化字段，不会上传用量。
-- 普通 `llmusage sync` 默认不会重建旧版 token accounting 来源。它会保留该来源已有的 event、raw、bucket、turn、tool、cursor、source_file 数据，跳过该来源本轮写入，并在表后提示修复入口是 `llmusage sync --rebuild --source <source>`。唯一例外是 stdin、stdout、stderr 都是终端，且没有 `--json-events`、`--rebuild` 或 `--recent-days` 时，用户可明确接受 `antigravity` 或 `antigravity_ide` 丢失并在本轮重建；其余旧记账来源保持跳过。Claude Code、Codex、Grok Build、Kimi Code、Oh My Pi（OMP）均按普通同步与显式重建隔离。
+- 普通 `llmusage sync` 默认不会重建旧版 token accounting 来源。它会保留该来源已有的 event、raw、bucket、turn、tool、cursor、source_file 数据，跳过该来源本轮写入，并在表后提示修复入口是 `llmusage sync --rebuild --source <source>`。唯一例外是 stdin、stdout、stderr 都是终端，且没有 `--json-events`、`--rebuild` 或任何生效的天数限制（含已存设置）时，用户可明确接受 `antigravity` 或 `antigravity_ide` 丢失并在本轮重建；其余旧记账来源保持跳过。Claude Code、Codex、Grok Build、Kimi Code、Oh My Pi（OMP）均按普通同步与显式重建隔离。
 - 普通 `llmusage sync` 遇到原始源文件缺失时会保留已导入 usage。
 - sync 诊断分别显示来源故障、格式错误记录、跳过记录和不完整 token accounting。每个来源最多显示 8 个记录样本，并标明未展示数量。`sync --verbose` 管线明细表的 `SKIPPED` 单独统计文件跳过数。
 - Antigravity CLI 空会话会安静完成同步。请求需要按 CLI 目录判定来源时，摘要会说明用量已计入。运行 `llmusage source-status` 可查看最近一次同步的样本。

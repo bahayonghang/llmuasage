@@ -6,6 +6,8 @@
 
 ## 导入所有来源
 
+未设置策略时，下面的命令会尝试所有已注册的解析器。已保存[共享同步设置](../reference/sync-policy)时只处理启用的本地来源。
+
 ```powershell
 llmusage sync
 ```
@@ -130,7 +132,7 @@ llmusage sync --rebuild
 Token 统计口径按 parser 来源单独记录版本。含旧口径行的数据库仍可读取。普通
 `llmusage sync` 默认会保留所选旧版来源的历史、cursor 和 accounting marker，
 跳过该来源的导入，并提示需要显式重建。只有 stdin、stdout、stderr 都是终端，且没有
-`--json-events`、`--rebuild` 或 `--recent-days` 时，才能确认接受 `antigravity` 或
+`--json-events`、`--rebuild` 或任何生效的天数限制（含已存设置）时，才能确认接受 `antigravity` 或
 `antigravity_ide` 的丢失并在本轮重建；其他旧记账来源
 保持跳过。其他口径已更新的来源仍可同步。
 

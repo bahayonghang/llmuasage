@@ -6,6 +6,8 @@ Profiles without a saved language start in Simplified Chinese. For the English o
 
 ## Import all sources
 
+With no policy, this command tries every registered parser. When you save [shared sync settings](../reference/sync-policy), it processes only the selected local sources.
+
 ```powershell
 llmusage setting language en
 llmusage sync
@@ -132,7 +134,7 @@ Token accounting is versioned per parser source. Databases containing rows
 from an older accounting contract remain readable. Ordinary `llmusage sync`
 preserves each selected legacy source's history, cursors, and accounting marker,
 skips its imports, and warns that an explicit rebuild is required. When stdin, stdout, and stderr are all terminals, with no `--json-events`,
-`--rebuild`, or `--recent-days`, you can explicitly accept loss for
+`--rebuild`, or effective day limit (including saved settings), you can explicitly accept loss for
 `antigravity` or `antigravity_ide` to rebuild that product in the same run;
 all other legacy sources remain skipped. Other current sources can still sync.
 
