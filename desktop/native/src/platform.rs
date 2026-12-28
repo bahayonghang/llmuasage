@@ -32,9 +32,9 @@ use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindow
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetPropW, IsIconic, IsWindowVisible, RemovePropW,
     SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETHIGHCONTRAST, SW_RESTORE, SW_SHOWNOACTIVATE,
-    SendMessageTimeoutW, SetForegroundWindow, SetPropW, ShowWindow, SystemParametersInfoW,
-    WM_ACTIVATE, WM_APP, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY, WM_SETTINGCHANGE,
-    WM_SYSCOLORCHANGE, WM_THEMECHANGED,
+    SendMessageTimeoutW, SetForegroundWindow, SetPropW, ShowWindow, ShowWindowAsync,
+    SystemParametersInfoW, WM_ACTIVATE, WM_APP, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY,
+    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED,
 };
 use windows::core::{BOOL, HSTRING, IInspectable, Owned, PCWSTR};
 
@@ -152,6 +152,18 @@ fn native_handle(window: &Window) -> Option<HWND> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(handle) => Some(HWND(handle.hwnd.get() as *mut _)),
         _ => None,
+    }
+}
+
+/// GPUI 0.3 on Windows implements zoom() as SW_MAXIMIZE even when
+/// already maximized. Keyboard and UIA actions need the other direction.
+pub fn toggle_maximize(window: &Window) {
+    if window.is_maximized() {
+        if let Some(hwnd) = native_handle(window) {
+            let _ = unsafe { ShowWindowAsync(hwnd, SW_RESTORE) };
+        }
+    } else {
+        window.zoom_window();
     }
 }
 

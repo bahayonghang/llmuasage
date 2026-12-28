@@ -17,7 +17,7 @@ impl Caption {
     fn invoke(self, window: &mut Window) {
         match self {
             Self::Minimize => window.minimize_window(),
-            Self::Maximize => window.zoom_window(),
+            Self::Maximize => crate::platform::toggle_maximize(window),
             Self::Close => window.remove_window(),
         }
     }
