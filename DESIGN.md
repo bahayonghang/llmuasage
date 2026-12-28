@@ -271,6 +271,23 @@ from the header target. Search includes collapsed choices in both languages.
 Return one level at a time, preserving report state and clearing quota identity
 on exit. Statistics refresh belongs to General and pauses in Settings.
 
+### Reading preferences
+
+Keep the default 14/24 type rhythm, 100% app scale and standard density.
+Offer local text families with a Segoe UI fallback, including CJK and
+symbols on custom faces. Keep numeric columns on a tabular face even
+when the chosen text family has proportional digits. Keep a missing
+family in the profile and identify the active substitute in Settings.
+
+Let the user choose 12–18 px body text before applying 80–150% app scale.
+Derive heading sizes and leading from the body. Scale app controls, chart
+labels and spacing in logical units. Leave DPI conversion to GPUI and keep
+the native caption geometry independent. Compact, standard and relaxed
+density change layout spacing and row height. Keep business targets at
+least 44 × 44 logical px even when zooming out. Reflow a crowded header,
+stack record fields and scroll enlarged content. Keep Back and Reset
+reachable at 720 × 800 with 18 px text and 150% app scale.
+
 ### Reading usage records
 
 Keep the page heading and report commands together. Pin the sync action
