@@ -182,6 +182,8 @@ class ComparisonTests(unittest.TestCase):
         folder = TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
         cls.root = Path(folder.name)
+        manifest = Path(__file__).resolve().parents[2] / "docs/reports/spec-97/98.json"
+        cls.frozen = json.loads(manifest.read_bytes())
         cls.cases = samples()
         for row in cls.cases[0]:
             if not row["scenario"].startswith("rust."):
@@ -203,7 +205,7 @@ class ComparisonTests(unittest.TestCase):
 
     def test_cli_limits_relative_evidence_to_the_sample_directory(self):
         script = Path(__file__).resolve().with_name("compare.py")
-        frozen = json.loads((script.parents[2] / "docs/reports/spec-97/98.json").read_bytes())
+        frozen = deepcopy(self.frozen)
         rows, contract, _ = self.dataset()
         rows = rows[40:80]
         frozen["window"] = {"stress": {"records.next": contract["stress", "records.next"]}}
@@ -360,6 +362,108 @@ class ComparisonTests(unittest.TestCase):
         seal(self.root, rows[40], "invalid")
         with self.assertRaises(ValueError):
             self.check(rows, contract, hotspot)
+
+    def launch_samples(self, trend_ms, fault=None):
+        frozen = self.frozen["window"]["main"]
+        names = ("cold.overview", "overview.trend")
+        cases = {("main", name): frozen[name] for name in names}
+        rows = []
+
+        def launch(receipt):
+            action = receipt["actions"][0]
+            time = action["uia_observed_qpc_ns"] - 250_000_000
+            if fault == "process" and action["id"] == "overview.trend":
+                receipt["launches"][0]["pid"] = 2
+            receipt["actions"] = [
+                dict(action, id="cold.overview", uia_observed_qpc_ns=time + 1_500_000_000),
+                dict(action, id="overview.trend", uia_observed_qpc_ns=time + 2_500_000_000),
+            ]
+            if fault == "anchor":
+                receipt["actions"][1]["start_qpc_ns"] += 1
+
+        def capture(raw):
+            raw["result"] = frozen[raw["scenario"]]["reference"]
+            if raw["scenario"] != "overview.trend":
+                return
+            if fault == "process":
+                raw["pid"] = 2
+            if fault == "anchor":
+                raw["replay_start_qpc_ns"] += 1
+            if fault == "late":
+                # Move the origin 896 ms beyond the overview UIA observation.
+                events = raw["events_qpc_ns"]
+                for key in events:
+                    events[key] += 2_396_000_000
+                events["query_start"] = events["start"]
+                events["query_end"] = events["layout"]
+
+        for template in self.cases[0][80:120]:
+            if fault and template["side"] != "base":
+                continue
+            for name, duration in zip(names, (1400, trend_ms), strict=True):
+                row = dict(
+                    template,
+                    scenario=name,
+                    oracle=frozen[name]["oracle"],
+                    metrics=dict(template["metrics"], content_ms=duration),
+                )
+                seal(self.root, row, "launch", change_receipt=launch, change_raw=capture)
+                rows.append(row)
+        return rows, cases, None
+
+    def test_trend_cannot_restart_the_clock_after_the_overview(self):
+        with self.assertRaisesRegex(ValueError, "launch"):
+            self.check(*self.launch_samples(3, "late"), paired=False)
+
+    def test_trend_needs_one_launch_and_cannot_precede_the_overview(self):
+        for fault in ("process", "anchor", "earlier"):
+            with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, "launch"):
+                self.check(*self.launch_samples(1399 if fault == "earlier" else 1600, fault), paired=False)
+
+    def test_trend_and_overview_may_share_a_displayed_frame_in_either_file_order(self):
+        rows, cases, _ = self.launch_samples(1400)
+        matrix = self.check(rows[1::2] + rows[::2], cases, None)
+        self.assertEqual(matrix["main"]["overview.trend"]["candidate"]["content_ms"], 1400)
+
+    def test_every_round_requires_its_own_launch_pair(self):
+        rows, cases, _ = self.launch_samples(1600)
+        matrix = self.check(rows, cases, None)
+        self.assertEqual(matrix["main"]["overview.trend"]["base"]["content_ms"], 1600)
+        with self.assertRaisesRegex(ValueError, "launch missing"):
+            self.check(rows[:-1], cases, None)
+
+    def test_sync_duration_starts_with_the_original_sync_input(self):
+        case = self.frozen["window"]["stress"]["sync.finish"]
+        rows = [dict(r, scenario="sync.finish", oracle=case["oracle"]) for r in self.cases[0][40:80]]
+
+        def sync(receipt):
+            finish = receipt["actions"][0]
+            busy = finish["start_qpc_ns"] + 5_000_000
+            receipt["actions"].insert(0, dict(finish, id="sync.start", uia_observed_qpc_ns=busy))
+
+        def capture(raw):
+            raw["result"] = case["reference"]
+
+        for row in rows:
+            seal(self.root, row, "sync", change_receipt=sync, change_raw=capture)
+        contract = {("stress", "sync.finish"): case}
+        result = self.check(rows, contract, None)
+        self.assertEqual(result["stress"]["sync.finish"]["base"]["content_ms"], 24)
+
+        def wrong_input(receipt):
+            sync(receipt)
+            receipt["actions"][0]["start_qpc_ns"] -= 1
+
+        def late(raw):
+            capture(raw)
+            events = raw["events_qpc_ns"]
+            for key in events:
+                events[key] += 100_000_000
+
+        for action, events in [(None, capture), (wrong_input, capture), (sync, late)]:
+            seal(self.root, rows[0], "bad-sync", change_receipt=action, change_raw=events)
+            with self.subTest(action=action, events=events), self.assertRaises(ValueError):
+                self.check(rows, contract, None)
 
     def test_first_migration_uses_its_own_events(self):
         rows = self.dataset()[0][80:120]

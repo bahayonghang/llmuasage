@@ -74,6 +74,12 @@ def check_timings(raw, metrics, receipt):
         "missing QPC timing",
     )
     posted, observed = replay_action(raw, receipt, raw["scenario"])
+    if raw["scenario"] == "sync.finish":
+        # The terminal action reuses the original input. Only the first busy
+        # observation bounds its delivery, not the later terminal observation.
+        _, busy = replay_action(raw, receipt, "sync.start")
+        require(busy < observed, "sync finished before start observation")
+        observed = busy
     require(posted <= events["start"] <= observed, "wrong replay action")
     for metric, (begin, end) in intervals.items():
         duration = events[end] - events[begin]
@@ -158,6 +164,7 @@ class Evidence:
         self.root = Path(root).resolve(strict=True) if root is not None else None
         self.seen = set()
         self.last = {}
+        self.startups = {}
         self.builds = {"base": baseline} if baseline else {}
         self.dpi = self.driver = None
 
@@ -218,6 +225,23 @@ class Evidence:
         key = row["profile"], row["scenario"]
         require(self.last.get(key, 0) < start, "reused or out-of-order action")
         self.last[key] = end
+        if row["scenario"] in ("cold.overview", "overview.trend"):
+            launch = row["profile"], row["side"], row["round"]
+            # The verified receipt identifies the single process and HWND. The replay
+            # anchor and actual process creation event must also match across actions.
+            origin = raw["receipt_sha256"], start, raw["events_qpc_ns"]["start"]
+            self.startups.setdefault(launch, {})[row["scenario"]] = origin, end
+
+    def check_launch_pairs(self, contract):
+        for (profile, side, number), pair in self.startups.items():
+            if (profile, "overview.trend") not in contract:
+                continue
+            label = f"{profile} {side} {number} launch"
+            require(len(pair) == 2, label + " missing overview or trend")
+            overview, first = pair["cold.overview"]
+            trend, complete = pair["overview.trend"]
+            require(overview == trend, label + " different process or start time")
+            require(first <= complete, label + " trend displayed before overview")
 
     def check_launch(self, raw, row, receipt):
         require(

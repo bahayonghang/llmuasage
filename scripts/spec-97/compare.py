@@ -78,6 +78,7 @@ def compare(rows, contract, hotspot, *, paired=True, evidence_root=None, baselin
         require(key in contract, f"unexpected or incomplete attempt {key}")
         validate(row, key[1], contract[key], evidence)
         groups[key].append(row)
+    evidence.check_launch_pairs(contract)
     require(len({row["device"] for row in rows}) == 1, "missing samples or device mismatch")
     for key, case in contract.items():
         profile, name = key

@@ -20,6 +20,10 @@ python -B "$S/compare.py" "$F" "$E/116/paired.json" --rust "$E/116/pair/samples.
 - 事件文件与行逐项匹配 `profile`、`scenario`、`round`、`side`、`device`、`clock`、`oracle`、`present_source`、`ok`、`foreground`、`unobscured`、`lost`。文件另存本次实际观察的 `result`，逐值核对冻结场景的 `reference`，保留整数精度。
 - 事件文件用 `exe_sha256`、`pid`、`hwnd` 绑定同一次启动。用 `replay_start_qpc_ns` 关联回执中同名操作的 `start_qpc_ns`。空闲关联该次启动的 `cold.overview`。一个回执可包含不同操作。基准程序摘要取冻结清单的 `release.desktop`。同组比较固定驱动、每侧程序、DPI 和 1280×800 逻辑客户区。
 
+同一规模、版本侧和轮次的 `cold.overview` 与 `overview.trend` 共享同一份启动回执、操作发起时间和进程创建 QPC 事件。两项均从进程创建计时。完整趋势可与正确总览同帧显示，也可更晚显示。时间先后按原始事件判断，不依赖清单里两个场景的书写顺序。
+
+`sync.finish` 和同一回执的 `sync.start` 使用同一次同步输入。计时从该输入送达开始，送达时刻必须介于发起输入和首次观察到同步忙碌状态之间。终态的 UIA 观察时间不能用于延后计时起点。
+
 ## 原始事件
 
 非空闲事件来自同一窗口、同一请求的显示跟踪（`etw_displayed` 或 `presentmon_displayed`）。在 `events_qpc_ns` 内保留 QPC 整数纳秒。行内毫秒值由下表端点差除以 1,000,000 得到，不预先舍入。仅提供该场景所需的端点。
