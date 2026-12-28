@@ -155,6 +155,8 @@ pub struct Workbench {
     folded: Option<bool>,
     nav_scroll: gpui::ScrollHandle,
     scope_scroll: gpui::ScrollHandle,
+    scope_focus: FocusHandle,
+    export_focus: FocusHandle,
     last_tab: Option<(usize, bool, gpui::Pixels)>,
     hint: Option<Slot>,
     progress_focus: FocusHandle,
@@ -194,6 +196,7 @@ impl Workbench {
         let tabs = Page::ALL.map(|page| handle(Slot::Destination(page)));
         let focus = Control::ALL.map(|control| handle(Slot::Control(control)));
         let progress_focus = handle(Slot::Progress);
+        let export_focus = handle(Slot::Export);
         window.focus(&tabs[0], cx);
         let mut view = Self {
             paths,
@@ -225,6 +228,11 @@ impl Workbench {
             folded: None,
             nav_scroll: gpui::ScrollHandle::new(),
             scope_scroll: gpui::ScrollHandle::new(),
+            scope_focus: cx
+                .focus_handle()
+                .tab_index(filters::scope_order())
+                .tab_stop(true),
+            export_focus,
             last_tab: None,
             hint: None,
             progress_focus,

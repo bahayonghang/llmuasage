@@ -304,7 +304,7 @@ impl Workbench {
                 "已应用范围，左右方向键滚动",
                 "Applied scope, arrow keys to scroll",
             ))
-            .tab_index(super::filters::scope_order())
+            .track_focus(&self.scope_focus)
             .border_2()
             .border_color(gpui::transparent_black())
             .rounded(px(4.))

@@ -124,7 +124,7 @@ impl Workbench {
                     .gap(px(8.))
                     .child(live_status("records-error", message).flex_1().min_w_0())
                     .child(
-                        sky.primary("records-retry", label, 39)
+                        sky.primary("records-retry", label, state.retry.handle(39, cx))
                             .on_click(cx.listener(move |this, _, _, cx| this.browse(step, cx))),
                     ),
             );
@@ -285,13 +285,14 @@ impl State {
             .items_center()
             .gap(px(8.))
             .child(live_status("records-page", label));
-        for (step, enabled, id, name, order) in [
+        for (step, enabled, id, name, order, focus) in [
             (
                 Step::Previous,
                 number > 1,
                 "records-prev",
                 p.tr("上一页", "Previous page"),
                 91,
+                &self.previous,
             ),
             (
                 Step::Next,
@@ -299,6 +300,7 @@ impl State {
                 "records-next",
                 p.tr("下一页", "Next page"),
                 92,
+                &self.next,
             ),
         ] {
             let icon = if step == Step::Next {
@@ -310,7 +312,7 @@ impl State {
                 bar = bar.child(
                     sky.chrome(false)
                         .button(id, name, icon, compact)
-                        .tab_index(order)
+                        .track_focus(focus.handle(order, cx))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if !this.records.navigating() {
                                 window.focus(&this.records.focus[0].0, cx);
@@ -698,7 +700,7 @@ impl Detail {
                             Icon::Refresh,
                             false,
                         )
-                        .tab_index(row_order(index) + 1)
+                        .track_focus(self.retry.handle(row_order(index) + 1, cx))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.records.detail = None;
                             this.toggle_record(index, window, cx);

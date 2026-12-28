@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext, Context, FocusHandle, ScrollHandle, SharedString, Subscription, Window};
 
-use super::{Load, Page, Workbench};
+use super::{Load, Page, Workbench, controls::TabStop};
 use crate::model::{
     Cancel, LoadError,
     records::{Drill, Page as RecordPage, Position, Request, Selection},
@@ -39,6 +39,7 @@ impl Drop for Flight {
 }
 
 struct Detail {
+    retry: TabStop,
     index: usize,
     flight: Flight,
     archive: Option<Result<Option<SharedString>, LoadError>>,
@@ -69,6 +70,9 @@ pub(super) struct State {
     detail: Option<Detail>,
     scroll: ScrollHandle,
     focus: Vec<(FocusHandle, Subscription)>,
+    previous: TabStop,
+    next: TabStop,
+    retry: TabStop,
     scope: Option<crate::scope::Scope>,
     explorer: Explorer,
     trail: Vec<Return>,
@@ -295,6 +299,7 @@ impl Workbench {
         }
         let token = Arc::new(Cancel::default());
         state.detail = Some(Detail {
+            retry: TabStop::default(),
             index,
             flight: Flight(token.clone()),
             archive: None,

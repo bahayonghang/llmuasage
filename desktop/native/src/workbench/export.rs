@@ -80,7 +80,7 @@ impl Workbench {
         };
         chrome
             .button("export", label, Icon::Export, false)
-            .tab_index(super::Slot::Export.order())
+            .track_focus(&self.export_focus)
             .on_click(cx.listener(|view, _, window, cx| view.start_export(window, cx)))
     }
 

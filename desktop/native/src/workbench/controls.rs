@@ -1,10 +1,23 @@
 //! Controls on the opaque reading sheet. They share the shell's Sky roles.
 use gpui::{
-    App, Bounds, Div, Element, ElementId, FontWeight, GlobalElementId, InspectorElementId,
-    LayoutId, Pixels, Role, Stateful, Window, accesskit, canvas, div, fill, prelude::*, px, rgb,
+    App, Bounds, Div, Element, ElementId, FocusHandle, FontWeight, GlobalElementId,
+    InspectorElementId, LayoutId, Pixels, Role, Stateful, Window, accesskit, canvas, div, fill,
+    prelude::*, px, rgb,
 };
 
 use super::Sky;
+
+// Element-local handles disappear when Settings replaces the workspace.
+// Keep each optional control's tab stop with the state that owns the control.
+#[derive(Default)]
+pub(super) struct TabStop(std::cell::OnceCell<FocusHandle>);
+
+impl TabStop {
+    pub(super) fn handle(&self, order: isize, cx: &App) -> &FocusHandle {
+        self.0
+            .get_or_init(|| cx.focus_handle().tab_index(order).tab_stop(true))
+    }
+}
 
 impl Sky {
     pub(super) fn section(self, title: &'static str) -> Stateful<Div> {
@@ -92,14 +105,14 @@ impl Sky {
         self,
         id: &'static str,
         label: &'static str,
-        order: isize,
+        focus: &FocusHandle,
     ) -> Stateful<Div> {
         div()
             .id(id)
             .role(Role::Button)
             .aria_label(label)
             .accessibility_id(id)
-            .tab_index(order)
+            .track_focus(focus)
             .flex()
             .items_center()
             .justify_center()
