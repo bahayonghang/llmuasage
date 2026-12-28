@@ -254,7 +254,9 @@ def endpoints(tl, created, receipt, name):
                 begin, _, applied = accepted_query(events, "query.records.summary")
                 require(applied == latest, "inconsistent history result")
             clocks.update(query_start=begin, query_end=end)
-    display = tl.first(latest)
+    # UIA provides an attribution bound, never a display timestamp. A dropped
+    # frame cannot borrow the next input's layout, even if its numbers match.
+    display = tl.first(latest, before)
     if name == "quota.offline":
         require(display.frame in marked, "offline content not displayed")
     clocks.update(layout=display.layout, paint=display.paint, content=display.shown)
@@ -263,11 +265,20 @@ def endpoints(tl, created, receipt, name):
         "display outside observed foreground",
     )
     if not launch:
-        feedback = tl.first(start)
+        feedback = tl.first(start, input_end)
         require(
             check["begin_ns"] <= feedback.shown <= display.shown, "unobserved feedback"
         )
         if name == "sync.browse":
+            job = one(all_events, "sync.run")
+            done = one(all_events, "sync.finished")
+            returned = one(all_events, "sync.returned")
+            require(
+                job.request == done.request == returned.request
+                and job.request > 0
+                and job.ns < start <= display.shown < done.ns <= returned.ns,
+                "outside active sync",
+            )
             require(
                 display.shown <= before
                 and not any(
