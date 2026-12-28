@@ -1,12 +1,14 @@
 """#106 real GPUI records and export previews on a private non-input desktop."""
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 from pathlib import Path
+import sqlite3
 import sys
 from tempfile import TemporaryDirectory
 from time import sleep
 
+import win32api
 import win32con as wc
 import win32gui as gui
 
@@ -189,11 +191,145 @@ def preview(args, env, db, receipt):
             win.focus("cancel", "export", "Export cancelled")
 
 
+def export_scope(args, env, db, receipt):
+    """A broken overview must not hide the scope of a subsequent successful export."""
+    model = "long-" + "model-name-" * 12
+    host = "test-host-" + "h" * 80
+    project = "test-project-" + "p" * 80
+    profile = dict(locale="en", theme="light", range_preset="all", auto_refresh_ms=0,
+                   filter=dict(timezone="America/New_York", source="opencode", model=model,
+                               host_id=host, project_hash=project))
+    error = "This database requires a newer llmusage. No data was written."
+    with opened(args, env, receipt, profile, "No records match these filters.") as win:
+        # Fail the first rolling read only in the disposable fixture copy.
+        with closing(sqlite3.connect(db)) as conn:
+            schema, = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+            conn.execute("UPDATE meta SET value='999999' WHERE key='schema_version'")
+            conn.commit()
+            try:
+                win.click("Last 24 h")
+                win.see("failed rolling read", error)
+            finally:
+                conn.execute("UPDATE meta SET value=? WHERE key='schema_version'", (schema,))
+                conn.commit()
+        win.layout(720)
+        selection = None
+        for i, page in enumerate([None, "Usage records", "Sessions", "Overview"]):
+            if page:
+                win.click(page)
+                win.see("enter " + page, "Export CSV")
+            win.click("Export CSV")
+            nodes = win.see(f"review scope {i}", "Save As…")
+            require(sum(n["id"] == "applied-scope" for n in nodes) == 1,
+                    "Missing or duplicated applied scope")
+            labels = [n["name"] for n in nodes if model in n["name"]]
+            require(len(labels) == 1 and all(value in labels[0] for value in
+                    ["opencode", "Last 24 h", "America/New_York", host, project, "Through ", " UTC"]),
+                    "The complete scope must be readable once, including its rolling cutoff")
+            if selection is None:
+                selection = labels[0]
+            require(labels[0] == selection, "Scope or cutoff changed across pages")
+            if not page:
+                require(any(n["name"] == error for n in nodes), "Lost the initial read failure")
+            win.tab_to("applied-scope", "reading-sheet")
+
+            def position():
+                rows = win.focus(f"scope position {i}", "applied-scope")
+                return next(n["x"] for n in rows if n["name"] == selection)
+
+            win.key(wc.VK_HOME)
+            start = position()
+            win.shot(f"scope-start-{i}", 720, "light")
+            win.key(wc.VK_RIGHT)
+            middle = position()
+            win.key(wc.VK_END)
+            end = position()
+            win.shot(f"scope-end-{i}", 720, "light")
+            win.key(wc.VK_HOME)
+            require(start == position() and start > middle > end, "Cannot read the full applied scope")
+            if page == "Overview":
+                win.ctrl(",")
+                win.focus("settings from preview scope", "settings-back")
+            win.key(wc.VK_ESCAPE)
+            win.focus(f"leave scope {i}", "export", "Export CSV")
+
+
+def export_focus(args, env, db, receipt):
+    profile = dict(locale="en", theme="light", range_preset="all", auto_refresh_ms=0,
+                   filter=dict(timezone="UTC"))
+    with opened(args, env, receipt, profile, "3,028") as win:
+        missing = []
+        for target in ("csv-save", "csv-cancel"):
+            for shortcut, marker in [("F", "Apply"), (",", "Reading")]:
+                step = target + " Ctrl+" + shortcut
+                win.click("Export CSV")
+                win.see("review " + step, "Save As…")
+                win.tab_to(target, "reading-sheet")
+                win.ctrl(shortcut)
+                win.see("panel " + step, marker, absent=["Save As…"])
+                win.key(wc.VK_ESCAPE)
+                nodes = win.see("back " + step, "Export CSV", absent=["Save As…", marker])
+                if [n["id"] for n in nodes if n["focused"]] != ["export"]:
+                    missing.append(step)
+        require(not missing, f"Focus lost after closing a transient preview: {missing}")
+
+
+def export_states(args, env, db, receipt):
+    """The retry stays primary while an export is available. Disabled means inert."""
+    from PIL import Image
+
+    profile = dict(locale="en", theme="light", range_preset="all", auto_refresh_ms=0,
+                   filter=dict(timezone="UTC"))
+    with opened(args, env, receipt, profile, "3,028") as win:
+        win.click("Usage records")
+        win.see("records", "Next page")
+        change_one_token(db, 1)
+        win.click("Next page")
+        win.see("stale cursor", "Reload first page")
+        win.click("Export CSV")
+        win.see("review with stale cursor", "Save As…", "Reload first page")
+        win.tab_to("applied-scope", "reading-sheet")
+
+        def sample(step):
+            ids = win.shot(step, 1280, "light", "Save As…", "Reload first page")
+            require(not ids["export"]["enabled"], "Duplicate action exposed")
+            with Image.open(win.out / receipt["images"][-1]["file"]) as image:
+                fills = {}
+                for key in ("export", "csv-save", "csv-cancel", "records-retry"):
+                    n = ids[key]
+                    point = round(n["x"] - n["width"] / 2 + 8), round(n["y"])
+                    fills[key] = image.getpixel(gui.ScreenToClient(win.hwnd, point))
+            receipt.setdefault("fills", {})[step] = fills
+            return ids["export"], fills
+
+        win.hover("page")
+        button, idle = sample("disabled")
+        win.hover("export")
+        _, hover = sample("disabled-hover")
+        point = gui.ScreenToClient(win.hwnd, (round(button["x"]), round(button["y"])))
+        pos = win32api.MAKELONG(*point)
+        win.check()
+        gui.PostMessage(win.hwnd, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, pos)
+        try:
+            sleep(.2)
+            _, pressed = sample("disabled-pressed")
+        finally:
+            win.check()
+            gui.PostMessage(win.hwnd, wc.WM_LBUTTONUP, 0, pos)
+        win.see("still reviewing", "Save As…", "Reload first page")
+        require(idle["csv-save"] == idle["csv-cancel"] != idle["records-retry"],
+                "Reload and Save As both primary")
+        require(idle["export"] == hover["export"] == pressed["export"],
+                "Disabled export still has hover or pressed feedback")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
-    cases = {"hours": hours, "preview": preview, "calendar": calendar, "ranking": ranking, "supersede": supersede}
+    cases = {"hours": hours, "preview": preview, "calendar": calendar, "ranking": ranking,
+             "supersede": supersede, "scope": export_scope, "focus": export_focus,
+             "states": export_states}
     parser.add_argument("--case", choices=cases, required=True)
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
