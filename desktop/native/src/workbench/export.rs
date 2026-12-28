@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use gpui::{AnyElement, AppContext, Context, Div, Window, div, prelude::*, px, rgb};
+use gpui::{
+    AnyElement, App, AppContext, Context, Div, FocusHandle, WeakFocusHandle, Window, div,
+    prelude::*, px, rgb,
+};
 
 use super::controls::{Reveal, TabStop, Unavailable};
 use super::{Cancel, Chrome, LoadError, Page, Preferences, Save, Workbench, icon::Icon};
@@ -52,6 +55,10 @@ impl Notice {
 }
 
 impl Export {
+    pub(super) fn previewing(&self) -> bool {
+        matches!(self.notice, Some(Notice::Reading | Notice::Review))
+    }
+
     pub(super) fn clear(&mut self) {
         if let Some(request) = self.pending.take() {
             request.cancel();
@@ -74,6 +81,27 @@ impl Workbench {
             && matches!(self.page, Page::Overview | Page::Records | Page::Sessions)
     }
 
+    fn preview_has_focus(&self, window: &Window) -> bool {
+        self.export.save.is_focused(window)
+            || self.export.cancel.is_focused(window)
+            || (self.page == Page::Overview && self.scope_focus.is_focused(window))
+    }
+
+    // A panel replaces the preview. Its persistent tab stops can still upgrade
+    // from a weak handle, but only the original command will be mounted on return.
+    pub(super) fn panel_invoker(
+        &self,
+        window: &Window,
+        fallback: &FocusHandle,
+        cx: &App,
+    ) -> WeakFocusHandle {
+        if self.preview_has_focus(window) {
+            self.export_focus.downgrade()
+        } else {
+            window.focused(cx).as_ref().unwrap_or(fallback).downgrade()
+        }
+    }
+
     pub(super) fn export_button(&self, chrome: Chrome, cx: &Context<Self>) -> AnyElement {
         let p = self.prefs;
         let retry = matches!(
@@ -85,14 +113,21 @@ impl Workbench {
         } else {
             p.tr("导出 CSV", "Export CSV")
         };
-        let button = chrome
-            .button("export", label, Icon::Export, false)
-            .aria_value(p.tr(
-                "保存前核对全部已应用范围和计价覆盖。",
-                "Review the applied scope and price coverage before saving.",
-            ))
-            .track_focus(&self.export_focus);
-        if self.export.pending.is_some() {
+        let pending = self.export.pending.is_some();
+        let button = if pending {
+            chrome
+                .button_frame("export", label, Icon::Export, false)
+                .text_color(rgb(chrome.secondary))
+                .cursor_not_allowed()
+        } else {
+            chrome.button("export", label, Icon::Export, false)
+        }
+        .aria_value(p.tr(
+            "保存前核对全部已应用范围和计价覆盖。",
+            "Review the applied scope and price coverage before saving.",
+        ))
+        .track_focus(&self.export_focus);
+        if pending {
             Unavailable(button, self.export.report.is_none()).into_any_element()
         } else {
             button
@@ -105,7 +140,7 @@ impl Workbench {
     }
 
     pub(super) fn cancel_export(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !matches!(self.export.notice, Some(Notice::Reading | Notice::Review)) {
+        if !self.export.previewing() {
             return false;
         }
         self.export.clear();
@@ -125,7 +160,7 @@ impl Workbench {
             .child(
                 super::live_status("csv-status", notice.message(p)).accessibility_id("csv-status"),
             );
-        if !matches!(notice, Notice::Reading | Notice::Review) {
+        if !self.export.previewing() {
             return Some(panel);
         }
         let order = super::filters::scope_order() + 1;
@@ -157,12 +192,10 @@ impl Workbench {
                 ));
             }
             actions = actions.child(
-                sky.primary(
-                    "csv-save",
-                    p.tr("另存为…", "Save As…"),
-                    self.export.save.handle(order, cx),
-                )
-                .on_click(cx.listener(|view, _, window, cx| view.choose_export(window, cx))),
+                super::filters::action("csv-save", p.tr("另存为…", "Save As…"), order, false, sky)
+                    .accessibility_id("csv-save")
+                    .track_focus(self.export.save.handle(order, cx))
+                    .on_click(cx.listener(|view, _, window, cx| view.choose_export(window, cx))),
             );
         }
         actions = actions.child(

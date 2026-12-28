@@ -160,8 +160,15 @@ impl Workbench {
     ) -> AnyElement {
         let p = self.prefs;
         let stack = compact || window.viewport_size().width < px(1060.);
-        let summary = overview::render(self.summary.as_ref(), &self.scope, p, sky, stack)
-            .track_scroll(&self.insights.scroll);
+        let summary = overview::render(
+            self.summary.as_ref(),
+            &self.scope,
+            p,
+            sky,
+            stack,
+            !self.export.previewing(),
+        )
+        .track_scroll(&self.insights.scroll);
         let content = div()
             .mt(px(20.))
             .pt(px(16.))

@@ -574,10 +574,12 @@ impl Render for Workbench {
                 body.child(self.filter_editor(sky, cx))
             })
             .when(self.editor.is_none(), |body| {
+                // Preview the same scrollable scope even if the overview read failed.
+                let scope_by_ranges = self.page == Page::Records || self.export.previewing();
                 let body = body
                     .when(self.page != Page::Quota, |body| {
                         let ranges = self.quick_ranges(sky, cx);
-                        if self.page == Page::Records {
+                        if scope_by_ranges {
                             body.child(
                                 div()
                                     .flex()
@@ -606,7 +608,7 @@ impl Render for Workbench {
                 };
                 if let Some(panel) = panel {
                     return body
-                        .when(!matches!(self.page, Page::Quota | Page::Records), |body| {
+                        .when(!scope_by_ranges && self.page != Page::Quota, |body| {
                             body.child(self.applied_scope(sky, cx))
                         })
                         .child(panel);

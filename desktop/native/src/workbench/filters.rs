@@ -215,7 +215,7 @@ pub(super) fn action(
 impl Workbench {
     pub(super) fn open_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let filters = &self.focus[Control::Filters as usize];
-        let invoker = window.focused(cx).as_ref().unwrap_or(filters).downgrade();
+        let invoker = self.panel_invoker(window, filters, cx);
         window.focus(filters, cx);
         self.start_editor(invoker, cx);
     }
