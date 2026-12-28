@@ -332,13 +332,22 @@ impl JobRegistry {
             observer: self.observer.clone(),
         };
         // A failed read is a failed job, never an implicit all-sources run.
-        tokio::spawn(super::policy::scope(
+        let interactive = preview.is_some();
+        let task = super::policy::scope(
             snapshot,
             Box::pin(async move {
                 let job = run_job(job_id_for_task, store, request, cancel, tx, state, ctx);
                 super::preview::APPROVED.scope(preview, job).await;
             }),
-        ));
+        );
+        if interactive {
+            // Synchronous discovery and SQLite writes cannot monopolize the
+            // worker whose local queue holds the freshly woken event forwarder.
+            let runtime = tokio::runtime::Handle::current();
+            tokio::task::spawn_blocking(move || runtime.block_on(task));
+        } else {
+            tokio::spawn(task);
+        }
         (job_id, rx)
     }
 
@@ -1027,6 +1036,72 @@ mod tests {
     }
 
     struct FencedAssertionExecutor;
+
+    struct SynchronousParser;
+
+    impl crate::sync::executor::SyncExecutor for SynchronousParser {
+        fn run_once<'a>(
+            &'a self,
+            _app: &'a AppContext,
+            _store: &'a Store,
+            _lock_wait_ms: u64,
+            _options: &'a SyncRunOptions,
+            sender: Option<&'a mut mpsc::Sender<SyncEvent>>,
+            cancel: &'a CancellationToken,
+        ) -> crate::sync::executor::BoxFuture<'a, anyhow::Result<SyncSummary>> {
+            Box::pin(async move {
+                sender
+                    .unwrap()
+                    .send(SyncEvent::Progress {
+                        source: crate::SourceKind::Pi,
+                        files_scanned: 1,
+                        records_imported: 1,
+                        current_file: None,
+                    })
+                    .await?;
+                // The receiver cancels in response to progress, while this parser
+                // does synchronous work and never yields to the event forwarder.
+                let start = Instant::now();
+                while !cancel.is_cancelled() && start.elapsed() < Duration::from_secs(2) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                anyhow::ensure!(
+                    cancel.is_cancelled(),
+                    "progress did not reach the consumer while parsing"
+                );
+                Ok(SyncSummary {
+                    sources: Vec::new(),
+                    total_seen: 1,
+                    total_inserted: 1,
+                    stored_events: 1,
+                })
+            })
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn manual_progress_and_cancel_during_synchronous_parser_work() -> anyhow::Result<()> {
+        let temp = TempDir::new()?;
+        let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+        let registry = JobRegistry::new(Arc::new(SynchronousParser));
+        let preview = crate::sync::SyncPreview::load(&store)?;
+        let (id, mut events) = preview.start(&registry, &store)?;
+        let mut acquired = false;
+        let mut cancelled = false;
+        while let Some(event) = events.recv().await {
+            match event {
+                SyncEvent::LockAcquired { .. } => acquired = true,
+                SyncEvent::Progress { .. } => {
+                    assert!(acquired);
+                    assert!(registry.cancel(&id), "too late to cancel on progress");
+                }
+                SyncEvent::Cancelled => cancelled = true,
+                _ => {}
+            }
+        }
+        assert!(cancelled);
+        Ok(())
+    }
 
     struct IdleExecutor;
 
