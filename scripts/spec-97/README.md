@@ -36,11 +36,17 @@ python -B "$S/compare.py" "$F" "$E/116/measured.json" --windows "$E/116/scenario
 候选在相同压力负载下至少提交 20 轮。五个阶段各报绝对毫秒值的最近秩 p95，反馈 p95 至多 100 ms。每轮 `sync.browse` 与同轮候选的 `sync.finish` 必须来自同一份成功回执。忙碌后点击浏览，在正确内容显示后仍需观察到可取消的任务，再核对完成和全部时间。UIA 只用于核对状态、范围与读数。反馈、显示和其他时延继续取原有前台事件。候选浏览事件 JSON 另需两项证据。
 
 - `fixture_manifest_sha256` 为实际使用的原夹具 `manifest.json` 字节摘要，须与冻结清单一致。
-- `uia_sha256` 将 `sync.initial`、`sync.browse`、`sync.all` 分别映射到同目录对应的 `<动作>.uia.json` 字节摘要。保留原始快照。UTC 2026-01-01 至 2026-11-14 的历史数据为 157,440 条、3,608,640 Token。同步完成后全部时间为 263,168 条、5,708,384 Token。
+- `uia_sha256` 将 `sync.initial`、`sync.start`、`sync.browse`、`sync.finish`、`sync.readback`、`sync.all` 六项分别映射到同目录对应的 `<动作>.uia.json` 字节摘要。保留原始快照。UTC 2026-01-01 至 2026-11-14 的历史数据为 157,440 条、3,608,640 Token。同步完成后全部时间为 263,168 条、5,708,384 Token。
 
-仅在显式测量模式下，原版压力库的 `sync.finish` 可以使用带 `terminal_only_after_failed_browse: true` 的成功回执。比较器核对开始、浏览超时、独立完成、恢复和回读的动作顺序。保留超时的 `sync.browse.uia.json`，单独核对 `sync.finish.uia.json` 中的终态及 `sync.initial`、`sync.all` 两次对账。四份快照都须在事件的 `uia_sha256` 中列出。显示时间仍由同步完成后的首次实际显示决定。以后看到的 UIA 终态和恢复页面都不计作浏览成功。新增超时按轮次和回执摘要列入 `windows.stress["sync.browse"].base.terminal_timeouts`，先前 12 次超时继续保留。
+仅在显式测量模式下，原版压力库的 `sync.finish` 可以使用带 `terminal_only_after_failed_browse: true` 的成功回执。比较器核对开始、浏览超时、独立完成、恢复和回读的动作顺序。保留超时的 `sync.browse.uia.json`，单独核对 `sync.finish.uia.json` 中的终态及 `sync.initial`、`sync.all` 两次对账。在以上六项之外，另存 `sync.recovery`，七份快照都须在事件的 `uia_sha256` 中列出。显示时间仍由同步完成后的首次实际显示决定。以后看到的 UIA 终态和恢复页面都不计作浏览成功。新增超时按轮次和回执摘要列入 `windows.stress["sync.browse"].base.terminal_timeouts`，先前 12 次超时继续保留。
 
 `sync.finish` 仍须提交双侧交替样本，其他规模和场景沿用原门槛。仅独立设置页使用原有的 `candidate_only`。新超时、错数和缺样均不能用补采取代。
+
+### 导出前复核
+
+每次启动使用新目录，追加一行到同级 `series-<批次>-<段>.jsonl`。字段见 `test_attempts.py`，`attempt_id` 和 `folder` 均为唯一目录名。保留 `number`、`side`、`receipt_sha256`、`ok`、`error`，并将逐项拒绝原因写入 `rejected`。重试仍用原轮号和新的尝试 ID。比较器核对目录、日志、回执、导出的每次启动和排除原因。只有未启动时桌面繁忙、输入或窗口干扰、UIA 归属冲突和前台覆盖不足可作为采集干扰重测，应用超时或错数会阻止通过。结果的 `attempts` 保留日志摘要、拒绝记录与计数。早期无尝试 ID 的原驱动记录单列，禁止混入计时行。
+
+非同步快照也要逐一归档。比较器依据封存的 `98/fixtures/manifest.json` 复核原始库和屏幕读数。会话页先等每日、每周和排行读完，滚动到排序按钮和首行均可见并留存 `sessions.ready`，点击后核对首行仍在屏内。后续下钻只能核对身份。两次翻页、会话排序、费用明细和切范围的首反馈必须在相应输入已派发并能关联到最终应用的查询后才开始布局。任何读回时间都不作显示时间。
 
 用 `python -B -m unittest discover -s scripts/spec-97 -p test_stress_browse.py` 检查比较器。设置 `SPEC97_EVIDENCE` 可指定封存证据根，默认取仓库同级的 `llmusage-spec-97-evidence`。没有原始诊断时，依赖封存记录的测试会跳过，正式比较会拒绝缺档。测试的候选时序和快照均为合成数据。
 

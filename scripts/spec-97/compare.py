@@ -327,6 +327,9 @@ def compare(rows, contract, hotspot, *, paired=True, evidence_root=None, baselin
             {"round": raw["round"], "receipt_sha256": raw["receipt_sha256"]})
     evidence.check_launch_pairs(contract)
     if probes:
+        from frame_probe.attempts import audit
+
+        result["attempts"] = audit(evidence.root, rows, probes["driver"])
         check_sync_pairs(groups)
     require(len({row["device"] for row in rows}) == 1, "missing samples or device mismatch")
     for key, case in contract.items():
@@ -443,6 +446,7 @@ def main():
                                      baseline_exe=frozen["release"]["desktop"],
                                      stress_diagnosis=args.stress_diagnosis, probes=probes)
         summary["probes"] = summary["windows"].pop("probes")
+        summary["attempts"] = summary["windows"].pop("attempts")
         if args.scope == "all":
             check_devices(rust, windows)
     save(args.output, summary)
