@@ -11,7 +11,7 @@ use crate::{
     model::records::{Calendar, Chart, Selection},
     prefs::Preferences,
     theme::Sky,
-    workbench::filters::action,
+    workbench::{controls::Unavailable, filters::action},
 };
 
 #[path = "plot.rs"]
@@ -240,6 +240,7 @@ impl Explorer {
 
     pub(super) fn controls(
         &mut self,
+        busy: bool,
         p: Preferences,
         sky: Sky,
         cx: &mut Context<Workbench>,
@@ -269,11 +270,23 @@ impl Explorer {
                     .enumerate()
                     .map(|(index, name)| {
                         let id = ["events-tab", "trend-tab", "calendar-tab"][index];
-                        sky.selection(id, name, gpui::Role::Tab, self.panel.mode as usize == index)
-                            .track_focus(&self.controls[index])
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                        let tab = sky
+                            .selection(
+                                id,
+                                name,
+                                gpui::Role::Tab,
+                                self.panel.mode as usize == index,
+                                busy,
+                            )
+                            .track_focus(&self.controls[index].clone().tab_stop(!busy));
+                        if busy {
+                            Unavailable(tab, true).into_any_element()
+                        } else {
+                            tab.on_click(cx.listener(move |this, _, window, cx| {
                                 this.record_control(index, window, cx)
                             }))
+                            .into_any_element()
+                        }
                     }),
                 ),
         )

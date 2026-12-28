@@ -274,24 +274,30 @@ impl Workbench {
                 .rounded(px(8.))
                 .p(px(4.))
                 .children(PERIODS.into_iter().enumerate().map(|(idx, (id, zh, en))| {
-                    sky.selection(id, p.tr(zh, en), Role::RadioButton, id == selected.preset)
-                        .track_focus(&self.range_focus.0[idx])
-                        .on_click(cx.listener(move |view, _, window, cx| {
-                            if id == "custom" && view.editor.is_none() {
-                                let trigger = &view.range_focus.0[idx];
-                                window.focus(trigger, cx);
-                                view.start_editor(trigger.downgrade(), cx);
-                            }
-                            if let Some(editor) = &mut view.editor {
-                                editor.draft.select(id);
-                                editor.invalid = None;
-                                cx.notify();
-                            } else if view.scope.preset != id {
-                                let mut scope = view.scope.clone();
-                                scope.select(id);
-                                view.apply(scope, view.auto_refresh_ms, cx);
-                            }
-                        }))
+                    sky.selection(
+                        id,
+                        p.tr(zh, en),
+                        Role::RadioButton,
+                        id == selected.preset,
+                        false,
+                    )
+                    .track_focus(&self.range_focus.0[idx])
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        if id == "custom" && view.editor.is_none() {
+                            let trigger = &view.range_focus.0[idx];
+                            window.focus(trigger, cx);
+                            view.start_editor(trigger.downgrade(), cx);
+                        }
+                        if let Some(editor) = &mut view.editor {
+                            editor.draft.select(id);
+                            editor.invalid = None;
+                            cx.notify();
+                        } else if view.scope.preset != id {
+                            let mut scope = view.scope.clone();
+                            scope.select(id);
+                            view.apply(scope, view.auto_refresh_ms, cx);
+                        }
+                    }))
                 })),
         )
     }

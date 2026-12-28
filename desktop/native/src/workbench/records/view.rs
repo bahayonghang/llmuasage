@@ -35,7 +35,13 @@ fn subtotal(page: &RecordPage, p: Preferences, sky: Sky) -> Div {
     let sessions = grouped(totals.session_count as u64);
     let records = grouped(events);
     let main = if p.english {
-        format!("{tokens} tokens · {records} records · {sessions} sessions")
+        let suffix = |count: i64| if count == 1 { "" } else { "s" };
+        format!(
+            "{tokens} token{} · {records} record{} · {sessions} session{}",
+            suffix(totals.total_tokens),
+            suffix(totals.event_count),
+            suffix(totals.session_count)
+        )
     } else {
         format!("{tokens} Token · {records} 条记录 · {sessions} 个会话")
     };
@@ -139,7 +145,7 @@ impl Workbench {
         let Some(page) = &state.page else {
             if !state.explorer.show_rows() {
                 // Keep the focused mode control mounted during an asynchronous undo.
-                content = content.child(state.explorer.controls(p, sky, cx));
+                content = content.child(state.explorer.controls(state.navigating(), p, sky, cx));
             }
             return content.into_any_element();
         };
@@ -160,7 +166,7 @@ impl Workbench {
                 .into_any_element();
         }
         content = content.child(subtotal(page, p, sky));
-        let tabs = state.explorer.controls(p, sky, cx);
+        let tabs = state.explorer.controls(state.navigating(), p, sky, cx);
         if !state.explorer.show_rows() {
             return content
                 .child(tabs)
@@ -372,21 +378,15 @@ impl Columns {
     }
 
     // One template for the header and every row. Only model gets the remaining space.
-    fn cells(&self, p: Preferences, row: Option<&LogRecord>, values: [String; 6]) -> Div {
-        let [at, source, model, tokens, amount, session] = values;
+    fn cells(&self, is_data: bool, values: [String; 7]) -> Div {
+        let [at, source, model, tokens, amount, session, project] = values;
         let cell =
             |value: String, width: f32| div().flex_shrink_0().w(px(width)).truncate().child(value);
         let numeric = |value, width| {
             cell(value, width)
                 .text_right()
-                .when(row.is_some(), |el| el.font_family("Consolas"))
+                .when(is_data, |el| el.font_family("Consolas"))
         };
-        let project = row.map_or(p.tr("项目", "Project"), |r| {
-            r.project_label
-                .as_deref()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(p.tr("未提供", "Not provided"))
-        });
         div()
             .flex()
             .flex_1()
@@ -395,7 +395,7 @@ impl Columns {
             .gap(px(12.))
             .child(
                 cell(at, if self.wide { 212. } else { 156. })
-                    .when(row.is_some(), |el| el.font_family("Consolas")),
+                    .when(is_data, |el| el.font_family("Consolas")),
             )
             .when(self.wide, |line| line.child(cell(source, 80.)))
             .child(div().flex_1().min_w_0().truncate().child(model))
@@ -403,7 +403,7 @@ impl Columns {
             .child(numeric(amount, self.cost))
             .when(self.wide, |line| {
                 line.child(cell(session, 100.).ml(px(12.)))
-                    .child(cell(project.to_owned(), 88.))
+                    .child(cell(project, 88.))
             })
     }
 
@@ -441,9 +441,8 @@ impl Columns {
                     .when(self.wide, |el| el.child("#").text_right()),
             )
             .child(self.cells(
-                p,
-                None,
-                [time, source, model, tokens, fees, session].map(str::to_owned),
+                false,
+                [time, source, model, tokens, fees, session, project].map(str::to_owned),
             ))
     }
 
@@ -455,7 +454,8 @@ impl Columns {
         p: Preferences,
         sky: Sky,
         cx: &Context<Workbench>,
-    ) -> Stateful<Div> {
+    ) -> AnyElement {
+        let busy = state.navigating();
         let expanded = state.detail.as_ref().is_some_and(|d| d.index == index);
         let number = state.history.len() * PAGE_SIZE as usize + index + 1;
         let verb = if expanded {
@@ -481,7 +481,11 @@ impl Columns {
             .filter(|s| !s.trim().is_empty())
             .or(row.session_id.as_deref().filter(|s| !s.trim().is_empty()))
             .unwrap_or(missing);
-        let project = row.project_label.as_deref().unwrap_or(missing);
+        let project = row
+            .project_label
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(missing);
         let label = format!(
             "{verb} {number} · {} · {} · {tokens} {} · {amount} · {at} · {session} · {project}",
             row.source,
@@ -496,13 +500,13 @@ impl Columns {
                 .map_or(at.as_str(), |pair| pair.0)
                 .to_owned()
         };
-        div()
+        let button = div()
             .id(("record-row", index))
             .accessibility_id(format!("event-row-{index}"))
             .role(Role::Button)
             .aria_label(label)
             .aria_expanded(expanded)
-            .track_focus(&state.focus[index].0)
+            .track_focus(&state.focus[index].0.clone().tab_stop(!busy))
             .flex()
             .items_center()
             .h(px(48.))
@@ -514,14 +518,7 @@ impl Columns {
             .when(expanded, |el| {
                 el.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
             })
-            .hover(move |s| s.bg(rgb(sky.rail)).text_color(rgb(sky.ink)))
-            .active(move |s| {
-                s.bg(rgb(sky.input_wash))
-                    .text_color(rgb(sky.input))
-                    .border_color(rgb(sky.focus))
-            })
             .focus(move |s| sky.focus_outline(s))
-            .on_click(cx.listener(move |this, _, window, cx| this.toggle_record(index, window, cx)))
             .child(
                 div()
                     .flex()
@@ -529,14 +526,22 @@ impl Columns {
                     .items_center()
                     .justify_between()
                     .w(px(self.ordinal))
-                    .child(if expanded { Icon::Down } else { Icon::Next }.draw())
+                    .child(
+                        if busy {
+                            Icon::Waiting
+                        } else if expanded {
+                            Icon::Down
+                        } else {
+                            Icon::Next
+                        }
+                        .draw(),
+                    )
                     .when(self.wide, |el| {
                         el.child(div().font_family("Consolas").child(number.to_string()))
                     }),
             )
             .child(self.cells(
-                p,
-                Some(row),
+                true,
                 [
                     time,
                     row.source.clone(),
@@ -544,8 +549,25 @@ impl Columns {
                     tokens,
                     amount,
                     session.to_owned(),
+                    project.to_owned(),
                 ],
-            ))
+            ));
+        if busy {
+            return Unavailable(
+                button.text_color(rgb(sky.secondary)).cursor_not_allowed(),
+                true,
+            )
+            .into_any_element();
+        }
+        button
+            .hover(move |s| s.bg(rgb(sky.rail)).text_color(rgb(sky.ink)))
+            .active(move |s| {
+                s.bg(rgb(sky.input_wash))
+                    .text_color(rgb(sky.input))
+                    .border_color(rgb(sky.focus))
+            })
+            .on_click(cx.listener(move |this, _, window, cx| this.toggle_record(index, window, cx)))
+            .into_any_element()
     }
 }
 
@@ -658,7 +680,7 @@ impl Detail {
         .into_iter()
         .enumerate()
         {
-            if let Some(value) = value.as_ref().filter(|s| !s.is_empty()) {
+            if let Some(value) = value.as_ref().filter(|s| !s.trim().is_empty()) {
                 lines = lines.child(text!(
                     id = ("record-field", n),
                     format!("{label} · {value}")
@@ -669,15 +691,18 @@ impl Detail {
         if matches!(self.archive, Some(Err(_))) {
             detail = detail.child(
                 div().flex().child(
-                    sky.primary(
-                        "record-retry",
-                        p.tr("重试原文", "Retry archive"),
-                        row_order(index) + 1,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.records.detail = None;
-                        this.toggle_record(index, window, cx);
-                    })),
+                    sky.chrome(false)
+                        .button(
+                            "record-retry",
+                            p.tr("重试原文", "Retry archive"),
+                            Icon::Refresh,
+                            false,
+                        )
+                        .tab_index(row_order(index) + 1)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.records.detail = None;
+                            this.toggle_record(index, window, cx);
+                        })),
                 ),
             );
         }

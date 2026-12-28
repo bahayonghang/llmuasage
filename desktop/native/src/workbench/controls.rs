@@ -26,6 +26,7 @@ impl Sky {
         name: &'static str,
         role: Role,
         selected: bool,
+        busy: bool,
     ) -> Stateful<Div> {
         let tab = role == Role::Tab;
         let active = (self.input, self.input_wash);
@@ -55,11 +56,16 @@ impl Sky {
                     .text_color(rgb(self.input))
                     .when(!tab || self.high_contrast, |el| el.bg(rgb(self.input_wash)))
             })
-            .hover(move |s| s.bg(rgb(hover_fill)).text_color(rgb(hover_ink)))
-            .active(move |s| {
-                s.bg(rgb(press_fill))
-                    .text_color(rgb(press_ink))
-                    .border_color(rgb(self.focus))
+            .when(busy, |el| {
+                el.text_color(rgb(self.secondary)).cursor_not_allowed()
+            })
+            .when(!busy, |el| {
+                el.hover(move |s| s.bg(rgb(hover_fill)).text_color(rgb(hover_ink)))
+                    .active(move |s| {
+                        s.bg(rgb(press_fill))
+                            .text_color(rgb(press_ink))
+                            .border_color(rgb(self.focus))
+                    })
             })
             .focus(move |s| self.focus_outline(s))
             .child(name)
@@ -114,7 +120,7 @@ impl Sky {
 }
 
 // GPUI 0.3.0 exposes neither disabled nor busy on Div. Preserve the exact
-// painted bounds and ID, with no focus or click handler on an unavailable action.
+// painted bounds and ID. Busy controls keep existing focus but cannot activate.
 pub(super) struct Unavailable(pub Stateful<Div>, pub bool);
 
 impl Element for Unavailable {
@@ -128,7 +134,7 @@ impl Element for Unavailable {
         self.0.source_location()
     }
     fn a11y_role(&self) -> Option<Role> {
-        Some(Role::Button)
+        Element::a11y_role(&self.0).or(Some(Role::Button))
     }
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
         self.0.write_a11y_info(node);
