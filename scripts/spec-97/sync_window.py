@@ -68,6 +68,33 @@ def exercise_hotkey(cli, count, desktop):
 
         until("TUI raw mode", lambda: not (inp.GetConsoleMode() & console.ENABLE_LINE_INPUT))
         sleep(.4)
+        def active_filter():
+            # Only read the private, owned console's active alternate screen.
+            import ctypes
+            import re
+            from ctypes import wintypes
+            require(proc.poll() is None and set(console.GetConsoleProcessList()) == own | {proc.pid},
+                    "Foreign console or process")
+            api = ctypes.WinDLL("kernel32", use_last_error=True)
+            api.CreateFileW.restype = wintypes.HANDLE
+            handle = wintypes.HANDLE(api.CreateFileW("CONOUT$", 0x80000000, 3, None, 3, 0, None))
+            try:
+                buf = ctypes.create_unicode_buffer(32768)
+                n = wintypes.DWORD()
+                require(api.ReadConsoleOutputCharacterW(handle, buf, 32767, 0, ctypes.byref(n)),
+                        "Private console read failed")
+                match = re.search(r"(?:Source filter|来源筛选|Source|来源)\s*[:：]?\s*(codex|claude)\b",
+                                  buf[:n.value], re.I)
+                return match and match.group(1).lower()
+            finally:
+                api.CloseHandle(handle)
+
+        key("s")
+        sleep(.3)
+        key("\r")
+        source = until("TUI report source", active_filter)
+        with open(sys.argv[5], "a", encoding="utf8") as log:
+            print("source=" + source, file=log)
         key("x")
         until("TUI sync", lambda: counts(db)[0][0] == int(count))
         key("q")
@@ -78,7 +105,21 @@ def exercise_hotkey(cli, count, desktop):
             proc.wait(timeout=5)
 
 
-def local_web(cli, env):
+def click_filtered_dashboard(origin, env, receipt):
+    import shutil
+
+    node = shutil.which("node")
+    require(node and os.environ.get("SPEC97_NODE_MODULES"), "Missing Node.js or isolated Playwright")
+    child = dict(env, NODE_PATH=os.environ["SPEC97_NODE_MODULES"])
+    web = subprocess.run([node, Path(__file__).resolve().with_name("sync_web.cjs"), origin], env=child,
+                         cwd=env["HOME"], stdin=subprocess.DEVNULL, capture_output=True, timeout=55,
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+    require(web.returncode == 0, web.stderr.decode("utf8", "replace")[:512])
+    receipt["web"] = json.loads(web.stdout)
+    return receipt["web"]["job_id"]
+
+
+def local_web(cli, env, receipt):
     from http.client import HTTPConnection
     import re
     import threading
@@ -100,19 +141,19 @@ def local_web(cli, env):
             port = ready.get(timeout=12)
             require(0 < port < 65536, "Missing loopback listener")
 
-            def request(path, post=False):
+            def request(path):
                 require(server.poll() is None, "Loopback listener stopped")
                 http = HTTPConnection("127.0.0.1", port, timeout=5)
                 try:
-                    http.request("POST" if post else "GET", path, "{}" if post else None, {
-                        "Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"})
+                    http.request("GET", path)
                     res = http.getresponse()
                     require(res.status == 200, "Dashboard request failed")
                     return json.loads(res.read())
                 finally:
                     http.close()
 
-            job = request("/api/jobs", True)["job_id"]
+            job = click_filtered_dashboard(f"http://127.0.0.1:{port}", env, receipt)
+
             def finished():
                 state = request("/api/jobs/" + job)
                 return state if state.get("finished_at") else None
@@ -313,6 +354,24 @@ def run(args, env, receipt, prefs):
         win.shot("partial", 1280, "light")
         verify("legacy", 2)
         save(policy, old)
+        for index, period in enumerate(("All", "Last 24 h", "Custom"), 1):
+            win.click(period)
+            if period == "Custom":
+                for field, value in (("From", "2026-01-01"), ("Through", "2026-01-02")):
+                    win.click(field + " · Any")
+                    win.see("date " + field, "Use value")
+                    win.enter(value)
+                    win.click("Use value")
+                win.click("Apply")
+                win.see("custom restored", contains=["2026-01-01", "no-report-hits"])
+            win.see("filtered report " + period, "Sync again")
+            seed(f"scope-{index}", 3)
+            win.click("Sync again")
+            win.see("confirm from " + period, "Start sync",
+                    contains=["Last 7 days", "Concurrency 2", "pi (paths 1)"])
+            win.click("Start sync")
+            win.see("completed from " + period, "Sync again")
+            verify("execute " + period, 2 + index)
 
     pinned = digest(policy)
 
@@ -329,13 +388,13 @@ def run(args, env, receipt, prefs):
         require(digest(policy) == pinned, "CLI override changed shared policy")
 
     seed("day-override", 4)
-    cli("CLI 2 days", ["--recent-days", "2"], 2)
-    cli("CLI workers only", ["--parallelism", "1"], 3)
+    cli("CLI 2 days", ["--recent-days", "2"], 5)
+    cli("CLI workers only", ["--parallelism", "1"], 6)
     seed("restore", 5)
-    cli("CLI defaults", [], 4)
+    cli("CLI defaults", [], 7)
     seed("dashboard", 2)
-    local_web(args.cli, env)
-    verify("local web", 5)
+    local_web(args.cli, env, receipt)
+    verify("local web", 8)
     seed("terminal", 6)
     info = subprocess.STARTUPINFO()
     info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -346,12 +405,13 @@ def run(args, env, receipt, prefs):
                     SYNC_TEST_DLLS=str(packages / "pywin32_system32"))
     with (args.out / "terminal.log").open("xb") as log:
         status = subprocess.run([sys.executable, "-B", "-X", "utf8", __file__, "--hotkey",
-                                 args.cli, str(base[0]+6), args.desktop, str(log.name)], startupinfo=info,
+                                 args.cli, str(base[0]+9), args.desktop, str(log.name)], startupinfo=info,
                                 creationflags=subprocess.CREATE_NEW_CONSOLE, env=terminal, timeout=38)
         require(status.returncode == 0, f"TUI child exit {status.returncode}")
-    verify("TUI hotkey", 6)
+    receipt["tui_filter"] = (args.out / "terminal.log").read_text(encoding="utf8").strip()
+    verify("TUI hotkey", 9)
     require(digest(policy) == pinned, "Local dashboard or TUI changed shared policy")
-    cli("rebuild ignores days", ["--source", "pi", "--rebuild"], 7)
+    cli("rebuild ignores days", ["--source", "pi", "--rebuild"], 10)
 
 
 def main():
