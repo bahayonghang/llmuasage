@@ -81,10 +81,12 @@ def reference(chinese, model=False):
 def operate_picker(win, name, *, cancel=False, stale=False, lock=False):
     """Interact with the real common dialog, never the shell tree or another process."""
     documents = Path(win.env["USERPROFILE"]) / "Documents"
-    require(documents.is_dir() and not any(documents.iterdir()), "Initial directory isn't empty")
-    target = (win.out / name).resolve()
-    require(target.parent == win.out and target.suffix == ".csv" and not target.exists(),
-            "Output must be a fresh test file")
+    require(documents.is_dir() and documents.resolve() == documents
+            and set(documents.iterdir()) == win.generated, "Unexpected directory contents")
+    target = documents / name
+    copy = win.out / name
+    require(Path(name).name == name and target.suffix == ".csv" and ":" not in name
+            and not target.exists() and not copy.exists(), "Output must be a fresh test file")
     if lock:
         with target.open("xb") as stream:
             stream.write(b"test content")
@@ -128,23 +130,28 @@ def operate_picker(win, name, *, cancel=False, stale=False, lock=False):
             addresses.append(hwnd)
         return True
 
+    diagnostic = {}
+    win.receipt.setdefault("addresses", []).append(diagnostic)
+
     def ready():
         require(dialog == picker(), "Inactive Save As during enumeration")
         controls.clear()
         addresses.clear()
         gui.EnumChildWindows(dialog, find_edit, None)
-        return controls and any(read(h, wc.WM_GETTEXT).casefold().endswith(str(documents).casefold())
-                                for h in addresses)
+        matched = any(read(h, wc.WM_GETTEXT).casefold().endswith(str(documents).casefold())
+                      for h in addresses)
+        diagnostic.update(edits=len(controls), toolbars=len(addresses), matched=matched)
+        return controls and matched
 
-    until("Save As did not confirm an isolated directory", ready, timeout=3)
+    until("Save As did not confirm an isolated directory", ready, timeout=6)
     edit, = controls
     after = datetime.now(UTC).strftime("%Y%m%d")
     require(read(edit, wc.WM_GETTEXT) in {f"llmusage-analytics-{d}.csv" for d in (before, after)},
             "Wrong UTC filename")
-    text = ctypes.create_unicode_buffer(str(target))
+    text = ctypes.create_unicode_buffer(name)
     require(dialog == picker() and owned(edit), "Save As lost focus")
     gui.SendMessageTimeout(edit, wc.WM_SETTEXT, 0, ctypes.addressof(text), wc.SMTO_ABORTIFHUNG, 2000)
-    require(read(edit, wc.WM_GETTEXT) == str(target), "Target mismatch")
+    require(read(edit, wc.WM_GETTEXT) == name, "Target mismatch")
 
     def action():
         button = gui.GetDlgItem(dialog, wc.IDCANCEL if cancel else wc.IDOK)
@@ -154,7 +161,8 @@ def operate_picker(win, name, *, cancel=False, stale=False, lock=False):
         return None
 
     button = until("Missing owned action", action, timeout=3)
-    require(read(edit, wc.WM_GETTEXT) == str(target), "Target changed while dialog opened")
+    require(ready() and controls == [edit] and read(edit, wc.WM_GETTEXT) == name,
+            "Target changed while dialog opened")
     if stale:
         change_one_token(Path(win.env["LLMUSAGE_HOME"]) / "llmusage.db", 1)
     with target.open("rb") if lock else nullcontext():
@@ -182,6 +190,7 @@ def operate_picker(win, name, *, cancel=False, stale=False, lock=False):
             win.see(name, "Retry export")
             if lock:
                 require(target.read_bytes() == b"test content", "Failed save lost previous bytes")
+                win.generated.add(target)
             else:
                 require(not target.exists(), "Wrote obsolete data")
             win.receipt.setdefault("rejected", []).append(name)
@@ -190,9 +199,16 @@ def operate_picker(win, name, *, cancel=False, stale=False, lock=False):
                else ("Export cancelled" if cancel else "CSV saved"))
     win.see(name, message)
     require(target.exists() != cancel, "Unexpected file outcome")
+    if not cancel:
+        require(target.resolve() == target and target.is_file(), "Unexpected destination")
+        win.generated.add(target)
+        with copy.open("xb") as stream:
+            stream.write(target.read_bytes())
+        require(digest(copy) == digest(target), "Evidence mismatch")
+    require(set(documents.iterdir()) == win.generated, "Unexpected file after Save As")
     win.receipt.setdefault("dialogs", []).append(dict(owner=True, foreground=win.interactive, isolated=True,
-        cancelled=cancel, file=name, sha256=None if cancel else digest(target)))
-    return target
+        cancelled=cancel, file=name, sha256=None if cancel else digest(copy)))
+    return copy
 
 
 def interactive(args, env, receipt, chinese, model):
@@ -209,6 +225,7 @@ def interactive(args, env, receipt, chinese, model):
     with launch(args.exe, env) as pid:
         win = CsvWindow(pid, env, args.out, receipt)
         win.args = args
+        win.generated = set()
         win.chinese = chinese
         win.interactive = args.exclusive_interactive
         if win.interactive:
