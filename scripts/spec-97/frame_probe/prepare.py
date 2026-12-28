@@ -57,7 +57,7 @@ def prepare(repo, revision, registry, stage):
     build = tree / "desktop/native"
     versions = tomllib.loads((build / "Cargo.lock").read_text("utf8"))["package"]
     deps = {}
-    for name in ("gpui", "gpui_renderer_d3d11"):
+    for name in ("gpui", "gpui_renderer_d3d11", "gpui_platform_windows"):
         (entry,) = [p for p in versions if p["name"] == name]
         if entry["version"] != "0.3.0":
             raise ValueError("unreviewed dependency")
@@ -71,6 +71,20 @@ def prepare(repo, revision, registry, stage):
                     archive.extract(member, stage / "deps", filter="data")
         deps[name] = stage / "deps" / d
     gp = deps["gpui"] / "src"
+    platform = deps["gpui_platform_windows"] / "src/platform.rs"
+    # Accelerators consume Backspace before the window subclass sees WM_KEYDOWN.
+    pump = "while GetMessageW(&mut msg, None, 0, 0).as_bool() {"
+    patch(
+        platform,
+        pump,
+        pump
+        + """
+                let _scope97 = if msg.message == WM_KEYDOWN && gpui::spec97::enabled() {
+                    let id = gpui::spec97::enter(gpui::spec97::request());
+                    gpui::spec97::mark("input.accelerator");
+                    Some(id)
+                } else { None };""",
+    )
     dx = deps["gpui_renderer_d3d11"] / "src/directx_renderer.rs"
     shutil.copyfile(HERE / "trace.rs", gp / "spec97.rs")
     patch(
@@ -132,7 +146,14 @@ def prepare(repo, revision, registry, stage):
         "api": app,
         "hooks": {
             str(p.relative_to(stage)): digest(p)
-            for p in [main, dx, gp / "gpui.rs", gp / "spec97.rs", gp / "window.rs"]
+            for p in [
+                main,
+                dx,
+                platform,
+                gp / "gpui.rs",
+                gp / "spec97.rs",
+                gp / "window.rs",
+            ]
         },
         "driver": {
             str(p.relative_to(HERE.parent)): digest(p)

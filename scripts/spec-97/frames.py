@@ -9,6 +9,7 @@ import argparse
 import ctypes
 import json
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from time import perf_counter_ns, sleep
 
@@ -538,43 +539,63 @@ def exercise_sync(replay, expected, start):
         click="全部",
     )
     if failed:
-        raise TimeoutError("sync.browse failed, separate terminal recovery verified")
+        if replay.args.baseline_terminal:
+            # Keep the failed action and the same load. No sync.browse sample may use this receipt.
+            replay.receipt["terminal_only_after_failed_browse"] = True
+        else:
+            raise TimeoutError("sync.browse failed, separate terminal recovery verified")
 
 
 def exercise(args, env, expected, receipt):
     from first_window import launch
+    from frame_probe.record import recording, watch_visibility
     from scope_window import ScopeWindow
 
     gate = IdleGate(*desktop_idle(), reserved=args.reserved) if args.foreground else None
     safe_launch(gate)
     start = perf_counter_ns()
-    with launch(args.exe, env) as pid:
+
+    with recording(launch, args, env) as pid:
         win = ScopeWindow(pid, env, args.out, receipt)
         replay = Replay(args, win, gate, receipt)
         if gate:
             from first_window import until
 
-            until("foreground unavailable", lambda: win.unobscured() and all(win.input_state()), timeout=3)
+            def ready():
+                shown = win.unobscured()
+                active, focus = win.input_state()
+                receipt["foreground_check"] = {
+                    "ns": perf_counter_ns(),
+                    "unobscured": shown,
+                    "owner_active": win.active(),
+                    "active": active,
+                    "focus": focus,
+                }
+                return shown and active and focus
+
+            until("foreground unavailable", ready, timeout=3)
             visible(win, gate)
-        if win.size() != win.pixels(1280):
-            win.resize(1280)
-            receipt["adjusted_before_observation"] = True
-        step = replay.step
-        if args.profile == "fresh":
-            step("startup.migrate", contains=["还没有用量记录"], start=start)
-        elif args.scenario == "sync":
-            exercise_sync(replay, expected, start)
-        else:
-            totals = expected["all"]
-            tokens = f"{totals['tokens']:,}"
-            events = f"{totals['events']:,}"
-            step("cold.overview", tokens, events, "总览", start=start)
-            if args.scenario == "idle":
-                idle_run(win, gate, args.recorder, args.out, receipt)
+        watch = watch_visibility(lambda: visible(win, gate), receipt) if args.presentmon else nullcontext()
+        with watch:
+            if win.size() != win.pixels(1280):
+                win.resize(1280)
+                receipt["adjusted_before_observation"] = True
+            step = replay.step
+            if args.profile == "fresh":
+                step("startup.migrate", contains=["还没有用量记录"], start=start)
+            elif args.scenario == "sync":
+                exercise_sync(replay, expected, start)
             else:
-                step("overview.trend", tokens, "来源", "模型", start=start)
-                if args.scenario == "explore":
-                    exercise_pages(replay, expected)
+                totals = expected["all"]
+                tokens = f"{totals['tokens']:,}"
+                events = f"{totals['events']:,}"
+                step("cold.overview", tokens, events, "总览", start=start)
+                if args.scenario == "idle":
+                    idle_run(win, gate, args.recorder, args.out, receipt)
+                else:
+                    step("overview.trend", tokens, "来源", "模型", start=start)
+                    if args.scenario == "explore":
+                        exercise_pages(replay, expected)
         win.close()
 
 
@@ -622,9 +643,21 @@ def main():
     parser.add_argument("--profile", choices=("edge", "main", "stress", "wide", "fresh"), required=True)
     parser.add_argument("--scenario", choices=("overview", "explore", "sync", "idle"), default="overview")
     parser.add_argument("--recorder", type=path)
+    parser.add_argument(
+        "--presentmon",
+        type=path,
+        help="record per-process displayed and dropped frames",
+    )
+    parser.add_argument(
+        "--baseline-terminal",
+        action="store_true",
+        help="separate terminal path for known old stress browse failure",
+    )
     parser.add_argument("--foreground", action="store_true")
     parser.add_argument(
-        "--measure", action="store_true", help="collect opt-in QPC events from a diagnostic build"
+        "--measure",
+        action="store_true",
+        help="collect opt-in QPC events from a diagnostic build",
     )
     parser.add_argument(
         "--reserved",
@@ -634,6 +667,10 @@ def main():
     parser.add_argument("--launcher-socket", help="optional Cua socket for the owned foreground proxy")
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.presentmon and not (args.measure and args.foreground):
+        parser.error("--presentmon needs foreground and measurement build")
+    if args.baseline_terminal and not (args.presentmon and args.profile == "stress" and args.scenario == "sync"):
+        parser.error("terminal path only for a recorded stress baseline")
     if args.measure and args.scenario == "idle":
         parser.error("use an original uninstrumented executable for idle and stable memory")
     if args.reserved and not args.foreground:
@@ -659,6 +696,11 @@ def main():
     require(not (args.foreground and args.desktop), "incompatible desktop")
     require(USER.SetThreadDpiAwarenessContext(-4), "per-monitor DPI required")
     check_exe(args.exe)
+    if args.baseline_terminal:
+        require(
+            workload.digest(args.exe) == "1186132a6350fb783cbeec2dae39e78418ef59c0c9593969a34d568eeab39a10",
+            "terminal-only diagnosis is restricted to the measured baseline",
+        )
     args.out.mkdir(parents=True, exist_ok=False)
     receipt = {
         "reserved": args.reserved,
@@ -704,9 +746,7 @@ def main():
         receipt.update(
             error=type(error).__name__,
             detail=str(error).splitlines()[0][:140],
-            trace=[
-                [Path(row.filename).name, row.lineno] for row in traceback.extract_tb(error.__traceback__)
-            ],
+            trace=[[Path(row.filename).name, row.lineno] for row in traceback.extract_tb(error.__traceback__)],
         )
         raise
     finally:
