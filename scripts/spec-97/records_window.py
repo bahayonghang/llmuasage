@@ -263,6 +263,119 @@ def states(args, env, db, receipt):
             win.close()
 
 
+def review(args, env, db, receipt):
+    """Recheck retained results, concurrent failures and keyboard access to filters."""
+    from PIL import Image
+    prefs = db.parent / "desktop.json"
+    save(prefs, dict(theme="dark", locale="zh", backdrop="solid"))
+    with closing(sqlite3.connect(db)) as lock, launch(args.exe, env) as pid:
+        win = ShellWindow(pid, env, args.out, receipt)
+        win.layout(1280)
+        nodes = win.see("overview", "3,028")
+        win.click("用量记录", nodes)
+        nodes = win.see("loaded", contains=["展开记录 1 ·"])
+        # Only a first-contact read takes the writer lease. Force that probe
+        # without allowing an actual migration in this throwaway database.
+        lock.execute("UPDATE meta SET value='24' WHERE key='schema_version'")
+        lock.commit()
+        lock.execute("BEGIN IMMEDIATE")
+        try:
+            win.click("下一页", nodes)
+            pending = win.see("page busy", "正在更新用量记录…")
+            win.capture(1280, "dark", "busy")
+            win.see("read timeout", "重试", contains=["数据库正忙"])
+        finally:
+            lock.rollback()
+            lock.execute("UPDATE meta SET value='25' WHERE key='schema_version'")
+            lock.commit()
+        nodes = win.see("idle after paging", "重试", absent=["正在更新用量记录…"])
+        require(all(n["enabled"] for n in nodes if n["id"] in ("event-row-0", "events-tab")),
+                "Paging controls did not recover")
+        lock.execute("ALTER TABLE usage_revision RENAME TO fixture_revision")
+        try:
+            win.click("下一页", nodes)
+            nodes = win.see("page error", "重试", contains=["显示上次结果"])
+            win.click(next(n["name"] for n in nodes if n["id"] == "event-row-0"), nodes)
+            failed = win.see("parallel failures", "重试原文", "重试", contains=["原文读取失败"])
+            win.capture(1280, "dark", "both-errors")
+            with Image.open(args.out / receipt["images"][-1]["file"]) as image:
+                colors = {}
+                for n in failed:
+                    if n["id"] in ("record-retry", "records-retry"):
+                        point = round(n["x"] - n["width"] / 2 + 8), round(n["y"])
+                        colors[n["id"]] = image.getpixel(gui.ScreenToClient(win.hwnd, point))
+                receipt["retry_fills"] = colors
+        finally:
+            lock.execute("ALTER TABLE fixture_revision RENAME TO usage_revision")
+        win.click("重试原文", failed)
+        win.see("retry archive on updated revision", "重新加载第一页")
+        win.close()
+
+    model, project = "model-" + "m" * 108, "project-" + "p" * 96 + "-tail"
+    with closing(sqlite3.connect(db)) as fixture_db, fixture_db:
+        fixture_db.execute("""UPDATE usage_event SET model=?, project_hash=?, project_label='   '
+                              WHERE event_key='codex:boundary:3'""", (model, project))
+    save(prefs, dict(theme="light", locale="en", backdrop="solid",
+                     filter={"model": model, "project_hash": project}))
+    with launch(args.exe, env) as pid:
+        win = ShellWindow(pid, env, args.out, receipt)
+        win.layout(1280)
+        win.see("long overview", "Usage records")
+        win.private_input(args.desktop, "light", "solid")
+        win.layout(720)
+        nodes = win.see("narrow", "Usage records")
+        win.click("Usage records", nodes)
+        nodes = win.see("long scope", contains=["Expand record 1 ·", project])
+        first = next(n for n in nodes if n["id"] == "event-row-0")
+        win.click("Events", nodes)
+        sleep(.15)
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.press(wc.VK_TAB)
+            sleep(.15)
+        start = win.see("scope focus", contains=[model])
+        win.capture(720, "light", "scope-start")
+        win.press(wc.VK_RIGHT)
+        sleep(.15)
+        middle = win.see("scope step", contains=[project])
+        win.press(wc.VK_END)
+        sleep(.2)
+        end = win.see("scope end", contains=[project])
+        win.capture(720, "light", "scope-end")
+        with Image.open(args.out / receipt["images"][-1]["file"]) as shot:
+            region = next(n for n in end if n["id"] == "applied-scope")
+            x, y = gui.ScreenToClient(win.hwnd, (round(region["x"] + region["width"] / 2), round(region["y"])))
+            finish = shot.crop((x - 9, y - 12, x - 3, y + 12)).convert("L")
+            trailing_space = finish.getextrema()[0] > 220
+        win.press(wc.VK_HOME)
+        sleep(.15)
+        home = win.see("scope home", contains=[model])
+        win.close()
+
+    targets = {n["id"]: n for n in pending if n["id"].endswith("-tab")
+               or n["id"].startswith("event-row-")}
+    issues = []
+    if (len(targets) != 23 or any(n["enabled"] for n in targets.values())
+            or any(n["enabled"] for n in pending if n["id"] in ("records-prev", "records-next"))
+            or targets["events-tab"]["role"] != "ControlType.TabItem"):
+        issues.append("paging controls enabled")
+    if len(set(colors.values())) != 2:
+        issues.append("two primary actions")
+    if not any("1 record · 1 session" in n["name"] and "sessions" not in n["name"] for n in nodes):
+        issues.append("singular counts")
+    if not first["name"].endswith(" · Not provided"):
+        issues.append("blank project")
+    if not any(n["id"] == "applied-scope" and n["focused"] for n in start):
+        issues.append("unreachable scope")
+    else:
+        def label_x(items):
+            return next(n["x"] for n in items if project in n["name"] and model in n["name"])
+
+        if not label_x(end) < label_x(middle) < label_x(start) == label_x(home):
+            issues.append("scope scrolling")
+        if not trailing_space:
+            issues.append("scope end clipped")
+    require(not issues, ", ".join(issues))
+
 
 def exercise(args, env, db, receipt):
     stress(db)
@@ -292,6 +405,7 @@ def main():
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--states", action="store_true", help="Run failure and empty cases only")
+    parser.add_argument("--review", action="store_true")
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not args.desktop:
@@ -311,7 +425,9 @@ def main():
             receipt["input_sha256"] = digest(db)
             anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
             try:
-                if args.states:
+                if args.review:
+                    review(args, env, db, receipt)
+                elif args.states:
                     states(args, env, db, receipt)
                 else:
                     exercise(args, env, db, receipt)
