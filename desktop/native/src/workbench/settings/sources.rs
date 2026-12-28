@@ -329,6 +329,8 @@ impl Workbench {
                 format!("{name} · {label}")
             };
             let control = super::super::filters::action(key.clone(), label, order, selected, sky)
+                .min_h(sky.metrics.target().max(px(45.)))
+                .min_w(sky.metrics.target().max(px(45.)))
                 .track_focus(&focus)
                 .accessibility_id(key)
                 .aria_label(accessible)
@@ -472,6 +474,7 @@ impl Workbench {
             ));
             list = list.child(
                 div()
+                    .id(SharedString::from(format!("source-{id}-row")))
                     .flex()
                     .items_center()
                     .justify_between()

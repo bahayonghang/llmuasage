@@ -182,6 +182,8 @@ def run(args, env, receipt, prefs):
         require(len(controls) >= 12 and all(n["role"] == "ControlType.CheckBox"
                 and n["focusable"] and min(n["width"], n["height"]) * 96 / win.dpi >= 44
                 for n in controls), "Missing source checkbox or insufficient hit area")
+        details = [n for n in receipt["steps"][-1]["uia"] if "Automatic ·" in n["name"]]
+        require(len(details) == len(controls), "Missing source descriptions in accessibility tree")
         win.click("Disable all")
         enabled()
         win.see("saved", "Saved for the next sync.")
@@ -290,6 +292,7 @@ def run(args, env, receipt, prefs):
                   lambda: json.loads(file.read_bytes())["sources"]["paths"].get(source) == expected)
         toggle(win, "pi")
         enabled("pi")
+        win.locate("source-reload")
         win.shot("source-selected", 1280, "light")
         require("opaque-" not in json.dumps(win.snapshot()), "Picker path was exposed")
         synced("pi")
@@ -297,6 +300,8 @@ def run(args, env, receipt, prefs):
         check("CLI", 1)
         seed(2)
         win.key(wc.VK_ESCAPE)
+        win.see("collapse source settings", "Back", absent=["Disable all"])
+        win.click("Back")
         win.see("back to reports", "Sync")
         win.click("Sync")
         win.see("GPUI sync completed", "Sync again", timeout=25)
