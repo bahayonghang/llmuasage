@@ -161,6 +161,13 @@ impl Sky {
                 el.text_color(rgb(self.secondary)).cursor_not_allowed()
             })
             .when(!busy, |el| {
+                // Resizing can move the hovered tab between text layout and
+                // paint. Keep the system highlight pair together in both passes.
+                if tab && selected && self.high_contrast {
+                    return el
+                        .hover(|s| s.rounded(px(10.)))
+                        .active(|s| s.rounded(px(2.)));
+                }
                 el.hover(move |s| s.bg(rgb(hover_fill)).text_color(rgb(hover_ink)))
                     .active(move |s| {
                         s.bg(rgb(press_fill))
