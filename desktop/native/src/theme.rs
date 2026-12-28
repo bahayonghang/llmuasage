@@ -1,5 +1,5 @@
 mod reading;
-pub(crate) use reading::{Metrics, body_font, number_family, type_size};
+pub(crate) use reading::{LocalFonts, Metrics, body_font, number_family, type_size};
 
 use crate::platform::Contrast;
 use gpui::{Background, BoxShadow, StyleRefinement, Styled, checkerboard, pattern_slash, px, rgb};
@@ -140,7 +140,7 @@ impl Sky {
     }
 
     pub fn new(light: bool, system: Option<Contrast>) -> Self {
-        let metrics = crate::prefs::Reading::default().metrics();
+        let metrics = Metrics::default();
         let numbers = "Consolas";
         if let Some(c) = system {
             return Self {

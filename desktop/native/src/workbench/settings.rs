@@ -32,7 +32,7 @@ pub(super) struct Pane {
     expanded: Option<Row>,
     font_page: usize,
     reset: FocusHandle,
-    _focus_rows: Vec<Subscription>,
+    actions: super::controls::CommandStops,
     jump: Option<Row>,
     highlight: Option<Task<()>>,
     hint: Option<&'static str>,
@@ -120,24 +120,6 @@ impl Workbench {
         let trigger = handle(5);
         let clear_search = handle(7);
         let reset = handle(12);
-        let focus_rows = Row::ALL
-            .into_iter()
-            .map(|row| {
-                cx.on_focus(&rows[row as usize], window, move |view, _, cx| {
-                    if let Some(pane) = &view.settings
-                        && !pane.searching(cx)
-                    {
-                        let scroll = &pane.scroll[row.category() as usize];
-                        if pane.expanded == Some(row) {
-                            scroll.scroll_to_top_of_item(row.position());
-                        } else {
-                            scroll.scroll_to_item(row.position());
-                        }
-                        cx.notify();
-                    }
-                })
-            })
-            .collect();
         let pane = Pane {
             invoker,
             category: Category::General,
@@ -153,7 +135,7 @@ impl Workbench {
             rows,
             font_page: 0,
             reset,
-            _focus_rows: focus_rows,
+            actions: Default::default(),
             expanded: None,
             jump: None,
             highlight: None,

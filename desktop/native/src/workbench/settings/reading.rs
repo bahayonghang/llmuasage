@@ -13,10 +13,12 @@ impl Workbench {
         let system = cx.text_system().clone();
         let enumerate = cx.background_spawn(async move {
             let mut names = system.all_font_names();
+            let fonts = theme::LocalFonts::installed();
             names.retain(|name| {
                 !name.trim().is_empty()
                     && !name.starts_with('@')
                     && !name.chars().any(char::is_control)
+                    && fonts.readable(name)
             });
             names.sort_by_cached_key(|name| (name != "Segoe UI", name.to_lowercase()));
             names
@@ -79,7 +81,8 @@ impl Workbench {
 
     pub(super) fn font_pager(&self, pages: usize, sky: Sky, cx: &Context<Self>) -> Div {
         let p = self.prefs;
-        let current = self.settings.as_ref().unwrap().font_page;
+        let pane = self.settings.as_ref().unwrap();
+        let current = pane.font_page;
         let mut bar = div().flex().items_center().flex_wrap().gap(px(8.));
         if pages == 0 {
             return bar.child(if self.families.is_none() {
@@ -92,6 +95,8 @@ impl Workbench {
             return bar;
         }
         bar = bar.child(text!(format!("{} / {pages}", current + 1)));
+        let mut child_index = 0;
+        let mut focused = None;
         for (id, label, order, page) in [
             (
                 "font-previous",
@@ -107,6 +112,11 @@ impl Workbench {
             ),
         ] {
             if let Some(page) = page {
+                child_index += 1;
+                let handle = pane.actions.focus(id, Row::Family.order() + order, cx);
+                if self.reveal.targets(&handle) {
+                    focused = Some(child_index);
+                }
                 bar = bar.child(
                     super::super::filters::action(
                         id,
@@ -115,6 +125,8 @@ impl Workbench {
                         false,
                         sky,
                     )
+                    .accessibility_id(id)
+                    .track_focus(&handle)
                     .on_click(cx.listener(move |view, _, window, cx| {
                         if let Some(pane) = &mut view.settings {
                             pane.font_page = page;
@@ -125,25 +137,27 @@ impl Workbench {
                 );
             }
         }
-        bar
+        crate::workbench::controls::Reveal::child(
+            bar,
+            focused,
+            &pane.scroll[Row::Family.category() as usize],
+        )
+    }
+
+    pub(super) fn fallback_notice(&self) -> Option<String> {
+        let active = &self.font.family;
+        (!active.as_ref().eq_ignore_ascii_case(&self.reading.family)).then(|| {
+            format!(
+                "{} {active}",
+                self.prefs.tr("字体不可用，暂用", "Font unavailable. Using")
+            )
+        })
     }
 
     pub(super) fn reading_preview(&self, sky: Sky) -> Div {
-        let p = self.prefs;
-        let label = if self
-            .font
-            .family
-            .as_ref()
-            .eq_ignore_ascii_case(&self.reading.family)
-        {
-            p.tr("预览", "Preview").to_owned()
-        } else {
-            format!(
-                "{} {}",
-                p.tr("字体不可用，暂用", "Font unavailable. Using"),
-                self.font.family
-            )
-        };
+        let label = self
+            .fallback_notice()
+            .unwrap_or_else(|| self.prefs.tr("预览", "Preview").to_owned());
         div()
             .flex()
             .items_center()

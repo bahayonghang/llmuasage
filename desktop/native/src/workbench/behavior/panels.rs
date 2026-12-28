@@ -163,6 +163,7 @@ impl Table<'_> {
                 .flex_1()
                 .min_w_0()
                 .text_right()
+                .font_family(self.sky.numbers)
                 .child(text!(id = (column, index), data))
         };
         div()

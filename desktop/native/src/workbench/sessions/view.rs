@@ -462,7 +462,7 @@ impl State {
                     .justify_between()
                     .gap(px(8.))
                     .child(format!("{number}. {source} · {name}"))
-                    .child(div().text_right().child(value)),
+                    .child(div().text_right().font_family(sky.numbers).child(value)),
             )
             .child(
                 div()
@@ -471,7 +471,7 @@ impl State {
                     .justify_between()
                     .gap(px(8.))
                     .child(format!("{} {}", grouped(count), p.tr("条记录", "records")))
-                    .child(div().text_right().child(fee)),
+                    .child(div().text_right().font_family(sky.numbers).child(fee)),
             )
     }
 }

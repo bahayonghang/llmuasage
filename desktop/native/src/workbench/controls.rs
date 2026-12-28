@@ -7,6 +7,59 @@ use gpui::{
 
 use super::Sky;
 
+/// Reveal a nested control when focus or layout changes. Keep wheel/trackpad
+/// scrolling free while focus stays on the same item. GPUI's scroll_to_item
+/// covers direct children only, so use the measured bounds of wrapped options.
+#[derive(Default)]
+pub(super) struct Reveal {
+    last: Option<(FocusHandle, gpui::Size<Pixels>, crate::theme::Metrics)>,
+    changed: bool,
+}
+
+impl Reveal {
+    pub(super) fn update(&mut self, window: &Window, cx: &App, metrics: crate::theme::Metrics) {
+        let focus = window
+            .focused(cx)
+            .map(|f| (f, window.viewport_size(), metrics));
+        self.changed = self.last != focus;
+        self.last = focus;
+    }
+
+    pub(super) fn targets(&self, focus: &FocusHandle) -> bool {
+        self.changed
+            && self
+                .last
+                .as_ref()
+                .is_some_and(|(current, ..)| current == focus)
+    }
+
+    pub(super) fn child(parent: Div, index: Option<usize>, scroll: &gpui::ScrollHandle) -> Div {
+        let Some(index) = index else { return parent };
+        let scroll = scroll.clone();
+        parent.on_children_prepainted(move |children, window, _| {
+            let Some(bounds) = children.get(index) else {
+                return;
+            };
+            let viewport = scroll.bounds();
+            let delta =
+                if bounds.top() < viewport.top() || bounds.size.height > viewport.size.height {
+                    viewport.top() - bounds.top()
+                } else if bounds.bottom() > viewport.bottom() {
+                    viewport.bottom() - bounds.bottom()
+                } else {
+                    return;
+                };
+            let scroll = scroll.clone();
+            let mut offset = scroll.offset();
+            offset.y += delta;
+            window.on_next_frame(move |window, _| {
+                scroll.set_offset(offset);
+                window.refresh();
+            });
+        })
+    }
+}
+
 // Element-local handles disappear when Settings replaces the workspace.
 // Keep each optional control's tab stop with the state that owns the control.
 #[derive(Default)]

@@ -11,7 +11,11 @@ use crate::{
     prefs::Preferences,
     readings::{cost, grouped},
     theme::Sky,
-    workbench::{controls::Unavailable, icon::Icon, live_status},
+    workbench::{
+        controls::{Reveal, Unavailable},
+        icon::Icon,
+        live_status,
+    },
 };
 
 fn timestamp(row: &LogRecord, timezone: &ReportTimezone) -> String {
@@ -98,6 +102,17 @@ impl Workbench {
             - sky.metrics.rail(self.collapsed(window))
             - px(12.)
             - sky.metrics.gap(if compact { 12. } else { 20. }) * 2.;
+        let reflow = sky.metrics.text(540.) > width;
+        // Leave the tabs or the pager above the nested scroll viewport. A
+        // focused row should not move the preceding controls under the header.
+        let gap = sky.metrics.gap(12.);
+        let available =
+            self.sheet_scroll.bounds().size.height - sky.metrics.target() - gap * 2. - px(4.);
+        let panel_height = |limit: f32, preceding: gpui::Pixels| {
+            (available - preceding)
+                .max(sky.metrics.target() * 4.)
+                .min(sky.metrics.text(limit))
+        };
         let state = &mut self.records;
         let p = self.prefs;
         let mut content = div()
@@ -107,7 +122,7 @@ impl Workbench {
             .min_h_0()
             .min_w_0()
             .gap(sky.metrics.gap(12.))
-            .when(sky.metrics.text(540.) > width, |panel| panel.flex_none());
+            .when(reflow, |panel| panel.flex_none());
         if let Some((step, error)) = state.error {
             let changed = error == LoadError::Changed;
             let mut message = error.message(p).to_owned();
@@ -169,14 +184,21 @@ impl Workbench {
         }
         content = content.child(subtotal(page, p, sky));
         let tabs = state.explorer.controls(state.navigating(), p, sky, cx);
+        let tab_focus = state.explorer.reveal_tab(&self.reveal);
+        let tabs = Reveal::child(tabs, tab_focus.then_some(0), &self.sheet_scroll);
         if !state.explorer.show_rows() {
+            let chart =
+                state
+                    .explorer
+                    .render(&page.position.selection, p, sky, compact, window, cx);
+            if state.explorer.reveal_chart(&self.reveal) {
+                self.sheet_scroll.scroll_to_bottom();
+            }
             return content
                 .child(tabs)
-                .child(
-                    state
-                        .explorer
-                        .render(&page.position.selection, p, sky, compact, window, cx),
-                )
+                .child(chart.when(reflow, |panel| {
+                    panel.flex_none().h(panel_height(264., px(0.)))
+                }))
                 .into_any_element();
         }
         // Keep the same handles across refreshes. Tab brings the entire row into
@@ -189,8 +211,20 @@ impl Workbench {
             });
             state.focus.push((focus, subscription));
         }
+        // At large type the sheet scrolls as well as the table. Reveal the
+        // enclosing viewport on focus changes without pinning manual scrolling.
+        if let Some(index) = state
+            .focus
+            .iter()
+            .position(|(focus, _)| self.reveal.targets(focus))
+        {
+            self.sheet_scroll.scroll_to_bottom();
+            state.scroll.scroll_to_item(index);
+        }
         let pager = state.page_controls(page, p, sky, compact, cx);
-        content = content.child(
+        let pager_focus = self.reveal.targets(state.previous.handle(91, cx))
+            || self.reveal.targets(state.next.handle(92, cx));
+        content = content.child(Reveal::child(
             div()
                 .flex()
                 .flex_wrap()
@@ -200,7 +234,9 @@ impl Workbench {
                 .gap(px(8.))
                 .child(tabs)
                 .child(pager),
-        );
+            pager_focus.then_some(1),
+            &self.sheet_scroll,
+        ));
         let widths = Columns::new(page, f32::from(width), sky);
         content = content.child(widths.header(p, sky));
         let mut table = div()
@@ -222,8 +258,10 @@ impl Workbench {
             .min_h_0()
             .min_w_0()
             .overflow_y_scroll()
-            .when(sky.metrics.text(540.) > width, |table| {
-                table.flex_none().h(sky.metrics.text(244.))
+            .when(reflow, |table| {
+                table
+                    .flex_none()
+                    .h(panel_height(220., sky.metrics.text(48.) + gap))
             })
             .track_scroll(&state.scroll)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -396,24 +434,33 @@ impl Columns {
         if self.stacked {
             let mut fields = div().flex().flex_col().flex_1().min_w_0();
             let count = if is_data {
-                format!("{tokens} Token")
-            } else {
-                format!("{at} · {model} · {tokens}")
-            };
-            if is_data {
                 fields = fields
                     .child(div().font_family(sky.numbers).child(at))
                     .child(div().truncate().child(model));
-            }
+                format!("{tokens} Token")
+            } else {
+                fields = fields.child(format!("{at} · {model}"));
+                tokens
+            };
+            // The header and rows wrap at the same width. Keep the trailing
+            // edge of each amount fixed, even when it gets a line to itself.
+            let number = |value: String, width: f32| {
+                div()
+                    .flex_shrink_0()
+                    .max_w_full()
+                    .w(px(width * self.ratio))
+                    .text_right()
+                    .when(is_data, |el| el.font_family(sky.numbers))
+                    .child(value)
+            };
             return fields.child(
                 div()
                     .flex()
                     .flex_wrap()
-                    .justify_between()
-                    .gap(px(8.))
-                    .when(is_data, |el| el.font_family(sky.numbers))
-                    .child(count)
-                    .child(amount),
+                    .justify_end()
+                    .gap(px(12.))
+                    .child(number(count, self.tokens + 48.))
+                    .child(number(amount, self.cost)),
             );
         }
         let cell = |value: String, width: f32| {

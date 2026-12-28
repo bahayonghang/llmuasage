@@ -226,7 +226,14 @@ impl View<'_, '_> {
                         .justify_between()
                         .gap_x(px(8.))
                         .child(label)
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(total)),
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_family(self.sky.numbers)
+                                .ml(gpui::auto())
+                                .text_right()
+                                .child(total),
+                        ),
                 )
                 .child(bar)
                 .child(parts);
@@ -262,7 +269,12 @@ impl View<'_, '_> {
                     .child(div().size(px(8.)).bg(self.rank_fill(index)))
                     .child((index + 1).to_string())
                     .child(div().flex_1().min_w(px(80.)).child(label.to_owned()))
-                    .child(div().text_right().child(amount)),
+                    .child(
+                        div()
+                            .text_right()
+                            .font_family(self.sky.numbers)
+                            .child(amount),
+                    ),
             );
         }
         div()

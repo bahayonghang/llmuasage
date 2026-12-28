@@ -235,6 +235,22 @@ impl Explorer {
         self.panel = panel;
     }
 
+    pub(super) fn reveal_tab(&self, reveal: &crate::workbench::controls::Reveal) -> bool {
+        self.controls.iter().take(3).any(|tab| reveal.targets(tab))
+    }
+
+    pub(super) fn reveal_chart(&self, reveal: &crate::workbench::controls::Reveal) -> bool {
+        self.controls
+            .iter()
+            .skip(3)
+            .take(5)
+            .any(|control| reveal.targets(control))
+            || self
+                .targets
+                .iter()
+                .any(|target| reveal.targets(&target.focus))
+    }
+
     pub(super) fn show_rows(&self) -> bool {
         self.panel.mode == Mode::Events
     }
@@ -312,11 +328,13 @@ impl Explorer {
         .track_focus(&self.controls[index])
         .aria_selected(active)
         .when(index >= 3, |item| {
-            item.w(px(if name.is_ascii() && name.len() > 9 {
-                148.
-            } else {
-                104.
-            }))
+            item.accessibility_id(format!("metric-{index}"))
+                .min_w(sky.metrics.text(if name.is_ascii() && name.len() > 9 {
+                    148.
+                } else {
+                    104.
+                }))
+                .max_w_full()
         })
         .on_click(cx.listener(move |this, _, window, cx| this.record_control(index, window, cx)))
     }
@@ -331,7 +349,7 @@ impl Explorer {
             Split::Model => 6,
             Split::Source => 7,
         };
-        let mut controls = div().flex().flex_wrap().gap(px(8.));
+        let mut controls = div().flex().flex_wrap().flex_shrink_0().gap(px(8.));
         for (start, names) in [
             (
                 3,
@@ -346,7 +364,7 @@ impl Explorer {
                 &[p.tr("按模型", "By model"), p.tr("按来源", "By source")][..],
             ),
         ] {
-            let mut group = div().flex().gap(px(4.));
+            let mut group = div().flex().flex_wrap().max_w_full().gap(px(4.));
             for (n, label) in names.iter().enumerate() {
                 let index = start + n;
                 group = group.child(self.control(
@@ -450,7 +468,7 @@ impl Explorer {
             Data::Trend(_) => block * size..((block + 1) * size).min(len),
         };
         if pages > 1 {
-            let mut bar = div().flex().items_center().gap(px(8.));
+            let mut bar = div().flex().items_center().flex_shrink_0().gap(px(8.));
             let calendar = matches!(data, Data::Calendar(_));
             for (id, older, name) in [
                 (0_usize, true, p.tr("较早", "Earlier")),

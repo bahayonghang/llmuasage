@@ -123,6 +123,7 @@ impl Workbench {
         if self.page != page {
             self.leave_page();
             self.page = page;
+            self.sheet_scroll.set_offset(Default::default());
             self.load(cx);
         }
         cx.notify();

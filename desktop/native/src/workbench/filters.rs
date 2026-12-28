@@ -38,6 +38,10 @@ pub(super) fn scope_order() -> isize {
 pub(super) struct RangeFocus([FocusHandle; PERIODS.len()]);
 
 impl RangeFocus {
+    pub(super) fn revealed(&self, reveal: &super::controls::Reveal) -> bool {
+        self.0.iter().any(|focus| reveal.targets(focus))
+    }
+
     pub(super) fn new(cx: &App) -> Self {
         Self(std::array::from_fn(|index| {
             cx.focus_handle()
@@ -269,9 +273,10 @@ impl Workbench {
     pub(super) fn quick_ranges(&self, sky: Sky, cx: &Context<Self>) -> Div {
         let p = self.prefs;
         let selected = self.editor.as_ref().map_or(&self.scope, |e| &e.draft);
-        div().flex().flex_shrink_0().child(
+        div().flex().flex_shrink_0().max_w_full().child(
             div()
                 .id("time-ranges")
+                .max_w_full()
                 .role(Role::RadioGroup)
                 .aria_label(p.tr("时间范围", "Time range"))
                 .flex()

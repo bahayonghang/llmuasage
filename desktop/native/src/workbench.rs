@@ -153,6 +153,8 @@ pub struct Workbench {
     page: Page,
     tabs: [FocusHandle; Page::ALL.len()],
     folded: Option<bool>,
+    reveal: controls::Reveal,
+    sheet_scroll: gpui::ScrollHandle,
     nav_scroll: gpui::ScrollHandle,
     scope_scroll: gpui::ScrollHandle,
     scope_focus: FocusHandle,
@@ -230,6 +232,8 @@ impl Workbench {
             page: Page::Overview,
             tabs,
             folded: None,
+            reveal: controls::Reveal::default(),
+            sheet_scroll: gpui::ScrollHandle::new(),
             nav_scroll: gpui::ScrollHandle::new(),
             scope_scroll: gpui::ScrollHandle::new(),
             scope_focus: cx
@@ -508,6 +512,7 @@ impl Render for Workbench {
         sky.metrics = metrics;
         sky.numbers = self.numbers;
         let chrome = sky.chrome(appearance.mica);
+        self.reveal.update(window, cx, metrics);
         let root = self.root_element(chrome, window, cx);
         if self.settings.is_some() {
             return root.child(self.settings_panel(chrome, appearance, window, cx));
@@ -543,6 +548,9 @@ impl Render for Workbench {
         } else {
             None
         };
+        if self.range_focus.revealed(&self.reveal) || self.reveal.targets(&self.scope_focus) {
+            self.sheet_scroll.set_offset(Default::default());
+        }
         let header = self.header(chrome, available, cx);
         let content = div()
             .flex_1()
@@ -553,6 +561,7 @@ impl Render for Workbench {
             .bg(rgb(sky.sheet))
             .rounded(px(12.))
             .id("reading-sheet")
+            .track_scroll(&self.sheet_scroll)
             .accessibility_id("reading-sheet")
             .role(Role::Group)
             .aria_label(prefs.tr("报表", "Report"))
@@ -575,7 +584,7 @@ impl Render for Workbench {
                                     .items_center()
                                     .flex_shrink_0()
                                     .gap(px(8.))
-                                    .when(compact, |row| row.flex_col().items_start())
+                                    .when(compact, |row| row.flex_col().items_stretch())
                                     .child(ranges)
                                     .child(self.applied_scope(sky, cx)),
                             )
