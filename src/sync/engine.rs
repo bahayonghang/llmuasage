@@ -338,8 +338,16 @@ async fn run_with_discovery(
             }
         }
     }
+    // Pin one boundary: preflight must never count rows the actual replay skips.
+    let recent_cutoff = request.recent_cutoff(chrono::Utc::now());
     let mut skipped_legacy = if options.rebuild {
-        preflight_rebuild(store, options, &parser_sources, &remote_outcome.contacted)?;
+        preflight_rebuild(
+            store,
+            options,
+            &parser_sources,
+            &remote_outcome.contacted,
+            recent_cutoff.map(|time| time.timestamp_millis()),
+        )?;
         BTreeSet::new()
     } else {
         let legacy = legacy_token_accounting_sources_for(store, &parser_sources)?;
@@ -409,7 +417,6 @@ async fn run_with_discovery(
 
     // 2.1 计算并发度并按 source 顺序解析 + 即时写入
     let parallelism = request.parallelism();
-    let recent_cutoff = request.recent_cutoff(chrono::Utc::now());
     let provider_index = crate::domain::provider_map::ProviderIndex::resolve_for_sync(
         options.provider_map.as_deref(),
     )?;
@@ -1030,6 +1037,7 @@ fn preflight_rebuild(
     options: &SyncRunOptions,
     parser_sources: &[SourceKind],
     contacted: &BTreeSet<String>,
+    recent_cutoff_ms: Option<i64>,
 ) -> Result<()> {
     let mut rebuild_sources = rebuild_sources(options.source, parser_sources)?;
     if rebuild_sources.contains(&SourceKind::Grok) {
@@ -1045,7 +1053,13 @@ fn preflight_rebuild(
                 .validate(options.allow_lossy_rebuild)?;
         }
     }
-    assert_lossless_rebuild(store, options, &rebuild_sources, contacted)
+    assert_lossless_rebuild(
+        store,
+        options,
+        &rebuild_sources,
+        contacted,
+        recent_cutoff_ms,
+    )
 }
 
 fn exclude_legacy_sources_from_write_set(
@@ -1060,12 +1074,13 @@ fn assert_lossless_rebuild(
     options: &SyncRunOptions,
     rebuild_sources: &[SourceKind],
     contacted: &BTreeSet<String>,
+    recent_cutoff_ms: Option<i64>,
 ) -> Result<()> {
     if options.allow_lossy_rebuild {
         return Ok(());
     }
 
-    let risks = lossy_rebuild_risks(store, rebuild_sources, contacted)?;
+    let risks = lossy_rebuild_risks(store, rebuild_sources, contacted, recent_cutoff_ms)?;
     if risks.is_empty() {
         return Ok(());
     }
@@ -1083,10 +1098,11 @@ fn lossy_rebuild_risks(
     store: &Store,
     sources: &[SourceKind],
     contacted: &BTreeSet<String>,
+    recent_cutoff_ms: Option<i64>,
 ) -> Result<Vec<crate::store::LossyRebuildRisk>> {
     let mut risks = Vec::new();
     for &source in sources {
-        let risk = super::rebuild::local_risk(store, source, sources)?;
+        let risk = super::rebuild::local_risk(store, source, sources, recent_cutoff_ms)?;
         if risk.has_risk() {
             risks.push(risk);
         }

@@ -16,7 +16,7 @@ const ZCODE: &str = r#"
     INSERT INTO model_usage VALUES ('msg','s','gpt-5',1767312000000,1767312000000,14,0,0,0,0,NULL,'completed');
 "#;
 
-fn switch_input(source: SourceKind, sql: &str, rebuild: bool, success: bool) -> Result<()> {
+fn switch_input(source: SourceKind, sql: &str, args: &[&str], success: bool) -> Result<()> {
     let fixture = ReportCliFixture::new()?;
     let store = Store::new(&fixture.paths)?;
     let count = || -> Result<(i64, i64)> {
@@ -35,7 +35,17 @@ fn switch_input(source: SourceKind, sql: &str, rebuild: bool, success: bool) -> 
         assert!(hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
         Ok(hash)
     };
-    let run = |name: &str, rebuild: bool| -> Result<bool> {
+    let cursor = || -> Result<Vec<rusqlite::types::Value>> {
+        const QUERY: &str = "SELECT * FROM source_cursor
+            WHERE host_id='local' AND source=?1 AND cursor_key='main'";
+        let conn = store.open_connection()?;
+        Ok(conn.query_row(QUERY, [source.as_str()], |row| {
+            (0..row.as_ref().column_count())
+                .map(|i| row.get(i))
+                .collect()
+        })?)
+    };
+    let run = |name: &str, args: &[&str]| -> Result<bool> {
         let root = fixture.home.join(name);
         let path = root.join("cli/db/db.sqlite");
         fs::create_dir_all(path.parent().unwrap())?;
@@ -58,27 +68,31 @@ fn switch_input(source: SourceKind, sql: &str, rebuild: bool, success: bool) -> 
                 db.execute_batch(sql)?;
             }
         }
-        if rebuild {
-            cmd.arg("--rebuild");
-        }
+        cmd.args(args);
         let result = cmd.args(["--source", source.as_str()]).output()?;
         for stream in [&result.stdout, &result.stderr] {
             assert!(!String::from_utf8_lossy(stream).contains(name));
         }
         Ok(result.status.success())
     };
-    assert!(run("private-a", false)?);
+    assert!(run("private-a", &[])?);
     assert_eq!(count()?, (1, 14));
     let a = fingerprint()?;
-    assert_eq!(run("private-b", rebuild)?, success, "{source:?} {sql}");
+    let before = cursor()?;
+    let status = run("private-b", args)?;
+    if !success {
+        assert_eq!(count()?, (1, 14), "lost {source:?} history");
+        assert_eq!(cursor()?, before);
+    }
+    assert_eq!(status, success, "{source:?} {sql}");
     let b = fingerprint()?;
     assert_eq!(a != b, success);
-    if !rebuild {
+    if !args.contains(&"--rebuild") {
         assert_eq!(count()?, (2, 28));
-        assert!(run("private-b", false)?);
+        assert!(run("private-b", &[])?);
         assert_eq!(count()?, (2, 28));
         assert_eq!(b, fingerprint()?);
-        assert!(run("private-a", false)?);
+        assert!(run("private-a", &[])?);
         assert_eq!(a, fingerprint()?);
         assert_eq!(count()?, (2, 28));
     } else {
@@ -93,7 +107,7 @@ fn rebuilt_opencode_must_replay_the_event_instead_of_just_its_id() -> Result<()>
         switch_input(
             SourceKind::Opencode,
             &format!("UPDATE message SET data=json_remove(data,'$.{field}')"),
-            true,
+            &["--rebuild"],
             false,
         )?;
     }
@@ -109,7 +123,7 @@ fn rebuilt_opencode_keeps_the_parsers_implicit_assistant_role() -> Result<()> {
         switch_input(
             SourceKind::Opencode,
             &format!("UPDATE message SET data={expr}"),
-            true,
+            &["--rebuild"],
             true,
         )?;
     }
@@ -122,10 +136,71 @@ fn rebuilt_zcode_must_replay_a_nonempty_event_with_valid_time() -> Result<()> {
         switch_input(
             SourceKind::Zcode,
             &format!("UPDATE model_usage SET {change}"),
-            true,
+            &["--rebuild"],
             false,
         )?;
     }
+    Ok(())
+}
+
+#[test]
+fn rebuilt_zcode_checks_skipped_rows_before_resetting_the_ledger() -> Result<()> {
+    switch_input(
+        SourceKind::Zcode,
+        "INSERT INTO model_usage(id,completed_at,status) VALUES (x'ff',1767312000001,'error')",
+        &["--rebuild"],
+        false,
+    )
+}
+
+#[test]
+fn bounded_rebuild_cannot_discard_opencode_history_outside_its_window() -> Result<()> {
+    switch_input(
+        SourceKind::Opencode,
+        "",
+        &["--rebuild", "--recent-days", "1"],
+        false,
+    )
+}
+
+#[test]
+fn bounded_rebuild_cannot_discard_zcode_history_outside_its_window() -> Result<()> {
+    switch_input(
+        SourceKind::Zcode,
+        "",
+        &["--rebuild", "--recent-days", "1"],
+        false,
+    )
+}
+
+#[test]
+fn bounded_zcode_replay_checks_skipped_rows_only_in_its_own_window() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let db = fixture.home.join("cli/db/db.sqlite");
+    fs::create_dir_all(db.parent().unwrap())?;
+    let seed = rusqlite::Connection::open(db)?;
+    seed.execute_batch(ZCODE)?;
+    seed.execute_batch(
+        "UPDATE model_usage SET started_at=unixepoch()*1000, completed_at=unixepoch()*1000",
+    )?;
+    let mut cmd = isolated_sync(&fixture);
+    cmd.env("ZCODE_HOME", &fixture.home)
+        .args(["--source", "zcode"]);
+    assert!(cmd.output()?.status.success());
+    seed.execute_batch(
+        "INSERT INTO model_usage(id,completed_at,status) VALUES (x'ff',1000,'error')",
+    )?;
+    assert!(
+        cmd.args(["--rebuild", "--recent-days", "1"])
+            .output()?
+            .status
+            .success()
+    );
+    let store = Store::new(&fixture.paths)?;
+    assert_eq!(
+        store.host_source_event_count("local", SourceKind::Zcode)?,
+        1
+    );
     Ok(())
 }
 
@@ -134,7 +209,7 @@ fn changing_opencode_inputs_rescans_older_rows_even_with_a_matching_anchor() -> 
     switch_input(
         SourceKind::Opencode,
         "INSERT INTO message SELECT 'older',session_id,time_created-1,data FROM message",
-        false,
+        &[],
         true,
     )
 }
@@ -144,7 +219,7 @@ fn changing_zcode_inputs_rescans_older_rows_even_with_a_matching_anchor() -> Res
     switch_input(
         SourceKind::Zcode,
         "INSERT INTO model_usage VALUES ('older','s','gpt-5',1767311999999,1767311999999,14,0,0,0,0,NULL,'completed')",
-        false,
+        &[],
         true,
     )
 }

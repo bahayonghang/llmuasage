@@ -49,7 +49,9 @@ enum OpencodeSchema {
 
 /// Inventory the same completed messages as the reader before a destructive
 /// reset. An anchor alone cannot prove coverage after selecting another DB.
-pub(crate) fn replayable_event_keys() -> Result<std::collections::HashSet<String>> {
+pub(crate) fn replayable_event_keys(
+    recent_cutoff_ms: Option<i64>,
+) -> Result<std::collections::HashSet<String>> {
     let path =
         integrations::opencode::parser_db(crate::sync::policy::location(SourceKind::Opencode));
     let db = open_source_db(&path)?;
@@ -58,7 +60,7 @@ pub(crate) fn replayable_event_keys() -> Result<std::collections::HashSet<String
     };
     let mut resolver = ProjectResolver::default();
     let mut keys = std::collections::HashSet::new();
-    let (mut time, mut id) = (0, String::new());
+    let (mut time, mut id) = (recent_cutoff_ms.unwrap_or_default().max(0), String::new());
     loop {
         let rows = load_opencode_page(&db, schema, time, &id)?;
         let Some(last) = rows.last() else {

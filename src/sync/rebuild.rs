@@ -12,6 +12,7 @@ pub(super) fn local_risk(
     store: &Store,
     source: SourceKind,
     batch: &[SourceKind],
+    recent_cutoff_ms: Option<i64>,
 ) -> Result<LossyRebuildRisk> {
     let files = store.source_files();
     let protected = store.host_source_event_count(LOCAL_HOST_ID, source)?.max(0) as u64;
@@ -26,9 +27,9 @@ pub(super) fn local_risk(
                 return Ok(previous);
             }
             let keys = if source == SourceKind::Opencode {
-                opencode::replayable_event_keys()
+                opencode::replayable_event_keys(recent_cutoff_ms)
             } else {
-                zcode::replayable_event_keys()
+                zcode::replayable_event_keys(recent_cutoff_ms)
             };
             match keys {
                 Ok(keys) if files.local_event_keys_covered(source, &keys)? => 0,

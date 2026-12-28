@@ -333,7 +333,9 @@ fn input_db() -> std::path::PathBuf {
         .unwrap_or_else(integrations::zcode::resolve_db_path)
 }
 
-pub(crate) fn replayable_event_keys() -> Result<std::collections::HashSet<String>> {
+pub(crate) fn replayable_event_keys(
+    recent_cutoff_ms: Option<i64>,
+) -> Result<std::collections::HashSet<String>> {
     let path = input_db();
     let db = open_source_db(&path)?;
     let computed = zcode_column_exists(&db, "computed_total_tokens")?;
@@ -341,10 +343,19 @@ pub(crate) fn replayable_event_keys() -> Result<std::collections::HashSet<String
     let path_hash = hash_string(&path.to_string_lossy());
     let mut resolver = ProjectResolver::default();
     let mut issues = ParseIssues::default();
+    // Sync reads unfinished rows before its first completed page. A type
+    // error there must surface before the driver can clear the old ledger.
+    count_skipped_rows(
+        &db,
+        &ZcodeCursor::default(),
+        recent_cutoff_ms,
+        &path_hash,
+        &mut issues,
+    )?;
     let mut keys = std::collections::HashSet::new();
-    let (mut time, mut id) = (0, String::new());
+    let (mut time, mut id) = (recent_cutoff_ms.unwrap_or_default().max(0), String::new());
     loop {
-        let rows = load_zcode_page(&db, time, &id, None, computed, session)?;
+        let rows = load_zcode_page(&db, time, &id, recent_cutoff_ms, computed, session)?;
         let Some(last) = rows.last() else {
             return Ok(keys);
         };
