@@ -97,6 +97,60 @@ def pricing_and_replay(root, env):
         require(rows() == facts and watermark is None, "New host inherited old accounting trust")
         print("partial shard remains uncertified after a destination change")
 
+    # A legacy client may register, import and remove B without ever calling
+    # the new registration code. An empty retirement of A must leave no proof.
+    for name, purge in (("empty", False), ("purged", True)):
+        invoke(env, "remote", "add", name, "a.invalid")
+        if purge:
+            invoke(env, "remote", "sync", "--host", name)
+        flags = ("--delete-usage", "--yes") if purge else ()
+        invoke(env, "remote", "remove", name, *flags)
+        with closing(sqlite3.connect(db)) as con, con:
+            con.execute("""insert into host(host_id, label, transport, ssh_target, command, added_at)
+                values (?, ?, 'ssh', 'b.invalid', 'llmusage', '2026-05-06T00:00:00Z')""", (name, name))
+        invoke(env, "remote", "sync", "--host", name)
+        with closing(sqlite3.connect(db)) as con, con:
+            count, = con.execute("select count(*) from usage_event where host_id=?", (name,)).fetchone()
+            require(count == 1, "Missing replacement history")
+            con.execute("delete from host where host_id=?", (name,))
+        before = calls(env)
+        invoke(env, "remote", "add", name, "a.invalid", success=False)
+        require(calls(env) == before, "An empty retirement authorized a different host's data")
+        print("old-client replacement cannot reuse a retired proof", name)
+
+    # Simulate the pre-policy client on the disposable v25 database. The old
+    # explicit purge removed usage and registration but left meta untouched.
+    invoke(env, "remote", "add", "legacy", "old.invalid")
+    invoke(env, "remote", "sync", "--host", "legacy")
+    with closing(sqlite3.connect(db)) as con, con:
+        for table in ("usage_tool_call", "usage_turn", "usage_event", "usage_bucket_30m",
+                      "source_cursor", "source_sync_status", "source_file", "host"):
+            con.execute(f"delete from {table} where host_id='legacy'")
+        require(con.execute("select value from meta where key="
+                            "'token_accounting_version.legacy.codex'").fetchone(),
+                "missing legacy marker")
+    invoke(env, "remote", "add", "legacy", "different.invalid")
+    stream.write_text("".join(complete.splitlines(keepends=True)[:-1]))
+    invoke(env, "remote", "sync", "--host", "legacy", success=False)
+    stream.write_text(complete)
+    invoke(env, "remote", "sync", "--host", "legacy", success=False)
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as con:
+        count, = con.execute("select count(*) from usage_event where host_id='legacy'").fetchone()
+        watermark, = con.execute("select import_watermark from host where host_id='legacy'").fetchone()
+        require(count == 1 and watermark is None, "Legacy purge certified a partial import")
+    print("no stale certification after legacy purge and first partial import")
+
+    invoke(env, "remote", "add", "reuse", "first.invalid")
+    invoke(env, "remote", "remove", "reuse")
+    invoke(env, "remote", "add", "reuse", "next.invalid")
+    invoke(env, "remote", "sync", "--host", "reuse")
+    with closing(sqlite3.connect(db)) as con, con:
+        con.execute("delete from host where host_id='reuse'")
+    before = calls(env)
+    invoke(env, "remote", "add", "reuse", "first.invalid", success=False)
+    require(calls(env) == before, "Stale proof allowed original destination")
+    print("no cross-host takeover after old-client registration removal")
+
 
 def trial(args):
     with TemporaryDirectory(dir=args.out) as tmp:

@@ -124,6 +124,10 @@ fn ssh_host(host_id: &str, label: &str) -> Host {
 
 fn seed_remote_codex(store: &Store, host_id: &str, file_path: &str, key: &str) -> Result<()> {
     store.hosts().upsert(&ssh_host(host_id, host_id))?;
+    seed_codex_facts(store, host_id, file_path, key)
+}
+
+fn seed_codex_facts(store: &Store, host_id: &str, file_path: &str, key: &str) -> Result<()> {
     let mut shard = SyncShard::new_for_host(SourceKind::Codex, host_id);
     shard.events.push(usage_event(key, "2026-08-20T00:00:00Z"));
     shard.seen_file_paths.push(file_path.to_string());
@@ -1014,5 +1018,111 @@ fn cli_removal_does_not_follow_a_label_reassigned_while_waiting() -> Result<()> 
         assert!(!result.status.success(), "removed replacement: {result:?}");
         assert_eq!(store.hosts().get_by_label("lab")?, Some(target));
     }
+    Ok(())
+}
+
+#[test]
+fn old_client_remove_must_not_resurrect_a_previous_destinations_proof() -> Result<()> {
+    use llmusage::remote::register_remote_host;
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    register_remote_host(&store, "lab", "a.invalid", "llmusage", &accepted())?;
+    seed_codex_facts(&store, "lab", "/remote/a", "codex:a:1")?;
+    store.hosts().remove("lab")?;
+    // A compacted or legacy-purged history can leave only the retirement proof.
+    store.reset_for_source(SourceKind::Codex, "lab")?;
+    let con = store.open_connection()?;
+    let pending = || {
+        con.query_row(
+            "SELECT EXISTS(SELECT 1 FROM meta WHERE key='retired_ssh_destination.lab')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+    };
+    assert!(pending()?);
+    register_remote_host(&store, "lab", "me@lab", "llmusage", &accepted())?;
+    assert!(!pending()?);
+    seed_codex_facts(&store, "lab", "/remote/file", "codex:r:1")?;
+    // Before shared SSH policy, ordinary removal deleted the registry row only.
+    store
+        .open_connection()?
+        .execute("DELETE FROM host WHERE host_id='lab'", [])?;
+    assert!(register_remote_host(&store, "lab", "a.invalid", "llmusage", &accepted()).is_err());
+    assert!(store.hosts().get_by_label("lab")?.is_none());
+    assert_eq!(store.host_source_event_count("lab", SourceKind::Codex)?, 1);
+    Ok(())
+}
+
+#[test]
+fn new_registration_discards_unowned_accounting_after_legacy_purge() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    for host in ["local", "other", "lab", "second"] {
+        store.mark_current_token_accounting_for_host(host, SourceKind::Codex)?;
+        store.open_connection()?.execute(
+            "INSERT OR REPLACE INTO meta(key,value) VALUES (?1,'1')",
+            [format!("omp_split_migrated.{host}")],
+        )?;
+    }
+    let policy = app.paths.root_dir.join("sync-policy.json");
+    llmusage::remote::register_remote_host(&store, "lab", "new.invalid", "llmusage", &accepted())?;
+    let saved = std::fs::read(&policy)?;
+    store.hosts().upsert(&ssh_host("second", "second"))?;
+    for host in ["local", "other", "lab", "second"] {
+        let untouched = matches!(host, "local" | "other");
+        assert_eq!(
+            store
+                .token_accounting_version_for_host(host, SourceKind::Codex)?
+                .is_some(),
+            untouched
+        );
+        let present: bool = store.open_connection()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM meta WHERE key=?1)",
+            [format!("omp_split_migrated.{host}")],
+            |r| r.get(0),
+        )?;
+        assert_eq!(present, untouched);
+    }
+    assert_eq!(std::fs::read(&policy)?, saved);
+    Ok(())
+}
+
+#[test]
+fn public_upsert_guards_live_and_retired_history_but_accepts_empty_replacement() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    assert!(store.hosts().upsert(&ssh_host("local", "local")).is_err());
+    let same = ssh_host("lab", "lab");
+    let different = Host {
+        ssh_target: Some("other.invalid".into()),
+        ..same.clone()
+    };
+    store.hosts().upsert(&different)?;
+    seed_remote_codex(&store, "lab", "/remote/file", "codex:r:1")?;
+    store.mark_current_token_accounting_for_host("lab", SourceKind::Codex)?;
+    assert!(store.hosts().upsert(&different).is_err());
+    assert_eq!(store.hosts().get_by_label("lab")?, Some(same.clone()));
+    store.hosts().remove("lab")?;
+    assert!(store.hosts().upsert(&different).is_err());
+    assert!(store.hosts().get_by_label("lab")?.is_none());
+    store.hosts().upsert(&same)?;
+    assert_eq!(store.host_source_event_count("lab", SourceKind::Codex)?, 1);
+    assert!(
+        store
+            .token_accounting_version_for_host("lab", SourceKind::Codex)?
+            .is_some()
+    );
+    let pending: bool = store.open_connection()?.query_row(
+        "SELECT EXISTS(SELECT 1 FROM meta WHERE key='retired_ssh_destination.lab')",
+        [],
+        |r| r.get(0),
+    )?;
+    assert!(!pending);
     Ok(())
 }

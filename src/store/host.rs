@@ -112,8 +112,11 @@ impl<'a> HostStore<'a> {
     }
 
     /// Inserts or updates a host row by `host_id`. `added_at` is kept on conflict.
+    /// Retained rows belong to their original destination, even on this
+    /// lower-level write path. Changing an empty registration is allowed.
     pub fn upsert(&self, host: &Host) -> Result<()> {
         self.store.write_transaction(|tx| {
+            prepare_destination(tx, host)?;
             tx.execute(
                 r#"
                 INSERT INTO host(
@@ -141,39 +144,15 @@ impl<'a> HostStore<'a> {
                     host.import_watermark,
                 ],
             )?;
-            tx.execute(
-                "DELETE FROM meta WHERE key = ?1",
-                [success_key(&host.host_id)],
-            )?;
             Ok(())
         })?;
         Ok(())
     }
 
-    /// The host ID prefixes imported keys, cursors and accounting markers.
-    /// Older removals left no proof that a destination owns those records.
+    /// Early feedback before connecting. The authoritative check is under
+    /// the write fence in `prepare_destination`.
     pub(crate) fn check_history(&self, host: &Host) -> Result<()> {
-        let conn = self.store.open_connection()?;
-        let previous = super::schema::read_meta_value(&conn, &retired_key(&host.host_id))?;
-        if previous.as_deref() == Some(destination(host).as_str()) {
-            return Ok(());
-        }
-        let retained: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM usage_event WHERE host_id = ?1)
-                OR EXISTS(SELECT 1 FROM usage_turn WHERE host_id = ?1)
-                OR EXISTS(SELECT 1 FROM usage_tool_call WHERE host_id = ?1)
-                OR EXISTS(SELECT 1 FROM source_file WHERE host_id = ?1)
-                OR EXISTS(SELECT 1 FROM source_cursor WHERE host_id = ?1)
-                OR EXISTS(SELECT 1 FROM source_sync_status WHERE host_id = ?1)",
-            [&host.host_id],
-            |row| row.get(0),
-        )?;
-        if retained {
-            return Err(LlmusageError::ConfigInvalid {
-                detail: "This label has retained history. Use a new label for a different destination. / 该标识存在保留的历史，更换目标请使用新标识。".into(),
-            });
-        }
-        Ok(())
+        validate_destination(&self.store.open_connection()?, host).map(|_| ())
     }
 
     /// Insert only. Policy failure aborts the insert, and a failed DB commit
@@ -184,6 +163,7 @@ impl<'a> HostStore<'a> {
         publish: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
         self.store.write_transaction(|tx| {
+            prepare_destination(tx, host)?;
             tx.execute(
                 "INSERT INTO host(host_id, label, transport, ssh_target, command, added_at)
                  VALUES (?1, ?2, 'ssh', ?3, ?4, ?5)",
@@ -231,12 +211,14 @@ impl<'a> HostStore<'a> {
             if delete_usage {
                 for source in crate::domain::source_descriptor::registered_source_descriptors() {
                     super::schema::reset_for_source_tx(tx, source.kind, host_id)?;
-                    tx.execute("DELETE FROM meta WHERE key = ?1",
-                        [super::schema::token_accounting_key_for_host(host_id, source.kind)])?;
                 }
-                tx.execute("DELETE FROM meta WHERE key = ?1", [super::schema::omp_split_migrated_key(host_id)])?;
+                clear_accounting(tx, host_id)?;
             }
-            super::schema::write_meta_value(tx, &retired_key(host_id), &destination(selected))?;
+            if has_history(tx, host_id)? {
+                super::schema::write_meta_value(tx, &retired_key(host_id), &destination(selected))?;
+            } else {
+                tx.execute("DELETE FROM meta WHERE key = ?1", [retired_key(host_id)])?;
+            }
             tx.execute("DELETE FROM meta WHERE key = ?1", [success_key(host_id)])?;
             tx.execute("DELETE FROM host WHERE host_id = ?1", [host_id])?;
             writer.publish_host(&hosts, selected, None).map_err(policy_error)?;
@@ -285,6 +267,85 @@ impl<'a> HostStore<'a> {
         })?;
         Ok(())
     }
+}
+
+fn has_history(conn: &rusqlite::Connection, host_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM usage_event WHERE host_id = ?1)
+            OR EXISTS(SELECT 1 FROM usage_bucket_30m WHERE host_id = ?1)
+            OR EXISTS(SELECT 1 FROM usage_turn WHERE host_id = ?1)
+            OR EXISTS(SELECT 1 FROM usage_tool_call WHERE host_id = ?1)
+            OR EXISTS(SELECT 1 FROM source_file WHERE host_id = ?1)
+            OR EXISTS(SELECT 1 FROM source_cursor WHERE host_id = ?1)
+            OR EXISTS(SELECT 1 FROM source_sync_status WHERE host_id = ?1)",
+        [host_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// An active registration takes precedence over any proof left by older
+/// clients. A proof for retired data is valid only until the next registration.
+fn validate_destination(conn: &rusqlite::Connection, host: &Host) -> Result<bool> {
+    if host.host_id == LOCAL_HOST_ID {
+        if host.transport != "local" || host.ssh_target.is_some() {
+            return Err(LlmusageError::ConfigInvalid {
+                detail: "cannot replace the local host".into(),
+            });
+        }
+        return Ok(true);
+    }
+    let active = HostStore::list_in(conn)?
+        .into_iter()
+        .find(|h| h.host_id == host.host_id);
+    if active
+        .as_ref()
+        .is_some_and(|h| h.transport == host.transport && destination(h) == destination(host))
+    {
+        return Ok(true);
+    }
+    if !has_history(conn, &host.host_id)? {
+        return Ok(false);
+    }
+    if active.is_none()
+        && host.transport == "ssh"
+        && super::schema::read_meta_value(conn, &retired_key(&host.host_id))?
+            == Some(destination(host))
+    {
+        return Ok(true);
+    }
+    Err(LlmusageError::ConfigInvalid {
+        detail: "This label has retained history. Use a new label for a different destination. / 该标识存在保留的历史，更换目标请使用新标识。".into(),
+    })
+}
+
+fn prepare_destination(tx: &rusqlite::Transaction<'_>, host: &Host) -> Result<()> {
+    if !validate_destination(tx, host)? {
+        // Older destructive removals could leave certificates without facts.
+        // Those cannot vouch for the new destination's first partial import.
+        clear_accounting(tx, &host.host_id)?;
+    }
+    tx.execute(
+        "DELETE FROM meta WHERE key IN (?1, ?2)",
+        [retired_key(&host.host_id), success_key(&host.host_id)],
+    )?;
+    Ok(())
+}
+
+fn clear_accounting(tx: &rusqlite::Transaction<'_>, host_id: &str) -> Result<()> {
+    for source in crate::domain::source_descriptor::registered_source_descriptors() {
+        tx.execute(
+            "DELETE FROM meta WHERE key = ?1",
+            [super::schema::token_accounting_key_for_host(
+                host_id,
+                source.kind,
+            )],
+        )?;
+    }
+    tx.execute(
+        "DELETE FROM meta WHERE key = ?1",
+        [super::schema::omp_split_migrated_key(host_id)],
+    )?;
+    Ok(())
 }
 
 fn policy_error(error: anyhow::Error) -> LlmusageError {
