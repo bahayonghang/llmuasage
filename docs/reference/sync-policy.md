@@ -22,7 +22,11 @@ An empty `sources.enabled` array disables **local scans**. SSH is independent. O
 
 ## Change a location
 
-Use **Folder** or, for OpenCode, **File**. **Use default** clears the saved override. Settings show a count or type instead of the private path. Select absolute local paths without overlapping directories. A supported nonempty environment override takes precedence for its parser, followed by a saved location, then automatic discovery. A path never enables a source. Keep the resulting input directories distinct, including disabled tools and directory aliases. Changing directories leaves older history and cursors in place. Rebuild can be refused if the selected files or database cannot reproduce that history.
+Choose **Folder** or, for OpenCode, **File**. Press **Esc** in the Windows picker to cancel without saving. Settings show only the selection type or count.
+
+For Pi and Cindy, choose **Add folder** once per session directory. The app numbers folders in the order you add them. When you have two or more folders, **Remove folder 2** removes only the second one. The remaining folders are renumbered. **Use default** clears all saved paths for that source and restores automatic discovery.
+
+Select absolute local paths without overlapping directories. A supported nonempty environment override takes precedence for its parser, followed by a saved location, then automatic discovery. A path never enables a source. Keep the resulting input directories distinct, including disabled tools and directory aliases. Changing directories leaves older history and cursors in place. Rebuild can be refused if the selected files or database cannot reproduce that history.
 
 | Parser ID | Select | Process override |
 | --- | --- | --- |
