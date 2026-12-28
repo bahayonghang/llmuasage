@@ -208,17 +208,9 @@ def export_scope(args, env, db, receipt):
                                host_id=host, project_hash=project))
     error = "This database requires a newer llmusage. No data was written."
     with opened(args, env, receipt, profile, "No records match these filters.") as win:
-        # Fail the first rolling read only in the disposable fixture copy.
-        with closing(sqlite3.connect(db)) as conn:
-            schema, = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
-            conn.execute("UPDATE meta SET value='999999' WHERE key='schema_version'")
-            conn.commit()
-            try:
-                win.click("Last 24 h")
-                win.see("failed rolling read", error)
-            finally:
-                conn.execute("UPDATE meta SET value=? WHERE key='schema_version'", (schema,))
-                conn.commit()
+        with newer_schema(db):
+            win.click("Last 24 h")
+            win.see("failed rolling read", error)
         win.layout(720)
         selection = None
         for i, page in enumerate([None, "Usage records", "Sessions", "Overview"]):
@@ -258,8 +250,7 @@ def export_scope(args, env, db, receipt):
                 win.ctrl(",")
                 win.focus("settings from preview scope", "settings-back")
             win.key(wc.VK_ESCAPE)
-            expected = "applied-scope" if page in ("Usage records", "Sessions") else "export"
-            win.focus(f"leave scope {i}", expected, "Export CSV")
+            win.focus(f"leave scope {i}", "export", "Export CSV")
 
 
 def export_focus(args, env, db, receipt):
@@ -446,6 +437,88 @@ def preview_dates(args, env, db, receipt):
         win.focus("restore export", "export")
 
 
+@contextmanager
+def newer_schema(db):
+    # Simulate a read error only in this disposable copy.
+    with closing(sqlite3.connect(db)) as conn:
+        schema, = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        conn.execute("UPDATE meta SET value='999999' WHERE key='schema_version'")
+        conn.commit()
+        try:
+            yield
+        finally:
+            conn.execute("UPDATE meta SET value=? WHERE key='schema_version'", (schema,))
+            conn.commit()
+
+
+def repeated_retry(args, env, db, receipt):
+    """A failed reload cannot leave a tab group that disappears on Tab."""
+    profile = dict(locale="en", theme="light", range_preset="all", auto_refresh_ms=0,
+                   filter=dict(timezone="UTC"))
+    with opened(args, env, receipt, profile, "3,028") as win:
+        win.click("Usage records")
+        win.see("first page", "Next page")
+        change_one_token(db, 1)
+        win.click("Next page")
+        win.focus("stale cursor", "records-retry", "Reload first page")
+        with newer_schema(db):
+            win.click("Reload first page")
+            failed = win.focus("failed again", "records-retry", "Retry")
+            require(not any(n["id"].endswith("-tab") for n in failed), "Tabs without results")
+            win.key(wc.VK_TAB)
+            forward = win.see("Tab after failure")
+            require(any(n["focused"] and n["id"] and n["id"] != "records-retry"
+                        for n in forward), "Tab lost keyboard focus")
+            with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+                win.key(wc.VK_TAB)
+            win.focus("Shift+Tab after failure", "records-retry")
+            win.key(wc.VK_RETURN)
+            win.focus("Enter after failure", "records-retry", "Retry")
+            win.shot("failed-again", 1280, "light", "Retry")
+        win.key(wc.VK_RETURN)
+        win.focus("success", "events-tab", "Next page")
+        win.key(wc.VK_TAB)
+        win.focus("continue", "trend-tab")
+        for name, key in (("Trend and ranks", "trend-tab"), ("Calendar", "calendar-tab")):
+            win.click(name)
+            win.focus(name, key)
+            with newer_schema(db):
+                win.ctrl("R")
+                failed = win.focus("failed " + name, "records-retry", "Retry")
+                require(not any(n["id"].endswith("-tab") for n in failed), "Empty tabs " + name)
+                win.key(wc.VK_RETURN)
+                win.focus("failed again " + name, "records-retry", "Retry")
+            win.key(wc.VK_RETURN)
+            win.focus("recovered " + name, key, name)
+        win.click("Events")
+        win.see("ready again", "Next page")
+        with newer_schema(db):
+            win.click("Next page")
+            win.see("stale rows", "Retry", "Events", "Trend and ranks", "Calendar",
+                    contains=["Showing stale results.", "Expand record 1"])
+        # Restoring the schema changes the revision and invalidates the stale cursor.
+        win.click("Retry")
+        win.focus("reject expired page", "records-retry", "Reload first page")
+        win.key(wc.VK_RETURN)
+        win.focus("first page after stale results", "events-tab", "Page 1 / 5 · 1–20 / 96")
+
+
+def empty_retry(args, env, db, receipt):
+    profile = dict(locale="en", theme="light", range_preset="custom", auto_refresh_ms=0,
+                   filter=dict(timezone="UTC", since="2050-01-01", until="2050-01-02"))
+    empty = "No records match these filters."
+    with opened(args, env, receipt, profile, empty) as win:
+        with newer_schema(db):
+            win.click("Usage records")
+            win.see("failed first read", "Retry")
+            win.click("Retry")
+            win.focus("failed again", "records-retry", "Retry")
+        win.key(wc.VK_RETURN)
+        nodes = win.focus("empty retry", "applied-scope", empty)
+        require(not any(n["id"].endswith("-tab") for n in nodes), "Tabs without results")
+        win.shot("empty", 1280, "light", empty)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
@@ -453,6 +526,7 @@ def main():
     cases = {"hours": hours, "preview": preview, "calendar": calendar, "ranking": ranking,
              "supersede": supersede, "scope": export_scope, "focus": export_focus,
              "states": export_states, "shortcuts": preview_shortcuts,
+             "retry": repeated_retry, "empty": empty_retry,
              "pending": read_failure, "dates": preview_dates, "shared": shared_shortcuts}
     parser.add_argument("--case", choices=cases, required=True)
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
