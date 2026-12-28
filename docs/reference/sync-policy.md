@@ -26,7 +26,9 @@ Choose **Folder** or, for OpenCode, **File**. Press **Esc** in the Windows picke
 
 For Pi and Cindy, choose **Add folder** once per session directory. The app numbers folders in the order you add them. When you have two or more folders, **Remove folder 2** removes only the second one. The remaining folders are renumbered. **Use default** clears all saved paths for that source and restores automatic discovery.
 
-Select absolute local paths without overlapping directories. A supported nonempty environment override takes precedence for its parser, followed by a saved location, then automatic discovery. A path never enables a source. Keep the resulting input directories distinct, including disabled tools and directory aliases. Changing directories leaves older history and cursors in place. Rebuild can be refused if the selected files or database cannot reproduce that history.
+Select absolute local paths without overlapping directories. A supported nonempty environment override takes precedence for its parser, followed by a saved location, then automatic discovery. A path never enables a source. Keep the resulting input directories distinct, including disabled tools and directory aliases. Using defaults also checks for overlap before saving. Changing directories preserves old history and file cursors.
+
+When you switch OpenCode or ZCode databases, sync rereads the selected window and skips events already imported. The same check runs once for a cursor saved before database paths were tracked. A rebuild can be refused if an old event cannot be reproduced, even if a message with the same ID remains.
 
 | Parser ID | Select | Process override |
 | --- | --- | --- |

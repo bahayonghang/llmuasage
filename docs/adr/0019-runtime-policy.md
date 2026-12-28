@@ -41,7 +41,10 @@ Call `SharedPolicy::load` and submit only dirty `PolicyChange` values to
 `save`. Writers take the separate OS lock on `sync-policy.lock`, reread,
 compare each touched field with the original snapshot, validate the merged
 document, then atomically replace the file. Replacement is the only commit
-point. There is no follow-up ledger write or rollback to an absent file.
+point. Never roll back a new policy to absence. Readers share the writer
+lock when it exists. Back up an existing document before replacement and
+restore it on failure, including a partial Windows replacement that moved
+the original name. Validate effective roots on reset as well as selection.
 Both reads and saves reject a leftover `.sync-policy.json.llmusage-pending`
 marker, even when the document is absent. On conflict reload and retry.
 If damaged, keep the original and restore a known-good version 1 copy.
@@ -56,7 +59,13 @@ its existing guards and inherits no time window. Resolve conflicts between
 effective input roots before scanning. Only files missing within the current
 local discovery roots transition to missing. Before resetting tracked local
 history, compare its input inventory with the actual replay candidates.
-For SQLite inputs, check coverage of imported local event IDs. Grok and
+For OpenCode and ZCode, use the normal page reader and event converter
+to check coverage of imported local event keys. A matching row ID alone is
+insufficient. Bind each local SQLite watermark to a SHA-256 digest of its
+resolved path in the existing `file_fingerprint` column. Persist the digest
+only with the cursor, in the event transaction. An unknown or different
+digest requires replay within the requested time window. Preserve event
+deduplication, public cursor types and remote shards. Grok and
 Antigravity keep their additional replay checks. The remote shard emitter
 does not load local policy. Old binaries ignore this file. Do not run an old
 client when its broader defaults would be unsafe.
