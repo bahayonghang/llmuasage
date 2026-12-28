@@ -278,79 +278,83 @@ impl Workbench {
             .p(px(12.))
             .bg(rgb(sky.rail))
             .rounded(px(8.));
-        let cancel = action(
-            "usage-close",
-            p.tr("取消", "Cancel"),
-            setting.order() + 9,
-            false,
-            sky,
-        )
-        .on_click(cx.listener(|view, _, window, cx| view.close_usage_picker(window, cx)));
+        let cancel = self
+            .actions
+            .button(
+                cx,
+                "usage-close",
+                p.tr("取消", "Cancel"),
+                setting.order() + 9,
+                false,
+                sky,
+            )
+            .on_click(cx.listener(|view, _, window, cx| view.close_usage_picker(window, cx)));
         if let Some(field) = &picker.field {
             let label = if setting == Setting::Limit {
                 p.tr("排行条数 · 1–50", "Rank limit · 1–50")
             } else {
                 setting.label(p)
             };
-            panel =
-                panel
-                    .child(text!(label))
-                    .child(
-                        div()
-                            .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
-                                if event.keystroke.key == "enter" {
-                                    view.apply_usage_field(window, cx);
-                                    cx.stop_propagation();
-                                }
-                            }))
-                            .child(Field::view(field, sky)),
-                    )
-                    .when(picker.invalid, |panel| {
-                        panel.child(status(p.tr(
-                            "请输入 1 至 50 的整数。",
-                            "Enter a whole number from 1 to 50.",
-                        )))
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(8.))
-                            .child(
-                                action(
+            panel = panel
+                .child(text!(label))
+                .child(
+                    div()
+                        .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                            if event.keystroke.key == "enter" {
+                                view.apply_usage_field(window, cx);
+                                cx.stop_propagation();
+                            }
+                        }))
+                        .child(Field::view(field, sky)),
+                )
+                .when(picker.invalid, |panel| {
+                    panel.child(status(p.tr(
+                        "请输入 1 至 50 的整数。",
+                        "Enter a whole number from 1 to 50.",
+                    )))
+                })
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            self.actions
+                                .button(
+                                    cx,
                                     "usage-apply",
                                     p.tr("应用", "Apply"),
                                     setting.order() + 2,
                                     false,
                                     sky,
                                 )
-                                .on_click(cx.listener(
-                                    |view, _, window, cx| view.apply_usage_field(window, cx),
-                                )),
-                            )
-                            .when(setting != Setting::Limit, |row| {
-                                row.child(
-                                    action(
+                                .on_click(cx.listener(|view, _, window, cx| {
+                                    view.apply_usage_field(window, cx)
+                                })),
+                        )
+                        .when(setting != Setting::Limit, |row| {
+                            row.child(
+                                self.actions
+                                    .button(
+                                        cx,
                                         "usage-clear",
                                         p.tr("清空", "Clear"),
                                         setting.order() + 3,
                                         false,
                                         sky,
                                     )
-                                    .on_click(cx.listener(
-                                        move |view, _, window, cx| {
-                                            if setting == Setting::Session {
-                                                view.usage.query.filters.session_id = None;
-                                            } else {
-                                                view.usage.query.filters.tool_name = None;
-                                            }
-                                            view.close_usage_picker(window, cx);
-                                            view.rerun_usage(cx);
-                                        },
-                                    )),
-                                )
-                            })
-                            .child(cancel),
-                    );
+                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                        if setting == Setting::Session {
+                                            view.usage.query.filters.session_id = None;
+                                        } else {
+                                            view.usage.query.filters.tool_name = None;
+                                        }
+                                        view.close_usage_picker(window, cx);
+                                        view.rerun_usage(cx);
+                                    })),
+                            )
+                        })
+                        .child(cancel),
+                );
         } else {
             let options = setting
                 .choices()
@@ -495,7 +499,15 @@ impl Workbench {
                 .flex_wrap()
                 .gap(px(8.))
                 .children(toggles.into_iter().enumerate().map(|(i, (label, active))| {
-                    action(("usage-toggle", i), label, 110 + i as isize, active, sky)
+                    self.actions
+                        .button(
+                            cx,
+                            ("usage-toggle", i),
+                            label,
+                            110 + i as isize,
+                            active,
+                            sky,
+                        )
                         .aria_label(format!(
                             "{label} · {}",
                             if active {
@@ -516,18 +528,20 @@ impl Workbench {
                         }))
                 }))
                 .child(
-                    action(
-                        "usage-reset",
-                        p.tr("重置分析", "Reset analysis"),
-                        112,
-                        false,
-                        sky,
-                    )
-                    .on_click(cx.listener(|view, _, window, cx| {
-                        view.close_usage_picker(window, cx);
-                        view.usage.query = ExplorerQuery::default();
-                        view.rerun_usage(cx);
-                    })),
+                    self.actions
+                        .button(
+                            cx,
+                            "usage-reset",
+                            p.tr("重置分析", "Reset analysis"),
+                            112,
+                            false,
+                            sky,
+                        )
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            view.close_usage_picker(window, cx);
+                            view.usage.query = ExplorerQuery::default();
+                            view.rerun_usage(cx);
+                        })),
                 ),
         )
     }

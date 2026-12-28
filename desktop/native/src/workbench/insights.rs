@@ -8,7 +8,7 @@ use gpui::{
 };
 use llmusage::{SourceKind, query::StatisticsRank};
 
-use super::{Workbench, filters::action};
+use super::Workbench;
 use crate::{
     model::{Cancel, LoadError, insights::Insights},
     overview,
@@ -210,7 +210,7 @@ impl Workbench {
                                 .aria_label(reason.clone())
                                 .child(text!(reason)),
                         )
-                        .child(action("retry-insights", retry, 40, false, sky).on_click(
+                        .child(self.actions.button(cx,"retry-insights", retry, 40, false, sky).on_click(
                             cx.listener(move |view, _, _, cx| {
                                 if changed {
                                     // A distribution cannot be appended to a different snapshot.

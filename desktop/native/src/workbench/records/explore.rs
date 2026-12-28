@@ -50,6 +50,7 @@ enum Data {
 
 #[derive(Default)]
 pub(super) struct Explorer {
+    actions: crate::workbench::controls::CommandStops,
     pub(super) panel: Panel,
     loading: Option<Flight>,
     data: Option<Result<Data, LoadError>>,
@@ -383,17 +384,19 @@ impl Explorer {
             None => return panel.child(text!(p.tr("正在读取分布…", "Loading distribution…"))),
             Some(Err(error)) => {
                 return panel.child(text!(error.message(p))).child(
-                    action(
-                        "retry-explorer",
-                        p.tr("重试分布", "Retry distribution"),
-                        50,
-                        false,
-                        sky,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.load_explorer(cx);
-                        cx.notify();
-                    })),
+                    self.actions
+                        .button(
+                            cx,
+                            "retry-explorer",
+                            p.tr("重试分布", "Retry distribution"),
+                            50,
+                            false,
+                            sky,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.load_explorer(cx);
+                            cx.notify();
+                        })),
                 );
             }
             Some(Ok(data)) => data,
@@ -459,14 +462,14 @@ impl Explorer {
                 };
                 if dest < pages {
                     bar = bar.child(
-                        action(("period-block", id), name, 50 + id as isize, false, sky).on_click(
-                            cx.listener(move |this, _, _, cx| {
+                        self.actions
+                            .button(cx, ("period-block", id), name, 50 + id as isize, false, sky)
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 let explorer = &mut this.records.explorer;
                                 explorer.panel.block = dest;
                                 explorer.scroll.set_offset(Default::default());
                                 cx.notify();
-                            }),
-                        ),
+                            })),
                     );
                 }
             }

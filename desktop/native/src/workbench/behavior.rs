@@ -1,6 +1,6 @@
 mod panels;
 
-use super::{Page, Workbench, filters::action};
+use super::{Page, Workbench};
 use crate::{
     model::{
         Cancel, LoadError,
@@ -308,25 +308,27 @@ impl Workbench {
                     .child(text!(message)),
             )
             .child(
-                action(
-                    ("retry-behavior", section as usize),
-                    retry,
-                    if section == Section::Coverage {
-                        110
-                    } else {
-                        111
-                    },
-                    false,
-                    sky,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    if error == LoadError::Changed {
-                        view.load_behavior(false, cx);
-                    } else {
-                        view.read_behavior(section, cx);
-                        cx.notify();
-                    }
-                })),
+                self.actions
+                    .button(
+                        cx,
+                        ("retry-behavior", section as usize),
+                        retry,
+                        if section == Section::Coverage {
+                            110
+                        } else {
+                            111
+                        },
+                        false,
+                        sky,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if error == LoadError::Changed {
+                            view.load_behavior(false, cx);
+                        } else {
+                            view.read_behavior(section, cx);
+                            cx.notify();
+                        }
+                    })),
             )
     }
 
@@ -356,21 +358,23 @@ impl Workbench {
                     Status::Loading => format!("{title}…"),
                     _ => title.to_owned(),
                 };
-                action(
-                    ("behavior-tab", index),
-                    label,
-                    100 + index as isize,
-                    active,
-                    sky,
-                )
-                .role(Role::Tab)
-                .aria_selected(active)
-                .aria_label(format!("{title} · {}", state.status(section).label(p)))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.behavior.selected = index;
-                    view.behavior.scroll.set_offset(point(px(0.), px(0.)));
-                    cx.notify();
-                }))
+                self.actions
+                    .button(
+                        cx,
+                        ("behavior-tab", index),
+                        label,
+                        100 + index as isize,
+                        active,
+                        sky,
+                    )
+                    .role(Role::Tab)
+                    .aria_selected(active)
+                    .aria_label(format!("{title} · {}", state.status(section).label(p)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.behavior.selected = index;
+                        view.behavior.scroll.set_offset(point(px(0.), px(0.)));
+                        cx.notify();
+                    }))
             }));
         let mut content = div().flex().flex_col().gap(px(8.));
         if let Status::Failure(error) = state.status(Section::Coverage)

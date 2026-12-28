@@ -202,18 +202,20 @@ impl Workbench {
                     LoadError::Changed.message(p),
                 ))
                 .child(
-                    action(
-                        "reload-sessions",
-                        if state.directory.active {
-                            p.tr("从第一页重新读取", "Reload first page")
-                        } else {
-                            p.tr("重新读取会话", "Reload sessions")
-                        },
-                        39,
-                        false,
-                        sky,
-                    )
-                    .on_click(cx.listener(|view, _, _, cx| view.load_sessions(true, cx))),
+                    self.actions
+                        .button(
+                            cx,
+                            "reload-sessions",
+                            if state.directory.active {
+                                p.tr("从第一页重新读取", "Reload first page")
+                            } else {
+                                p.tr("重新读取会话", "Reload sessions")
+                            },
+                            39,
+                            false,
+                            sky,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| view.load_sessions(true, cx))),
                 )
                 .into_any_element();
         }
@@ -234,6 +236,7 @@ impl Workbench {
                     sky,
                     CHECK_ORDER,
                 )
+                .track_focus(&self.actions.focus("session-check", CHECK_ORDER, cx))
                 .on_click(cx.listener(|view, _, _, cx| view.load_sessions(false, cx))),
             );
         }
@@ -249,19 +252,21 @@ impl Workbench {
             (true, p.tr("最近会话", "Recent sessions")),
         ] {
             tabs = tabs.child(
-                action(
-                    ("sessions-view", usize::from(recent)),
-                    label,
-                    tab_order(recent),
-                    state.directory.active == recent,
-                    sky,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    if view.sessions.directory.active != recent {
-                        view.sessions.directory.active = recent;
-                        view.load_sessions(true, cx);
-                    }
-                })),
+                self.actions
+                    .button(
+                        cx,
+                        ("sessions-view", usize::from(recent)),
+                        label,
+                        tab_order(recent),
+                        state.directory.active == recent,
+                        sky,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if view.sessions.directory.active != recent {
+                            view.sessions.directory.active = recent;
+                            view.load_sessions(true, cx);
+                        }
+                    })),
             );
         }
         body = body.child(tabs);
@@ -290,6 +295,7 @@ impl Workbench {
                     sky,
                     39,
                 )
+                .track_focus(&self.actions.focus("retry-activity", 39, cx))
                 .on_click(cx.listener(|view, _, _, cx| view.load_activity(cx))),
             ),
             Some(Ok(data)) if data.summary.event_count == 0 => page.child(live_status(

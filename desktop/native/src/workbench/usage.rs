@@ -118,7 +118,8 @@ impl Workbench {
                 .gap(px(12.))
                 .child(status(error.message(p)))
                 .child(
-                    action("usage-retry", p.tr("重试", "Retry"), 130, false, sky)
+                    self.actions
+                        .button(cx, "usage-retry", p.tr("重试", "Retry"), 130, false, sky)
                         .on_click(cx.listener(|view, _, _, cx| view.load_usage(false, cx))),
                 ),
             Some(Ok(data)) => self.usage_results(data, sky, narrow, cx),

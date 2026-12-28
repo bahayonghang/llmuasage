@@ -148,6 +148,7 @@ impl Dimension {
 }
 
 struct Picker {
+    actions: super::controls::CommandStops,
     scroll: gpui::ScrollHandle,
     dimension: Dimension,
     field: Entity<Field>,
@@ -327,6 +328,7 @@ impl Workbench {
         let focus = field.read(cx).focus.clone();
         window.focus(&focus, cx);
         editor.picker = Some(Picker {
+            actions: Default::default(),
             scroll: gpui::ScrollHandle::default(),
             dimension,
             field,
@@ -381,18 +383,21 @@ impl Workbench {
                         } else {
                             format!("{label} · {key}")
                         };
-                        action(
-                            ("choice", idx),
-                            name,
-                            first_body() + 4 + idx as isize,
-                            input == *key,
-                            sky,
-                        )
-                        .w_full()
-                        .justify_start()
-                        .on_click(cx.listener(
-                            move |view, _, window, cx| view.close_picker(Some(&value), window, cx),
-                        ))
+                        picker
+                            .actions
+                            .button(
+                                cx,
+                                ("choice", idx),
+                                name,
+                                first_body() + 4 + idx as isize,
+                                input == *key,
+                                sky,
+                            )
+                            .w_full()
+                            .justify_start()
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.close_picker(Some(&value), window, cx)
+                            }))
                     }),
             );
         div()
@@ -409,19 +414,31 @@ impl Workbench {
                     .flex_wrap()
                     .gap(px(8.))
                     .child(
-                        action(
-                            "set",
-                            p.tr("使用此值", "Use value"),
-                            first_body() + 1,
-                            true,
-                            sky,
-                        )
-                        .on_click(cx.listener(
-                            move |view, _, window, cx| view.close_picker(Some(&input), window, cx),
-                        )),
+                        picker
+                            .actions
+                            .button(
+                                cx,
+                                "set",
+                                p.tr("使用此值", "Use value"),
+                                first_body() + 1,
+                                true,
+                                sky,
+                            )
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.close_picker(Some(&input), window, cx)
+                            })),
                     )
                     .child(
-                        action("unset", p.tr("清空", "Clear"), first_body() + 2, false, sky)
+                        picker
+                            .actions
+                            .button(
+                                cx,
+                                "unset",
+                                p.tr("清空", "Clear"),
+                                first_body() + 2,
+                                false,
+                                sky,
+                            )
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 let value = if matches!(dimension, Dimension::Zone) {
                                     "local"
@@ -432,14 +449,17 @@ impl Workbench {
                             })),
                     )
                     .child(
-                        action(
-                            "go-back",
-                            p.tr("返回", "Back"),
-                            first_body() + 3,
-                            false,
-                            sky,
-                        )
-                        .on_click(cx.listener(|view, _, window, cx| view.dismiss(window, cx))),
+                        picker
+                            .actions
+                            .button(
+                                cx,
+                                "go-back",
+                                p.tr("返回", "Back"),
+                                first_body() + 3,
+                                false,
+                                sky,
+                            )
+                            .on_click(cx.listener(|view, _, window, cx| view.dismiss(window, cx))),
                     ),
             )
             .child(list)

@@ -107,7 +107,7 @@ struct Plot<'a> {
 }
 
 impl Plot<'_> {
-    fn row(&self, index: usize, order: isize) -> impl IntoElement + use<> {
+    fn row(&self, index: usize, focus: &FocusHandle) -> impl IntoElement + use<> {
         let p = self.prefs;
         let sky = self.sky;
         let data = &self.report.payload;
@@ -154,7 +154,7 @@ impl Plot<'_> {
         };
         div()
             .id((id, index))
-            .tab_index(order)
+            .track_focus(focus)
             .role(Role::Group)
             .aria_label(format!("{tag} · {name} · {display}"))
             .border_2()
@@ -281,19 +281,21 @@ impl Plot<'_> {
                         .child(text!(label))
                         .into_any_element();
                 }
-                action(
-                    ("usage-page", id),
-                    label,
-                    base + isize::from(forward),
-                    false,
-                    sky,
-                )
-                .aria_label(format!("{section} · {label}"))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.usage.pages[slot] = if forward { page + 1 } else { page - 1 };
-                    cx.notify();
-                }))
-                .into_any_element()
+                view.actions
+                    .button(
+                        cx,
+                        ("usage-page", id),
+                        label,
+                        base + isize::from(forward),
+                        false,
+                        sky,
+                    )
+                    .aria_label(format!("{section} · {label}"))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.usage.pages[slot] = if forward { page + 1 } else { page - 1 };
+                        cx.notify();
+                    }))
+                    .into_any_element()
             };
             plot = plot.child(
                 div()
@@ -309,7 +311,16 @@ impl Plot<'_> {
         plot.children(
             (start..(start + PAGE_SIZE).min(count))
                 .enumerate()
-                .map(|(i, index)| self.row(index, base + 2 + i as isize)),
+                .map(|(i, index)| {
+                    self.row(
+                        index,
+                        &view.actions.focus(
+                            ("usage-row", slot * PAGE_SIZE + i),
+                            base + 2 + i as isize,
+                            cx,
+                        ),
+                    )
+                }),
         )
     }
 }
@@ -340,19 +351,21 @@ impl Workbench {
             if data.support.level == "unsupported" {
                 body = body.child(
                     div().flex().child(
-                        action(
-                            "usage-use-tokens",
-                            p.tr("改用 Token 总量", "Use total tokens"),
-                            130,
-                            false,
-                            sky,
-                        )
-                        .on_click(cx.listener(|view, _, window, cx| {
-                            view.close_usage_picker(window, cx);
-                            view.usage.query.metric = Metric::TotalTokens;
-                            window.focus(&view.usage.triggers[0], cx);
-                            view.rerun_usage(cx);
-                        })),
+                        self.actions
+                            .button(
+                                cx,
+                                "usage-use-tokens",
+                                p.tr("改用 Token 总量", "Use total tokens"),
+                                130,
+                                false,
+                                sky,
+                            )
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.close_usage_picker(window, cx);
+                                view.usage.query.metric = Metric::TotalTokens;
+                                window.focus(&view.usage.triggers[0], cx);
+                                view.rerun_usage(cx);
+                            })),
                     ),
                 );
             }

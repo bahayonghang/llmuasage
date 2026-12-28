@@ -19,6 +19,37 @@ impl TabStop {
     }
 }
 
+// Key by stable control identity, never by a translated label or data value.
+// A picker owns its own collection so temporary choices die with the picker.
+#[derive(Default)]
+pub(super) struct CommandStops(
+    std::cell::RefCell<std::collections::HashMap<(ElementId, isize), FocusHandle>>,
+);
+
+impl CommandStops {
+    pub(super) fn focus(&self, id: impl Into<ElementId>, order: isize, cx: &App) -> FocusHandle {
+        self.0
+            .borrow_mut()
+            .entry((id.into(), order))
+            .or_insert_with(|| cx.focus_handle().tab_index(order).tab_stop(true))
+            .clone()
+    }
+
+    pub(super) fn button(
+        &self,
+        cx: &App,
+        id: impl Into<ElementId>,
+        label: impl Into<gpui::SharedString>,
+        order: isize,
+        active: bool,
+        sky: Sky,
+    ) -> Stateful<Div> {
+        let id = id.into();
+        let focus = self.focus(id.clone(), order, cx);
+        super::filters::action(id, label, order, active, sky).track_focus(&focus)
+    }
+}
+
 impl Sky {
     pub(super) fn section(self, title: &'static str) -> Stateful<Div> {
         div()

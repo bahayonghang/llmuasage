@@ -157,6 +157,7 @@ pub struct Workbench {
     scope_scroll: gpui::ScrollHandle,
     scope_focus: FocusHandle,
     export_focus: FocusHandle,
+    actions: controls::CommandStops,
     last_tab: Option<(usize, bool, gpui::Pixels)>,
     hint: Option<Slot>,
     progress_focus: FocusHandle,
@@ -233,6 +234,7 @@ impl Workbench {
                 .tab_index(filters::scope_order())
                 .tab_stop(true),
             export_focus,
+            actions: Default::default(),
             last_tab: None,
             hint: None,
             progress_focus,

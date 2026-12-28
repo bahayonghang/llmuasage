@@ -19,7 +19,7 @@ use crate::{
     theme::Sky,
 };
 
-use super::{Chrome, Load, Page, Workbench, filters::action, icon::Icon};
+use super::{Chrome, Load, Page, Workbench, icon::Icon};
 
 pub(super) struct State {
     sync: SyncLife,
@@ -361,18 +361,20 @@ impl Workbench {
                 .into_iter()
                 .enumerate()
                 .map(|(i, (section, name))| {
-                    action(
-                        ("status-section", i),
-                        name,
-                        30 + i as isize,
-                        state.section == section,
-                        sky,
-                    )
-                    .role(Role::Tab)
-                    .aria_selected(state.section == section)
-                    .on_click(
-                        cx.listener(move |view, _, _, cx| view.choose_section(section, 0, cx)),
-                    )
+                    self.actions
+                        .button(
+                            cx,
+                            ("status-section", i),
+                            name,
+                            30 + i as isize,
+                            state.section == section,
+                            sky,
+                        )
+                        .role(Role::Tab)
+                        .aria_selected(state.section == section)
+                        .on_click(
+                            cx.listener(move |view, _, _, cx| view.choose_section(section, 0, cx)),
+                        )
                 }),
             );
         let mut content = div().flex().flex_col().gap(px(16.)).pb(px(24.));
@@ -427,7 +429,8 @@ impl Workbench {
                             }),
                     )
                     .child(
-                        action("status-retry", p.tr("重试", "Retry"), 41, false, sky)
+                        self.actions
+                            .button(cx, "status-retry", p.tr("重试", "Retry"), 41, false, sky)
                             .on_click(cx.listener(|view, _, _, cx| view.load_status(true, cx))),
                     ),
             );
@@ -446,7 +449,7 @@ impl Workbench {
             .child(
                 div()
                     .id("status-data")
-                    .tab_index(39)
+                    .track_focus(&self.actions.focus("status-data", 39, cx))
                     .role(Role::Region)
                     .aria_label(p.tr("状态明细", "Status details"))
                     .flex_1()

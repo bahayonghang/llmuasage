@@ -263,14 +263,16 @@ impl Workbench {
                 ),
             ))
             .child(
-                super::filters::action(
-                    "reload-workspace",
-                    p.tr("重新加载", "Reload"),
-                    super::Slot::Body.order(),
-                    false,
-                    sky,
-                )
-                .on_click(cx.listener(|view, _, _, cx| view.reload(true, cx))),
+                self.actions
+                    .button(
+                        cx,
+                        "reload-workspace",
+                        p.tr("重新加载", "Reload"),
+                        super::Slot::Body.order(),
+                        false,
+                        sky,
+                    )
+                    .on_click(cx.listener(|view, _, _, cx| view.reload(true, cx))),
             )
     }
 

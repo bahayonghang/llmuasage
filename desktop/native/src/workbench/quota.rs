@@ -321,7 +321,7 @@ impl Workbench {
             .id("quota-data")
             .flex_1()
             .min_h_0()
-            .tab_index(199)
+            .track_focus(&self.actions.focus("quota-data", 199, cx))
             .role(Role::Group)
             .aria_label(p.tr("额度明细", "Quota details"))
             .border_2()

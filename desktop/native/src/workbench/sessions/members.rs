@@ -17,6 +17,7 @@ use crate::{
 };
 
 pub(super) struct Members {
+    actions: crate::workbench::controls::CommandStops,
     key: String,
     total: usize,
     // Each entry is the starting cursor for the following page. A failed
@@ -54,6 +55,7 @@ impl Workbench {
         let back = cx.focus_handle().tab_index(40).tab_stop(true);
         window.focus(&back, cx);
         self.sessions.members = Some(Members {
+            actions: Default::default(),
             key,
             total,
             invoker,
@@ -153,21 +155,34 @@ impl Members {
             .child(live_status("session-page", label));
         if page > 1 {
             controls = controls.child(
-                action(
-                    "session-prev",
-                    p.tr("上一页", "Previous page"),
-                    41,
-                    false,
-                    sky,
-                )
-                .on_click(cx.listener(|view, _, window, cx| view.move_members(false, window, cx))),
+                self.actions
+                    .button(
+                        cx,
+                        "session-prev",
+                        p.tr("上一页", "Previous page"),
+                        41,
+                        false,
+                        sky,
+                    )
+                    .on_click(
+                        cx.listener(|view, _, window, cx| view.move_members(false, window, cx)),
+                    ),
             );
         }
         if matches!(&events.result, Some(Ok(page)) if page.next_cursor.is_some()) {
             controls = controls.child(
-                action("session-next", p.tr("下一页", "Next page"), 42, false, sky).on_click(
-                    cx.listener(|view, _, window, cx| view.move_members(true, window, cx)),
-                ),
+                self.actions
+                    .button(
+                        cx,
+                        "session-next",
+                        p.tr("下一页", "Next page"),
+                        42,
+                        false,
+                        sky,
+                    )
+                    .on_click(
+                        cx.listener(|view, _, window, cx| view.move_members(true, window, cx)),
+                    ),
             );
         }
         let body = div()
@@ -218,6 +233,7 @@ impl Members {
                         sky,
                         43,
                     )
+                    .track_focus(&self.actions.focus("members-retry", 43, cx))
                     .on_click(cx.listener(|view, _, _, cx| view.load_members(cx))),
                 );
             }

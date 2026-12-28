@@ -30,6 +30,7 @@ pub(super) struct Directory {
     step: Step,
     error: Option<LoadError>,
     returning_row: Option<usize>,
+    retry: crate::workbench::controls::TabStop,
     prev: OnceCell<FocusHandle>,
     next: OnceCell<FocusHandle>,
 }
@@ -162,7 +163,7 @@ impl State {
             let step = d.step;
             controls = controls.child(
                 retry("recent-retry", error, p.tr("重试", "Retry"), p, sky, 37)
-                    .when_some(returning, |button, focus| button.track_focus(focus))
+                    .track_focus(returning.unwrap_or_else(|| d.retry.handle(37, cx)))
                     .on_click(cx.listener(move |view, _, _, cx| view.read_recent(step, cx))),
             );
         }
