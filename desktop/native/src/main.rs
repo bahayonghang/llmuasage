@@ -63,8 +63,7 @@ fn start() -> anyhow::Result<()> {
     let writer = std::thread::Builder::new().spawn(move || {
         while let Ok(next) = changes.recv_blocking() {
             let result = match next {
-                Save::Appearance(prefs) => prefs::save_appearance(&profile, prefs),
-                Save::Profile(snapshot) => prefs::save(&profile, *snapshot),
+                Save::Preferences(prefs, edits) => prefs::update(&profile, prefs, &edits),
                 Save::Csv { path, bytes, done } => {
                     let _ = done.try_send(platform::csv::persist(&path, &bytes).is_ok());
                     continue;

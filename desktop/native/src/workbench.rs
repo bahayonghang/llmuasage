@@ -31,7 +31,7 @@ use llmusage::AppPaths;
 use crate::{
     model::{Cancel, LoadError, Reader, Summary},
     platform,
-    prefs::{Preferences, Profile},
+    prefs::{Edit, Preferences, Profile},
     scope::Scope,
     theme::{self, Chrome, Sky},
 };
@@ -42,8 +42,7 @@ actions!(
 );
 
 pub enum Save {
-    Appearance(Preferences),
-    Profile(Box<Profile>),
+    Preferences(Preferences, Vec<Edit>),
     Csv {
         path: std::path::PathBuf,
         bytes: Vec<u8>,
@@ -329,11 +328,10 @@ impl Workbench {
     fn apply(&mut self, scope: Scope, cadence: u64, cx: &mut Context<Self>) {
         let changed = apply_scope(&mut self.scope, scope, &mut self.cutoff, Utc::now);
         self.auto_refresh_ms = cadence;
-        self.save(Save::Profile(Box::new(Profile {
-            prefs: self.prefs,
-            scope: self.scope.clone(),
-            auto_refresh_ms: cadence,
-        })));
+        self.save(Save::Preferences(
+            self.prefs,
+            vec![Edit::Filters(self.scope.clone()), Edit::Refresh(cadence)],
+        ));
         if changed {
             self.export.clear();
             self.summary = None;
@@ -376,9 +374,19 @@ impl Workbench {
                 self.export.clear();
                 self.prefs.english = !self.prefs.english;
             }
-            Control::Theme => self.prefs.light = !self.prefs.light,
+            Control::Theme => self.prefs.toggle_theme(),
         }
-        self.save(Save::Appearance(self.prefs));
+        self.save(Save::Preferences(
+            self.prefs,
+            vec![if control == Control::Language {
+                Edit::Locale(self.prefs.english)
+            } else {
+                Edit::Theme {
+                    light: self.prefs.light,
+                    follow: false,
+                }
+            }],
+        ));
         cx.notify();
     }
 
@@ -423,6 +431,10 @@ impl Drop for Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.prefs.system_changed(matches!(
+            window.appearance(),
+            gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
+        ));
         let prefs = self.prefs;
         let appearance = platform::appearance(window, prefs.light, prefs.solid || prefs.damaged);
         let sky = Sky::new(prefs.light, appearance.contrast);

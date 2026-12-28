@@ -18,8 +18,22 @@ use crate::scope::Scope;
 pub struct Preferences {
     pub english: bool,
     pub light: bool,
+    pub follow_system: bool,
     pub solid: bool,
     pub damaged: bool,
+}
+
+impl Preferences {
+    pub fn system_changed(&mut self, light: bool) {
+        if self.follow_system {
+            self.light = light;
+        }
+    }
+
+    pub fn toggle_theme(&mut self) {
+        self.follow_system = false;
+        self.light = !self.light;
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -99,6 +113,10 @@ fn validate_refresh(ms: u64) -> Result<()> {
 fn decode<'a>(document: &'a Document<'_>) -> Result<(Profile, Document<'a>)> {
     let locale = field::<String>(document, "locale")?;
     let theme = field::<String>(document, "theme")?;
+    // Old versions merge unknown fields. A change to the legacy theme alone
+    // is a manual override, whereas a language-only save keeps following.
+    let anchor = field::<String>(document, "follow_system_theme")?;
+    ensure!(matches!(anchor.as_deref(), None | Some("dark" | "light")));
     let backdrop = field::<String>(document, "backdrop")?;
     ensure!(matches!(backdrop.as_deref(), None | Some("auto" | "solid")));
     ensure!(matches!(locale.as_deref(), None | Some("zh" | "en")));
@@ -153,6 +171,7 @@ fn decode<'a>(document: &'a Document<'_>) -> Result<(Profile, Document<'a>)> {
     let profile = Profile {
         prefs: Preferences {
             english: locale.as_deref() == Some("en"),
+            follow_system: anchor.is_some() && anchor == theme,
             light: theme.as_deref() == Some("light"),
             solid: backdrop.as_deref() == Some("solid"),
             damaged: false,
@@ -178,16 +197,13 @@ pub fn load(paths: &AppPaths) -> Profile {
         })
 }
 
-pub fn save(paths: &AppPaths, profile: Profile) -> Result<()> {
-    write(
-        paths,
-        profile.prefs,
-        Some((profile.scope, profile.auto_refresh_ms)),
-    )
-}
-
-pub fn save_appearance(paths: &AppPaths, prefs: Preferences) -> Result<()> {
-    write(paths, prefs, None)
+#[derive(Clone, Debug)]
+pub enum Edit {
+    Locale(bool),
+    Theme { light: bool, follow: bool },
+    Backdrop(bool),
+    Refresh(u64),
+    Filters(Scope),
 }
 
 fn strip_transient(document: &mut Document<'_>) {
@@ -208,18 +224,48 @@ fn strip_transient(document: &mut Document<'_>) {
     }
 }
 
-fn write(paths: &AppPaths, prefs: Preferences, applied: Option<(Scope, u64)>) -> Result<()> {
-    ensure!(!prefs.damaged, "cannot save damaged desktop preferences");
+// Serialize the entire read/merge/replace operation. The target is atomically
+// replaced so a lock on the target itself would protect only the old file.
+pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Result<()> {
+    ensure!(!current.damaged, "cannot save damaged desktop preferences");
+    fs::create_dir_all(&paths.root_dir)?;
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(paths.root_dir.join(".desktop.json.lock"))?;
+    lock.lock()?;
     let path = paths.root_dir.join("desktop.json");
     let bytes = read(&path)?;
     let mut document = object(bytes.as_deref().unwrap_or(b"{}"))?;
-    let (previous, mut filter) = decode(&document)?;
-    let update_scope = applied.is_some();
-    let (scope, refresh) = applied.unwrap_or((previous.scope, previous.auto_refresh_ms));
+    let (mut previous, mut filter) = decode(&document)?;
+    let mut backdrop = None;
+    let mut update_scope = false;
+    for change in changes {
+        match change {
+            Edit::Locale(value) => previous.prefs.english = *value,
+            Edit::Theme { light, follow } => {
+                previous.prefs.light = *light;
+                previous.prefs.follow_system = *follow;
+            }
+            Edit::Backdrop(solid) => backdrop = Some(if *solid { "solid" } else { "auto" }),
+            Edit::Refresh(ms) => previous.auto_refresh_ms = *ms,
+            Edit::Filters(scope) => {
+                previous.scope = scope.clone();
+                update_scope = true;
+            }
+        }
+    }
+    let Profile {
+        prefs,
+        scope,
+        auto_refresh_ms: refresh,
+    } = previous;
+    validate_refresh(refresh)?;
     strip_transient(&mut filter);
     filter.remove("range");
     if update_scope {
-        validate_refresh(refresh)?;
         for (key, value) in [
             ("source", &scope.source),
             ("model", &scope.model),
@@ -242,6 +288,9 @@ fn write(paths: &AppPaths, prefs: Preferences, applied: Option<(Scope, u64)>) ->
         filter.remove("until");
     }
     let encoded = to_raw_value(&filter)?;
+    if let Some(value) = backdrop {
+        set(&mut document, "backdrop", value)?;
+    }
     strip_transient(&mut document);
     document.insert("filter".into(), Cow::Owned(encoded));
     if update_scope || !document.contains_key("window") {
@@ -251,6 +300,11 @@ fn write(paths: &AppPaths, prefs: Preferences, applied: Option<(Scope, u64)>) ->
     let theme = if prefs.light { "light" } else { "dark" };
     set(&mut document, "locale", locale)?;
     set(&mut document, "theme", theme)?;
+    if prefs.follow_system {
+        set(&mut document, "follow_system_theme", theme)?;
+    } else {
+        document.remove("follow_system_theme");
+    }
     set(&mut document, "auto_refresh_ms", refresh)?;
     set(&mut document, "range_preset", &scope.preset)?;
     write_file_atomic(&path, serde_json::to_vec_pretty(&document)?)
@@ -264,8 +318,110 @@ mod tests {
     use serde_json::{Value, json};
     use tempfile::tempdir;
 
-    use super::{Preferences, Profile, load, save, save_appearance};
+    use super::{Edit, Preferences, Profile, load, update};
     use crate::scope::Scope;
+    use anyhow::Result;
+
+    fn save(paths: &AppPaths, profile: Profile) -> Result<()> {
+        update(
+            paths,
+            profile.prefs,
+            &[
+                Edit::Locale(profile.prefs.english),
+                Edit::Theme {
+                    light: profile.prefs.light,
+                    follow: profile.prefs.follow_system,
+                },
+                Edit::Refresh(profile.auto_refresh_ms),
+                Edit::Filters(profile.scope),
+            ],
+        )
+    }
+
+    fn save_appearance(paths: &AppPaths, prefs: Preferences) -> Result<()> {
+        update(
+            paths,
+            prefs,
+            &[
+                Edit::Locale(prefs.english),
+                Edit::Theme {
+                    light: prefs.light,
+                    follow: prefs.follow_system,
+                },
+            ],
+        )
+    }
+
+    #[test]
+    fn legacy_language_writes_keep_follow_but_a_changed_theme_takes_precedence()
+    -> anyhow::Result<()> {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        let mut selected = load(&paths).prefs;
+        selected.follow_system = true;
+        selected.system_changed(true);
+        save_appearance(&paths, selected)?;
+        let mut legacy: Value = serde_json::from_slice(&fs::read(&file)?)?;
+        assert_eq!(legacy["theme"], "light");
+        legacy["locale"] = json!("en");
+        fs::write(&file, serde_json::to_vec(&legacy)?)?;
+        let mut reopened = load(&paths).prefs;
+        assert!(reopened.english && reopened.follow_system);
+        reopened.system_changed(false);
+        assert!(!reopened.light);
+        reopened.toggle_theme();
+        reopened.system_changed(false);
+        assert!(reopened.light && !reopened.follow_system);
+        legacy["theme"] = json!("dark");
+        fs::write(&file, serde_json::to_vec(&legacy)?)?;
+        let mut manual = load(&paths).prefs;
+        manual.system_changed(true);
+        assert!(!manual.light && !manual.follow_system && !manual.damaged);
+        manual.follow_system = true;
+        manual.system_changed(true);
+        assert!(manual.light);
+        Ok(())
+    }
+
+    #[test]
+    fn simultaneous_changes_merge_fields_and_filters_never_reset_the_timer() -> anyhow::Result<()> {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        fs::write(
+            &file,
+            r#"{"theme":"light","future":12345678901234567890123456789}"#,
+        )?;
+        let barrier = &std::sync::Barrier::new(3);
+        let shared = &paths;
+        std::thread::scope(|s| {
+            let workers = [
+                Edit::Locale(true),
+                Edit::Backdrop(true),
+                Edit::Refresh(60_000),
+            ]
+            .map(|change| {
+                s.spawn(move || {
+                    barrier.wait();
+                    update(shared, Preferences::default(), &[change])
+                })
+            });
+            for worker in workers {
+                worker.join().unwrap().unwrap();
+            }
+        });
+        update(
+            &paths,
+            Preferences::default(),
+            &[Edit::Filters(Scope::default())],
+        )?;
+        let profile = load(&paths);
+        assert!(profile.prefs.light && profile.prefs.english && profile.prefs.solid);
+        assert_eq!(profile.auto_refresh_ms, 60_000);
+        assert!(fs::read_to_string(file)?.contains("12345678901234567890123456789"));
+        Ok(())
+    }
 
     #[test]
     fn damaged_profiles_are_read_only_even_after_a_clean_start() -> anyhow::Result<()> {
@@ -280,6 +436,7 @@ mod tests {
             b"[]",
             b"null",
             br#"{"theme":null}"#,
+            br#"{"follow_system_theme":"auto"}"#,
             br#"{"locale":"zh","locale":"en"}"#,
             br#"{"theme":"dark","locale":"fr"}"#,
             br#"{"auto_refresh_ms":1}"#,
