@@ -175,7 +175,7 @@ impl Workbench {
         }
         self.export.clear();
         self.finish_export(Notice::Cancelled, cx);
-        self.recover_preview_focus(window, cx);
+        window.focus(&self.export_focus, cx);
         true
     }
 

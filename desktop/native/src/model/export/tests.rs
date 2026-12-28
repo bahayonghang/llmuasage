@@ -224,6 +224,41 @@ fn unknown_summary_price_and_share_are_zero_but_sessions_keep_machine_cost_and_i
 }
 
 #[test]
+fn csv_preview_uses_the_resolved_default_time_zone() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    let scope = Scope {
+        preset: "today".into(),
+        ..Scope::default()
+    };
+    assert_eq!(scope.timezone, "local");
+    let at: DateTime<Utc> = "2026-05-08T01:26:32Z".parse()?;
+    let day = at.with_timezone(&chrono::Local).date_naive();
+    fixture.seed_event(SeedEvent {
+        event_key: "local",
+        event_at: "2026-05-08T01:26:31Z",
+        total_tokens: 17,
+        ..SeedEvent::default()
+    })?;
+    let report = Reader::default()
+        .export_csv(
+            fixture.paths(),
+            &scope,
+            at,
+            TopSessionsSort::Tokens,
+            true,
+            &Cancel::default(),
+        )
+        .unwrap();
+    assert_eq!(report.timezone, scope.resolve(at)?.timezone);
+    assert_ne!(report.timezone, "local");
+    assert_eq!(report.since, Some(day));
+    assert_eq!(report.until, Some(day));
+    assert_eq!(report.tokens, 17);
+    assert!(std::str::from_utf8(&report.bytes)?.contains(&format!("\r\n{day},17,")));
+    Ok(())
+}
+
+#[test]
 fn csv_days_use_the_applied_cutoff_after_local_midnight() -> anyhow::Result<()> {
     let fixture = Fixture::new()?;
     for (key, at, tokens) in [
