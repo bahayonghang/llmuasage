@@ -1,6 +1,6 @@
 use std::{borrow::Cow, collections::BTreeMap, fmt, fs, io::ErrorKind, path::Path};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use llmusage::{
     AppPaths,
     integrations::{recover_and_cleanup_residue, write_file_atomic},
@@ -248,14 +248,25 @@ fn acquire(path: &Path) -> Result<fs::File> {
     anyhow::bail!("preferences busy")
 }
 
+// A sharing violation can prevent both replacement and immediate recovery.
+// Only malformed input invalidates the pending edits and enters read-only mode.
+#[derive(Debug)]
+pub struct InvalidDocument;
+
+impl fmt::Display for InvalidDocument {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("invalid desktop preferences")
+    }
+}
+
 pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Result<()> {
     ensure!(!current.damaged, "cannot save damaged desktop preferences");
     fs::create_dir_all(&paths.root_dir)?;
     let path = paths.root_dir.join("desktop.json");
     let _guard = acquire(&path)?;
     let bytes = read(&path, true)?;
-    let mut document = object(bytes.as_deref().unwrap_or(b"{}"))?;
-    let (mut previous, mut filter) = decode(&document)?;
+    let mut document = object(bytes.as_deref().unwrap_or(b"{}")).context(InvalidDocument)?;
+    let (mut previous, mut filter) = decode(&document).context(InvalidDocument)?;
     let mut backdrop = None;
     let mut update_scope = false;
     for change in changes {
@@ -478,7 +489,11 @@ mod tests {
             fs::write(&file, bytes)?;
             let prefs = load(&paths).prefs;
             assert!(prefs.damaged && !prefs.english && !prefs.light, "{bytes:?}");
-            assert!(save(&paths, clean.clone()).is_err());
+            assert!(
+                save(&paths, clean.clone())
+                    .unwrap_err()
+                    .is::<super::InvalidDocument>()
+            );
             assert!(save_appearance(&paths, clean.prefs).is_err());
             assert_eq!(fs::read(&file)?, bytes);
         }
@@ -720,7 +735,11 @@ mod tests {
             .read(true)
             .share_mode(1)
             .open(&file)?;
-        assert!(save(&paths, Profile::default()).is_err());
+        assert!(
+            !save(&paths, Profile::default())
+                .unwrap_err()
+                .is::<super::InvalidDocument>()
+        );
         assert_eq!(fs::read(&file)?, original);
         drop(reader);
         assert_eq!(load(&paths).scope.preset, "today");

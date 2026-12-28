@@ -76,15 +76,17 @@ fn start() -> anyhow::Result<()> {
                         });
                         pending.push(edit);
                     }
-                    if prefs::update(&profile, prefs, &pending).is_ok() {
-                        pending.clear();
-                        workbench::Report::Saved
-                    } else if prefs::load(&profile).prefs.damaged {
-                        read_only = true;
-                        pending.clear();
-                        workbench::Report::Damaged
-                    } else {
-                        workbench::Report::Unsaved
+                    match prefs::update(&profile, prefs, &pending) {
+                        Ok(()) => {
+                            pending.clear();
+                            workbench::Report::Saved
+                        }
+                        Err(error) if error.is::<prefs::InvalidDocument>() => {
+                            read_only = true;
+                            pending.clear();
+                            workbench::Report::Damaged
+                        }
+                        Err(_) => workbench::Report::Unsaved,
                     }
                 }
                 Save::Reread => {
