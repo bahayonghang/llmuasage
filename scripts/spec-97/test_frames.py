@@ -18,6 +18,17 @@ class ForegroundTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(RuntimeError):
                 safe.check(*args)
 
+    def test_reserved_desktop_still_rejects_input_lock_or_occlusion(self):
+        with self.assertRaises(RuntimeError):
+            IdleGate(5000, 4000, False, reserved=True)
+        with self.assertRaises(RuntimeError):
+            IdleGate(5000, 6000, True, reserved=True)
+        gate = IdleGate(5000, 4000, True, reserved=True)
+        gate.check(4000, True, True)
+        for changed in [(4001, True, True), (4000, False, True), (4000, True, False)]:
+            with self.subTest(changed=changed), self.assertRaises(RuntimeError):
+                gate.check(*changed)
+
     def test_requires_a_new_visible_content_marker_after_feedback(self):
         old = Image.new("RGB", (12, 4), "white")
         feedback = old.copy()

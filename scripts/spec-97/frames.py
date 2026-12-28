@@ -1,7 +1,8 @@
 """Release replay. All interaction targets a fresh, job-contained synthetic HWND.
 
 Run from the ticket checkout. The default is a non-input desktop for semantic
-calibration only. --foreground requires a continuously idle input desktop.
+calibration only. --foreground checks for an idle desktop
+unless the operator explicitly reserved it. Never accept input during sampling.
 """
 
 import argparse
@@ -13,9 +14,10 @@ from time import perf_counter_ns, sleep
 
 
 class IdleGate:
-    def __init__(self, ticks, last_input, unlocked):
+    def __init__(self, ticks, last_input, unlocked, *, reserved=False):
         elapsed = (ticks - last_input) & 0xFFFFFFFF
-        if not unlocked or not 60_000 <= elapsed < 0x80000000:
+        minimum = 0 if reserved else 60_000
+        if not unlocked or not minimum <= elapsed < 0x80000000:
             raise RuntimeError("no idle, unlocked input desktop")
         self.last = last_input
 
@@ -125,12 +127,23 @@ def screen(win, gate):
     origin = gui.ClientToScreen(win.hwnd, (0, 0))
     size = win.size()
 
-    dc = gui.GetDC(win.hwnd)
+    # DirectComposition may return a black client DC. Copy only this unobscured
+    # client's pixels from the composed output. Exclude rounded corners.
+    dc = gui.GetDC(0)
     target = gui.CreateCompatibleDC(dc)
     bitmap = gui.CreateCompatibleBitmap(dc, *size)
     old = gui.SelectObject(target, bitmap)
     try:
-        gui.BitBlt(target, 0, 0, *size, dc, 0, 0, wc.SRCCOPY)
+        x, y = origin
+        w, h = size
+        corner = round(10 * win.dpi / 96)
+        gui.PatBlt(target, 0, 0, w, h, wc.BLACKNESS)
+        for left, top, width, height in [
+            (corner, 0, w - 2 * corner, corner),
+            (0, corner, w, h - 2 * corner),
+            (corner, h - corner, w - 2 * corner, corner),
+        ]:
+            gui.BitBlt(target, left, top, width, height, dc, x + left, y + top, wc.SRCCOPY)
         pixels = ctypes.create_string_buffer(size[0] * size[1] * 4)
         if GET_BITS(int(bitmap), len(pixels), pixels) != len(pixels):
             raise RuntimeError("partial client capture")
@@ -143,7 +156,7 @@ def screen(win, gate):
         gui.SelectObject(target, old)
         gui.DeleteObject(bitmap)
         gui.DeleteDC(target)
-        gui.ReleaseDC(win.hwnd, dc)
+        gui.ReleaseDC(0, dc)
 
 
 def unique_control(nodes, name):
@@ -532,7 +545,7 @@ def exercise(args, env, expected, receipt):
     from first_window import launch
     from scope_window import ScopeWindow
 
-    gate = IdleGate(*desktop_idle()) if args.foreground else None
+    gate = IdleGate(*desktop_idle(), reserved=args.reserved) if args.foreground else None
     safe_launch(gate)
     start = perf_counter_ns()
     with launch(args.exe, env) as pid:
@@ -541,7 +554,7 @@ def exercise(args, env, expected, receipt):
         if gate:
             from first_window import until
 
-            until("foreground unavailable", win.active, timeout=2)
+            until("foreground unavailable", lambda: win.unobscured() and all(win.input_state()), timeout=3)
             visible(win, gate)
         if win.size() != win.pixels(1280):
             win.resize(1280)
@@ -610,9 +623,16 @@ def main():
     parser.add_argument("--scenario", choices=("overview", "explore", "sync", "idle"), default="overview")
     parser.add_argument("--recorder", type=path)
     parser.add_argument("--foreground", action="store_true")
+    parser.add_argument(
+        "--reserved",
+        action="store_true",
+        help="operator explicitly reserved the foreground, still reject input during capture",
+    )
     parser.add_argument("--launcher-socket", help="optional Cua socket for the owned foreground proxy")
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.reserved and not args.foreground:
+        parser.error("--reserved requires --foreground")
     if args.launcher_socket and not args.foreground:
         parser.error("launcher requires explicit foreground mode")
     if args.profile == "fresh" and args.scenario != "overview":
@@ -636,6 +656,7 @@ def main():
     check_exe(args.exe)
     args.out.mkdir(parents=True, exist_ok=False)
     receipt = {
+        "reserved": args.reserved,
         "lane": "foreground" if args.foreground else "private-desktop",
         "profile": args.profile,
         "scenario": args.scenario,
@@ -655,9 +676,12 @@ def main():
         if args.launcher_socket:
             from first_window import foreground_launcher
 
-            gate = IdleGate(*desktop_idle())
+            gate = IdleGate(*desktop_idle(), reserved=args.reserved)
             with foreground_launcher(args.launcher_socket):
-                safe_launch(gate)
+                # Activation itself can change the last input. Start a separate
+                # uninterrupted interval immediately before the measured launch.
+                if not args.reserved:
+                    safe_launch(gate)
                 exercise(args, env, expected, receipt)
         else:
             exercise(args, env, expected, receipt)
