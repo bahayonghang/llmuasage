@@ -1,8 +1,8 @@
+use crate::model::sessions::{MemberCursor, MemberPage};
 use gpui::{
     Context, Div, FocusHandle, KeyDownEvent, Role, ScrollHandle, Window, div, prelude::*, px, rgb,
     text,
 };
-use llmusage::query::LogsPage;
 
 use super::{
     Panel, ROW, Workbench,
@@ -22,7 +22,7 @@ pub(super) struct Members {
     total: usize,
     // Each entry is the starting cursor for the following page. A failed
     // fetch keeps this position, so Retry repeats the exact same request.
-    cursors: Vec<String>,
+    cursors: Vec<MemberCursor>,
     scroll: ScrollHandle,
     back: FocusHandle,
     invoker: FocusHandle,
@@ -85,12 +85,13 @@ impl Workbench {
             self.sessions.events = Panel::default();
             self.sessions.returning = true;
             window.focus(&member.invoker, cx);
-            if self.sessions.directory.active {
-                self.sessions.validation = Panel::default();
-                self.load_sessions(false, cx);
-            } else {
-                cx.notify();
+            // The writer can commit while a member page is open. Revalidate
+            // the pinned report before restoring any rows or totals.
+            if !self.sessions.directory.active {
+                self.sessions.rank_return = Some(member.invoker);
             }
+            self.sessions.validation = Panel::default();
+            self.load_sessions(false, cx);
         }
     }
 
@@ -118,7 +119,7 @@ impl Workbench {
 impl Members {
     pub(super) fn render(
         &self,
-        events: &Panel<LogsPage>,
+        events: &Panel<MemberPage>,
         recent: bool,
         p: Preferences,
         sky: Sky,

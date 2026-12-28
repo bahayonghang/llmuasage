@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
 use gpui::{AppContext, Context, FocusHandle, ScrollAnchor, ScrollHandle, Subscription, Window};
-use llmusage::query::{HourOfWeekCell, LogsPage, SessionAnalysis, TopSessionRow, TopSessionsSort};
+use llmusage::query::{HourOfWeekCell, SessionAnalysis, TopSessionRow, TopSessionsSort};
 
 use super::{Load, Page, Workbench};
-use crate::model::{Cancel, LoadError, sessions::Sessions};
+use crate::model::{
+    Cancel, LoadError,
+    sessions::{MemberPage, Sessions},
+};
 
 #[path = "sessions/charts.rs"]
 mod charts;
@@ -59,9 +62,10 @@ pub(super) struct State {
     cell: Option<usize>,
     targets: Vec<Target>,
     returning: bool,
+    rank_return: Option<FocusHandle>,
     scroll: ScrollHandle,
     members: Option<members::Members>,
-    events: Panel<LogsPage>,
+    events: Panel<MemberPage>,
 }
 
 // Fixed tab slots keep focus stable while a sibling loads, the UI language
@@ -84,6 +88,7 @@ impl State {
 
     fn activity(&self) -> bool {
         self.members.is_none()
+            && self.rank_return.is_none()
             && !self.directory.active
             && !matches!(self.expired, Some(Expired::Cursor))
     }
@@ -258,7 +263,11 @@ impl Workbench {
                         state.expire();
                     }
                 } else {
+                    let checked = validating && result.is_ok();
                     target.result = Some(result);
+                    if checked {
+                        state.rank_return = None;
+                    }
                     if state.directory.active {
                         state.directory.finish(&state.scroll);
                     }

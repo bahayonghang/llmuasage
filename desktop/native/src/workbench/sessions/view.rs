@@ -226,6 +226,27 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap(px(16.));
+        if let Some(invoker) = &state.rank_return {
+            return match state.validation.result {
+                Some(Err(error)) => retry(
+                    "session-check",
+                    error,
+                    p.tr("重试更新", "Retry update"),
+                    p,
+                    sky,
+                    CHECK_ORDER,
+                )
+                .track_focus(invoker)
+                .on_click(cx.listener(|view, _, _, cx| view.load_sessions(false, cx)))
+                .into_any_element(),
+                _ => live_status(
+                    "session-check-loading",
+                    p.tr("正在核对会话排行…", "Checking session ranking…"),
+                )
+                .track_focus(invoker)
+                .into_any_element(),
+            };
+        }
         if let Some(Err(error)) = state.validation.result {
             body = body.child(
                 retry(

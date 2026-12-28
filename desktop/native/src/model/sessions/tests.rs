@@ -548,3 +548,49 @@ fn cancelling_one_sort_does_not_cancel_the_next_read() -> anyhow::Result<()> {
     assert_eq!(rows[0].session_id, "codex:c");
     Ok(())
 }
+
+const BOUNDARIES: &str = include_str!("sessions.sql");
+
+#[test]
+fn an_all_hosts_member_cursor_cannot_skip_records_after_filtering_to_one_host() -> anyhow::Result<()>
+{
+    let (_home, all) = fixture(utc(), BOUNDARIES)?;
+    let cancel = Cancel::default();
+    let leader = all.ranking(Sort::Tokens, &cancel).unwrap().remove(0);
+    assert_eq!(leader.session_id, "codex:shared");
+    assert_eq!((leader.event_count, leader.active_minutes), (24, 30));
+    let key = leader.session_id;
+    let first = all.members(key.clone(), None, &cancel).unwrap();
+    assert_eq!(first.records.len(), 20);
+    let cursor = first.next_cursor.unwrap();
+    let tail = all
+        .members(key.clone(), Some(cursor.clone()), &cancel)
+        .unwrap();
+    assert_eq!(
+        tail.records
+            .iter()
+            .map(|r| r.event_key.as_str())
+            .collect::<Vec<_>>(),
+        ["shared-03", "shared-02", "shared-01", "shared-00"]
+    );
+    assert!(tail.next_cursor.is_none());
+
+    let local = Sessions::new(
+        all.reader.clone(),
+        all.paths.clone(),
+        Scope {
+            host_id: "local".into(),
+            ..utc()
+        },
+        all.cutoff,
+    );
+    let fresh = local.members(key.clone(), None, &cancel).unwrap();
+    assert_eq!(fresh.records.len(), 12);
+    assert_eq!(fresh.records[0].event_key, "shared-22");
+    assert!(fresh.next_cursor.is_none());
+    assert_eq!(
+        local.members(key, Some(cursor), &cancel).unwrap_err(),
+        LoadError::Changed
+    );
+    Ok(())
+}
