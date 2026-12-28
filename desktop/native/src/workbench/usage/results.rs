@@ -114,7 +114,7 @@ struct Plot<'a> {
     report: &'a ExplorerReport,
     series: bool,
     peak: Peak,
-    integers: Option<&'a [i64]>,
+    integers: Option<&'a [Option<i64>]>,
     sky: Sky,
     prefs: Preferences,
 }
@@ -167,7 +167,12 @@ impl Plot<'_> {
             (Group::TokenType, "output") => (sky.output_mark().fill(), sky.output_wash),
             _ => (rgb(sky.ink).into(), sky.rail),
         };
-        let display = number(value, self.integers.map(|values| values[index]), price, p);
+        let display = number(
+            value,
+            self.integers.and_then(|values| values[index]),
+            price,
+            p,
+        );
         let metric = Choice::Metric(data.metric).label(p);
         let slot = usize::from(!self.series);
         let details = if let Some(coverage) = price {
@@ -189,6 +194,7 @@ impl Plot<'_> {
         } else {
             "usage-rank"
         };
+        let target = focus.clone();
         div()
             .id((id, index))
             .track_focus(focus)
@@ -202,9 +208,6 @@ impl Plot<'_> {
             .hover(move |s| s.border_color(rgb(sky.secondary)))
             .active(move |s| s.border_color(rgb(sky.focus)))
             .on_click(cx.listener(move |view, _, window, cx| {
-                let row = slot * PAGE_SIZE + index % PAGE_SIZE;
-                let order = 142 + slot as isize * 20 + (index % PAGE_SIZE) as isize;
-                let target = view.actions.focus(("usage-row", row), order, cx);
                 window.focus(&target, cx);
                 if view.usage.selected != Some((slot, index)) {
                     view.usage.selected = Some((slot, index));
@@ -275,6 +278,14 @@ impl Plot<'_> {
         let page = view.usage.pages[slot].min(pages.saturating_sub(1));
         let start = page * PAGE_SIZE;
         let base = 140 + slot as isize * 20;
+        // Two page controls precede the reusable row handles in each plot.
+        let row_focus = move |view: &Workbench, i: usize, cx: &gpui::App| {
+            view.actions.focus(
+                ("usage-row", slot * PAGE_SIZE + i),
+                base + 2 + i as isize,
+                cx,
+            )
+        };
         let section = if self.series {
             p.tr("时间序列", "Time series")
         } else {
@@ -362,12 +373,7 @@ impl Plot<'_> {
                         view.usage.selected = None;
                         // Pages reuse the first tab stop, even for a taller row.
                         view.reveal = Reveal::default();
-                        window.focus(
-                            &view
-                                .actions
-                                .focus(("usage-row", slot * PAGE_SIZE), base + 2, cx),
-                            cx,
-                        );
+                        window.focus(&row_focus(view, 0, cx), cx);
                         cx.notify();
                     }))
                     .into_any_element()
@@ -397,11 +403,7 @@ impl Plot<'_> {
         let mut rows = div().flex().flex_col().gap(sky.metrics.gap(8.));
         let mut focused = None;
         for (i, index) in (start..(start + PAGE_SIZE).min(count)).enumerate() {
-            let focus = view.actions.focus(
-                ("usage-row", slot * PAGE_SIZE + i),
-                base + 2 + i as isize,
-                cx,
-            );
+            let focus = row_focus(view, i, cx);
             if view.reveal.targets(&focus) {
                 focused = Some(i);
             }
@@ -479,7 +481,7 @@ impl Workbench {
         }
         let total = number(
             data.totals.value,
-            usage.integers.as_ref().map(|values| values.total),
+            usage.integers.as_ref().and_then(|values| values.total),
             report.pricing.as_ref().map(|v| v.total),
             p,
         );

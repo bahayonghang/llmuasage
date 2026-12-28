@@ -110,25 +110,28 @@ fn integer_rank_and_series_keep_the_last_token_above_f64_precision() -> Result<(
     };
     let visible = dashboard.explorer_analysis(&query)?;
     let exact = visible.integers.expect("unrounded amounts");
-    assert_eq!(exact.total, 9_007_199_254_741_048);
-    assert_eq!(exact.rows, [9_007_199_254_740_993, 55]);
-    assert_eq!(exact.series, [11, 44, 9_007_199_254_740_993]);
+    assert_eq!(exact.total, Some(9_007_199_254_741_048));
+    assert_eq!(exact.rows, [Some(9_007_199_254_740_993), Some(55)]);
+    assert_eq!(
+        exact.series,
+        [Some(11), Some(44), Some(9_007_199_254_740_993)]
+    );
     assert_eq!(visible.report.payload.rows[0].key, "gamma");
     assert_eq!(
         dashboard.statistics_summary(&query.filter)?.total_tokens,
-        exact.total
+        exact.total.unwrap()
     );
     query.include_other = false;
     query.filters.session_id = Some("tail".into());
     query.filters.token_type = Some(llmusage::ExplorerTokenType::Input);
     let scoped = dashboard.explorer_analysis(&query)?.integers.unwrap();
-    assert_eq!(scoped.total, 9_007_199_254_741_010);
-    assert_eq!(scoped.rows, [9_007_199_254_740_993]);
+    assert_eq!(scoped.total, Some(9_007_199_254_741_010));
+    assert_eq!(scoped.rows, [Some(9_007_199_254_740_993)]);
     assert_eq!(scoped.series, scoped.rows);
     query.group_by = ExplorerDimension::TokenType;
     let mix = dashboard.explorer_analysis(&query)?.integers.unwrap();
     assert_eq!(mix.total, scoped.total);
-    assert_eq!(mix.rows, [9_007_199_254_741_010]);
+    assert_eq!(mix.rows, [Some(9_007_199_254_741_010)]);
     Ok(())
 }
 
@@ -300,5 +303,200 @@ fn date_boundaries_and_additive_totals_match_ranked_and_hidden_groups() -> Resul
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn session_ranking_keeps_sources_apart_and_combines_hosts() -> Result<()> {
+    use ExplorerMetric::{AttributedCostUsd, Calls, Sessions, TotalTokens, Turns};
+    let (_home, store) = crossed_sessions()?;
+    let conn = store.open_connection()?;
+    // Same source and ID on another host is still one session.
+    conn.execute_batch(
+        "UPDATE usage_event SET host_id='other-host' WHERE event_key='analysis:b';
+         UPDATE usage_bucket_30m SET host_id='other-host' WHERE model='beta' AND project_hash='partial';",
+    )?;
+    let dashboard = Dashboard::open(&store)?;
+    let mut query = ExplorerQuery {
+        filter: QueryFilter {
+            timezone: ReportTimezone::Utc,
+            ..Default::default()
+        },
+        metric: TotalTokens,
+        group_by: ExplorerDimension::Session,
+        limit: 1,
+        ..Default::default()
+    };
+    // The Web/export projection retains its original bare-ID ranking.
+    assert_eq!(dashboard.explorer(&query)?.rows[0].value, 38.);
+    let top = dashboard.explorer_analysis(&query)?.report.payload;
+    assert_eq!(top.rows[0].value, 36.);
+    assert_eq!(top.rows[0].key, "codex:tail");
+    assert!(top.rows[1].is_other);
+    assert_eq!(top.rows[1].value, 38.);
+    assert_eq!(
+        dashboard.statistics_summary(&query.filter)?.session_count,
+        3
+    );
+    query.limit = 8;
+    let full = dashboard.explorer_analysis(&query)?.report.payload;
+    assert_eq!(
+        full.rows
+            .iter()
+            .map(|r| (r.key.as_str(), r.value))
+            .collect::<Vec<_>>(),
+        [
+            ("codex:tail", 36.),
+            ("codex:shared", 24.),
+            ("claude:shared", 14.)
+        ],
+    );
+    query.filter.host_id = Some("other-host".into());
+    let scoped = dashboard.explorer_analysis(&query)?.report.payload;
+    assert_eq!(scoped.rows.len(), 1);
+    assert_eq!(
+        (scoped.rows[0].key.as_str(), scoped.rows[0].value),
+        ("codex:shared", 13.)
+    );
+    query.filter.host_id = None;
+
+    conn.execute_batch(include_str!("fixtures/usage-analysis-tools.sql"))?;
+    // Supply one Claude turn and a linked call so both attribution sources participate.
+    conn.execute_batch(
+        "INSERT INTO usage_turn (
+            turn_key, source, session_id, source_path_hash, project_hash, primary_model, started_at,
+            category, has_edits, retries, one_shot, call_count, input_tokens, cache_read_tokens,
+            cache_creation_tokens, output_tokens, reasoning_output_tokens, total_tokens, created_at)
+         SELECT 'turn:' || event_key, source, session_id, 'fixture', project_hash, model, event_at,
+                'coding', 0, 0, 1, 1, input_tokens,0,0,0,0,total_tokens,created_at
+         FROM usage_event WHERE event_key='analysis:c';
+         INSERT INTO usage_tool_call (
+            tool_call_key, turn_key, event_key, source, session_id, source_path_hash, project_hash,
+            model, occurred_at, tool_name, tool_kind, input_fingerprint, safe_preview, created_at)
+         SELECT 'analysis:extra','turn:' || event_key,event_key,source,session_id,'fixture',project_hash,
+                model,event_at,'Read','read','fixture','fixture',created_at
+         FROM usage_event WHERE event_key='analysis:c';",
+    )?;
+    for attributed in [false, true] {
+        query.filters.is_tool = attributed.then_some(true);
+        for metric in [AttributedCostUsd, Calls, Turns, Sessions, TotalTokens] {
+            query.metric = metric;
+            let report = dashboard.explorer_analysis(&query)?.report;
+            let expected = match metric {
+                AttributedCostUsd => (0.375, 0.),
+                Calls => (2., 1.),
+                Turns if !attributed => (2., 1.),
+                TotalTokens => (if attributed { 11. } else { 24. }, 14.),
+                _ => (1., 1.),
+            };
+            for (key, amount) in [("codex:shared", expected.0), ("claude:shared", expected.1)] {
+                let row = report.payload.rows.iter().find(|r| r.key == key).unwrap();
+                assert_eq!(row.value, amount, "{metric:?} {key} {attributed}");
+                let points = report.payload.series.iter().filter(|r| r.key == key);
+                assert_eq!(
+                    points.map(|p| p.value).sum::<f64>(),
+                    if !attributed && metric == Sessions && key == "codex:shared" {
+                        2.
+                    } else {
+                        amount
+                    }
+                );
+            }
+            if let Some(pricing) = report.pricing {
+                assert_eq!(pricing.total.priced, if attributed { 3 } else { 2 });
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn other_cost_sums_only_prices_in_the_hidden_groups() -> Result<()> {
+    let (_home, store) = crossed_sessions()?;
+    let conn = store.open_connection()?;
+    conn.execute_batch(include_str!("fixtures/usage-analysis-tools.sql"))?;
+    let dashboard = Dashboard::open(&store)?;
+    for amount in [0.01, 1e-18] {
+        conn.execute(
+            "UPDATE usage_event SET cost_with_cache_usd=?1, pricing_status='static'
+             WHERE event_key='analysis:e'",
+            [amount],
+        )?;
+        for dimension in [ExplorerDimension::Model, ExplorerDimension::IsTool] {
+            let mut query = ExplorerQuery {
+                filter: QueryFilter {
+                    timezone: ReportTimezone::Utc,
+                    ..Default::default()
+                },
+                group_by: dimension,
+                limit: 1,
+                ..Default::default()
+            };
+            let report = dashboard.explorer_analysis(&query)?.report;
+            let pricing = report.pricing.unwrap();
+            let tail = &report.payload.rows[1];
+            assert!(tail.is_other);
+            assert_eq!(tail.value, amount);
+            assert_eq!((pricing.rows[1].priced, pricing.rows[1].samples), (1, 3));
+            let point = report.payload.series.iter().find(|p| p.is_other).unwrap();
+            assert_eq!(point.value, amount);
+            assert_eq!(point.value, tail.value);
+            query.include_other = false;
+            let hidden = dashboard.explorer_analysis(&query)?.report;
+            assert_eq!(hidden.payload.rows.len(), 1);
+            assert_eq!(hidden.payload.totals.value, report.payload.totals.value);
+            assert!(!hidden.payload.series.iter().any(|p| p.is_other));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn attributed_tokens_keep_whole_rows_alongside_fractional_sibling_shares() -> Result<()> {
+    let (_home, store) = crossed_sessions()?;
+    let conn = store.open_connection()?;
+    conn.execute_batch(include_str!("fixtures/usage-analysis-tools.sql"))?;
+    conn.execute_batch(
+        "UPDATE usage_event SET total_tokens=9007199254740993,input_tokens=9007199254740993
+         WHERE event_key='analysis:e';
+         UPDATE usage_bucket_30m SET total_tokens=9007199254740993,input_tokens=9007199254740993
+         WHERE model='gamma';",
+    )?;
+    let dashboard = Dashboard::open(&store)?;
+    let mut query = ExplorerQuery {
+        filter: QueryFilter {
+            timezone: ReportTimezone::Utc,
+            model: Some("gamma".into()),
+            ..Default::default()
+        },
+        metric: ExplorerMetric::TotalTokens,
+        group_by: ExplorerDimension::Tool,
+        ..Default::default()
+    };
+    let exact = dashboard
+        .explorer_analysis(&query)?
+        .integers
+        .expect("whole non-tool event");
+    assert_eq!(exact.total, Some(9_007_199_254_740_993));
+    assert_eq!(exact.rows, [Some(9_007_199_254_740_993)]);
+    assert_eq!(exact.series, exact.rows);
+    query.filter.model = None;
+    let mixed = dashboard.explorer_analysis(&query)?;
+    let exact = mixed.integers.expect("integer parts survive siblings");
+    assert_eq!(exact.total, Some(9_007_199_254_741_034));
+    assert_eq!(exact.rows, [Some(9_007_199_254_741_023), None, None]);
+    assert_eq!(exact.series, [None, None, Some(9_007_199_254_741_023)]);
+    assert_eq!(mixed.report.payload.rows[1].value, 5.5);
+    assert_eq!(mixed.report.payload.rows[2].value, 5.5);
+    query.limit = 1;
+    let merged = dashboard.explorer_analysis(&query)?.integers.unwrap();
+    assert_eq!(merged.total, exact.total);
+    assert_eq!(merged.rows, [Some(9_007_199_254_741_023), Some(11)]);
+    assert_eq!(merged.series, [Some(11), Some(9_007_199_254_741_023)]);
+    query.group_by = ExplorerDimension::TokenType;
+    query.filters.is_tool = Some(false);
+    let components = dashboard.explorer_analysis(&query)?.integers.unwrap();
+    assert_eq!(components.total, Some(9_007_199_254_741_023));
+    assert_eq!(components.rows[0], Some(9_007_199_254_741_023));
     Ok(())
 }

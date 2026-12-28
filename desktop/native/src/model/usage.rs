@@ -24,19 +24,12 @@ pub(crate) struct Peak {
 }
 
 impl Peak {
-    fn new(values: impl Iterator<Item = f64>, integers: Option<&[i64]>) -> Self {
-        if let Some(counts) = integers {
-            let maximum = counts.iter().copied().max().unwrap_or_default();
-            Self {
-                value: maximum as f64,
-                integer: Some(maximum),
-            }
-        } else {
-            Self {
-                value: values.fold(0., f64::max),
-                integer: None,
-            }
-        }
+    fn new(values: impl Iterator<Item = f64>, integers: Option<&[Option<i64>]>) -> Self {
+        let value = values.fold(0., f64::max);
+        let integer = integers
+            .and_then(|counts| counts.iter().flatten().copied().max())
+            .filter(|&maximum| maximum as f64 == value);
+        Self { value, integer }
     }
 }
 
@@ -83,6 +76,16 @@ mod tests {
 
     use super::super::{Cancel, Reader};
     use crate::scope::Scope;
+
+    #[test]
+    fn mixed_scale_uses_the_largest_amount_and_preserves_its_integer_label() {
+        let exact = 9_007_199_254_741_023;
+        let peak = super::Peak::new([5.5, exact as f64].into_iter(), Some(&[None, Some(exact)]));
+        assert_eq!(peak.integer, Some(exact));
+        let peak = super::Peak::new([5.5, 5.].into_iter(), Some(&[None, Some(5)]));
+        assert_eq!(peak.value, 5.5);
+        assert_eq!(peak.integer, None);
+    }
 
     fn scoped() -> Scope {
         Scope {
@@ -143,7 +146,7 @@ mod tests {
         let prices = report.pricing.unwrap();
         assert_eq!((report.samples, prices.total.priced), (4, 2));
         assert_eq!(report.payload.totals.value, 0.375);
-        assert_eq!(report.payload.rows[0].key, "paid");
+        assert_eq!(report.payload.rows[0].key, "codex:paid");
         assert_eq!((prices.rows[0].samples, prices.rows[0].priced), (2, 1));
         assert!(report.payload.rows[1].is_other);
         assert_eq!((prices.rows[1].samples, prices.rows[1].priced), (2, 1));
