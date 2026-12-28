@@ -23,6 +23,18 @@ enum Action {
     Cancel,
 }
 
+fn unavailable(button: gpui::Stateful<Div>, active: Option<Action>) -> Unavailable {
+    Unavailable(button, active.is_some())
+}
+
+fn toggle_label(p: Preferences, enabled: bool) -> &'static str {
+    if enabled {
+        p.tr("已启用", "Enabled")
+    } else {
+        p.tr("已停用", "Disabled")
+    }
+}
+
 pub(super) fn action_labels(p: Preferences) -> Vec<&'static str> {
     vec![
         p.tr("测试连接", "Test connection"),
@@ -30,6 +42,8 @@ pub(super) fn action_labels(p: Preferences) -> Vec<&'static str> {
         p.tr("重新加载", "Reload"),
         p.tr("移除", "Remove"),
         p.tr("取消", "Cancel"),
+        toggle_label(p, true),
+        toggle_label(p, false),
     ]
 }
 
@@ -59,7 +73,7 @@ impl Notice {
             Self::Failed(Connection) => p.tr("连接失败。请检查 SSH 信任、认证与远端安装。","Connection failed. Check SSH trust, authentication and the remote installation."),
             Self::Failed(Timeout) => p.tr("连接超时，请检查网络后重试。","Connection timed out. Check the network and retry."),
             Self::Failed(Cancelled) => p.tr("已取消，未保存。","Cancelled. Not saved."),
-            Self::Failed(Busy) => p.tr("同步正在写入，请稍后重新加载并重试。","Sync is busy. Reload and retry when it finishes."),
+            Self::Failed(Busy) => p.tr("同步或设置正在写入，请稍后重新加载并重试。","Sync or settings are busy. Reload and retry when ready."),
             Self::Failed(Changed) => p.tr("主机信息已变更或测试已过期。请重新加载并测试。","Registration changed or the test expired. Reload and test again."),
             Self::Failed(Storage) => p.tr("无法读写。请检查 sync-policy.json、主机登记和写入权限，然后重新加载。","Check sync-policy.json, registrations and write access, then reload."),
         }.into()
@@ -342,9 +356,9 @@ impl Workbench {
             })
             .active(move |s| s.border_color(rgb(sky.focus)));
             if disabled || state.active.is_some() && action != Action::Cancel {
-                return Unavailable(
+                return unavailable(
                     button.cursor_not_allowed().text_color(rgb(sky.secondary)),
-                    true,
+                    state.active.as_ref().map(|(action, _)| *action),
                 )
                 .into_any_element();
             }
@@ -495,11 +509,7 @@ impl Workbench {
                 }
                 let row = 5 + index;
                 let order = 8 + index as isize * 4;
-                let toggle = if hosts.enabled(host) {
-                    p.tr("已启用", "Enabled")
-                } else {
-                    p.tr("已停用", "Disabled")
-                };
+                let toggle = toggle_label(p, hosts.enabled(host));
                 let buttons = actions()
                     .child(button(
                         row,
@@ -580,5 +590,28 @@ impl Workbench {
             }
         }
         Reveal::child(list, focused, &pane.scroll[Category::Ssh as usize])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Element, accesskit};
+
+    #[test]
+    fn disabled_form_and_running_action_have_distinct_accessibility_states() {
+        for active in [None, Some(Action::Test), Some(Action::Save)] {
+            let mut node = accesskit::Node::new(accesskit::Role::Button);
+            unavailable(div().id("ssh-save"), active).write_a11y_info(&mut node);
+            assert!(node.is_disabled());
+            assert_eq!(node.is_busy(), active.is_some());
+        }
+    }
+
+    #[test]
+    fn collapsed_search_finds_both_toggle_states() {
+        for text in ["Enabled", "Disabled", "已启用", "已停用"] {
+            assert!(Row::Ssh.matches(text), "{text}");
+        }
     }
 }
