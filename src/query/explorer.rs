@@ -1,3 +1,6 @@
+mod analysis;
+pub use analysis::{ExplorerAnalysis, ExplorerIntegers};
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, params_from_iter, types::Value};
@@ -1099,6 +1102,7 @@ fn attribution_outer_sql(
         WITH filtered_events AS (
             SELECT
                 e.event_key,
+                e.source_path_hash,
                 e.source,
                 e.model,
                 e.project_hash,
@@ -1143,6 +1147,8 @@ fn attribution_outer_sql(
         ),
         attributed_rows_unfiltered AS (
             SELECT
+                e.event_key,
+                e.source_path_hash,
                 e.source,
                 COALESCE(tc.model, e.model) AS model,
                 e.project_hash,
@@ -1172,6 +1178,8 @@ fn attribution_outer_sql(
             UNION ALL
 
             SELECT
+                e.event_key,
+                e.source_path_hash,
                 e.source,
                 e.model,
                 e.project_hash,
