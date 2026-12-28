@@ -463,7 +463,7 @@ pub async fn dispatch(app: AppContext, cli: Cli) -> Result<()> {
                     rebuild: request.rebuild(),
                     source: request.source_kind(),
                     recent_days: request.recent_days(),
-                    parallelism: Some(request.parallelism()),
+                    parallelism,
                     provider_map,
                     json_events,
                     allow_lossy_rebuild,

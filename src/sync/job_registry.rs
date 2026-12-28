@@ -303,9 +303,14 @@ impl JobRegistry {
             executor: self.executor.clone(),
             observer: self.observer.clone(),
         };
-        tokio::spawn(async move {
-            run_job(job_id_for_task, store, request, cancel, tx, state, ctx).await;
-        });
+        // A failed read is a failed job, never an implicit all-sources run.
+        let snapshot = crate::runtime::policy::SharedPolicy::load(&store.paths).ok();
+        tokio::spawn(super::policy::scope(
+            snapshot,
+            Box::pin(async move {
+                run_job(job_id_for_task, store, request, cancel, tx, state, ctx).await;
+            }),
+        ));
         (job_id, rx)
     }
 
@@ -429,7 +434,7 @@ async fn run_job(
         rebuild: request.rebuild(),
         source: request.source_kind(),
         recent_days: request.recent_days(),
-        parallelism: Some(request.parallelism()),
+        parallelism: request.explicit_parallelism,
         provider_map: None,
         json_events: false,
         allow_lossy_rebuild: false,
@@ -461,9 +466,16 @@ async fn run_job(
         .await;
     let lock_started = Instant::now();
     let mut pricing_failure = None;
-    let outcome = match acquire_worker_lock_for_job(&store, Duration::from_secs(30), &cancel).await
+    let resolved =
+        super::policy::current(&store.paths).and_then(|policy| policy.resolve(&sync_options));
+    let outcome = match async {
+        let options = resolved?;
+        let lock = acquire_worker_lock_for_job(&store, Duration::from_secs(30), &cancel).await?;
+        Ok(lock.map(|lock| (lock, options)))
+    }
+    .await
     {
-        Ok(Some(lock)) => {
+        Ok(Some((lock, sync_options))) => {
             let fenced_store = lock.fenced_store();
             let heartbeat = lock.start_default_heartbeat();
             let lock_wait_ms = lock_started.elapsed().as_millis().min(u64::MAX as u128) as u64;
@@ -574,7 +586,7 @@ async fn run_job(
             outcome
         }
         Ok(None) => JobRunOutcome::CancelledBeforeStart,
-        Err(err) => JobRunOutcome::Failed(anyhow::Error::new(err)),
+        Err(err) => JobRunOutcome::Failed(err),
     };
     finish_job(
         job_id,

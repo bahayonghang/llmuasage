@@ -192,6 +192,7 @@ pub(crate) async fn run_once_with_feedback(
 /// control flow: same-second consecutive syncs lose that comparison
 /// (`common/util.rs`).
 struct RemoteRunOutcome {
+    targets: Vec<crate::store::Host>,
     contacted: BTreeSet<String>,
     skipped: BTreeMap<String, String>,
 }
@@ -235,7 +236,34 @@ async fn run_once_locked_with_remote_source(
     remote_source: &dyn ShardSource,
     feedback: Option<NoticeSink<'_>>,
 ) -> Result<SyncSummary> {
+    let policy = super::policy::current(&store.paths)?;
+    let resolved = policy.resolve(options)?;
+    let options = &resolved;
     let request = options.validate()?;
+    let selected = |source| {
+        options.source.map_or_else(
+            || options.rebuild || policy.enabled_sources().contains(&source),
+            |only| source == only,
+        )
+    };
+    let remote_hosts = store
+        .hosts()
+        .list()?
+        .into_iter()
+        .filter(|host| policy.host_enabled(host))
+        .collect::<Vec<_>>();
+    if !options.rebuild
+        && options.source.is_none()
+        && policy.enabled_sources().is_empty()
+        && remote_hosts.is_empty()
+    {
+        return Ok(SyncSummary {
+            sources: Vec::new(),
+            total_seen: 0,
+            total_inserted: 0,
+            stored_events: stored_event_count(store, None)?,
+        });
+    }
     crate::sync::pricing_refresh::refresh_pricing_if_needed(store, options).await?;
     /*
      * ========================================================================
@@ -252,11 +280,7 @@ async fn run_once_locked_with_remote_source(
 
     let mut parsers = registry::registered_parsers()
         .into_iter()
-        .filter(|parser| {
-            options
-                .source
-                .is_none_or(|source| parser.source() == source)
-        })
+        .filter(|parser| selected(parser.source()))
         .collect::<Vec<_>>();
     let parser_sources = parsers
         .iter()
@@ -265,6 +289,7 @@ async fn run_once_locked_with_remote_source(
     refuse_omp_before_pi_split_migration(store, &parser_sources)?;
 
     let mut remote_outcome = RemoteRunOutcome {
+        targets: remote_hosts,
         contacted: BTreeSet::from([LOCAL_HOST_ID.to_string()]),
         skipped: BTreeMap::new(),
     };
@@ -295,7 +320,7 @@ async fn run_once_locked_with_remote_source(
         legacy.into_iter().collect()
     };
 
-    let antigravity_selected = options.source.is_none_or(SourceKind::is_antigravity);
+    let antigravity_selected = parser_sources.iter().any(|s| s.is_antigravity());
 
     let antigravity_coverage = if antigravity_selected && !options.rebuild {
         Some(crate::parsers::check_antigravity_coverage(store)?)
@@ -316,7 +341,7 @@ async fn run_once_locked_with_remote_source(
         for source in [SourceKind::Antigravity, SourceKind::AntigravityIde] {
             if let Some(cov) = coverage_map
                 .get(&source)
-                .filter(|c| options.source.is_none_or(|s| s == source) && c.can_prompt_for_loss())
+                .filter(|c| selected(source) && c.can_prompt_for_loss())
             {
                 prompt_attempted = true;
                 notices::emit(
@@ -1054,12 +1079,7 @@ async fn import_registered_remotes(
     if cancel.is_cancelled() {
         return Ok(());
     }
-    let hosts = store
-        .hosts()
-        .list()?
-        .into_iter()
-        .filter(|host| host.transport == "ssh")
-        .collect::<Vec<_>>();
+    let hosts = std::mem::take(&mut outcome.targets);
     if hosts.is_empty() {
         return Ok(());
     }
@@ -1317,6 +1337,12 @@ mod presentation_tests {
                 let (mut tx, mut rx) = mpsc::channel(16);
                 let mut writer = store.begin_sync_run()?;
                 let mut outcome = RemoteRunOutcome {
+                    targets: store
+                        .hosts()
+                        .list()?
+                        .into_iter()
+                        .filter(|host| host.transport == "ssh")
+                        .collect(),
                     contacted: BTreeSet::new(),
                     skipped: BTreeMap::new(),
                 };

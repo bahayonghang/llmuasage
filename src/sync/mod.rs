@@ -4,6 +4,7 @@ pub mod executor;
 pub(crate) mod failure;
 pub mod job_registry;
 pub(crate) mod notices;
+pub(crate) mod policy;
 pub(crate) mod pricing_refresh;
 pub mod types;
 

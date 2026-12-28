@@ -561,3 +561,59 @@ fn source_status_prints_legacy_for_old_remote_marker() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn shared_policy_remote_only_requires_matching_registered_identity() -> Result<()> {
+    use llmusage::runtime::policy::{PolicyChange, SharedPolicy};
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let host = ssh_host("desk", "desk");
+    store.hosts().upsert(&host)?;
+    let stale = ssh_host("old", "old");
+    store.hosts().upsert(&stale)?;
+    let policy = SharedPolicy::load(&app.paths)?.save(&[
+        PolicyChange::Enabled(Default::default()),
+        PolicyChange::Host(host.clone(), true),
+        PolicyChange::Host(
+            Host {
+                ssh_target: Some("different".into()),
+                ..stale
+            },
+            true,
+        ),
+    ])?;
+    tokio::runtime::Runtime::new()?.block_on(async {
+        for should_contact in [true, false] {
+            if !should_contact {
+                policy.save(&[PolicyChange::Host(host.clone(), false)])?;
+            }
+            let (mut tx, mut rx) = mpsc::channel(64);
+            let summary = commands::sync::run_store_once_with_remote_source(
+                &store,
+                &commands::sync::SyncRunOptions::default(),
+                &unreachable_source(),
+                Some(&mut tx),
+            )
+            .await?;
+            drop(tx);
+            assert!(summary.sources.is_empty());
+            let mut contacted = Vec::new();
+            while let Some(event) = rx.recv().await {
+                match event {
+                    SyncEvent::RemoteHostStarted { host_id, .. } => contacted.push(host_id),
+                    SyncEvent::SourceStarted { .. } | SyncEvent::SourceFinished { .. } => {
+                        panic!("local scan")
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(
+                contacted,
+                if should_contact { vec!["desk"] } else { vec![] }
+            );
+        }
+        Ok(())
+    })
+}

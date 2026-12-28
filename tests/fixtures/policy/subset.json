@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "sources": { "enabled": ["codex", "claude", "antigravity_ide"], "future": { "keep": 1 } },
+  "sync": { "recent_days": 7, "parallelism": 2 },
+  "ssh": { "hosts": {} },
+  "quota": { "providers": { "grok": false }, "ttl_seconds": 600 },
+  "future": { "tag": "preserve" }
+}

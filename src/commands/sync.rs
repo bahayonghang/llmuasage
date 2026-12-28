@@ -264,6 +264,8 @@ where
     R: BufRead + Send + 'static,
     W: Write + Send + 'static,
 {
+    let policy = crate::runtime::policy::SharedPolicy::load(&app.paths)?;
+    options = policy.resolve(&options)?;
     options.interactive_terminal = streams.interactive_terminal(&options);
     let renderer = Arc::new(Mutex::new(sync_progress::stderr_renderer()));
     if streams.can_prompt(&options) && options.recovery_prompt.is_none() {
@@ -291,11 +293,17 @@ where
     options.validate()?;
     info!(event_code = "commands.sync.01", "开始执行全量本地真源同步");
     let store = Store::new(&app.paths)?;
-    if options.json_events {
-        run_with_json_events(app, &store, &options).await
-    } else {
-        run_with_human_events(app, &store, &options, renderer, detail).await
-    }
+    crate::sync::policy::scope(
+        Some(policy),
+        Box::pin(async {
+            if options.json_events {
+                run_with_json_events(app, &store, &options).await
+            } else {
+                run_with_human_events(app, &store, &options, renderer, detail).await
+            }
+        }),
+    )
+    .await
 }
 
 async fn run_with_human_events(

@@ -1,0 +1,57 @@
+# ADR 0019 — Runtime policy for local clients
+
+Accepted for Spec #97. Version 1 is owned by #110. The document is
+`<runtime>/sync-policy.json`, UTF-8 JSON, at most 1 MiB. The runtime is the
+root chosen by `--home`, `LLMUSAGE_HOME` or the existing default. Both
+`desktop.json` and the desktop scheduler stay separate. No SQLite schema change.
+
+## Fields and ownership
+
+Missing files and omitted fields keep the defaults in this table. JSON null,
+duplicate keys, unknown IDs in a closed set, wrong types, invalid bounds and
+versions other than the integer 1 fail closed. Keep unknown document and
+section fields across edits.
+
+| Field | Value or absence | Owner and unit of conflict |
+| --- | --- | --- |
+| `version` | Required integer 1 | Shared reader |
+| `sources.enabled` | Unique stable parser IDs, ordered by registry at execution. Omitted means all. An empty array disables local parsing. | #110, one set |
+| `sources.paths.<id>` | One absolute local directory in `{"folders":[...]}`, up to 16 for Pi and Cindy, or an OpenCode `{"file":"..."}`. Omit to discover. | #110, one parser location. All Antigravity products share the key `antigravity`. |
+| `sync.recent_days` | 1–3650, omitted means unbounded | #112, single field |
+| `sync.parallelism` | 1–32, omitted means auto | #112, single field |
+| `ssh.hosts.<host_id>` | `{"identity":"<digest>","enabled":true}`. Missing **map** preserves all registered SSH hosts. An explicit map excludes stale, missing or disabled entries, including all hosts for an empty map. | #111, one host ID. Materialize previously active hosts on transition from legacy mode. |
+| `quota.providers.<id>` | Boolean per `claude`, `kimi`, `grok`, `codex`, defaults on for existing providers | #114, one provider |
+| `quota.ttl_seconds` | 60–86400 seconds, defaults to 300 | #114, single field |
+
+Only the host registry in SQLite authorizes registration. The identity is
+the lowercase SHA-256 of the compact JSON array of host ID, label, transport,
+target, command and insertion timestamp. The target, command, credentials,
+watermark and usage stay out of policy. #111 must use distinct registration
+identities on replacement, serialize registry changes with the worker lock,
+and recheck identity before applying a change. An ordinary sync intersects
+the map with registered SSH identities. Explicit single-host selection is
+handled by the remote command.
+
+## Access and compatibility
+
+Call `SharedPolicy::load` and submit only dirty `PolicyChange` values to
+`save`. Writers take the separate OS lock on `sync-policy.lock`, reread,
+compare each touched field with the original snapshot, validate the merged
+document, then atomically replace the file. On conflict reload and retry.
+If damaged, keep the original and restore a known-good version 1 copy.
+Readers must keep history available. Never infer permission from a failed
+read or share a task’s policy across profiles.
+
+The CLI argument or explicit API field wins for that run only. An environment
+path wins for that parser only and cannot enable it. Jobs keep their validated
+snapshot while waiting on the worker lock. Neither report filters nor the
+automatic parallelism calculation supplies an explicit value. Rebuild keeps
+its existing guards and inherits no time window. The remote shard emitter
+does not load local policy. Old binaries ignore this file. Do not run an old
+client when its broader defaults would be unsafe.
+
+Replay `cargo test --locked --all-features --test cli source_policy -- --test-threads=1`
+with `tests/fixtures/policy/{subset,all-disabled}.json`. The public reader,
+writer and ordinary sync boundary are shared by follow-up tickets. These
+fixtures prescribe policy defaults. UI, scheduling, remote lifecycle and
+quota network enforcement have separate acceptance in #111–#114.
