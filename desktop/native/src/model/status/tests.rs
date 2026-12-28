@@ -61,6 +61,7 @@ fn import_cancel_close_and_resume() -> anyhow::Result<()> {
         anyhow::ensure!(std::env::var("LLMUSAGE_PRICING_REFRESH")? == "off");
         sync_refuses_a_newer_database_before_taking_a_write_lease()?;
         exercise_import(&root)?;
+        exercise_partial_imports(&root)?;
         fs::write(root.join("verified"), b"done")?;
         return Ok(());
     }
@@ -96,6 +97,83 @@ fn import_cancel_close_and_resume() -> anyhow::Result<()> {
         .env("LLMUSAGE_PRICING_REFRESH", "off")
         .status()?;
     anyhow::ensure!(result.success() && home.join("verified").is_file());
+    Ok(())
+}
+
+fn exercise_partial_imports(root: &Path) -> anyhow::Result<()> {
+    let paths = Arc::new(AppPaths::with_root(root.join("partial"))?);
+    let store = Store::new(&paths)?;
+    store.bootstrap()?;
+    let reader = Reader::default();
+    let life = SyncLife::default();
+    let start = || {
+        let preview = import_preview(&paths, &Scope::default()).unwrap();
+        assert!(!preview.online_pricing());
+        life.start(&reader, paths.clone(), preview).unwrap()
+    };
+    let file = paths.root_dir.join("sync-policy.json");
+    fs::write(&file, r#"{"version":1,"sources":{"enabled":[]}}"#)?;
+    store.hosts().upsert(&llmusage::store::Host {
+        host_id: "test".into(),
+        label: "fixture".into(),
+        transport: "ssh".into(),
+        ssh_target: Some("invalid.local".into()),
+        command: "llmusage".into(),
+        added_at: "2026-01-01T12:00:00Z".into(),
+        last_contacted_at: None,
+        last_error: None,
+        import_watermark: None,
+    })?;
+    let lock = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Cli)?;
+    let pending = start();
+    receive(&pending, |p| matches!(p, Phase::Waiting(_)));
+    lock.fenced_store().hosts().remove("test")?;
+    assert!(
+        store
+            .hosts()
+            .list()?
+            .iter()
+            .all(|host| host.host_id == "local")
+    );
+    drop(lock);
+    let removed = receive(&pending, Phase::terminal);
+    let folder = root.join("pi");
+    fs::create_dir_all(&folder)?;
+    fs::write(
+        &file,
+        serde_json::to_vec(&serde_json::json!({
+            "version":1,"sources":{"enabled":["pi"],"paths":{"pi":{"folders":[folder]}}}
+        }))?,
+    )?;
+    let message = |text: &str| {
+        serde_json::json!({
+            "type":"message","timestamp":"2026-01-02T00:00:00.000Z",
+            "message":{"role":"assistant","model":"gpt-5","content":text,"usage":{"input":3,"output":7}}
+        })
+    };
+    fs::write(
+        folder.join("sample.jsonl"),
+        format!(
+            "{}\n{}\n",
+            message(&"z".repeat(4 * 1024 * 1024 + 1)),
+            message("short")
+        ),
+    )?;
+    let warning = receive(&start(), Phase::terminal);
+    life.shutdown()?;
+    assert!(
+        matches!(removed, Phase::Completed { partial: true, .. })
+            && matches!(
+                warning,
+                Phase::Completed {
+                    partial: true,
+                    issues: 1,
+                    inserted: 1,
+                    ..
+                }
+            ),
+        "removed host: {removed:?}, parser warning: {warning:?}"
+    );
     Ok(())
 }
 

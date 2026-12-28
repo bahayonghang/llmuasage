@@ -117,7 +117,26 @@ impl Phase {
             Self::Progress { source, files, imported } => format!("{} · {} · {} {files} · {} {imported}", tr("正在同步", "Syncing"), source.as_str(), tr("已扫描", "Scanned"), tr("已导入", "Imported")),
             Self::Remote => tr("正在导入远程主机…", "Importing remote usage…").into(),
             Self::Cancelling => tr("正在取消，等待已启动的读取结束…", "Cancelling · Waiting for readers to stop…").into(),
-            Self::Completed { seen, inserted, stored, partial } => format!("{} · {} {seen} · {} {inserted} · {} {stored}", if *partial { tr("部分完成，请检查来源和远端", "Partial sync. Check sources and remotes.") } else {tr("同步完成", "Sync complete")}, tr("发现", "Seen"), tr("新增", "Added"), tr("已存", "Stored")),
+            Self::Completed { seen, inserted, stored, partial, remote, issues } => {
+                let status = if *partial {
+                    tr("部分完成，请检查来源和远端", "Partial sync. Check sources and remotes.")
+                } else {
+                    tr("同步完成", "Sync complete")
+                };
+                let mut values = vec![
+                    status.to_owned(),
+                    format!("{} {seen} · {} {inserted}", tr("本地发现", "Local seen"), tr("本地新增", "Local added")),
+                ];
+                if remote.expected != 0 {
+                    values.push(format!("{} {}/{} · {} {}", tr("远端完成", "Hosts completed"),
+                        remote.finished, remote.expected, tr("远端报告发现", "Remote reported"), remote.seen));
+                }
+                if *issues != 0 {
+                    values.push(format!("{} {issues}", tr("解析异常", "Parse issues")));
+                }
+                values.push(format!("{} {stored}", tr("总计已存", "Total stored")));
+                values.join(" · ")
+            }
             Self::Cancelled => tr("同步已取消，已提交记录保留。", "Sync cancelled. Committed records were kept.").into(),
             Self::Failed(LoadError::Failed) => tr("同步失败。请检查来源状态、诊断和目录权限后重试。", "Sync failed. Check source status, diagnostics and folder permissions before retrying.").into(),
             Self::Failed(error) => format!("{} · {}", tr("同步失败", "Sync failed"), error.message(p)),
@@ -520,6 +539,8 @@ mod tests {
                 seen: 1,
                 inserted: 1,
                 stored: 1,
+                issues: 0,
+                remote: Default::default(),
                 partial: false,
             },
             Phase::Cancelled,

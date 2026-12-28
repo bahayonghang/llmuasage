@@ -53,6 +53,8 @@ pub(crate) enum Phase {
     Remote,
     Cancelling,
     Completed {
+        remote: RemoteReport,
+        issues: u64,
         seen: usize,
         inserted: usize,
         stored: usize,
@@ -60,6 +62,68 @@ pub(crate) enum Phase {
     },
     Cancelled,
     Failed(LoadError),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct RemoteReport {
+    pub expected: usize,
+    pub finished: usize,
+    /// Trailer totals come from the remote parser, before local deduplication.
+    pub seen: usize,
+}
+
+#[derive(Default)]
+struct Outcome<'a> {
+    sources: std::collections::BTreeSet<SourceKind>,
+    hosts: std::collections::BTreeSet<&'a str>,
+    remote: RemoteReport,
+    issues: u64,
+    partial: bool,
+}
+
+impl<'a> Outcome<'a> {
+    fn expected(preview: &'a SyncPreview) -> Self {
+        Self {
+            sources: preview.sources().map(|(source, _)| source).collect(),
+            hosts: preview.hosts().collect(),
+            remote: RemoteReport {
+                expected: preview.hosts().count(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    fn source(&mut self, stats: &llmusage::parsers::SourceSyncStats) {
+        self.issues = self.issues.saturating_add(stats.parse_issues.total());
+        self.partial |= !stats.absent && stats.last_error.is_some();
+    }
+
+    fn host(&mut self, label: &str, stats: &[llmusage::parsers::SourceSyncStats]) {
+        if !self.hosts.remove(label) {
+            self.partial = true;
+            return;
+        }
+        self.remote.finished += 1;
+        for source in stats {
+            self.source(source);
+            self.remote.seen = self.remote.seen.saturating_add(source.events_seen);
+        }
+    }
+
+    fn finish(&self, summary: llmusage::parsers::SyncSummaryEvent) -> Phase {
+        Phase::Completed {
+            seen: summary.total_seen,
+            inserted: summary.total_inserted,
+            stored: summary.stored_events,
+            issues: self.issues,
+            remote: self.remote.clone(),
+            partial: self.partial
+                || self.issues != 0
+                || !self.sources.is_empty()
+                || !self.hosts.is_empty(),
+        }
+    }
 }
 
 impl Phase {
@@ -218,11 +282,7 @@ fn run(
                 _ => LoadError::Changed,
             }
         })?;
-        let mut missing = preview
-            .sources()
-            .map(|(kind, _)| kind)
-            .collect::<std::collections::BTreeSet<_>>();
-        let mut partial = false;
+        let mut outcome = Outcome::expected(&preview);
         let id = control.id.get_or_init(|| id);
         // Close the race between admission and publishing the job ID.
         if control.cancelled.load(Ordering::SeqCst) {
@@ -252,26 +312,21 @@ fn run(
                     imported: records_imported,
                 },
                 JobEvent::SourceFinished { source, stats } => {
-                    missing.remove(&source);
-                    partial |= !stats.absent && stats.last_error.is_some();
+                    outcome.sources.remove(&source);
+                    outcome.source(&stats);
                     continue;
                 }
                 JobEvent::RemoteHostStarted { .. } => Phase::Remote,
                 JobEvent::RemoteHostSkipped { .. } => {
-                    partial = true;
+                    outcome.partial = true;
                     continue;
                 }
-                JobEvent::RemoteHostFinished { stats, .. } => {
-                    partial |= stats.iter().any(|s| !s.absent && s.last_error.is_some());
+                JobEvent::RemoteHostFinished { label, stats, .. } => {
+                    outcome.host(&label, &stats);
                     continue;
                 }
                 JobEvent::Finished { summary } => {
-                    completion = Some(Phase::Completed {
-                        seen: summary.total_seen,
-                        inserted: summary.total_inserted,
-                        stored: summary.stored_events,
-                        partial: partial || !missing.is_empty(),
-                    });
+                    completion = Some(outcome.finish(summary));
                     continue;
                 }
                 _ => continue,
@@ -289,4 +344,60 @@ fn run(
             _ => Err(LoadError::Failed),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use llmusage::parsers::{SourceSyncStats, SyncSummaryEvent};
+
+    #[test]
+    fn host_reports_count_once_and_keep_local_totals_separate() {
+        let mut receipt = Outcome {
+            hosts: ["bench"].into(),
+            remote: RemoteReport {
+                expected: 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut stats = SourceSyncStats {
+            events_seen: 1,
+            events_inserted: 1,
+            ..Default::default()
+        };
+        stats.parse_issues.skipped_lines = 1;
+        assert_eq!(stats.parse_issues.informational_total(), 1);
+        receipt.host("bench", &[stats]);
+        let summary = SyncSummaryEvent {
+            sources: 0,
+            total_seen: 0,
+            total_inserted: 0,
+            stored_events: 1,
+        };
+        assert!(matches!(
+            receipt.finish(summary.clone()),
+            Phase::Completed {
+                seen: 0,
+                inserted: 0,
+                stored: 1,
+                issues: 0,
+                partial: false,
+                remote: RemoteReport {
+                    expected: 1,
+                    finished: 1,
+                    seen: 1
+                }
+            }
+        ));
+        receipt.host("bench", &[]);
+        assert!(matches!(
+            receipt.finish(summary),
+            Phase::Completed {
+                partial: true,
+                remote: RemoteReport { finished: 1, .. },
+                ..
+            }
+        ));
+    }
 }
