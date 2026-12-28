@@ -556,6 +556,19 @@ def exercise(args, env, expected, receipt):
     start = perf_counter_ns()
 
     with recording(launch, args, env) as pid:
+        if args.presentmon:
+            # The ordinary 80 ms UIA poll can miss the first result on a warm OS cache.
+            # Observe only foreground ownership here. The full guard must still pass.
+            import win32gui as gui
+            import win32process
+
+            deadline = start + 5_000_000_000
+            while perf_counter_ns() < deadline:
+                safe_launch(gate)
+                hwnd = gui.GetForegroundWindow()
+                if hwnd and win32process.GetWindowThreadProcessId(hwnd)[1] == pid and gui.IsWindowVisible(hwnd):
+                    break
+                sleep(0.003)
         win = ScopeWindow(pid, env, args.out, receipt)
         replay = Replay(args, win, gate, receipt)
         if gate:
@@ -698,7 +711,7 @@ def main():
     check_exe(args.exe)
     if args.baseline_terminal:
         require(
-            workload.digest(args.exe) == "1186132a6350fb783cbeec2dae39e78418ef59c0c9593969a34d568eeab39a10",
+            workload.digest(args.exe) == "ae8d995f7cba9ae4b484870f309dcdf291553c18ab6d756f3a86bcc00dc52768",
             "terminal-only diagnosis is restricted to the measured baseline",
         )
     args.out.mkdir(parents=True, exist_ok=False)
