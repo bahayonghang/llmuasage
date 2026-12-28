@@ -264,7 +264,7 @@ where
     R: BufRead + Send + 'static,
     W: Write + Send + 'static,
 {
-    let policy = crate::runtime::policy::SharedPolicy::load(&app.paths)?;
+    let policy = crate::runtime::policy::SharedPolicy::admitted(&app.paths)?;
     options = policy.resolve(&options)?;
     options.interactive_terminal = streams.interactive_terminal(&options);
     let renderer = Arc::new(Mutex::new(sync_progress::stderr_renderer()));

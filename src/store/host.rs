@@ -49,6 +49,31 @@ impl<'a> HostStore<'a> {
     /// Returns every registered host, ordered by label.
     pub fn list(&self) -> Result<Vec<Host>> {
         let conn = self.store.open_connection()?;
+        Self::list_in(&conn)
+    }
+
+    /// Snapshot registrations without initializing or migrating an empty
+    /// profile on the thread submitting a job.
+    pub(crate) fn registered_before_sync(path: &std::path::Path) -> Result<Vec<Host>> {
+        if !path.try_exists()? {
+            return Ok(Vec::new());
+        }
+        let conn = rusqlite::Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        let has_hosts: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'host')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_hosts {
+            return Ok(Vec::new());
+        }
+        Self::list_in(&conn)
+    }
+
+    fn list_in(conn: &rusqlite::Connection) -> Result<Vec<Host>> {
         let mut stmt = conn.prepare(
             r#"
             SELECT

@@ -304,7 +304,7 @@ impl JobRegistry {
             observer: self.observer.clone(),
         };
         // A failed read is a failed job, never an implicit all-sources run.
-        let snapshot = crate::runtime::policy::SharedPolicy::load(&store.paths).ok();
+        let snapshot = crate::runtime::policy::SharedPolicy::admitted(&store.paths).ok();
         tokio::spawn(super::policy::scope(
             snapshot,
             Box::pin(async move {

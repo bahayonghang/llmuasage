@@ -15,7 +15,7 @@ pub(super) fn current(paths: &AppPaths) -> anyhow::Result<SharedPolicy> {
     match SNAPSHOT.try_with(Clone::clone) {
         Ok(Some(policy)) if policy.belongs_to(paths) => Ok(policy),
         Ok(None) => anyhow::bail!(crate::runtime::policy::INVALID),
-        _ => SharedPolicy::load(paths),
+        _ => SharedPolicy::admitted(paths),
     }
 }
 

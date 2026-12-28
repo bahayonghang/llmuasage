@@ -38,6 +38,7 @@ pub struct SharedPolicy {
     root: PathBuf,
     raw: Value,
     existed: bool,
+    admitted_hosts: Option<BTreeSet<String>>,
     enabled: BTreeSet<SourceKind>,
     locations: BTreeMap<SourceKind, SourceLocation>,
 }
@@ -128,9 +129,8 @@ impl SharedPolicy {
                     !id.is_empty()
                         && id != "local"
                         && record["enabled"].is_boolean()
-                        && record["identity"].as_str().is_some_and(
-                            |s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
-                        ),
+                        && record["identity"].as_str().is_some_and(|s| s.len() == 64
+                            && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))),
                     INVALID
                 );
             }
@@ -139,9 +139,27 @@ impl SharedPolicy {
             root,
             raw,
             existed,
+            admitted_hosts: None,
             enabled,
             locations,
         })
+    }
+
+    /// The first read limits the job to registrations already allowed at
+    /// admission. The engine checks each current registration again under
+    /// the worker lock, including when the document has no SSH map.
+    pub(crate) fn admitted(paths: &AppPaths) -> Result<Self> {
+        let mut policy = Self::load(paths)?;
+        let hosts = crate::store::HostStore::registered_before_sync(&paths.db_path)
+            .map_err(|_| anyhow::anyhow!(INVALID))?;
+        policy.admitted_hosts = Some(
+            hosts
+                .iter()
+                .filter(|h| policy.host_enabled(h))
+                .map(host_identity)
+                .collect(),
+        );
+        Ok(policy)
     }
 
     pub(crate) fn belongs_to(&self, paths: &AppPaths) -> bool {
@@ -186,6 +204,13 @@ impl SharedPolicy {
     /// requires a matching registration and opt-in, even after a label is reused.
     pub fn host_enabled(&self, host: &Host) -> bool {
         if host.transport != "ssh" || host.host_id == "local" || host.ssh_target.is_none() {
+            return false;
+        }
+        if self
+            .admitted_hosts
+            .as_ref()
+            .is_some_and(|set| !set.contains(&host_identity(host)))
+        {
             return false;
         }
         let Some(hosts) = self.raw["ssh"].get("hosts") else {
