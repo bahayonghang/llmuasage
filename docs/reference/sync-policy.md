@@ -6,7 +6,7 @@ Source selections save automatically. The next ordinary CLI sync, **Sync now** o
 
 ## Set the import window
 
-In **Settings → Sync**, enter a whole number from 1 to 3650 in **Recent days** and 1 to 32 in **Concurrency**, then select **Save**. A blank field restores all time or automatic concurrency. Search for “parallelism” with **Ctrl+F**. If another client saves a different value for the same field, use **Reload** before editing again.
+In **Settings → Sync**, enter a whole number from 1 to 3650 in **Recent days** and 1 to 32 in **Concurrency**, then select **Save**. A blank field restores all time or automatic concurrency. Search for “parallelism” with **Ctrl+F**. If another client holds the settings lock or saved a different value for the same field, the edit is rejected. Use **Reload** before editing again.
 
 For example, save 7 days and 2 workers. A report filtered to one model today still syncs seven rolling UTC days from the enabled local sources. SSH imports use each host’s watermark. **Refresh** and the automatic statistics timer only read stored usage.
 
