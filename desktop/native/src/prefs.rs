@@ -328,6 +328,29 @@ mod tests {
     }
 
     #[test]
+    fn changing_language_keeps_a_newer_backdrop_and_unrecognized_fields() -> anyhow::Result<()> {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = paths.root_dir.join("desktop.json");
+        let mut language = load(&paths).prefs;
+        language.english = true;
+        fs::write(
+            &file,
+            r#"{"backdrop":"solid","future":1234567890123456789012345}"#,
+        )?;
+        save_appearance(&paths, language)?;
+        let current = load(&paths).prefs;
+        assert!(current.solid && current.english && !current.damaged);
+        assert!(fs::read_to_string(&file)?.contains("1234567890123456789012345"));
+        let unknown = r#"{"backdrop":"other","future":1}"#;
+        fs::write(&file, unknown)?;
+        assert!(load(&paths).prefs.damaged);
+        assert!(save_appearance(&paths, language).is_err());
+        assert_eq!(fs::read_to_string(file)?, unknown);
+        Ok(())
+    }
+
+    #[test]
     fn first_save_and_older_profiles_keep_the_shared_format() -> anyhow::Result<()> {
         let home = tempdir()?;
         let paths = AppPaths::with_root(home.path().join("profile"))?;

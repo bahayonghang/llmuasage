@@ -569,6 +569,39 @@ mod tests {
     }
 
     #[test]
+    fn material_resolves_again_after_effects_contrast_and_readback_changes() {
+        let os = OSVERSIONINFOEXW {
+            dwMajorVersion: 10,
+            dwBuildNumber: 22621,
+            wProductType: VER_NT_WORKSTATION as u8,
+            ..Default::default()
+        };
+        let mica = Some(DWMSBT_MAINWINDOW);
+        let allowed = Some(false);
+        let on = Some(true);
+        for (contrast, effects, readback, expected) in [
+            (allowed, on, mica, true),
+            (allowed, Some(false), mica, false),
+            (allowed, None, mica, false),
+            (allowed, on, mica, true),
+            (Some(true), on, mica, false),
+            (None, on, mica, false),
+            (allowed, on, Some(DWMSBT_NONE), false),
+            (allowed, on, mica, true),
+        ] {
+            let appearance = Appearance::resolve(
+                contrast,
+                || Contrast::from_colorrefs(0, 0xffffff, 0xffffff, 0),
+                || try_mica(Some(&os), || effects, || readback),
+            );
+            assert_eq!(appearance.mica, expected);
+            let chrome = crate::theme::Sky::new(false, appearance.contrast).chrome(appearance.mica);
+            assert_eq!(chrome.root.a, if expected { 0. } else { 1. });
+            assert_eq!(chrome.label.a, if expected { 0.82 } else { 1. });
+        }
+    }
+
+    #[test]
     fn mica_requires_a_supported_desktop_effects_and_matching_dwm_readback() {
         let mut version = OSVERSIONINFOEXW {
             dwMajorVersion: 10,
