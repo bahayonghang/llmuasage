@@ -54,6 +54,42 @@ def overview_ready(names, totals, channels):
     return expected <= set(pairwise(names)) and {"全部时间", "时区 · UTC"} <= set(names)
 
 
+def trend_ready(names, db):
+    """All-time UTC fixtures have contiguous months, with the first month selected."""
+    if "Token 趋势" not in names:
+        return False
+    months = db.execute("""
+        SELECT date(event_at, 'start of month'), date(event_at, 'start of month', '+1 month'),
+               SUM(total_tokens), SUM(input_tokens), SUM(output_tokens)
+        FROM usage_event GROUP BY 1 ORDER BY 1""").fetchall()
+    start, end, tokens, inputs, outputs = months[0]
+    peak = max(max(row[2:]) for row in months)
+    reading = f"Token · {tokens:,}   非缓存输入 · {inputs:,}   输出 · {outputs:,}"
+    chart = [
+        "Token 趋势",
+        "总量",
+        "非缓存输入",
+        "输出",
+        f"{peak:,} Token",
+        f"1 / {len(months)}",
+        *(f"{day} 00:00 +00:00" for day in (start, months[-1][1], start, end)),
+        reading,
+    ]
+    ranks = []
+    for column, title in (("source", "来源"), ("model", "模型")):
+        entries = db.execute(
+            f"SELECT {column}, SUM(total_tokens) FROM usage_event GROUP BY {column} ORDER BY 2 DESC, 1"
+        ).fetchall()
+        ranks.append(title)
+        for name, value in entries[:5]:
+            ranks.extend([f"筛选{title} · {name}", name, f"{value:,}"])
+        if len(entries) > 5:
+            ranks.extend(["其余" + title, f"{sum(row[1] for row in entries[5:]):,}"])
+    # The selected reading may also appear as the chart's accessible group label.
+    visible = names[names.index("Token 趋势") :]
+    return visible in (chart + ranks, chart + [reading] + ranks)
+
+
 def costs_ready(names, costs):
     triples = set(zip(names, names[1:], names[2:]))
     for source, model, tokens, events, priced, usd in costs:
@@ -186,10 +222,10 @@ def readback(directory, db_path, expected):
         return overview_ready(names, totals, expected["channels"])
 
     check("cold.overview", overview)
-    check("overview.trend", lambda names: overview(names) and {"Token 趋势", "来源", "模型"} <= set(names))
     check("range.prepare", lambda names: empty_range(names, f"{totals['tokens']:,}"))
     check("range.burst", overview)
     with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        check("overview.trend", lambda names: overview(names) and trend_ready(names, db))
         models = {r[0] for r in db.execute("SELECT DISTINCT model FROM usage_event")}
         events = db.execute("""
           SELECT event_key, source, model, total_tokens, pricing_status, cost_with_cache_usd
@@ -210,10 +246,11 @@ def readback(directory, db_path, expected):
     labels = duration_labels(db_path, facts["duration"])
     check("sessions.duration", lambda names: sessions_ready(names, labels))
     duration = checks["sessions.duration"]
-    duration["scope"] = "full visible labels in rank order"
+    duration["scope"] = "full labels and first-page member identities in rank order"
+    duration["labels_ok"] = duration["ok"]
     identity = session_identity(directory, labels, duration_members(db_path, facts["duration"]))
     duration["identity"] = identity
-    if identity["status"] == "failed":
+    if identity["status"] != "verified" or identity["unresolved_ties"]:
         duration["ok"] = False
     check("status.costs", lambda names: costs_ready(names, facts["costs"]))
     check("behavior.activity", lambda names: any("缺少回合记录" in s for s in names))

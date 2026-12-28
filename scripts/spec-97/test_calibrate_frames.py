@@ -86,3 +86,81 @@ class ReadbackTests(unittest.TestCase):
         for stale in (["7 天"], [*empty, "全部时间"], [*empty, "3,028"]):
             with self.subTest(stale=stale):
                 self.assertFalse(empty_range(stale, "3,028"))
+
+    def test_missing_tenth_drill_fails_duration_even_if_all_labels_match(self):
+        import json
+        import sqlite3
+        from contextlib import closing
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from calibrate_frames import readback
+
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            path = folder / "llmusage.db"
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("""CREATE TABLE usage_event (
+                    source, session_id, session_label, project_label, event_key, event_at,
+                    total_tokens, pricing_status, cost_with_cache_usd, model)""")
+                db.executemany(
+                    """INSERT INTO usage_event VALUES
+                    ('claude', ?, NULL, 'Project 1', ?, '2026-10-05T01:00:00Z', 320, 'unpriced', 0, 'M')""",
+                    [(str(i), f"event-{i}") for i in range(10)],
+                )
+            ranking = [[f"claude:{i}", 0, 320] for i in range(10)]
+            pages = [[f"event-{i}" for i in reversed(range(10))], []]
+            expected = {"all": {}, "facts": {"pages": pages, "duration": ranking}}
+            labels = [
+                {"name": f"打开会话 {i + 1} · claude · Project 1 · 320 Token · 0 分钟 · 未计价 · 已计价 0/1"}
+                for i in range(10)
+            ]
+            (folder / "sessions.duration.uia.json").write_text(json.dumps(labels), encoding="utf8")
+            for i in range(9):
+                node = {"name": f"2026-10-05T01:00:00Z · event-{i}"}
+                (folder / f"sessions.member.{i + 1}.uia.json").write_text(json.dumps([node]), encoding="utf8")
+            result = readback(folder, path, expected)["sessions.duration"]
+            self.assertEqual(result["identity"]["status"], "limited")
+            self.assertFalse(result["ok"])
+
+    def test_trend_checks_selected_utc_bucket_and_both_rankings(self):
+        import sqlite3
+        from contextlib import closing
+
+        from calibrate_frames import trend_ready
+
+        start = "2026-11-01 00:00 +00:00"
+        end = "2026-12-01 00:00 +00:00"
+        labels = [
+            "Token 趋势",
+            "总量",
+            "非缓存输入",
+            "输出",
+            "33 Token",
+            "1 / 1",
+            start,
+            end,
+            start,
+            end,
+            "Token · 33   非缓存输入 · 23   输出 · 10",
+            "来源",
+            "筛选来源 · codex",
+            "codex",
+            "33",
+            "模型",
+            "筛选模型 · alpha",
+            "alpha",
+            "33",
+        ]
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute(
+                "CREATE TABLE usage_event(event_at, source, model, total_tokens, input_tokens, output_tokens)"
+            )
+            db.execute("INSERT INTO usage_event VALUES('2026-11-14T00:00:00Z', 'codex', 'alpha', 33, 23, 10)")
+            self.assertTrue(trend_ready(labels, db))
+            self.assertFalse(trend_ready(["Token 趋势", "来源", "模型"], db))
+            for index in (4, 5, 9, 10, 14, 17, 18):
+                incorrect = labels.copy()
+                incorrect[index] = "wrong"
+                with self.subTest(label=labels[index]):
+                    self.assertFalse(trend_ready(incorrect, db))
