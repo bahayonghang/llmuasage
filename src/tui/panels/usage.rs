@@ -310,7 +310,7 @@ fn render_selected_account(
         q(Msg::Status),
         &format!(
             "{} · {}",
-            selected.plan.as_deref().unwrap_or(q(Msg::Unknown)),
+            plan_label(selected),
             readiness_label(readiness_status(selected))
         ),
         readiness_style(readiness_status(selected)),
@@ -450,12 +450,7 @@ fn account_row(
         Cell::from(format_number(index as i64 + 1)),
         Cell::from(output.provider.clone()).style(theme::bold_style()),
         Cell::from(account_name(output, hide_emails)),
-        Cell::from(
-            output
-                .plan
-                .clone()
-                .unwrap_or_else(|| q(Msg::Unknown).into()),
-        ),
+        Cell::from(plan_label(output).to_owned()),
         Cell::from(auth_label(output)),
         Cell::from(readiness_label(readiness)).style(readiness_style(readiness)),
         Cell::from(limit),
@@ -496,12 +491,17 @@ fn metric_line(metric: &UsageMetric, width: usize) -> Line<'static> {
         .as_deref()
         .map(format_reset_time)
         .unwrap_or_default();
+    let name = quota::metric_hint(metric)
+        .as_ref()
+        .map(copy::metric_label)
+        .unwrap_or_else(|| copy::original(&metric.label));
     let text = format!(
         "  {:<10} {} {:>8}  {reset}",
-        quota::metric_hint(metric)
-            .as_ref()
-            .map(copy::metric_label)
-            .unwrap_or_else(|| copy::original(&metric.label)),
+        if public_text(&name) {
+            &name
+        } else {
+            q(Msg::Unknown)
+        },
         bar,
         remaining_label(metric)
     );
@@ -527,15 +527,27 @@ fn remaining_label(metric: &UsageMetric) -> String {
     metric
         .remaining_label
         .as_deref()
+        .filter(|value| public_text(value))
         .map(copy::original)
         .unwrap_or_else(|| copy::percent_left(metric.remaining_percent))
 }
 
+// Cached legacy labels can carry addresses even when the email is hidden.
+// Restrict disclosure to the dedicated identity fields.
+fn public_text(value: &str) -> bool {
+    !value.contains('@') && !value.contains("://") && !value.chars().any(char::is_control)
+}
+
+fn plan_label(output: &UsageOutput) -> &str {
+    output
+        .plan
+        .as_deref()
+        .filter(|s| public_text(s))
+        .unwrap_or(q(Msg::Unknown))
+}
+
 fn diagnostic_message(diagnostic: &UsageFetchDiagnostic) -> String {
-    if diagnostic.message.contains('@')
-        || diagnostic.message.contains("://")
-        || diagnostic.message.chars().any(char::is_control)
-    {
+    if !public_text(&diagnostic.message) {
         return text("Quota unavailable", "额度不可用").to_owned();
     }
     quota::diagnostic_hint(diagnostic)
@@ -569,7 +581,10 @@ fn output_display_name(output: &UsageOutput, hide_emails: bool) -> String {
 }
 
 fn email_display(email: Option<&str>, hide: bool) -> String {
-    match email.map(str::trim).filter(|value| !value.is_empty()) {
+    match email
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && !value.chars().any(char::is_control))
+    {
         Some(_) if hide => q(Msg::HiddenEmail).to_string(),
         Some(email) => email.to_string(),
         None => "-".to_string(),
@@ -783,6 +798,9 @@ pub fn status_label(report: &UsageFetchReport) -> String {
 }
 
 fn format_reset_time(value: &str) -> String {
+    if !public_text(value) {
+        return "-".into();
+    }
     let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(value) else {
         return value.to_string();
     };
@@ -1017,6 +1035,38 @@ mod tests {
             assert_eq!(format_reset_time("2000-01-01T00:00:00Z"), "即将重置");
             assert_eq!(truncate("中文abc", 5), "中文…");
         });
+    }
+
+    #[test]
+    fn quota_rejects_addresses_in_legacy_provider_text_even_during_disclosure() {
+        let (mut report, mut hints) = fixture();
+        let private = "private@example.invalid";
+        let output = &mut report.outputs[0];
+        output.plan = Some(private.into());
+        let metric = &mut output.metrics[0];
+        metric.label = private.into();
+        metric.remaining_label = Some(private.into());
+        metric.resets_at = Some(private.into());
+        hints.metrics[0][0].prefix = Some(private.into());
+        report.diagnostics[0].message = private.into();
+        hints.bind(&report);
+        for hints in [None, Some(&hints)] {
+            for hidden in [false, true] {
+                let text = draw(
+                    Some(report.clone()),
+                    hints,
+                    Language::English,
+                    180,
+                    50,
+                    false,
+                    hidden,
+                );
+                assert!(
+                    !text.contains("private@"),
+                    "identity must be confined to disclosure"
+                );
+            }
+        }
     }
 
     #[test]
