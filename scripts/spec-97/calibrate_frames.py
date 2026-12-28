@@ -1,9 +1,12 @@
 """Check saved UIA labels against independent synthetic facts, without granting timing credit."""
+
 import argparse
-from contextlib import closing
 import json
-from pathlib import Path
+import re
 import sqlite3
+from contextlib import closing
+from itertools import pairwise
+from pathlib import Path
 
 from fixtures import DB, PROFILES, digest, require, save, verify
 from link import script_digest
@@ -27,6 +30,12 @@ def amount(totals):
     return qualified_cost(totals["cost"], totals["priced"], totals["events"])
 
 
+def empty_range(names, total):
+    return "没有符合筛选条件的记录。" in names and not any(
+        "全部时间" in name or total in name for name in names
+    )
+
+
 def usage_ready(names, totals):
     triple = ("总计 · 归因费用 · USD", amount(totals), "记录 · 已计价 " + coverage(totals))
     return triple in zip(names, names[1:], names[2:])
@@ -42,15 +51,18 @@ def overview_ready(names, totals, channels):
         ("非缓存输入 · Token", f"{channels['input_tokens']:,}"),
         ("输出 · Token", f"{channels['output_tokens']:,}"),
     }
-    return expected <= set(zip(names, names[1:])) and {"全部时间", "时区 · UTC"} <= set(names)
+    return expected <= set(pairwise(names)) and {"全部时间", "时区 · UTC"} <= set(names)
 
 
 def costs_ready(names, costs):
     triples = set(zip(names, names[1:], names[2:]))
     for source, model, tokens, events, priced, usd in costs:
         cost = qualified_cost(usd, priced, events)
-        row = (f"{source} · {model}", f"{tokens:,} Token · {events} 条记录",
-               f"{cost} · 已计价 {priced}/{events}")
+        row = (
+            f"{source} · {model}",
+            f"{tokens:,} Token · {events} 条记录",
+            f"{cost} · 已计价 {priced}/{events}",
+        )
         if row not in triples:
             return False
     return True
@@ -64,15 +76,98 @@ def records_ready(names, events, offset):
     return [s for s in names if s.startswith("展开记录 ")] == wanted
 
 
-def sessions_ready(names, ranking):
-    rows = [s for s in names if s.startswith("打开会话 ")]
-    if len(rows) != len(ranking):
-        return False
-    for index, (session, minutes, tokens) in enumerate(ranking):
-        prefix = f"打开会话 {index + 1} · {session.split(':')[0]} · "
-        if not rows[index].startswith(prefix) or f" · {tokens:,} Token · {minutes} 分钟" not in rows[index]:
-            return False
-    return True
+def duration_rows(db_path, ranking):
+    """Read fixture facts by exact identity. Edge includes blank and fallback session IDs."""
+    edge = db_path.with_name("expected.json")
+    by_key = {}
+    if edge.is_file():
+        recent = json.loads(edge.read_bytes())["all"]["recent"]
+        by_key = {key: row["key"] for row in recent for key in row["members"]}
+    groups = {session: [] for session, _, _ in ranking}
+    require(len(groups) == len(ranking) == 10, "expected ten distinct ranked sessions")
+    query = """SELECT source, session_id, session_label, project_label, event_key,
+                      event_at, total_tokens, pricing_status, cost_with_cache_usd FROM usage_event"""
+    params = []
+    if not by_key:
+        params = [identity.partition(":")[2] for identity in groups]
+        query += " WHERE session_id IN (" + ",".join("?" for _ in params) + ")"
+    with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        for row in db.execute(query + " ORDER BY event_at DESC, event_key DESC", params):
+            key = by_key[row["event_key"]] if by_key else f"{row['source']}:{row['session_id']}"
+            if key in groups:
+                groups[key].append(row)
+    for session, _, tokens in ranking:
+        group = groups[session]
+        require(group and sum(r["total_tokens"] for r in group) == tokens, "wrong session facts")
+    return groups
+
+
+def duration_labels(db_path, ranking):
+    groups = duration_rows(db_path, ranking)
+    labels = []
+    for rank, (session, minutes, tokens) in enumerate(ranking, 1):
+        members = groups[session]
+        first = members[-1]
+        title = first["session_label"] or first["project_label"] or first["event_at"]
+        prices = [r["cost_with_cache_usd"] for r in members if r["pricing_status"] != "unpriced"]
+        amount = qualified_cost(sum(prices) if prices else None, len(prices), len(members))
+        labels.append(
+            f"打开会话 {rank} · {first['source']} · {title} · {tokens:,} Token · "
+            f"{minutes:,} 分钟 · {amount} · 已计价 {len(prices):,}/{len(members):,}"
+        )
+    return labels
+
+
+def duration_members(db_path, ranking):
+    groups = duration_rows(db_path, ranking)
+    return [[row["event_key"] for row in rows[:20]] for rows in groups.values()]
+
+
+def sessions_ready(names, labels):
+    return len(labels) == 10 and [s for s in names if s.startswith("打开会话 ")] == labels
+
+
+def members_ready(names, keys):
+    # A UIA group and its child may repeat the same event. Only remove adjacent
+    # duplicates. A bare substring would mistake an original for its "-1" copy.
+    found = []
+    for name in names:
+        match = re.search(r"(?:^| · )\d{4}-\d\d-\d\dT[^ ]+ · (\S+)$", name)
+        if match and (not found or found[-1] != match[1]):
+            found.append(match[1])
+    return bool(keys) and found == keys
+
+
+def session_identity(directory, labels, members):
+    """A rank number distinguishes UI controls, never the session behind them."""
+    ties = {}
+    verified, failed, captures = [], [], {}
+    for rank, (label, keys) in enumerate(zip(labels, members, strict=True), 1):
+        ties.setdefault(label.partition(" · ")[2], []).append(rank)
+        path = directory / f"sessions.member.{rank}.uia.json"
+        if path.is_file():
+            names = [node["name"] for node in json.loads(path.read_bytes())]
+            captures[path.name] = digest(path)
+            if members_ready(names, keys):
+                verified.append(rank)
+            else:
+                failed.append(rank)
+    tied = [ranks for ranks in ties.values() if len(ranks) > 1]
+    unresolved = [ranks for ranks in tied if set(ranks).difference(verified)]
+    status = "verified" if len(verified) == len(labels) else "limited"
+    return {
+        "status": "failed" if failed else status,
+        "member_ranks": verified,
+        "failed_ranks": failed,
+        "identical_label_groups": tied,
+        "unresolved_ties": unresolved,
+        "member_sha256": captures,
+    }
+
+
+def rust_identities(rows, expected):
+    return [[r["session_id"], r["active_minutes"], r["total_tokens"]] for r in rows] == expected
 
 
 def readback(directory, db_path, expected):
@@ -92,6 +187,7 @@ def readback(directory, db_path, expected):
 
     check("cold.overview", overview)
     check("overview.trend", lambda names: overview(names) and {"Token 趋势", "来源", "模型"} <= set(names))
+    check("range.prepare", lambda names: empty_range(names, f"{totals['tokens']:,}"))
     check("range.burst", overview)
     with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         models = {r[0] for r in db.execute("SELECT DISTINCT model FROM usage_event")}
@@ -102,7 +198,7 @@ def readback(directory, db_path, expected):
     def options(names, wanted=models):
         if "返回" not in names:
             return False
-        observed = names[names.index("返回") + 1:]
+        observed = names[names.index("返回") + 1 :]
         return len(observed) == len(wanted) and set(observed) == wanted
 
     check("filter.open", options)
@@ -111,7 +207,14 @@ def readback(directory, db_path, expected):
     require([e[0] for e in events] == facts["pages"][0] + facts["pages"][1], "fixture order changed")
     check("records.prev", lambda names: records_ready(names, events[:20], 0))
     check("records.next", lambda names: records_ready(names, events[20:], 20))
-    check("sessions.duration", lambda names: sessions_ready(names, facts["duration"]))
+    labels = duration_labels(db_path, facts["duration"])
+    check("sessions.duration", lambda names: sessions_ready(names, labels))
+    duration = checks["sessions.duration"]
+    duration["scope"] = "full visible labels in rank order"
+    identity = session_identity(directory, labels, duration_members(db_path, facts["duration"]))
+    duration["identity"] = identity
+    if identity["status"] == "failed":
+        duration["ok"] = False
     check("status.costs", lambda names: costs_ready(names, facts["costs"]))
     check("behavior.activity", lambda names: any("缺少回合记录" in s for s in names))
     check("usage.explorer", lambda names: usage_ready(names, totals))
@@ -124,11 +227,13 @@ def main():
     parser.add_argument("fixtures", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("directories", type=Path, nargs="+")
+    parser.add_argument("--rust-base", type=Path, help="separate baseline Rust run directory")
     args = parser.parse_args()
     require(not args.output.exists(), "choose a fresh output path")
     fixtures = args.fixtures.resolve()
     manifest = verify(fixtures)
     proof = {}
+    direct = {}
     for directory in args.directories:
         receipt = directory / "receipt.json"
         run = json.loads(receipt.read_bytes())
@@ -136,12 +241,50 @@ def main():
         require(profile in PROFILES and run["scenario"] == "explore", "expected synthetic explore run")
         require(directory.name not in proof, "duplicate capture directory")
         checks = readback(directory, fixtures / profile / DB, manifest["expected"][profile])
-        proof[directory.name] = {"profile": profile, "lane": run["lane"], "receipt": digest(receipt),
-                                 "complete": run["semantic_path_complete"], "checks": checks}
-        print(directory.name, [name for name, result in checks.items() if not result["ok"]])
-    save(args.output, {"script_sha256_lf": script_digest(Path(__file__)), "checks": proof})
-    require(all(result["complete"] and all(c["ok"] for c in result["checks"].values())
-                for result in proof.values()), "incomplete UIA content")
+        proof[directory.name] = {
+            "profile": profile,
+            "lane": run["lane"],
+            "receipt": digest(receipt),
+            "complete": run["semantic_path_complete"],
+            "checks": checks,
+        }
+        if args.rust_base:
+            plan = args.rust_base / profile / "base" / "plans.json"
+            rows = next(
+                item["output"]
+                for item in json.loads(plan.read_bytes())
+                if item["scenario"] == "rust.duration"
+            )
+            expected = manifest["expected"][profile]["facts"]["duration"]
+            direct[profile] = {
+                "ok": rust_identities(rows, expected),
+                "sha256": digest(plan),
+                "canonical_ids": [row["session_id"] for row in rows],
+            }
+        identity = checks["sessions.duration"]["identity"]
+        print(
+            directory.name,
+            "failed checks",
+            [name for name, result in checks.items() if not result["ok"]],
+            "UIA member identity",
+            identity["status"],
+            "ranks",
+            identity["member_ranks"],
+            "unresolved ties",
+            identity["unresolved_ties"],
+        )
+    save(
+        args.output,
+        {"script_sha256_lf": script_digest(Path(__file__)), "checks": proof, "rust_duration": direct},
+    )
+    require(all(r["ok"] for r in direct.values()), "Rust session identity mismatch")
+    require(
+        all(
+            result["complete"] and all(c["ok"] for c in result["checks"].values())
+            for result in proof.values()
+        ),
+        "incomplete UIA content",
+    )
 
 
 if __name__ == "__main__":
