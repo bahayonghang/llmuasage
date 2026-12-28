@@ -59,3 +59,82 @@ async fn remote_only_requires_the_confirmed_identity() -> Result<()> {
     assert!(jobs.list_recent(1).is_empty());
     Ok(())
 }
+
+#[tokio::test]
+async fn a_late_cancel_receipt_cannot_change_the_next_confirmed_job() -> Result<()> {
+    use llmusage::JobStatus;
+    use tokio::time::{sleep, timeout};
+
+    let home = TempDir::new()?;
+    let paths = AppPaths::with_root(home.path().to_owned())?;
+    let file = paths.root_dir.join("sync-policy.json");
+    fs::write(&file, include_bytes!("../fixtures/policy/subset.json"))?;
+    let store = Store::new(&paths)?;
+    store.bootstrap()?;
+    let blocker = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Cli)?;
+    let preview = SyncPreview::load(&store)?;
+    let jobs = JobRegistry::default();
+
+    timeout(Duration::from_secs(5), async {
+        let (first, mut old) = preview.start(&jobs, &store)?;
+        assert!(matches!(old.recv().await, Some(SyncEvent::Started { job_id, .. }) if job_id == first));
+        assert!(matches!(old.recv().await, Some(SyncEvent::LockWaiting { .. })));
+        assert!(preview.start(&jobs, &store).is_err());
+        assert!(jobs.cancel(&first));
+        assert_eq!(jobs.snapshot(&first).unwrap().status, JobStatus::Cancelling);
+
+        // Leave the old event receiver unread until the next job is active.
+        while jobs.snapshot(&first).unwrap().finished_at.is_none() {
+            sleep(Duration::from_millis(10)).await;
+        }
+        let (second, mut current) = preview.start(&jobs, &store)?;
+        assert_ne!(first, second);
+        assert!(matches!(current.recv().await, Some(SyncEvent::Started { job_id, .. }) if job_id == second));
+        assert!(matches!(current.recv().await, Some(SyncEvent::LockWaiting { .. })));
+        assert!(matches!(old.recv().await, Some(SyncEvent::Cancelled)));
+        jobs.cancel(&first);
+        assert_eq!(jobs.snapshot(&first).unwrap().status, JobStatus::Cancelled);
+        assert_eq!(jobs.snapshot(&second).unwrap().status, JobStatus::Running);
+        assert!(jobs.cancel(&second));
+        while jobs.snapshot(&second).unwrap().finished_at.is_none() {
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(jobs.snapshot(&second).unwrap().status, JobStatus::Cancelled);
+        assert_eq!(store.current_worker_lock()?.as_ref(), Some(blocker.meta()));
+        Ok::<(), anyhow::Error>(())
+    }).await??;
+    Ok(())
+}
+
+#[tokio::test]
+async fn changed_root_with_the_same_display_count_requires_new_confirmation() -> Result<()> {
+    let home = TempDir::new()?;
+    let paths = AppPaths::with_root(home.path().join("profile"))?;
+    fs::create_dir_all(&paths.root_dir)?;
+    let file = paths.root_dir.join("sync-policy.json");
+    let select = |name: &str| -> Result<()> {
+        let folder = home.path().join(name);
+        fs::create_dir_all(&folder)?;
+        let policy = serde_json::json!({
+            "version": 1,
+            "sources": {"enabled": ["pi"], "paths": {"pi": {"folders": [folder]}}}
+        });
+        fs::write(&file, serde_json::to_vec(&policy)?)?;
+        Ok(())
+    };
+
+    let store = Store::new(&paths)?;
+    let jobs = JobRegistry::default();
+    select("first")?;
+    let original = SyncPreview::load(&store)?;
+    select("second")?;
+    let changed = SyncPreview::load(&store)?;
+    assert_eq!(
+        original.sources().collect::<Vec<_>>(),
+        changed.sources().collect::<Vec<_>>()
+    );
+    assert!(original.start(&jobs, &store).is_err());
+    assert!(jobs.list_recent(1).is_empty());
+    assert!(!paths.db_path.exists());
+    Ok(())
+}
