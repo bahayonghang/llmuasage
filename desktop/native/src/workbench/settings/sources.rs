@@ -1,10 +1,7 @@
 //! Shared passive sources. No file access or credential probing while drawing.
 use std::{collections::BTreeMap, sync::Arc};
 
-use gpui::{
-    Context, Div, FontWeight, PathPromptOptions, SharedString, Window, div, prelude::*, px, rgb,
-    text,
-};
+use gpui::{Context, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgb, text};
 use llmusage::{
     SourceKind,
     registry::{registered_platform_monitors, registered_source_descriptors},
@@ -34,6 +31,7 @@ pub(super) enum Action {
     Toggle(SourceKind),
     All(bool),
     Path(SourceKind, Option<SourceLocation>),
+    RemoveFolder(SourceKind, usize),
 }
 
 struct SourceLabels {
@@ -44,6 +42,8 @@ struct SourceLabels {
     enabled: &'static str,
     disabled: &'static str,
     folder: &'static str,
+    add: &'static str,
+    remove: &'static str,
     file: &'static str,
     auto: &'static str,
 }
@@ -57,6 +57,8 @@ fn labels(p: Preferences) -> SourceLabels {
         enabled: p.tr("已启用", "Enabled"),
         disabled: p.tr("已停用", "Disabled"),
         folder: p.tr("选目录", "Folder"),
+        add: p.tr("添加目录", "Add folder"),
+        remove: p.tr("移除目录", "Remove folder"),
         file: p.tr("选文件", "File"),
         auto: p.tr("恢复自动", "Use default"),
     }
@@ -72,6 +74,8 @@ pub(super) fn action_labels(p: Preferences) -> Vec<&'static str> {
         labels.enabled,
         labels.disabled,
         labels.folder,
+        labels.add,
+        labels.remove,
         labels.file,
         labels.auto,
     ]
@@ -85,6 +89,10 @@ pub(super) fn matches_source(needle: &str) -> bool {
     registered_platform_monitors()
         .iter()
         .any(|entry| filter(entry.display_name, entry.platform_id, needle))
+}
+
+fn multiple(source: SourceKind) -> bool {
+    matches!(source, SourceKind::Pi | SourceKind::Cindy)
 }
 
 fn changed(policy: &SharedPolicy, action: Action) -> Option<SharedPolicy> {
@@ -104,6 +112,23 @@ fn changed(policy: &SharedPolicy, action: Action) -> Option<SharedPolicy> {
                 .collect(),
         ),
         Action::All(false) => PolicyChange::Enabled(Default::default()),
+        Action::Path(source, Some(SourceLocation::Folders(added))) if multiple(source) => {
+            let mut paths = policy
+                .location(source)
+                .map(|loc| loc.paths().to_vec())
+                .unwrap_or_default();
+            paths.extend(added);
+            PolicyChange::Location(source, Some(SourceLocation::Folders(paths)))
+        }
+        Action::RemoveFolder(source, index) => {
+            let mut paths = policy.location(source)?.paths().to_vec();
+            // Removing the only override would silently resume automatic discovery.
+            if !multiple(source) || paths.len() < 2 || index >= paths.len() {
+                return None;
+            }
+            paths.remove(index);
+            PolicyChange::Location(source, Some(SourceLocation::Folders(paths)))
+        }
         Action::Path(source, location) => PolicyChange::Location(source, location),
         Action::Reload | Action::Detect => return None,
     };
@@ -186,18 +211,11 @@ impl Workbench {
         let p = self.prefs;
         let dialog = crate::platform::source_picker::prompt(
             window,
-            PathPromptOptions {
-                files: file,
-                directories: !file,
-                multiple: matches!(source, SourceKind::Cindy | SourceKind::Pi),
-                prompt: Some(
-                    if file {
-                        p.tr("选择数据库", "Select database")
-                    } else {
-                        p.tr("选择目录", "Select folder")
-                    }
-                    .into(),
-                ),
+            file,
+            if file {
+                p.tr("选择数据库", "Select database")
+            } else {
+                p.tr("选择目录", "Select folder")
             },
         );
         cx.spawn(async move |this, cx| {
@@ -205,7 +223,7 @@ impl Workbench {
                 Ok(receiver) => receiver.recv().await.ok().and_then(Result::ok),
                 Err(_) => None,
             };
-            let Some(Some(mut paths)) = selected else {
+            let Some(Some(path)) = selected else {
                 if selected.is_none() {
                     let _ = this.update(cx, |view, cx| {
                         if let Some(pane) = view.settings.as_mut()
@@ -218,13 +236,10 @@ impl Workbench {
                 }
                 return;
             };
-            if paths.is_empty() {
-                return;
-            }
             let location = if file {
-                SourceLocation::File(paths.remove(0))
+                SourceLocation::File(path)
             } else {
-                SourceLocation::Folders(paths)
+                SourceLocation::Folders(vec![path])
             };
             let _ = this.update(cx, |view, cx| {
                 if view
@@ -242,9 +257,10 @@ impl Workbench {
 
 fn path_hint(source: SourceKind, p: Preferences) -> &'static str {
     match source {
-        SourceKind::Pi | SourceKind::Cindy => {
-            p.tr("会话目录，可多选", "Session folders · select multiple")
-        }
+        SourceKind::Pi | SourceKind::Cindy => p.tr(
+            "会话目录 · 按添加顺序编号，最多 16 个",
+            "Session folders · up to 16 in order added",
+        ),
         SourceKind::Omp => p.tr("会话目录", "Sessions folder"),
         SourceKind::Claude => p.tr("项目目录", "Projects folder"),
         SourceKind::Opencode => p.tr("存储目录或数据库文件", "Storage folder or database"),
@@ -311,15 +327,25 @@ impl Workbench {
         let state = &pane.sources;
         let mut order = Row::Sources.order();
         let mut focused = None;
+        let mut folder_focus = None;
         let mut button = |index: usize,
                           id: String,
                           name: &str,
-                          label: &'static str,
+                          label: &str,
                           selected: bool,
                           command: Command| {
             order += 1;
             let key = SharedString::from(id);
             let focus = pane.actions.focus(key.clone(), order, cx);
+            if matches!(command, Command::Browse(_, false)) {
+                folder_focus = Some(focus.clone());
+            }
+            // A removal may make its own button disappear.
+            let after = if matches!(command, Command::Run(Action::RemoveFolder(_, _))) {
+                folder_focus.as_ref().unwrap_or(&focus).clone()
+            } else {
+                focus.clone()
+            };
             if self.reveal.targets(&focus) {
                 focused = Some(index);
             }
@@ -328,26 +354,27 @@ impl Workbench {
             } else {
                 format!("{name} · {label}")
             };
-            let control = super::super::filters::action(key.clone(), label, order, selected, sky)
-                .min_h(sky.metrics.target().max(px(45.)))
-                .min_w(sky.metrics.target().max(px(45.)))
-                .track_focus(&focus)
-                .accessibility_id(key)
-                .aria_label(accessible)
-                .when(matches!(command, Command::Run(Action::Toggle(_))), |item| {
-                    item.role(gpui::Role::CheckBox).aria_toggled(if selected {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
+            let control =
+                super::super::filters::action(key.clone(), label.to_owned(), order, selected, sky)
+                    .min_h(sky.metrics.target().max(px(45.)))
+                    .min_w(sky.metrics.target().max(px(45.)))
+                    .track_focus(&focus)
+                    .accessibility_id(key)
+                    .aria_label(accessible)
+                    .when(matches!(command, Command::Run(Action::Toggle(_))), |item| {
+                        item.role(gpui::Role::CheckBox).aria_toggled(if selected {
+                            gpui::Toggled::True
+                        } else {
+                            gpui::Toggled::False
+                        })
                     })
-                })
-                .active(move |s| s.border_color(rgb(sky.focus)));
+                    .active(move |s| s.border_color(rgb(sky.focus)));
             if state.busy {
                 return Unavailable(control.cursor_not_allowed(), true).into_any_element();
             }
             control
                 .on_click(cx.listener(move |view, _, window: &mut Window, cx| {
-                    window.focus(&focus, cx);
+                    window.focus(&after, cx);
                     match &command {
                         Command::Run(action) => view.request_sources(action.clone(), cx),
                         Command::Browse(source, file) => {
@@ -420,19 +447,19 @@ impl Workbench {
             format!("被动来源 · 已启用 {count} 项")
         };
         list = list.child(div().font_weight(FontWeight::SEMIBOLD).child(text!(label)));
-        for (index, spec) in registered_source_descriptors()
+        let mut row = 3;
+        for spec in registered_source_descriptors()
             .iter()
             .filter(|d| d.capabilities.parser && filter(d.display_name, d.stable_id, needle))
-            .enumerate()
         {
             let source = spec.kind;
             let enabled = policy.enabled_sources().contains(&source);
             let id = spec.stable_id;
             let name = spec.display_name;
             let mut commands = div().flex().flex_wrap().gap(sky.metrics.gap(8.));
-            let mut control = |kind: &str, label, selected, command| {
+            let mut control = |kind: &str, label: &str, selected, command| {
                 button(
-                    index + 3,
+                    row,
                     format!("source-{id}-{kind}"),
                     name,
                     label,
@@ -454,7 +481,11 @@ impl Workbench {
                 ))
                 .child(control(
                     "folder",
-                    labels.folder,
+                    if multiple(source) {
+                        labels.add
+                    } else {
+                        labels.folder
+                    },
                     false,
                     Command::Browse(source, false),
                 ));
@@ -497,6 +528,32 @@ impl Workbench {
                     )
                     .child(commands),
             );
+            row += 1;
+            if multiple(source)
+                && let Some(SourceLocation::Folders(folders)) = policy.location(source)
+                && folders.len() > 1
+            {
+                // Keep the focus reveal target bounded even at the largest text scale.
+                for start in (0..folders.len()).step_by(4) {
+                    let mut removals = div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(sky.metrics.gap(8.))
+                        .justify_end();
+                    for index in start..(start + 4).min(folders.len()) {
+                        removals = removals.child(button(
+                            row,
+                            format!("source-{id}-remove-{index}"),
+                            name,
+                            &format!("{} {}", labels.remove, index + 1),
+                            false,
+                            Command::Run(Action::RemoveFolder(source, index)),
+                        ));
+                    }
+                    list = list.child(removals);
+                    row += 1;
+                }
+            }
         }
         let monitors = registered_platform_monitors()
             .iter()
@@ -542,7 +599,11 @@ mod tests {
             assert!(changed(&both, add(one.join("overlap"))).is_none());
             assert!(changed(&first, add(one.join("new"))).is_none());
             assert!(both.enabled_sources().is_empty());
-            let restored = changed(&both, Action::Path(source, None)).unwrap();
+            let remaining = changed(&both, Action::RemoveFolder(source, 0)).unwrap();
+            assert_eq!(remaining.location(source).unwrap().paths(), [two]);
+            assert!(changed(&remaining, Action::RemoveFolder(source, 0)).is_none());
+            assert!(changed(&both, Action::RemoveFolder(source, 1)).is_none());
+            let restored = changed(&remaining, Action::Path(source, None)).unwrap();
             assert!(restored.location(source).is_none());
         }
         Ok(())
