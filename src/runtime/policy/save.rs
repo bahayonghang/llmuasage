@@ -52,7 +52,7 @@ impl SharedPolicy {
         let result = Self::parse(self.root.clone(), draft, true)?;
         let bytes = serde_json::to_vec_pretty(&result.raw)?;
         ensure!(bytes.len() as u64 <= MAX_POLICY_BYTES, INVALID);
-        crate::integrations::write_file_atomic(&self.root.join(FILE_NAME), bytes)
+        crate::integrations::replace_snapshot(&self.root.join(FILE_NAME), &bytes)
             .map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
         Ok(result)
     }

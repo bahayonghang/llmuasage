@@ -504,6 +504,23 @@ fn replace_file(temp: &Path, target: &Path) -> std::io::Result<()> {
     fs::rename(temp, target)
 }
 
+/// For a snapshot whose sole commit point is replacement. There is no
+/// second ledger write and therefore no transaction to roll back.
+pub(crate) fn replace_snapshot(target: &Path, contents: &[u8]) -> Result<()> {
+    let writer = AtomicConfigWriter::new(target);
+    writer.replace_inner(contents, writer.target_permissions())
+}
+
+/// A previous transactional writer may have crashed before finalization.
+/// Readers cannot treat an absent target in this state as a fresh profile.
+pub(crate) fn snapshot_pending(target: &Path) -> std::io::Result<bool> {
+    match fs::symlink_metadata(sibling_control_path(target, "pending")) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 pub fn write_file_atomic(target: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
     AtomicConfigWriter::new(target).write(contents.as_ref())
 }

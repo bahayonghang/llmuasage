@@ -47,6 +47,10 @@ impl SharedPolicy {
     pub fn load(paths: &AppPaths) -> Result<Self> {
         let root = paths.root_dir.clone();
         let path = root.join(FILE_NAME);
+        ensure!(
+            !crate::integrations::snapshot_pending(&path).map_err(|_| anyhow::anyhow!(INVALID))?,
+            INVALID
+        );
         let mut existed = true;
         let raw = match fs::symlink_metadata(&path) {
             Ok(meta) => {
