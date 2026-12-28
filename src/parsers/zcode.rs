@@ -111,9 +111,7 @@ async fn sync_zcode(
     );
 
     let parse_started = Instant::now();
-    let db_path = crate::sync::policy::folder(SourceKind::Zcode)
-        .map(|root| root.join("cli/db/db.sqlite"))
-        .unwrap_or_else(integrations::zcode::resolve_db_path);
+    let db_path = input_db();
     let mut cursor = store.cursors().load_zcode_cursor("local")?;
     let mut stats = SourceSyncStats {
         source: SourceKind::Zcode,
@@ -314,6 +312,21 @@ fn emit_progress(sink: &mut Option<ProgressSink<'_>>, event: SyncEvent) {
     if let Some(sink) = sink.as_mut() {
         sink(event);
     }
+}
+
+fn input_db() -> std::path::PathBuf {
+    crate::sync::policy::folder(SourceKind::Zcode)
+        .map(|root| root.join("cli/db/db.sqlite"))
+        .unwrap_or_else(integrations::zcode::resolve_db_path)
+}
+
+pub(crate) fn rebuild_ids() -> Result<std::collections::HashSet<String>> {
+    let db = open_source_db(&input_db())?;
+    let mut query = db.prepare(
+        "SELECT id FROM model_usage WHERE status='completed' AND completed_at IS NOT NULL",
+    )?;
+    let rows = query.query_map([], |row| Ok(hash_string(&row.get::<_, String>(0)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Opens the user's ZCode SQLite database read-only with a busy timeout.

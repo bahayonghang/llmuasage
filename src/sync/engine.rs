@@ -1075,7 +1075,7 @@ fn assert_lossless_rebuild(
         "Refusing lossy sync --rebuild because imported usage has missing source files ({details}). \
 Regular `llmusage sync` is safe: it marks missing source files for diagnostics but does not delete usage history. \
 `llmusage sync --rebuild` first deletes rebuildable usage rows and cannot reconstruct records whose original source files are gone. \
-Restore the source files or pass --allow-lossy-rebuild to explicitly accept clearing unrebuildable history."
+Restore the source files and original discovery paths or pass --allow-lossy-rebuild to explicitly accept clearing unrebuildable history."
     )).into())
 }
 
@@ -1084,17 +1084,20 @@ fn lossy_rebuild_risks(
     sources: &[SourceKind],
     contacted: &BTreeSet<String>,
 ) -> Result<Vec<crate::store::LossyRebuildRisk>> {
-    let wanted = sources.iter().copied().collect::<BTreeSet<_>>();
     let mut risks = Vec::new();
-    for risk in store.source_files().lossy_rebuild_risks()? {
-        if !wanted.contains(&risk.source) {
-            continue;
-        }
-        if risk.host_id != LOCAL_HOST_ID && !contacted.contains(&risk.host_id) {
-            continue;
-        }
+    for &source in sources {
+        let risk = super::rebuild::local_risk(store, source)?;
         if risk.has_risk() {
             risks.push(risk);
+        }
+        for host in contacted
+            .iter()
+            .filter(|host| host.as_str() != LOCAL_HOST_ID)
+        {
+            let risk = store.source_files().lossy_rebuild_risk(source, host)?;
+            if risk.has_risk() {
+                risks.push(risk);
+            }
         }
     }
     Ok(risks)

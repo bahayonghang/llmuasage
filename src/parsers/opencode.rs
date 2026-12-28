@@ -47,6 +47,26 @@ enum OpencodeSchema {
     V2,
 }
 
+/// Inventory the same completed messages as the reader before a destructive
+/// reset. An anchor alone cannot prove coverage after selecting another DB.
+pub(crate) fn rebuild_ids() -> Result<std::collections::HashSet<String>> {
+    let path =
+        integrations::opencode::parser_db(crate::sync::policy::location(SourceKind::Opencode));
+    let db = open_source_db(&path)?;
+    let sql = match source_schema(&db)? {
+        Some(OpencodeSchema::Legacy) => {
+            "SELECT id FROM message WHERE json_extract(data,'$.role')='assistant'"
+        }
+        Some(OpencodeSchema::V2) => {
+            "SELECT id FROM session_message WHERE type='assistant' AND json_type(data,'$.time.completed')='integer'"
+        }
+        None => return Ok(Default::default()),
+    };
+    let mut query = db.prepare(sql)?;
+    let rows = query.query_map([], |row| row.get::<_, String>(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 fn source_schema(connection: &Connection) -> Result<Option<OpencodeSchema>> {
     let mut statement = connection.prepare(
         "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*'",
