@@ -284,8 +284,14 @@ class Replay:
                 json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf8"
             )
         if self.gate:
+            from fixtures import digest
+            from frame_probe.composition import check_frame
+
             frame, _ = screen(win, self.gate)
-            frame.save(args.out / (name + ".png"))
+            check_frame(frame, self.receipt["exe_sha256"])
+            target = args.out / (name + ".png")
+            frame.save(target)
+            self.receipt.setdefault("composed_sha256", {})[name] = digest(target)
         stage["observed"] = True
         return self.nodes
 
@@ -387,15 +393,23 @@ def idle_run(win, gate, recorder, out, receipt):
                 delay = monotonic() - anchor
                 require(second <= delay < second + 0.1, "missed stable sample")
                 idle["stable"].append({"second": second, "offset": delay, "private": values})
+            from frame_probe.composition import ANCHOR, check_idle, sample
+            from PIL import Image
+
+            probes = []
             cpu = win.app.cpu_times()
             begin = perf_counter_ns()
             while perf_counter_ns() - begin < 60_000_000_000:
                 guard()
+                if gate and (not probes or perf_counter_ns() - probes[-1][0] >= 10**9):
+                    probes.append(sample(win))
                 idle["peak_bytes"] = max(idle["peak_bytes"], sum(memory().values()))
                 sleep(0.05)
             guard()
             end = begin + 60_000_000_000
             final = win.app.cpu_times()
+            if gate:
+                probes.append(sample(win))
             idle.update(
                 start_qpc_ns=begin,
                 end_qpc_ns=end,
@@ -403,6 +417,10 @@ def idle_run(win, gate, recorder, out, receipt):
                 idle_s=(end - begin) / 1e9,
                 cpu_ms=1000 * (final.user + final.system - cpu.user - cpu.system),
             )
+            if gate:
+                idle["composition"] = probes
+                with Image.open(out / "cold.overview.png") as image:
+                    check_idle(idle, image.getpixel(ANCHOR))
             control()
         finally:
             process.communicate(b"stop\n")

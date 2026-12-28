@@ -326,12 +326,12 @@ def compare(rows, contract, hotspot, *, paired=True, evidence_root=None, baselin
         failure.setdefault("terminal_timeouts", []).append(
             {"round": raw["round"], "receipt_sha256": raw["receipt_sha256"]})
     evidence.check_launch_pairs(contract)
+    require(len({row["device"] for row in rows}) == 1, "missing samples or device mismatch")
     if probes:
         from frame_probe.attempts import audit
 
         result["attempts"] = audit(evidence.root, rows, probes["driver"])
         check_sync_pairs(groups)
-    require(len({row["device"] for row in rows}) == 1, "missing samples or device mismatch")
     for key, case in contract.items():
         profile, name = key
         if key == BROWSE and not paired:

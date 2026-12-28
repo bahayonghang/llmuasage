@@ -229,6 +229,7 @@ class Evidence:
         self.probes = probes
         self.root = Path(root).resolve(strict=True) if root is not None else None
         self.seen = set()
+        self.images = set()
         self.last = {}
         self.startups = {}
         self.terminal_timeouts = []
@@ -305,6 +306,11 @@ class Evidence:
             start, end = check_timings(raw, row["metrics"], receipt, measured=bool(self.probes))
         if self.snapshots and not row["scenario"].startswith("sync."):
             self.snapshots.check(folder, receipt, raw)
+        if self.probes and raw["receipt_sha256"] not in self.images:
+            from frame_probe.composition import verify_images
+
+            verify_images(folder, receipt)
+            self.images.add(raw["receipt_sha256"])
         key = row["profile"], row["scenario"]
         require(self.last.get(key, 0) < start, "reused or out-of-order action")
         self.last[key] = end
