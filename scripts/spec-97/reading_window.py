@@ -14,7 +14,7 @@ import win32gui as gui
 from records_window import check_disclosure, check_layout, stress
 from settings_window import SettingsWindow
 from first_window import attribute
-from shell_material import ratio
+from reading_contrast import ENLARGED, samples
 from status_window import pixels
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
                           private_desktop, require, save, until)
@@ -87,37 +87,24 @@ class ReadingWindow(SettingsWindow):
         self.capture(1280, theme, "startup-inactive")
         self.receipt["images"][-1]["active"] = False
 
-    def capture_zoom(self, name):
-        # A scrolled cost chart may have no secondary text.
-        # Measure the roles actually painted in these 720 px light samples.
+    def capture_zoom(self, name, width, nodes):
         self.check()
         size = self.size()
-        require(size == self.pixels(720) and not self.interactive, "Wrong private sample")
+        require(size == self.pixels(width) and not self.interactive, "Wrong private sample")
         with pixels(self) as read:
             frame = Image.frombytes("RGB", size, read().tobytes(), "raw", "BGRX")
-        path = self.out / (name + "-light-720x800.png")
+        path = self.out / f"{name}-light-{width}x800.png"
         require(not path.exists(), "Repeated zoom sample name")
         frame.save(path)
-        colors = {color: count for count, color in frame.getcolors(frame.width * frame.height)}
-        sheet, ink, muted, blue, wash, green = [tuple(bytes.fromhex(c)) for c in
-            "ffffff 24303a 5c6b76 1f6cb0 ebf5ff 317a45".split()]
-        readings = {}
-        for key, fg, bg in [("text", ink, sheet), ("selection", blue, wash),
-                            ("secondary", muted, sheet), ("series", green, sheet)]:
-            if key in ("secondary", "series") and fg not in colors:
-                continue
-            require(colors.get(fg, 0) >= 4 and colors.get(bg, 0) >= 4,
-                    f"{name}: missing {key} ink or backing")
-            readings[key] = round(ratio(fg, bg), 3)
-            require(readings[key] >= 4.5, f"{key} lacks contrast")
+        readings = samples(frame, nodes, name)
         self.receipt["images"].append(dict(file=path.name, sha256=digest(path),
             client_px=size, foreground_clear=False, dwm_backdrop=attribute(self.hwnd, 38),
-            contrast=readings, step_count=len(self.receipt["steps"])))
+            local_samples=readings, step_count=len(self.receipt["steps"])))
 
     def shot(self, name, width, theme, *required):
         nodes = self.see(name, *required)
-        if name in ("big-cost", "big-trend", "big-rank-tokens", "big-rank-cost") and width == 720 and theme == "light":
-            self.capture_zoom(name)
+        if name in ENLARGED and theme == "light":
+            self.capture_zoom(name, width, nodes)
         else:
             self.capture(width, theme, name)
         image = self.receipt["images"][-1]
