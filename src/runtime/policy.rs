@@ -178,17 +178,16 @@ impl SharedPolicy {
     /// admission. The engine checks each current registration again under
     /// the worker lock, including when the document has no SSH map.
     pub(crate) fn admitted(paths: &AppPaths) -> Result<Self> {
+        Self::admitted_with_hosts(paths).map(|(policy, _)| policy)
+    }
+
+    pub(crate) fn admitted_with_hosts(paths: &AppPaths) -> Result<(Self, Vec<Host>)> {
         let mut policy = Self::load(paths)?;
-        let hosts = crate::store::HostStore::registered_before_sync(&paths.db_path)
+        let mut hosts = crate::store::HostStore::registered_before_sync(&paths.db_path)
             .map_err(|_| anyhow::anyhow!(INVALID))?;
-        policy.admitted_hosts = Some(
-            hosts
-                .iter()
-                .filter(|h| policy.host_enabled(h))
-                .map(host_identity)
-                .collect(),
-        );
-        Ok(policy)
+        hosts.retain(|host| policy.host_enabled(host));
+        policy.admitted_hosts = Some(hosts.iter().map(host_identity).collect());
+        Ok((policy, hosts))
     }
 
     pub(crate) fn belongs_to(&self, paths: &AppPaths) -> bool {

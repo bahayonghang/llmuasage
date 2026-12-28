@@ -1719,6 +1719,7 @@ fn claude_logical_usage_line(
 mod accounting;
 mod jobs;
 mod lifecycle;
+mod manual;
 mod progress_io;
 mod runtime;
 mod sources;

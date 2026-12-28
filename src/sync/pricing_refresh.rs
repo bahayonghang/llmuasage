@@ -72,7 +72,7 @@ pub fn is_live_refresh_enabled() -> bool {
             return false;
         }
     }
-    LIVE_REFRESH_ENABLED.load(Ordering::Relaxed)
+    super::preview::pricing_permitted() && LIVE_REFRESH_ENABLED.load(Ordering::Relaxed)
 }
 
 /// Helper to create a test double fetcher closure for `SyncRunOptions`.

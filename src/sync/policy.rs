@@ -39,6 +39,7 @@ impl Discovery {
         policy: &SharedPolicy,
         options: &super::SyncRunOptions,
     ) -> anyhow::Result<Self> {
+        super::preview::check_roots(policy)?;
         let paths = policy.effective_locations();
         // Preserve the historical three-root reconciliation for legacy
         // profiles and explicit repair. A configured subset authorizes only

@@ -234,6 +234,25 @@ impl JobRegistry {
         options: SyncOptions,
     ) -> Result<(JobId, mpsc::Receiver<JobEvent>), JobStartError> {
         let request = ValidatedSyncRequest::new(options).map_err(JobStartError::InvalidRequest)?;
+        self.admit(store, request, None)
+    }
+
+    pub(super) fn start_preview(
+        &self,
+        store: &Store,
+        preview: super::SyncPreview,
+        policy: crate::runtime::policy::SharedPolicy,
+    ) -> anyhow::Result<(JobId, mpsc::Receiver<JobEvent>)> {
+        let request = ValidatedSyncRequest::new(SyncOptions::default())?;
+        Ok(self.admit(store, request, Some((preview, policy)))?)
+    }
+
+    fn admit(
+        &self,
+        store: &Store,
+        request: ValidatedSyncRequest,
+        approval: Option<(super::SyncPreview, crate::runtime::policy::SharedPolicy)>,
+    ) -> Result<(JobId, mpsc::Receiver<JobEvent>), JobStartError> {
         let _admission = self
             .admission
             .lock()
@@ -244,7 +263,14 @@ impl JobRegistry {
             }));
         }
 
-        Ok(self.spawn_start(store, request))
+        let (preview, snapshot) = match approval {
+            Some((preview, policy)) => (Some(preview), Some(policy)),
+            None => (
+                None,
+                crate::runtime::policy::SharedPolicy::admitted(&store.paths).ok(),
+            ),
+        };
+        Ok(self.spawn_start(store, request, preview, snapshot))
     }
 
     /// Starts a real in-process sync task and returns its id plus a progress
@@ -273,6 +299,8 @@ impl JobRegistry {
         &self,
         store: &Store,
         request: ValidatedSyncRequest,
+        preview: Option<super::SyncPreview>,
+        snapshot: Option<crate::runtime::policy::SharedPolicy>,
     ) -> (JobId, mpsc::Receiver<JobEvent>) {
         let job_id = new_job_id();
         let (tx, rx) = mpsc::channel(128);
@@ -304,11 +332,11 @@ impl JobRegistry {
             observer: self.observer.clone(),
         };
         // A failed read is a failed job, never an implicit all-sources run.
-        let snapshot = crate::runtime::policy::SharedPolicy::admitted(&store.paths).ok();
         tokio::spawn(super::policy::scope(
             snapshot,
             Box::pin(async move {
-                run_job(job_id_for_task, store, request, cancel, tx, state, ctx).await;
+                let job = run_job(job_id_for_task, store, request, cancel, tx, state, ctx);
+                super::preview::APPROVED.scope(preview, job).await;
             }),
         ));
         (job_id, rx)
@@ -1435,6 +1463,17 @@ mod tests {
         let file = paths.root_dir.join("sync-policy.json");
         let (tx, mut rx) = mpsc::unbounded_channel();
         let registry = JobRegistry::new(Arc::new(Capture(tx)));
+        std::fs::write(
+            &file,
+            include_bytes!("../../tests/fixtures/policy/subset.json"),
+        )?;
+        let preview = crate::sync::SyncPreview::load(&store)?;
+        let (_, mut events) = preview.start(&registry, &store)?;
+        std::fs::write(&file, r#"{"version":1}"#)?;
+        while events.recv().await.is_some() {}
+        let pinned = rx.recv().await.unwrap();
+        assert_eq!((pinned.recent_days, pinned.parallelism), (Some(7), Some(2)));
+
         for (requested_days, requested_workers) in [(None, None), (None, Some(1)), (Some(4), None)]
         {
             std::fs::write(
