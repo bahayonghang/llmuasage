@@ -87,12 +87,14 @@ fn set(document: &mut Document<'_>, key: &str, value: impl Serialize) -> Result<
     Ok(())
 }
 
-fn read(path: &Path) -> Result<Option<Vec<u8>>> {
+fn read(path: &Path, writing: bool) -> Result<Option<Vec<u8>>> {
     // Recover before merging keys, not after the new document has been built.
     if path
         .with_file_name(".desktop.json.llmusage-pending")
         .try_exists()?
     {
+        // A reader must not recover an in-progress write as if it had crashed.
+        let _guard = if writing { None } else { Some(acquire(path)?) };
         recover_and_cleanup_residue(path)?;
     }
     match fs::read(path) {
@@ -183,7 +185,7 @@ fn decode<'a>(document: &'a Document<'_>) -> Result<(Profile, Document<'a>)> {
 }
 
 pub fn load(paths: &AppPaths) -> Profile {
-    read(&paths.root_dir.join("desktop.json"))
+    read(&paths.root_dir.join("desktop.json"), false)
         .and_then(|bytes| {
             let document = object(bytes.as_deref().unwrap_or(b"{}"))?;
             Ok(decode(&document)?.0)
@@ -226,18 +228,32 @@ fn strip_transient(document: &mut Document<'_>) {
 
 // Serialize the entire read/merge/replace operation. The target is atomically
 // replaced so a lock on the target itself would protect only the old file.
-pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Result<()> {
-    ensure!(!current.damaged, "cannot save damaged desktop preferences");
-    fs::create_dir_all(&paths.root_dir)?;
+fn acquire(path: &Path) -> Result<fs::File> {
     let lock = fs::File::options()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
-        .open(paths.root_dir.join(".desktop.json.lock"))?;
-    lock.lock()?;
+        .open(path.with_file_name(".desktop.json.lock"))?;
+    // Keep shutdown bounded even if a competing writer is suspended.
+    for _ in 0..50 {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(20))
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    anyhow::bail!("preferences busy")
+}
+
+pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Result<()> {
+    ensure!(!current.damaged, "cannot save damaged desktop preferences");
+    fs::create_dir_all(&paths.root_dir)?;
     let path = paths.root_dir.join("desktop.json");
-    let bytes = read(&path)?;
+    let _guard = acquire(&path)?;
+    let bytes = read(&path, true)?;
     let mut document = object(bytes.as_deref().unwrap_or(b"{}"))?;
     let (mut previous, mut filter) = decode(&document)?;
     let mut backdrop = None;
@@ -307,7 +323,13 @@ pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Resul
     }
     set(&mut document, "auto_refresh_ms", refresh)?;
     set(&mut document, "range_preset", &scope.preset)?;
-    write_file_atomic(&path, serde_json::to_vec_pretty(&document)?)
+    let encoded = serde_json::to_vec_pretty(&document)?;
+    // An older client or external editor may not participate in the lock.
+    ensure!(
+        read(&path, true)? == bytes,
+        "preferences changed during save"
+    );
+    write_file_atomic(&path, encoded)
 }
 
 #[cfg(test)]
