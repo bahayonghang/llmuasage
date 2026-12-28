@@ -103,6 +103,9 @@ impl Workbench {
                 .min_w(px(45.))
                 .min_h(px(45.))
                 .accessibility_id("sync-back")
+                .when(!sky.high_contrast, |el| {
+                    el.active(move |s| s.bg(rgb(sky.rail)).text_color(rgb(sky.ink)).rounded(px(2.)))
+                })
                 .on_click(cx.listener(|view, _, window, cx| view.exit_sync_review(window, cx))),
         );
         let mut body = div()

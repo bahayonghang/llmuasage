@@ -195,7 +195,7 @@ impl Row {
                 p.tr("宽松", "Relaxed"),
             ],
             Self::Sources => super::sources::action_labels(p),
-            Self::Sync => super::sync::labels(p).to_vec(),
+            Self::Sync => super::sync::labels(p),
             Self::Family => vec![],
         }
         .into_iter()

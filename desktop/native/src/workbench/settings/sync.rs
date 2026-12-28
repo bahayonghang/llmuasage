@@ -23,15 +23,26 @@ pub(super) struct SyncPane {
     conflict: bool,
 }
 
-pub(super) fn labels(p: Preferences) -> [&'static str; 6] {
+fn inputs(p: Preferences) -> [(&'static str, &'static str); 2] {
     [
-        p.tr("最近天数", "Recent days"),
-        p.tr("并发数", "Concurrency"),
-        p.tr("不限", "Unlimited"),
-        p.tr("自动", "Automatic"),
-        p.tr("保存", "Save"),
-        p.tr("重新读取", "Reload"),
+        (p.tr("最近天数", "Recent days"), p.tr("不限", "Unlimited")),
+        (p.tr("并发数", "Concurrency"), p.tr("自动", "Automatic")),
     ]
+}
+
+fn actions(p: Preferences) -> [(&'static str, &'static str); 2] {
+    [
+        ("sync-save", p.tr("保存", "Save")),
+        ("sync-reload", p.tr("重新读取", "Reload")),
+    ]
+}
+
+pub(super) fn labels(p: Preferences) -> Vec<&'static str> {
+    inputs(p)
+        .into_iter()
+        .flat_map(|(name, hint)| [name, hint])
+        .chain(actions(p).into_iter().map(|(_, label)| label))
+        .collect()
 }
 
 fn parse(value: &str, limit: u32) -> Result<Option<u32>, ()> {
@@ -53,9 +64,8 @@ fn parse(value: &str, limit: u32) -> Result<Option<u32>, ()> {
 impl SyncPane {
     pub(super) fn translate(&self, p: Preferences, cx: &mut Context<Workbench>) {
         if let Some(fields) = &self.fields {
-            let titles = labels(p);
-            for (i, field) in fields.iter().enumerate() {
-                field.update(cx, |field, _| field.set_labels(titles[i], titles[i + 2]));
+            for (field, (title, hint)) in fields.iter().zip(inputs(p)) {
+                field.update(cx, |field, _| field.set_labels(title, hint));
             }
         }
     }
@@ -103,7 +113,7 @@ impl Workbench {
         let job = cx.background_spawn(async move {
             match changes {
                 Some(items) if !items.is_empty() => prior?.save(&items).ok(),
-                _ => SharedPolicy::load(&paths).ok(),
+                _ => SharedPolicy::try_load(&paths).ok(),
             }
         });
         cx.spawn(async move |this, cx| {
@@ -124,17 +134,18 @@ impl Workbench {
                 state.invalid = false;
                 state.conflict = save && result.is_none();
                 state.saved = save && result.is_some();
-                let titles = labels(view.prefs);
+                let titles = inputs(view.prefs);
                 if !state.conflict {
                     state.fields = result.as_ref().map(|policy| {
                         let values = [policy.recent_days(), policy.parallelism().map(|n| n as u32)];
                         std::array::from_fn(|i| {
                             cx.new(|cx| {
                                 let value = values[i].map(|n| n.to_string()).unwrap_or_default();
+                                let (title, hint) = titles[i];
                                 let mut field = Field::new(
                                     value,
-                                    titles[i],
-                                    titles[i + 2],
+                                    title,
+                                    hint,
                                     Row::Sync.order() + 1 + i as isize,
                                     cx,
                                 );
@@ -156,7 +167,7 @@ impl Workbench {
         let state = &pane.sync;
         let busy = state.operation.is_some();
         let p = self.prefs;
-        let titles = labels(p);
+        let titles = inputs(p);
         let mut focused = None;
         let mut form = div().flex().flex_col().gap(sky.metrics.gap(12.)).py(px(8.));
         if let Some(fields) = &state.fields {
@@ -180,7 +191,7 @@ impl Workbench {
                         .flex()
                         .flex_col()
                         .gap(px(4.))
-                        .child(titles[i])
+                        .child(titles[i].0)
                         .child(
                             div()
                                 .id(("sync-hint", i))
@@ -219,22 +230,27 @@ impl Workbench {
             )
         };
         let mut buttons = div().flex().flex_wrap().gap(px(8.));
-        for (index, id) in ["sync-save", "sync-reload"].into_iter().enumerate() {
-            let save = index == 0;
+        for (index, (id, label)) in actions(p).into_iter().enumerate() {
+            let save = id == "sync-save";
             let order = Row::Sync.order() + 3 + index as isize;
             let focus = pane.actions.focus(id, order, cx);
             if self.reveal.targets(&focus) {
                 focused = Some(if state.fields.is_some() { 2 } else { 0 });
             }
-            let control = action(id, titles[4 + index], order, false, sky)
-                .track_focus(&focus)
-                .accessibility_id(id)
-                .min_h(px(45.))
-                .min_w(px(45.))
-                .when(save, |b| {
-                    b.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
-                })
-                .active(move |b| b.border_color(rgb(sky.focus)));
+            let control = if save {
+                sky.primary(id, label, &focus)
+            } else {
+                action(id, label, order, false, sky)
+                    .track_focus(&focus)
+                    .accessibility_id(id)
+                    .when(!sky.high_contrast, |el| {
+                        el.active(move |s| {
+                            s.bg(rgb(sky.rail)).text_color(rgb(sky.ink)).rounded(px(2.))
+                        })
+                    })
+            }
+            .min_h(px(45.))
+            .min_w(px(45.));
             if busy || (save && (state.policy.is_none() || state.conflict)) {
                 buttons = buttons.child(Unavailable(control.cursor_not_allowed(), true));
             } else {
