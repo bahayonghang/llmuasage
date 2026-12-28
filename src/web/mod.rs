@@ -2892,6 +2892,13 @@ mod tests {
     #[tokio::test]
     async fn public_dashboard_projection_excludes_local_details() -> anyhow::Result<()> {
         let (temp, store) = make_store()?;
+        use crate::runtime::policy::{PolicyChange, SharedPolicy, SourceLocation};
+        SharedPolicy::load(&store.paths)?.save(&[PolicyChange::Location(
+            SourceKind::Codex,
+            Some(SourceLocation::Folders(vec![
+                temp.path().join("private-policy-location"),
+            ])),
+        )])?;
         let windows_path = FsPath::new(r"C:\Users\secret\usage.jsonl");
         let unix_path = FsPath::new("/home/secret/usage.jsonl");
         store.integration_state().record_integration_state(
@@ -2954,6 +2961,8 @@ mod tests {
         let serialized = serde_json::to_string(&payload)?;
         let temp_path = temp.path().to_string_lossy().into_owned();
         for forbidden in [
+            "private-policy-location",
+            "sync-policy.json",
             temp_path.as_str(),
             r"C:\Users\secret\usage.jsonl",
             "/home/secret/usage.jsonl",

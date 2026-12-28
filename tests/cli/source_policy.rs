@@ -352,32 +352,7 @@ fn multiple_session_roots_and_explicit_opencode_file_do_not_fall_through() -> Re
         Some(SourceLocation::File(file.clone())),
     ));
     let policy = SharedPolicy::load(&fixture.paths)?.save(&changes)?;
-    let mut command = test_process::llmusage_command();
-    command
-        .env_clear()
-        .arg("--home")
-        .arg(&fixture.paths.root_dir)
-        .args(["sync", "--json-events"]);
-    for name in ["SYSTEMROOT", "WINDIR", "SYSTEMDRIVE"] {
-        if let Some(value) = std::env::var_os(name) {
-            command.env(name, value);
-        }
-    }
-    for key in [
-        "HOME",
-        "USERPROFILE",
-        "APPDATA",
-        "LOCALAPPDATA",
-        "TEMP",
-        "TMP",
-        "XDG_CONFIG_HOME",
-        "XDG_DATA_HOME",
-    ] {
-        command.env(key, &fixture.home);
-    }
-    command
-        .env("LLMUSAGE_PRICING_REFRESH", "off")
-        .env("LLMUSAGE_LOG", "off");
+    let mut command = isolated_sync(&fixture);
     let result = command.output()?;
     let output = String::from_utf8(result.stdout)?;
     assert!(
@@ -421,5 +396,76 @@ fn multiple_session_roots_and_explicit_opencode_file_do_not_fall_through() -> Re
             )])
             .is_err()
     );
+    Ok(())
+}
+
+fn isolated_sync(fixture: &ReportCliFixture) -> std::process::Command {
+    let mut command = test_process::llmusage_command();
+    command
+        .env_clear()
+        .arg("--home")
+        .arg(&fixture.paths.root_dir)
+        .args(["sync", "--json-events"]);
+    for name in ["SYSTEMROOT", "WINDIR", "SYSTEMDRIVE"] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    for key in [
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "TEMP",
+        "TMP",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+    ] {
+        command.env(key, &fixture.home);
+    }
+    command
+        .env("LLMUSAGE_PRICING_REFRESH", "off")
+        .env("LLMUSAGE_LOG", "off");
+    command
+}
+
+#[test]
+fn faulty_source_inventory_omits_private_paths_from_jobs_logs_and_html() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let marker = "private-location-sentinel";
+    let grok = fixture.home.join(marker);
+    fs::create_dir_all(&grok)?;
+    fs::write(grok.join("sessions"), "not a directory")?;
+    SharedPolicy::load(&fixture.paths)?.save(&[
+        PolicyChange::Enabled([SourceKind::Grok].into()),
+        PolicyChange::Location(SourceKind::Grok, Some(SourceLocation::Folders(vec![grok]))),
+    ])?;
+    let result = isolated_sync(&fixture)
+        .env("LLMUSAGE_LOG", "info")
+        .output()?;
+    assert!(result.status.success());
+    let events = String::from_utf8(result.stdout)?;
+    assert!(events.contains("inventory error") && !events.contains(marker));
+    assert!(!String::from_utf8_lossy(&result.stderr).contains(marker));
+    let logs = fs::read_dir(&fixture.paths.logs_dir)?.collect::<std::io::Result<Vec<_>>>()?;
+    assert!(!logs.is_empty());
+    for entry in logs {
+        assert!(!String::from_utf8_lossy(&fs::read(entry.path())?).contains(marker));
+    }
+    let exported = fixture.home.join("bundle");
+    let result = super::language_commands::invoke(
+        &fixture,
+        Language::English,
+        &["export", "html", "--out", exported.to_str().unwrap()],
+        "off",
+    )?;
+    assert!(result.status.success());
+    assert!(exported.join("snapshot.json").exists());
+    for entry in walkdir::WalkDir::new(exported) {
+        let entry = entry?;
+        if entry.file_type().is_file() {
+            assert!(!String::from_utf8_lossy(&fs::read(entry.path())?).contains(marker));
+        }
+    }
     Ok(())
 }

@@ -43,8 +43,8 @@ impl SourceFileListing {
             .collect()
     }
 
-    fn record_grok_inventory_error(&mut self, path: &Path, error: &std::io::Error) {
-        let detail = format!("{}: {error}", path.display());
+    fn record_grok_inventory_error(&mut self, error: &std::io::Error) {
+        let detail = error.to_string();
         self.push_inventory_error(
             format!("Grok source file inventory error: {detail}"),
             InventoryIssue::ExternalIo { detail },
@@ -172,14 +172,14 @@ fn list_grok_session_files_under(root: PathBuf) -> SourceFileListing {
         let mut dirs = Vec::new();
         match std::fs::read_dir(path) {
             Err(error) if root && error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => listing.record_grok_inventory_error(path, &error),
+            Err(error) => listing.record_grok_inventory_error(&error),
             Ok(entries) => {
                 for entry in entries {
                     let entry = entry.and_then(|entry| Ok((entry.file_type()?, entry.path())));
                     match entry {
                         Ok((kind, path)) if kind.is_dir() => dirs.push(path),
                         Ok(_) => {}
-                        Err(error) => listing.record_grok_inventory_error(path, &error),
+                        Err(error) => listing.record_grok_inventory_error(&error),
                     }
                 }
             }
@@ -192,12 +192,11 @@ fn list_grok_session_files_under(root: PathBuf) -> SourceFileListing {
                 let path = session.join(file_name);
                 match std::fs::metadata(&path) {
                     Ok(meta) if meta.is_file() => listing.paths.push(path),
-                    Ok(_) => listing.record_grok_inventory_error(
-                        &path,
-                        &std::io::Error::other("expected a regular Grok sidecar file"),
-                    ),
+                    Ok(_) => listing.record_grok_inventory_error(&std::io::Error::other(
+                        "expected a regular Grok sidecar file",
+                    )),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(error) => listing.record_grok_inventory_error(&path, &error),
+                    Err(error) => listing.record_grok_inventory_error(&error),
                 }
             }
         }
@@ -538,9 +537,14 @@ fn list_matching_files_with_root_metadata(
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
-                let message = format!("source file inventory error: {error}");
+                // walkdir's Display includes the directory even when the
+                // OS error itself is safe to report.
                 let fact = walk_inventory_issue(&error);
                 let detail = error.io_error().map(ToString::to_string);
+                let message = format!(
+                    "source file inventory error: {}",
+                    detail.as_deref().unwrap_or("directory traversal failed")
+                );
                 warn!(event_code = "parsers.source_files.02", inventory_error_kind = if detail.is_some() { "external_io" } else { "traversal" }, inventory_error_detail = detail.as_deref(), error = %message, "failed to enumerate source file inventory");
                 listing.push_inventory_error(message, fact);
                 continue;
