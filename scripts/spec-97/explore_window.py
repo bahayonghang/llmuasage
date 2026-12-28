@@ -28,7 +28,7 @@ def opened(args, env, receipt, profile, total):
             win.layout(1280)
             receipt["dpi"] = win.dpi
             win.see("overview ready", total)
-            win.private_input(args.desktop, profile["theme"], "auto")
+            win.private_input(args.desktop, profile["theme"], profile.get("backdrop", "auto"))
             yield win
             win.close()
 
@@ -100,7 +100,14 @@ def calendar(args, env, db, receipt):
         win.key(wc.VK_ESCAPE)
         win.see("reject old cursor", "Reload first page", absent=["Next page"])
         win.click("Reload first page")
-        win.see("new calendar", "Events", contains=["3,029 tokens"])
+        win.see("new calendar", "Events",
+                contains=["3,029 tokens", "2026-11-01 · 92 records · 3,015 tokens"])
+        win.focus("reload returns to the fresh day", key)
+        win.key(wc.VK_RETURN)
+        win.see("continue after reload", "Undo drill-down", "1 / 5",
+                contains=["3,015 tokens · 92 records"])
+        win.key(wc.VK_ESCAPE)
+        win.focus("back after reload", key)
         win.click("Events")
         win.see("fresh page", "1 / 5", absent=["Reload first page"])
 
@@ -251,7 +258,8 @@ def export_scope(args, env, db, receipt):
                 win.ctrl(",")
                 win.focus("settings from preview scope", "settings-back")
             win.key(wc.VK_ESCAPE)
-            win.focus(f"leave scope {i}", "export", "Export CSV")
+            expected = "applied-scope" if page in ("Usage records", "Sessions") else "export"
+            win.focus(f"leave scope {i}", expected, "Export CSV")
 
 
 def export_focus(args, env, db, receipt):
@@ -278,7 +286,8 @@ def export_states(args, env, db, receipt):
     """The retry stays primary while an export is available. Disabled means inert."""
     from PIL import Image
 
-    profile = dict(locale="en", theme="light", range_preset="all", auto_refresh_ms=0,
+    # Keep the sampled fill independent of changes to the system backdrop.
+    profile = dict(locale="en", theme="light", backdrop="solid", range_preset="all", auto_refresh_ms=0,
                    filter=dict(timezone="UTC"))
     with opened(args, env, receipt, profile, "3,028") as win:
         win.click("Usage records")
@@ -321,6 +330,120 @@ def export_states(args, env, db, receipt):
                 "Reload and Save As both primary")
         require(idle["export"] == hover["export"] == pressed["export"],
                 "Disabled export still has hover or pressed feedback")
+        win.key(wc.VK_ESCAPE)
+        win.tab_to("records-retry", "reading-sheet")
+        win.key(wc.VK_RETURN)
+        win.see("retry events", "Next page", contains=["3,029 tokens"])
+        win.focus("first page focus", "events-tab")
+        win.key(wc.VK_TAB)
+        win.focus("continue after reloading events", "trend-tab")
+
+
+def preview_shortcuts(args, env, db, receipt):
+    """Hidden preview controls cannot own keyboard focus, even after invalidation."""
+    profile = dict(locale="en", theme="light", range_preset="all", auto_refresh_ms=0,
+                   filter=dict(timezone="UTC"))
+    with opened(args, env, receipt, profile, "3,028") as win:
+        lost = []
+        for shortcut in ("R", "L"):
+            for target in ("csv-save", "csv-cancel", "applied-scope", "custom"):
+                win.click("Export CSV")
+                win.see("review " + target, "Save As…")
+                win.tab_to(target, "reading-sheet")
+                win.ctrl(shortcut)
+                name = "导出 CSV" if shortcut == "L" else "Export CSV"
+                nodes = win.see(f"{shortcut} from {target}", name, absent=["Save As…", "另存为…"])
+                expected = target if target == "custom" else "export"
+                if [n["id"] for n in nodes if n["focused"]] != [expected]:
+                    lost.append((shortcut, target))
+                    # Recover only for diagnostic coverage of the other targets.
+                    win.click("总览" if shortcut == "L" else "Overview")
+                if shortcut == "L":
+                    win.ctrl("L")
+                    win.see("back to English", "Export CSV")
+        require(not lost, f"Lost focus on preview invalidation: {lost}")
+
+
+def shared_shortcuts(args, env, db, receipt):
+    profile = dict(locale="en", theme="light", range_preset="all", auto_refresh_ms=0,
+                   filter=dict(timezone="UTC"))
+    with opened(args, env, receipt, profile, "3,028") as win:
+        for page in ("Usage records", "Sessions"):
+            win.click(page)
+            for target, key in (("csv-cancel", "L"), ("applied-scope", "R")):
+                win.click("Export CSV")
+                win.see("review " + page, "Save As…")
+                win.tab_to(target, "reading-sheet")
+                win.ctrl(key)
+                expected = "applied-scope" if key == "R" else "export"
+                win.focus(f"{page} Ctrl+{key}", expected, "Export CSV" if key == "R" else "导出 CSV")
+                if key == "L":
+                    win.ctrl("L")
+                    win.focus(page + " English", "export", "Export CSV")
+            win.ctrl("F")
+            win.see("filter on " + page, "Apply")
+            win.key(wc.VK_ESCAPE)
+            win.focus("back to " + page, "applied-scope", "Export CSV")
+        win.ctrl(",")
+        win.focus("settings", "settings-back", "Reading")
+        win.ctrl("R")
+        win.focus("stay in settings", "settings-back", "Reading")
+        win.ctrl("L")
+        win.focus("localized settings", "settings-back", "常规")
+        win.ctrl("L")
+        win.key(wc.VK_ESCAPE)
+        win.focus("back from settings", "applied-scope", "Export CSV")
+
+
+def read_failure(args, env, db, receipt):
+    """Hold the disposable fixture's first-contact lease for the failed CSV read."""
+    profile = dict(locale="en", theme="light", range_preset="all", auto_refresh_ms=0,
+                   filter=dict(timezone="UTC"))
+    with opened(args, env, receipt, profile, "3,028") as win, closing(sqlite3.connect(db)) as conn:
+        schema, = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        conn.execute("UPDATE meta SET value='24' WHERE key='schema_version'")
+        conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            win.click("Export CSV")
+            win.see("reader waiting", "Preparing CSV…", "Cancel")
+            # Six ranges, applied scope, then Cancel. Beat the 1.5 s lease timeout.
+            for _ in range(8):
+                win.press(wc.VK_TAB)
+                sleep(.06)
+            win.focus("cancel during pending", "csv-cancel", "Preparing CSV…")
+            win.see("reader failed", "Retry export", absent=["Cancel"])
+            win.focus("retry focus", "export", "Retry export")
+        finally:
+            conn.rollback()
+            conn.execute("UPDATE meta SET value=? WHERE key='schema_version'", (schema,))
+            conn.commit()
+        win.key(wc.VK_RETURN)
+        win.see("keyboard retry", "Save As…")
+        win.key(wc.VK_ESCAPE)
+        win.focus("cancel retry", "export", "Export cancelled")
+
+
+def preview_dates(args, env, db, receipt):
+    from datetime import UTC, datetime
+
+    profile = dict(locale="en", theme="light", range_preset="all", auto_refresh_ms=0,
+                   filter=dict(timezone="UTC"))
+    with opened(args, env, receipt, profile, "3,028") as win:
+        win.layout(720)
+        before = datetime.now(UTC).date()
+        win.click("Today")
+        win.see("today", "Export CSV")
+        after = datetime.now(UTC).date()
+        win.click("Export CSV")
+        nodes = win.see("today preview", "Save As…")
+        labels = [n["name"] for n in nodes if "All sources" in n["name"] and "UTC" in n["name"]]
+        require(len(labels) == 1 and any(str(d) in labels[0] for d in (before, after)),
+                "Missing resolved day in export preview")
+        win.tab_to("applied-scope", "reading-sheet")
+        win.shot("today", 720, "light")
+        win.key(wc.VK_ESCAPE)
+        win.focus("restore export", "export")
 
 
 def main():
@@ -329,7 +452,8 @@ def main():
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     cases = {"hours": hours, "preview": preview, "calendar": calendar, "ranking": ranking,
              "supersede": supersede, "scope": export_scope, "focus": export_focus,
-             "states": export_states}
+             "states": export_states, "shortcuts": preview_shortcuts,
+             "pending": read_failure, "dates": preview_dates, "shared": shared_shortcuts}
     parser.add_argument("--case", choices=cases, required=True)
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
