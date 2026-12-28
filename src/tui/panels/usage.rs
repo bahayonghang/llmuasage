@@ -329,6 +329,7 @@ fn render_selected_account(
             theme::muted_style(),
         );
     }
+    let summary_rows = lines.len();
     push_kv(
         &mut lines,
         q(Msg::Email),
@@ -341,7 +342,14 @@ fn render_selected_account(
         &credential_label(selected),
         theme::muted_style(),
     );
-    lines.push(section(q(Msg::Limits)));
+    // Reserve room for readings before optional details and the section heading.
+    let metric_rows = selected.metrics.len().clamp(1, 4);
+    let available = usize::from(inner.height).saturating_sub(metric_rows);
+    if lines.len() < available {
+        lines.push(section(q(Msg::Limits)));
+    } else {
+        lines.truncate(available.max(summary_rows));
+    }
     if selected.metrics.is_empty() {
         lines.push(Line::from(Span::styled(
             q(Msg::NoMetrics),
@@ -378,7 +386,12 @@ fn render_accounts_table(
         return;
     }
 
-    let visible = super::visible_table_rows(inner);
+    let narrow = inner.width < 88;
+    let visible = if narrow {
+        usize::from(inner.height.saturating_sub(1))
+    } else {
+        super::visible_table_rows(inner)
+    };
     let start = scroll
         .offset
         .min(outputs.len().saturating_sub(visible.min(outputs.len())));
@@ -387,14 +400,22 @@ fn render_accounts_table(
         .enumerate()
         .skip(start)
         .take(visible)
-        .map(|(index, output)| account_row(output, index, scroll.selected == index, hide_emails));
+        .map(|(index, output)| {
+            account_row(output, index, scroll.selected == index, hide_emails, narrow)
+        });
 
-    if inner.width < 88 {
-        let header = Row::new([Cell::from(Span::styled(
-            q(Msg::NarrowHeader),
-            theme::header_style(),
-        ))]);
-        let table = Table::new(rows, [Constraint::Percentage(100)]).header(header);
+    if narrow {
+        let header = Row::new([q(Msg::NarrowHeader), q(Msg::Limit), q(Msg::Reset)])
+            .style(theme::header_style());
+        let table = Table::new(
+            rows,
+            [
+                Constraint::Percentage(39),
+                Constraint::Percentage(26),
+                Constraint::Percentage(35),
+            ],
+        )
+        .header(header);
         frame.render_widget(table, inner);
         return;
     }
@@ -436,6 +457,7 @@ fn account_row(
     index: usize,
     selected: bool,
     hide_emails: bool,
+    narrow: bool,
 ) -> Row<'static> {
     let readiness = readiness_status(output);
     let metric = display_metric(output);
@@ -446,16 +468,30 @@ fn account_row(
         .and_then(|metric| metric.resets_at.as_deref())
         .map(format_reset_time)
         .unwrap_or_else(|| "-".to_string());
-    let mut row = Row::new(vec![
-        Cell::from(format_number(index as i64 + 1)),
-        Cell::from(output.provider.clone()).style(theme::bold_style()),
-        Cell::from(account_name(output, hide_emails)),
-        Cell::from(plan_label(output).to_owned()),
-        Cell::from(auth_label(output)),
-        Cell::from(readiness_label(readiness)).style(readiness_style(readiness)),
-        Cell::from(limit),
-        Cell::from(reset),
-    ]);
+    let number = format_number(index as i64 + 1);
+    let mut row = if narrow {
+        Row::new([
+            Cell::from(Line::from(vec![
+                Span::raw(format!("{number:>2}  ")),
+                Span::styled(output.provider.clone(), theme::bold_style()),
+                Span::raw(" · "),
+                Span::styled(readiness_label(readiness), readiness_style(readiness)),
+            ])),
+            Cell::from(limit),
+            Cell::from(reset),
+        ])
+    } else {
+        Row::new([
+            Cell::from(number),
+            Cell::from(output.provider.clone()).style(theme::bold_style()),
+            Cell::from(account_name(output, hide_emails)),
+            Cell::from(plan_label(output).to_owned()),
+            Cell::from(auth_label(output)),
+            Cell::from(readiness_label(readiness)).style(readiness_style(readiness)),
+            Cell::from(limit),
+            Cell::from(reset),
+        ])
+    };
     if selected {
         row = row.style(theme::selection_style());
     } else if index % 2 == 1 {
@@ -923,7 +959,12 @@ mod tests {
                     .unwrap();
             })
         });
+        terminal_text(&terminal)
+    }
+
+    fn terminal_text(terminal: &Terminal<TestBackend>) -> String {
         let buffer = terminal.backend().buffer();
+        let Rect { width, height, .. } = buffer.area;
         let mut text = String::new();
         for y in 0..height {
             let mut x = 0;
@@ -935,6 +976,74 @@ mod tests {
             text.push('\n');
         }
         text
+    }
+
+    #[test]
+    fn quota_80x24_keeps_readings_and_resets_beside_the_selected_update_time() {
+        let sample = |provider: &str, remaining: f64, reset: &str| UsageOutput {
+            provider: provider.into(),
+            account: None,
+            credential_source: None,
+            plan: None,
+            email: None,
+            metrics: vec![UsageMetric {
+                label: "Weekly".into(),
+                used_percent: 100. - remaining,
+                remaining_percent: remaining,
+                remaining_label: None,
+                resets_at: Some(reset.into()),
+            }],
+        };
+        let report = Some(UsageFetchReport {
+            outputs: vec![
+                sample("Alpha", 75., "2030-01-02 12:34 UTC"),
+                sample("Beta", 32., "2030-01-04 16:30 UTC"),
+            ],
+            diagnostics: vec![],
+        });
+        let view = quota::QuotaView {
+            sources: vec![("Beta", 1_704_067_200, true)],
+            ..Default::default()
+        };
+        let scroll = ScrollState {
+            selected: 1,
+            total: 2,
+            visible: 2,
+            offset: 0,
+        };
+        for (lang, reading, source) in [
+            (Language::Chinese, "剩余 32%", "缓存"),
+            (Language::English, "32% left", "Cached"),
+        ] {
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            with_language(lang, || {
+                quota::with_presentation(report.as_ref(), Some(&view), || {
+                    terminal
+                        .draw(|frame| {
+                            let [_, area, _] =
+                                crate::tui::draw::dashboard_shell_areas(frame.area());
+                            render(frame, area, &report, false, true, &scroll);
+                        })
+                        .unwrap();
+                });
+            });
+            let text = terminal_text(&terminal);
+            assert!(
+                text.contains(source) && text.contains("2024-01-01 00:00:00 UTC"),
+                "{text}"
+            );
+            assert!(
+                text.lines().any(|line| line.contains("Alpha")
+                    && line.contains("75%")
+                    && line.contains("2030-01-02 12:34 UTC")),
+                "{text}"
+            );
+            let rows = text
+                .lines()
+                .filter(|line| line.contains(reading) && line.contains("2030-01-04 16:30 UTC"))
+                .count();
+            assert_eq!(rows, 2, "Expected both table and selected card\n{text}");
+        }
     }
 
     #[test]
