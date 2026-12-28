@@ -28,26 +28,45 @@ pub enum PolicyChange {
 }
 
 impl SharedPolicy {
+    fn writer_file(root: &std::path::Path) -> std::io::Result<fs::File> {
+        fs::create_dir_all(root)?;
+        fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(root.join("sync-policy.lock"))
+    }
+
+    pub(crate) fn writer_lock(root: &std::path::Path) -> Result<fs::File> {
+        let file = Self::writer_file(root).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
+        FileExt::lock(&file).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
+        Ok(file)
+    }
+
     /// Re-read under the same cross-process writer lock. Merge unrelated
     /// changes, reject conflicts, then validate the whole document before
     /// replacing it atomically. A damaged original is never auto-repaired.
     pub fn save(&self, changes: &[PolicyChange]) -> Result<Self> {
-        let lock = fs::create_dir_all(&self.root)
-            .and_then(|()| {
-                fs::OpenOptions::new()
-                    .create(true)
-                    .truncate(false)
-                    .read(true)
-                    .write(true)
-                    .open(self.root.join("sync-policy.lock"))
-            })
-            .map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
-        FileExt::lock(&lock).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
+        let _lock = Self::writer_lock(&self.root)?;
         let current = Self::read_snapshot(&AppPaths::with_root(self.root.clone())?)?;
         ensure!(!self.existed || current.existed, CONFLICT);
         let mut draft = current.raw.clone();
         for change in changes {
             change.apply(&self.raw, &current.raw, &mut draft)?;
+        }
+        // A disable/re-enable cycle must revoke outstanding checks even if
+        // the final boolean matches their original permission.
+        for id in super::PROVIDERS {
+            let enabled = draft["quota"]["providers"][id].as_bool().unwrap_or(true);
+            if enabled != current.quota_enabled(id) {
+                draft["quota"]["revisions"][id] = json!(
+                    current
+                        .quota_revision(id)
+                        .checked_add(1)
+                        .ok_or_else(|| anyhow::anyhow!(WRITE_ERROR))?
+                );
+            }
         }
         let result = Self::parse(self.root.clone(), draft, true)?;
         if changes
@@ -79,7 +98,13 @@ impl PolicyChange {
             }
             Self::RecentDays(value) => (vec!["sync", "recent_days"], value.map(Value::from)),
             Self::Parallelism(value) => (vec!["sync", "parallelism"], value.map(Value::from)),
-            Self::QuotaEnabled(id, value) => (vec!["quota", "providers", id], Some(json!(value))),
+            Self::QuotaEnabled(id, value) => {
+                ensure!(
+                    base["quota"]["revisions"][id] == current["quota"]["revisions"][id],
+                    CONFLICT
+                );
+                (vec!["quota", "providers", id], Some(json!(value)))
+            }
             Self::QuotaTtl(value) => (vec!["quota", "ttl_seconds"], Some(json!(value))),
             Self::Host(host, enabled) => {
                 ensure!(

@@ -21,6 +21,7 @@ section fields across edits.
 | `sync.parallelism` | 1–32, omitted means auto | #112, single field |
 | `ssh.hosts.<host_id>` | `{"identity":"<digest>","enabled":true}`. Missing **map** preserves all registered SSH hosts. An explicit map excludes stale, missing or disabled entries, including all hosts for an empty map. | #111, one host ID. Materialize previously active hosts on transition from legacy mode. |
 | `quota.providers.<id>` | Boolean per `claude`, `kimi`, `grok`, `codex`, defaults on for existing providers | #114, one provider |
+| `quota.revisions.<id>` | Monotonic unsigned 64-bit counter per provider. Missing means 0 for legacy grants. | #114, generated on actual switch changes under the policy lock |
 | `quota.ttl_seconds` | 60–86400 seconds, defaults to 300 | #114, single field |
 
 Only the host registry in SQLite authorizes registration. The identity is
@@ -34,6 +35,24 @@ handled by the remote command. At admission, cap the job at matching identities 
 read-only snapshot of the host table, including when the map is absent.
 After acquiring the worker lock, intersect with the current registrations.
 A new or replaced registration can first participate in the next job.
+
+## Quota grants and cache
+
+The provider switch and its revision form one grant. Check both before
+discovering credentials, continuing a request, merging or displaying.
+Compare revisions on edits too. An overflow fails the save. A revoked
+grant stays invalid across re-enablement. A TTL change alone preserves
+the grant. Neither settings nor the visible-page policy watcher polls
+provider endpoints. Invalid policy prevents all provider access.
+
+Keep the original report and its earliest `fetched_at` for older readers.
+New entries in `cache/subscription-usage.json` carry individual timestamps,
+grant revisions and request start times. A legacy entry has revision 0.
+A timestamp must be positive, no later than the current time, and no older
+than the configured inclusive limit. Re-read policy and cache under the
+writer lock before replacing the cache. Never hold this lock across HTTP.
+Discard results from revoked grants and prefer newer concurrent checks.
+Old clients ignore these limits. Keep them away from restricted profiles.
 
 ## Access and compatibility
 
