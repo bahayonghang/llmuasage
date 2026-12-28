@@ -46,6 +46,16 @@ def confirmed(folder, data, sample, expected, checks, ref):
             ),
             "wrong idle summary",
         )
+    elif name == "settings.open":
+        from frame_probe.settings_readback import verify_defaults
+        from frame_probe.snapshots import snapshots
+
+        require(sample["side"] == "candidate" and sample["profile"] == data["profile"],
+                "settings needs a candidate launch")
+        nodes = snapshots(folder, data, sample["uia_sha256"])
+        result = verify_defaults(folder, data, nodes, expected)
+        require(result == ref, "wrong settings defaults")
+        return result
     elif name.startswith("sync."):
         from frame_probe.sync_readback import observed_sync
 
@@ -156,6 +166,9 @@ def emit(folder, fixtures, side, number):
     cases = manifest["window"][profile]
     if mode == "idle":
         names_to_check = ["idle"]
+    elif mode == "settings":
+        require(side == "candidate" and profile != "fresh", "invalid settings launch")
+        names_to_check = ["settings.open"]
     elif mode == "sync":
         names_to_check = (
             ["sync.finish"]
