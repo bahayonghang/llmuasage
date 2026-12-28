@@ -39,7 +39,11 @@ A new or replaced registration can first participate in the next job.
 
 Read the registry locally. Connection tests run only the version probe and protocol handshake. Saving repeats both under the worker lock. Registration inserts into a fenced transaction before publishing the identity grant. A policy failure rolls back the insert. An interrupted final commit can leave only a grant for an absent registration, which cannot authorize another identity. Removal revokes the grant and retires the registration. On failure after revocation the surviving row remains disabled. Recheck the displayed identity for every edit. The first SSH edit preserves other active legacy hosts.
 
-On removal, retain a digest of the label, destination and command in SQLite `meta` under `retired_ssh_destination.<host_id>`. Reuse a label with retained data only for the matching destination. An unproven or changed destination needs another label. Start a fresh registration identity with an empty watermark and a new explicit grant. Failed imports record an error and leave the last successful contact unchanged.
+On removal, retain a digest of the label, destination and command in SQLite `meta` under `retired_ssh_destination.<host_id>`. Reuse a label with retained data only for the matching destination. An unproven or changed destination needs another label. Start a fresh registration identity with an empty watermark and a new explicit grant. A retained error on older v25 databases makes the corresponding contact timestamp ambiguous. Only show an error-free contact or a timestamp verified by `ssh_success.<host_id>` in SQLite `meta`. A failed import keeps the last verified success.
+
+Resolve removal by identity before waiting for the worker permit. Recheck that identity in the fenced transaction, including for public registry removal. An explicit usage purge clears only that host's events, cursors, source accounting certificates and OMP split state in the retirement transaction. A failed policy publication rolls back the SQL changes.
+
+Interactive readers can use `SharedPolicy::try_load` to report a busy policy without waiting for a writer. A save stays cancellable while waiting for the policy lock. After acquisition, recheck the test inputs, validity and operation deadline within the fenced insert. Hold the policy lock through SQL commit. Enable, disable and remove operations report contention immediately.
 
 ## Access and compatibility
 

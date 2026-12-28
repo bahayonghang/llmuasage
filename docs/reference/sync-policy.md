@@ -24,9 +24,9 @@ An empty `sources.enabled` array disables **local scans**. SSH is independent. O
 
 In Windows **Settings → SSH**, enter a unique label and an SSH alias or `user@host`. Keep passwords and private keys out of both fields. The system SSH client needs working non-interactive authentication, a trusted host key, and a compatible remote installation. Configure those separately. Opening Settings and searching only read local state.
 
-**Test connection** checks the remote version and shard protocol. It leaves registrations, policy, watermarks and usage untouched. Editing either field invalidates the result. **Save host** checks the connection again before registering and enabling it. If a sync is running, wait for it to finish, reload and retry. Reload after an external edit. Cancel or retry a failed check without changing the list.
+**Test connection** checks the remote version and shard protocol. It leaves registrations, policy, watermarks and usage untouched. Editing either field invalidates the result. **Save host** checks the connection again before registering and enabling it. If a sync is running, wait for it to finish, reload and retry. Reload after an external edit. If another client is saving settings, reload when it finishes. You can cancel a check or a pending save. A successful test expires after five minutes. Each connection attempt has a 20-second limit.
 
-Disable a host to skip it in future bulk imports. Confirm **Remove** to forget it while retaining history. Use another label for a changed target or a label with unverifiable history. Registering the same destination again starts with a fresh grant and an empty watermark. Replayed events still deduplicate by host and source.
+Disable a host to skip it in future bulk imports. Confirm **Remove** to forget it while retaining history. Use another label for a changed target or a label with unverifiable history. Registering the same destination again starts with a fresh grant and an empty watermark. Replayed events still deduplicate by host and source. A missing last successful contact means that no success can be verified. Earlier clients also timestamped failures.
 
 ## Change a location
 
