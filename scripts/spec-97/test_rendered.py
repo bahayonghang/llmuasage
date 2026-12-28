@@ -24,6 +24,7 @@ class RenderedState(unittest.TestCase):
         ]
 
     def test_identical_labels_cannot_mask_duplicate_swapped_or_missing_keys(self):
+        del self.clocks["feedback"]  # This test isolates the result frame.
         for keys in [self.keys, self.keys[::-1], self.keys[:1] * 2, self.keys[1:]]:
             with self.subTest(keys=keys):
                 tl = timeline([self.surface, *self.rows(keys)], [(40, 54)])

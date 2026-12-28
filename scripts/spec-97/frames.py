@@ -412,6 +412,42 @@ def idle_run(win, gate, recorder, out, receipt):
     idle.update(extra_presents=count, recorder_control=True, present_source="etw_dxgi")
 
 
+def ranking_visible(nodes, size):
+    """The GPUI provider can return offscreen=False beyond the clipped pane."""
+    width, height = size
+    panes = [n for n in nodes if n["role"] == "ControlType.Pane" and n["name"] == "llmusage"]
+    if len(panes) != 1:
+        return False
+    left, top = panes[0]["x"] - width / 2, panes[0]["y"] - height / 2
+
+    def find(test):
+        return [n for n in nodes if not n["offscreen"] and test(n["name"])
+                and 0.05 * width < n["x"] - left < 0.95 * width
+                and 0.36 * height < n["y"] - top < 0.92 * height]
+
+    button = find(lambda name: name == "活跃分钟")
+    first = find(lambda name: name.startswith("打开会话 1 · "))
+    return (len(button) == len(first) == 1 and button[0]["y"] < first[0]["y"]
+            and button[0]["y"] - top < 0.80 * height)
+
+
+def sessions_settled(nodes):
+    labels = [n["name"] for n in nodes]
+    return ("每日活动" in labels and "每周活动" in labels
+            and not any(s.startswith("正在读取") for s in labels)
+            and sum(s.startswith("打开会话 ") for s in labels) == 10)
+
+
+def history_ready(labels, before):
+    from frame_probe.sync_readback import SINCE, overview
+
+    try:
+        result = overview(labels, f"{SINCE} → {before['until']}", "再次同步")
+    except ValueError:
+        return False
+    return result == {k: before[k] for k in ("tokens", "events")}
+
+
 def exercise_pages(replay, expected):
     import win32con as wc
     from calibrate_frames import members_ready, sessions_ready
@@ -445,13 +481,24 @@ def exercise_pages(replay, expected):
     step("records.open", "下一页", contains=["第 1 /", "展开记录 1 ·"], click="用量记录")
     step("records.next", "上一页", contains=["第 2 /", "展开记录 21 ·"], click="下一页")
     step("records.prev", "下一页", contains=["第 1 /", "展开记录 1 ·"], click="上一页")
-    step("sessions.open", "活动与排行", click="会话")
-    replay.reveal("活跃分钟")
+    step("sessions.open", "活动与排行", click="会话", correct=sessions_settled)
+    size = replay.win.size()
+    for _ in range(10):
+        if ranking_visible(replay.nodes, size):
+            break
+        if replay.gate:
+            visible(replay.win, replay.gate)
+        replay.win.scroll(-3)
+        replay.nodes = replay.win.snapshot()
+    require(ranking_visible(replay.nodes, size), "rank outside client before sort")
+    step("sessions.ready", "活跃分钟", start=perf_counter_ns(),
+         correct=lambda nodes: sessions_settled(nodes) and ranking_visible(nodes, size))
 
     def duration_ready(nodes):
         return sessions_ready([n["name"] for n in nodes], expected["duration_labels"])
 
-    step("sessions.duration", "活跃分钟", correct=duration_ready, click="活跃分钟")
+    ranked = step("sessions.duration", "活跃分钟", correct=duration_ready, click="活跃分钟")
+    require(ranking_visible(ranked, size), "rank outside client after sort")
     # Equal summaries can hide distinct sessions. Check each row by event key
     # outside the timed sort, reopening the ranking before the next drilldown.
     for rank, (label, keys) in enumerate(
@@ -531,7 +578,9 @@ def exercise_sync(replay, expected, start):
     if failed:
         recover = any(n["name"] == "重新加载第一页" and n["enabled"] for n in terminal)
         step("sync.recovery", contains=[f"{total:,} Token"], click="重新加载第一页" if recover else None)
-    step("sync.readback", "全部", click="总览")
+    step("sync.readback", "全部", click="总览",
+         correct=lambda nodes: history_ready([n["name"] for n in nodes if not n["offscreen"]],
+                                             expected["before_sync"]))
     step(
         "sync.all",
         f"{expected['all']['tokens'] + 425984:,}",

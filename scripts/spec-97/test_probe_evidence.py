@@ -228,6 +228,9 @@ class BuildSelectionTests(unittest.TestCase):
             """qpc 10000000 1 0
 1999999000 7 0 0 process.main point 0 0 0 0
 2000000000 7 4 0 input.mouse.up point 0 0 0 0
+2000000100 7 4 0 request.dispatch begin 0 0 0 0
+2000000110 7 5 0 request.records point 0 0 0 0
+2000000110 7 4 0 request.dispatch end 0 0 0 0
 2000010000 8 5 0 query.records.logs begin 0 0 0 0
 2000020000 8 5 0 query.records.logs end 0 0 0 0
 2000030000 7 5 0 request.applied point 0 0 0 0
@@ -241,7 +244,7 @@ class BuildSelectionTests(unittest.TestCase):
 2000050400 7 0 1 dxgi.return point 0 0 0 0
 2000050500 7 0 1 dxgi.id point 1 0 0 0
 2000080000 7 0 1 process.exit point 0 0 0 0
-complete 15""".replace(" ", "\t"),
+complete 18""".replace(" ", "\t"),
             "utf8",
         )
         meta = {

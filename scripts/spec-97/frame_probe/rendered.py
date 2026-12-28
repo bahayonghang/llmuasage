@@ -41,6 +41,48 @@ def prior_picker_length(tl, start):
     return lengths[0]
 
 
+# At the fixed revision these actions set loading or the new selection before
+# dispatch. Page identity alone cannot distinguish an unrelated earlier redraw.
+DISPATCH = {
+    "records.next": ("records", "records.logs"),
+    "records.prev": ("records", "records.logs"),
+    "sessions.duration": ("sessions", "sessions.duration"),
+    "status.costs": ("status", "status.costs"),
+    "range.burst": ("summary", "summary"),
+}
+
+
+def check_dispatch(events, name, clocks, layout):
+    command, query = DISPATCH[name]
+
+    def only(test):
+        found = [(i, e) for i, e in enumerate(events) if test(e)]
+        require(len(found) == 1, "missing or ambiguous feedback dispatch " + name)
+        return found[0]
+
+    i, press = only(lambda e: e.name == "input.mouse.up" and e.ns == clocks.get("start"))
+    j, read = only(lambda e: e.name == "query." + query and e.phase == "begin"
+                   and e.ns == clocks.get("query_start"))
+    a, sent = only(lambda e: e.name == "request." + command and e.request == read.request)
+    done, applied = only(lambda e: e.name == "request.applied" and e.request == read.request)
+    # Use stream order as well as QPC. Dispatch and its nested marker may
+    # share one 100 ns tick. No other dispatch can supply the matching ID.
+    def envelope(phase):
+        return only(lambda e: e.name == "request.dispatch" and e.phase == phase
+                    and e.thread == press.thread and e.request == press.request)
+
+    b, begin = envelope("begin")
+    c, end = envelope("end")
+    require(
+        press.request > 0 and read.request > 0 and press.request != read.request
+        and press.thread == sent.thread == applied.thread
+        and i < b < a < c and a < j < done
+        and press.ns <= begin.ns <= sent.ns <= end.ns <= layout
+        and sent.ns <= read.ns < applied.ns <= clocks["layout"],
+        "feedback before matching dispatch " + name,
+    )
+
+
 def check_render(tl, name, clocks, ref):
     family = name.split(".")[0]
     for phase in ("feedback", "content"):
@@ -74,6 +116,8 @@ def check_render(tl, name, clocks, ref):
                 and not active,
                 "wrong rendered surface",
             )
+        if phase == "feedback" and name in DISPATCH:
+            check_dispatch(tl.events, name, clocks, draw.layout)
         if family == "filter":
             pickers = metrics("picker.render")
             require(len(pickers) == 1 and pickers[0][1] == 1, "missing options")
