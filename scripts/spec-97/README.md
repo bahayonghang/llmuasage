@@ -7,11 +7,24 @@ E=../llmusage-spec-97-evidence
 S=scripts/spec-97
 F=docs/reports/spec-97/98.json
 python -B "$S/compare.py" "$F" "$E/98/read-check.json" --scope rust --baseline-only --rust "$E/98/base/samples.jsonl"
-python -B "$S/compare.py" "$F" "$E/98/window-check.json" --scope windows --baseline-only --windows "$E/98/scenarios.jsonl"
-python -B "$S/compare.py" "$F" "$E/116/paired.json" --rust "$E/116/pair/samples.jsonl" --windows "$E/116/scenarios.jsonl"
+python -B "$S/compare.py" "$F" "$E/98/window-check.json" --scope windows --baseline-only --windows "$E/98/scenarios.jsonl" --stress-diagnosis "$E"
+python -B "$S/compare.py" "$F" "$E/116/paired.json" --rust "$E/116/pair/samples.jsonl" --windows "$E/116/scenarios.jsonl" --stress-diagnosis "$E"
 ```
 
 窗口命令需要另行采集的前台事件。当前 `frames.py` 能记录语义回执、像素观察上界和空闲 DXGI 跟踪，单独运行它不能生成完整的窗口计时。缺少实际显示、查询和布局事件时保留未测状态。单元测试用临时合成数据验证比较器，不能计入基线。
+
+## 压力库同步中浏览
+
+按 [#98 的单项决定](../../docs/reports/spec-97/98-sync.md)，原版窗口命令必须传入 `--stress-diagnosis` 指向仓外证据根。比较器校验冻结的 `98.json`（统一 LF）、`diagnosis/summary-final.json` 和后者索引的全部原始记录。缺档、修改场景或另交原版 `stress / sync.browse` 样本均会失败。保留旧版 12 次超时、49 次版本变化和证据索引。输出 `windows.stress["sync.browse"].base` 的 `status` 为 `failed`、`n` 为 0，无 p95 或相对增幅。比较器成功退出仅表示所选范围的规则已核对，旧版此格仍为失败。
+
+候选在相同压力负载下至少提交 20 轮。五个阶段各报绝对毫秒值的最近秩 p95，反馈 p95 至多 100 ms。每轮 `sync.browse` 与同轮候选的 `sync.finish` 必须来自同一份成功回执。忙碌后点击浏览，在正确内容显示后仍需观察到可取消的任务，再核对完成和全部时间。UIA 只用于核对状态、范围与读数。反馈、显示和其他时延继续取原有前台事件。候选浏览事件 JSON 另需两项证据。
+
+- `fixture_manifest_sha256` 为实际使用的原夹具 `manifest.json` 字节摘要，须与冻结清单一致。
+- `uia_sha256` 将 `sync.initial`、`sync.browse`、`sync.all` 分别映射到同目录对应的 `<动作>.uia.json` 字节摘要。保留原始快照。UTC 2026-01-01 至 2026-11-14 的历史数据为 157,440 条、3,608,640 Token。同步完成后全部时间为 263,168 条、5,708,384 Token。
+
+`sync.finish` 仍须提交双侧交替样本，其他规模和场景沿用原门槛。仅独立设置页使用原有的 `candidate_only`。新超时、错数和缺样均不能用补采取代。
+
+用 `python -B -m unittest discover -s scripts/spec-97 -p test_stress_browse.py` 检查比较器。设置 `SPEC97_EVIDENCE` 可指定封存证据根，默认取仓库同级的 `llmusage-spec-97-evidence`。没有原始诊断时，依赖封存记录的测试会跳过，正式比较会拒绝缺档。测试的候选时序和快照均为合成数据。
 
 ## 文件关联
 
