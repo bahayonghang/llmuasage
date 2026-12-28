@@ -274,12 +274,25 @@ impl Workbench {
         } else {
             &s.source
         };
-        let zone = if s.timezone == "local" {
+        // Use the dates and zone of the completed read. "Today" can already
+        // mean a different day by the time the user opens the preview.
+        let report = self.export.preview();
+        let zone = if let Some(report) = report {
+            &report.timezone
+        } else if s.timezone == "local" {
             p.tr("本地时区", "Local time")
         } else {
             &s.timezone
         };
-        let mut label = format!("{source}  ·  {}  ·  {zone}", s.period_label(p));
+        let period = match report.and_then(|r| r.since.zip(r.until)) {
+            Some((first, last)) if s.preset == "rolling24h" => {
+                format!("{}  ·  {first} → {last}", s.period_label(p))
+            }
+            Some((first, last)) if first == last => first.to_string(),
+            Some((first, last)) => format!("{first} → {last}"),
+            None => s.period_label(p),
+        };
+        let mut label = format!("{source}  ·  {period}  ·  {zone}");
         for (title, value) in [
             (p.tr("模型", "Model"), &s.model),
             (p.tr("主机", "Host"), &s.host_id),

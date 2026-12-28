@@ -42,6 +42,8 @@ just desktop-dev
 
 ### 升级、回退和卸载
 
+关窗前请先完成或取消 CSV 导出。临时钻取和预览只在当前窗口有效。回退到旧版桌面应用后，导出可能直接打开“另存为”，六段 CSV 格式保持不变。
+
 1. 留好旧安装包及其可信的 SHA-256 摘要。旧包 `x64-setup.exe` 与新包 `x64-native.exe` 的版本号可能相同，不能只看版本号。实测文件见[安装包对照](../../reports/spec-77/package.md)。
 2. 替换前关闭桌面应用。安装器面向当前用户，沿用应用名 `llmusage`、应用标识 `com.bahayonghang.llmusage`、程序名 `llmusage-desktop.exe` 和 `HKCU\Software\bahayonghang\llmusage` 记录的安装位置。全新安装默认写入 `%LOCALAPPDATA%\llmusage`。如果注册信息或路径不符，请停止安装，用原安装包修复，不要手动删除文件或注册表项。
 3. 升级前后沿用同一运行时目录：`LLMUSAGE_HOME` 或默认的 `%USERPROFILE%\.llmusage`。CLI 的 `--home` 不会改变桌面设置。保留 `llmusage.db` 和 `desktop.json`，切换客户端无需重建数据库。遇到不支持的高版本库时，应用拒绝写入。偏好文件损坏时会提示并保留原件。

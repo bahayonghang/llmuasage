@@ -70,6 +70,10 @@ impl Reveal {
 pub(super) struct TabStop(std::cell::OnceCell<FocusHandle>);
 
 impl TabStop {
+    pub(super) fn is_focused(&self, window: &Window) -> bool {
+        self.0.get().is_some_and(|handle| handle.is_focused(window))
+    }
+
     pub(super) fn handle(&self, order: isize, cx: &App) -> &FocusHandle {
         self.0
             .get_or_init(|| cx.focus_handle().tab_index(order).tab_stop(true))

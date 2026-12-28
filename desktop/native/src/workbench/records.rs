@@ -172,6 +172,20 @@ impl Workbench {
         self.browse(Step::First, cx);
     }
 
+    pub(super) fn back_records(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.page != Page::Records || self.editor.is_some() {
+            return false;
+        }
+        if let Some(index) = self.records.detail.as_ref().map(|detail| detail.index) {
+            self.toggle_record(index, window, cx);
+        } else if !self.records.trail.is_empty() {
+            self.undo_drill(window, cx);
+        } else {
+            return false;
+        }
+        true
+    }
+
     fn undo_drill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = &mut self.records;
         let Some(entry) = state.trail.pop() else {
@@ -263,6 +277,7 @@ impl Workbench {
                     Err(LoadError::Changed)
                         if step == Step::Check
                             && state.history.is_empty()
+                            && state.trail.is_empty()
                             && state.detail.is_none() =>
                     {
                         state.refresh();

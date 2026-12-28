@@ -26,7 +26,6 @@ impl Chrome {
         compact: bool,
         selected: bool,
     ) -> Stateful<Div> {
-        let name = name.into();
         let sky = self.sky;
         let (ink, wash) = self.highlighted();
         let (pressed_ink, pressed) = self.pressed();
@@ -36,6 +35,31 @@ impl Chrome {
         } else {
             (ink, wash)
         };
+        self.button_frame(id, name, icon, compact)
+            .when(selected, |el| {
+                el.font_weight(FontWeight::SEMIBOLD)
+                    .bg(rgb(wash))
+                    .text_color(rgb(ink))
+            })
+            .cursor_pointer()
+            .hover(move |s| s.bg(rgb(hover)).text_color(rgb(hover_ink)))
+            .active(move |s| {
+                s.bg(rgb(pressed))
+                    .text_color(rgb(pressed_ink))
+                    .border_color(rgb(sky.focus))
+            })
+    }
+
+    // Shared structure and focus ring, without hover, press or pointer affordances.
+    pub(super) fn button_frame(
+        self,
+        id: &'static str,
+        name: impl Into<SharedString>,
+        icon: Icon,
+        compact: bool,
+    ) -> Stateful<Div> {
+        let name = name.into();
+        let sky = self.sky;
         div()
             .id(id)
             .accessibility_id(id)
@@ -51,20 +75,8 @@ impl Chrome {
             .px(sky.metrics.px(8.))
             .rounded(px(4.))
             .bg(self.label)
-            .when(selected, |el| {
-                el.font_weight(FontWeight::SEMIBOLD)
-                    .bg(rgb(wash))
-                    .text_color(rgb(ink))
-            })
-            .cursor_pointer()
             .border_2()
             .border_color(gpui::transparent_black())
-            .hover(move |s| s.bg(rgb(hover)).text_color(rgb(hover_ink)))
-            .active(move |s| {
-                s.bg(rgb(pressed))
-                    .text_color(rgb(pressed_ink))
-                    .border_color(rgb(sky.focus))
-            })
             .focus(move |s| sky.focus_outline(s))
             .child(icon.sized(sky.metrics.px(18.)))
             .when(!compact, |el| el.child(name))

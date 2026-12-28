@@ -92,17 +92,14 @@ impl Workbench {
         if self.settings.is_some() {
             return;
         }
+        let invoker = self.panel_invoker(window, &self.focus[Control::Settings as usize], cx);
+        self.export.clear();
         self.timer = None;
         self.validation = None;
         self.hint = None;
         if self.page == Page::Quota {
             self.leave_quota();
         }
-        let invoker = window
-            .focused(cx)
-            .as_ref()
-            .unwrap_or(&self.focus[Control::Settings as usize])
-            .downgrade();
         let p = self.prefs;
         let search = cx.new(|cx| Field::new(String::new(), search_label(p), search_hint(p), 6, cx));
         let observe = cx.observe(&search, |view, _, cx| {

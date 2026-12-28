@@ -22,7 +22,14 @@ fn timestamp(row: &LogRecord, timezone: &ReportTimezone) -> String {
     let Ok(at) = DateTime::parse_from_rfc3339(&row.event_at) else {
         return row.event_at.clone();
     };
-    let format = "%Y-%m-%d %H:%M:%S %:z";
+    local_time(at, timezone, "%Y-%m-%d %H:%M:%S %:z")
+}
+
+pub(super) fn local_time(
+    at: DateTime<chrono::FixedOffset>,
+    timezone: &ReportTimezone,
+    format: &str,
+) -> String {
     match timezone {
         ReportTimezone::Iana(zone) => at.with_timezone(zone).format(format).to_string(),
         ReportTimezone::Fixed(zone) => at.with_timezone(zone).format(format).to_string(),
@@ -142,7 +149,10 @@ impl Workbench {
                     .child(live_status("records-error", message).flex_1().min_w_0())
                     .child(
                         sky.primary("records-retry", label, state.retry.handle(39, cx))
-                            .on_click(cx.listener(move |this, _, _, cx| this.browse(step, cx))),
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.records.explorer.focus_mode(window, cx);
+                                this.browse(step, cx);
+                            })),
                     ),
             );
         }
@@ -160,13 +170,22 @@ impl Workbench {
             content = content.child(state.breadcrumbs(p, sky, cx));
         }
         let Some(page) = &state.page else {
-            if !state.explorer.show_rows() {
-                // Keep the focused mode control mounted during an asynchronous undo.
-                content = content.child(state.explorer.controls(state.navigating(), p, sky, cx));
+            // During undo and reload the disabled tab holds focus only until
+            // a page or a retry action arrives. Never expose live tabs without rows.
+            if state.result_focused(window) || state.retry.is_focused(window) {
+                if state.navigating() {
+                    state.explorer.focus_mode(window, cx);
+                    content = content.child(state.explorer.controls(true, p, sky, cx));
+                } else if state.error.is_some() {
+                    window.focus(state.retry.handle(39, cx), cx);
+                }
             }
             return content.into_any_element();
         };
         if page.rows.is_empty() {
+            if state.result_focused(window) {
+                window.focus(&self.scope_focus, cx);
+            }
             let message = if self.scope.has_constraints() || !state.trail.is_empty() {
                 p.tr(
                     "没有符合筛选条件的记录。",
@@ -190,10 +209,9 @@ impl Workbench {
             if state.explorer.reveal_chart(&self.reveal) {
                 self.sheet_scroll.scroll_to_bottom();
             }
-            let chart =
-                state
-                    .explorer
-                    .render(&page.position.selection, p, sky, compact, window, cx);
+            let chart = state
+                .explorer
+                .render(&page.position.selection, p, sky, width, window, cx);
             return content
                 .child(tabs)
                 .child(chart.when(reflow, |panel| {
@@ -302,6 +320,13 @@ impl Workbench {
 }
 
 impl State {
+    fn result_focused(&self, window: &Window) -> bool {
+        self.explorer.result_focused(window)
+            || self.previous.is_focused(window)
+            || self.next.is_focused(window)
+            || self.focus.iter().any(|(row, _)| row.is_focused(window))
+    }
+
     fn page_controls(
         &self,
         page: &RecordPage,

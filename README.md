@@ -139,6 +139,8 @@ In **Behavior analysis**, switch between Activity, Tools, Suggestions and Compar
 
 Use the top-left navigation button to keep a compact icon rail. Hover over an icon or tab to it to see its name beside the app title. The footer shows the same sync state as **Status**. Use **Sync** below it to start a job. In **Usage records**, press `Enter` on a row for the full time, model, session, project and exact known cost. Press `Esc` to return to that row.
 
+Select a period, ranked model or active date in **Usage records** to inspect its events. Use **Undo drill-down** or `Esc` to go back one step. **Export CSV** on Overview, Usage records and Sessions previews the full applied scope and its price coverage. Choose **Save As…** to save all six sections. A drill-down leaves the exported range unchanged.
+
 Open **Settings** at the bottom of the sidebar or press `Ctrl+,`. Search in English or Chinese to change the app language, theme, window material or statistics refresh interval. Under **Reading**, preview a local font and adjust text size, app scale and density independently. Use `Esc` to return to your report.
 
 Only opening **Quota** or refreshing it can query providers. The page reuses a fresh five-minute cache, hides email addresses by default and shows reset times with known offsets in UTC. **Refresh** bypasses the cache. Statistics auto-refresh does not poll providers. Starting a sync can refresh public prices and pull from registered SSH hosts.
