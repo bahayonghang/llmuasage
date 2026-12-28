@@ -285,7 +285,7 @@ impl Workbench {
             .take()
             .is_some_and(|detail| detail.index == index)
         {
-            state.scroll.scroll_to_item(index + 1);
+            state.scroll.scroll_to_item(index);
             cx.notify();
             return;
         }
@@ -296,8 +296,7 @@ impl Workbench {
             archive: None,
             scroll: ScrollHandle::default(),
         });
-        // The first scroll child is the table header.
-        state.scroll.scroll_to_top_of_item(index + 1);
+        state.scroll.scroll_to_top_of_item(index);
         let paths = self.paths.clone();
         let reader = self.reader.clone();
         let selection = page.position.selection.clone();

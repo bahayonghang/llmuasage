@@ -286,7 +286,11 @@ impl Workbench {
         }
         div()
             .id("applied-scope")
-            .flex_shrink_0()
+            .role(Role::Group)
+            .accessibility_id("applied-scope")
+            .aria_label(label.clone())
+            .max_w_full()
+            .flex_shrink(1.)
             .min_w_0()
             .overflow_x_scroll()
             .whitespace_nowrap()

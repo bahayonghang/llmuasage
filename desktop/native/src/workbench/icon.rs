@@ -4,6 +4,9 @@ use gpui::{IntoElement, PathBuilder, Styled, canvas, point, px};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Icon {
+    Previous,
+    Next,
+    Down,
     Minimize,
     Maximize,
     Restore,
@@ -32,6 +35,9 @@ pub(super) enum Icon {
 impl Icon {
     fn lines(self) -> &'static [&'static [(u8, u8)]] {
         match self {
+            Self::Previous => &[&[(12, 3), (6, 9), (12, 15)]],
+            Self::Next => &[&[(6, 3), (12, 9), (6, 15)]],
+            Self::Down => &[&[(3, 6), (9, 12), (15, 6)]],
             Self::Minimize => &[&[(4, 9), (14, 9)]],
             Self::Maximize => &[&[(4, 4), (14, 4), (14, 14), (4, 14), (4, 4)]],
             Self::Restore => &[

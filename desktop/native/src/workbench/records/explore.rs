@@ -252,18 +252,31 @@ impl Explorer {
                 })
                 .collect();
         }
-        let mut row = div().flex().flex_wrap().gap(px(8.));
-        for (index, name) in [
-            p.tr("事件明细", "Events"),
-            p.tr("趋势与排行", "Trend and ranks"),
-            p.tr("活动日历", "Calendar"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            row = row.child(self.control(index, name, self.panel.mode as usize == index, sky, cx));
-        }
-        row
+        div().flex().flex_wrap().child(
+            div()
+                .id("records-tabs")
+                .role(gpui::Role::TabList)
+                .aria_label(p.tr("记录视图", "Records view"))
+                .flex()
+                .gap(px(4.))
+                .children(
+                    [
+                        p.tr("事件明细", "Events"),
+                        p.tr("趋势与排行", "Trend and ranks"),
+                        p.tr("活动日历", "Calendar"),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, name)| {
+                        let id = ["events-tab", "trend-tab", "calendar-tab"][index];
+                        sky.selection(id, name, gpui::Role::Tab, self.panel.mode as usize == index)
+                            .track_focus(&self.controls[index])
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.record_control(index, window, cx)
+                            }))
+                    }),
+                ),
+        )
     }
 
     fn control(

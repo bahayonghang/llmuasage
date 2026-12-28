@@ -261,38 +261,39 @@ impl Workbench {
     pub(super) fn quick_ranges(&self, sky: Sky, cx: &Context<Self>) -> Div {
         let p = self.prefs;
         let selected = self.editor.as_ref().map_or(&self.scope, |e| &e.draft);
-        div()
-            .flex()
-            .flex_wrap()
-            .flex_shrink_0()
-            .items_center()
-            .gap(px(4.))
-            .children(PERIODS.into_iter().enumerate().map(|(idx, (id, zh, en))| {
-                action(
-                    id,
-                    p.tr(zh, en),
-                    range_order(idx),
-                    id == selected.preset,
-                    sky,
-                )
-                .track_focus(&self.range_focus.0[idx])
-                .on_click(cx.listener(move |view, _, window, cx| {
-                    if id == "custom" && view.editor.is_none() {
-                        let trigger = &view.range_focus.0[idx];
-                        window.focus(trigger, cx);
-                        view.start_editor(trigger.downgrade(), cx);
-                    }
-                    if let Some(editor) = &mut view.editor {
-                        editor.draft.select(id);
-                        editor.invalid = None;
-                        cx.notify();
-                    } else if view.scope.preset != id {
-                        let mut scope = view.scope.clone();
-                        scope.select(id);
-                        view.apply(scope, view.auto_refresh_ms, cx);
-                    }
-                }))
-            }))
+        div().flex().flex_shrink_0().child(
+            div()
+                .id("time-ranges")
+                .role(Role::RadioGroup)
+                .aria_label(p.tr("时间范围", "Time range"))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(4.))
+                .bg(rgb(sky.rail))
+                .rounded(px(8.))
+                .p(px(4.))
+                .children(PERIODS.into_iter().enumerate().map(|(idx, (id, zh, en))| {
+                    sky.selection(id, p.tr(zh, en), Role::RadioButton, id == selected.preset)
+                        .track_focus(&self.range_focus.0[idx])
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            if id == "custom" && view.editor.is_none() {
+                                let trigger = &view.range_focus.0[idx];
+                                window.focus(trigger, cx);
+                                view.start_editor(trigger.downgrade(), cx);
+                            }
+                            if let Some(editor) = &mut view.editor {
+                                editor.draft.select(id);
+                                editor.invalid = None;
+                                cx.notify();
+                            } else if view.scope.preset != id {
+                                let mut scope = view.scope.clone();
+                                scope.select(id);
+                                view.apply(scope, view.auto_refresh_ms, cx);
+                            }
+                        }))
+                })),
+        )
     }
 
     fn edit_value(&mut self, dimension: Dimension, window: &mut Window, cx: &mut Context<Self>) {

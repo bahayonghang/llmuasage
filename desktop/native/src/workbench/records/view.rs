@@ -11,7 +11,7 @@ use crate::{
     prefs::Preferences,
     readings::{cost, grouped},
     theme::Sky,
-    workbench::{filters::action, live_status},
+    workbench::{controls::Unavailable, icon::Icon, live_status},
 };
 
 fn timestamp(row: &LogRecord, timezone: &ReportTimezone) -> String {
@@ -88,6 +88,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let width = f32::from(window.viewport_size().width)
+            - if self.collapsed(window) { 56. } else { 232. }
+            - if compact { 36. } else { 52. };
         let state = &mut self.records;
         let p = self.prefs;
         let mut content = div()
@@ -115,7 +118,7 @@ impl Workbench {
                     .gap(px(8.))
                     .child(live_status("records-error", message).flex_1().min_w_0())
                     .child(
-                        action("records-retry", label, 39, false, sky)
+                        sky.primary("records-retry", label, 39)
                             .on_click(cx.listener(move |this, _, _, cx| this.browse(step, cx))),
                     ),
             );
@@ -156,11 +159,11 @@ impl Workbench {
                 .child(live_status("records-empty", message))
                 .into_any_element();
         }
-        content = content
-            .child(subtotal(page, p, sky))
-            .child(state.explorer.controls(p, sky, cx));
+        content = content.child(subtotal(page, p, sky));
+        let tabs = state.explorer.controls(p, sky, cx);
         if !state.explorer.show_rows() {
             return content
+                .child(tabs)
                 .child(
                     state
                         .explorer
@@ -173,18 +176,44 @@ impl Workbench {
         for index in state.focus.len()..page.rows.len() {
             let focus = cx.focus_handle().tab_index(row_order(index)).tab_stop(true);
             let subscription = cx.on_focus(&focus, window, move |this, _, cx| {
-                this.records.scroll.scroll_to_item(index + 1);
+                this.records.scroll.scroll_to_item(index);
                 cx.notify();
             });
             state.focus.push((focus, subscription));
         }
-        let pager = state.page_controls(page, p, sky, cx);
+        let pager = state.page_controls(page, p, sky, compact, cx);
+        content = content.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .flex_shrink_0()
+                .items_center()
+                .justify_between()
+                .gap(px(8.))
+                .child(tabs)
+                .child(pager),
+        );
+        let widths = Columns::new(page, width);
+        content = content.child(widths.header(p, sky));
         let mut table = div()
             .id("records-table")
+            .role(Role::Group)
+            .aria_label(p.tr("事件明细", "Events"))
+            .accessibility_id("records-table")
+            .on_action(
+                cx.listener(|view, _: &crate::workbench::Dismiss, window, cx| {
+                    if let Some(index) = view.records.detail.as_ref().map(|d| d.index) {
+                        view.toggle_record(index, window, cx);
+                        cx.stop_propagation();
+                    } else {
+                        cx.propagate();
+                    }
+                }),
+            )
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .overflow_scroll()
+            .overflow_y_scroll()
             .track_scroll(&state.scroll)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let state = &this.records;
@@ -201,22 +230,18 @@ impl Workbench {
                     cx.notify();
                 }
             }));
-        let widths = Columns::new(page);
-        table = table.child(widths.header(p, sky));
         for (index, row) in page.rows.iter().enumerate() {
             let detail = state.detail.as_ref().filter(|d| d.index == index);
             let mut entry = div()
                 .id(("record-entry", index))
-                .min_w(px(widths.minimum))
-                .border_b_1()
-                .border_color(rgb(sky.divider))
+                .w_full()
                 .child(widths.row(state, index, row, p, sky, cx));
             if let Some(detail) = detail {
                 entry = entry.child(detail.render(row, p, sky, compact, cx));
             }
             table = table.child(entry);
         }
-        content.child(pager).child(table).into_any_element()
+        content.child(table).into_any_element()
     }
 }
 
@@ -226,6 +251,7 @@ impl State {
         page: &RecordPage,
         p: Preferences,
         sky: Sky,
+        compact: bool,
         cx: &Context<Workbench>,
     ) -> Div {
         let number = self.history.len() + 1;
@@ -233,7 +259,9 @@ impl State {
         let pages = count.div_ceil(PAGE_SIZE as usize);
         let first = (number - 1) * PAGE_SIZE as usize + 1;
         let last = first + page.rows.len() - 1;
-        let label = if p.english {
+        let label = if compact {
+            format!("{number} / {pages}")
+        } else if p.english {
             format!("Page {number} / {pages} · {first}–{last} / {count}")
         } else {
             format!("第 {number} / {pages} 页 · {first}–{last} / {count}")
@@ -260,15 +288,43 @@ impl State {
                 92,
             ),
         ] {
-            if enabled {
-                bar = bar.child(action(id, name, order, false, sky).on_click(cx.listener(
-                    move |this, _, window, cx| {
-                        if !this.records.navigating() {
-                            window.focus(&this.records.focus[0].0, cx);
-                            this.browse(step, cx);
-                        }
-                    },
-                )));
+            let icon = if step == Step::Next {
+                Icon::Next
+            } else {
+                Icon::Previous
+            };
+            if enabled && !self.navigating() {
+                bar = bar.child(
+                    sky.chrome(false)
+                        .button(id, name, icon, compact)
+                        .tab_index(order)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if !this.records.navigating() {
+                                window.focus(&this.records.focus[0].0, cx);
+                                this.browse(step, cx);
+                            }
+                        })),
+                );
+            } else {
+                bar = bar.child(Unavailable(
+                    div()
+                        .id(id)
+                        .accessibility_id(id)
+                        .aria_label(name)
+                        .h(px(44.))
+                        .min_w(px(44.))
+                        .px(px(10.))
+                        .flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(8.))
+                        .text_color(rgb(sky.secondary))
+                        .cursor_not_allowed()
+                        .child(icon.draw())
+                        .when(!compact, |el| el.child(name)),
+                    self.navigating(),
+                ));
             }
         }
         bar
@@ -276,64 +332,112 @@ impl State {
 }
 
 struct Columns {
+    wide: bool,
     ordinal: f32,
     tokens: f32,
     cost: f32,
-    minimum: f32,
 }
 
 impl Columns {
-    fn new(page: &RecordPage) -> Self {
-        let mut tokens: f32 = 96.;
-        let mut cost: f32 = 124.;
+    fn new(page: &RecordPage, available: f32) -> Self {
+        let mut tokens: f32 = 80.;
+        let mut amount: f32 = 104.;
         for row in &page.rows {
-            let digits = row
-                .total_tokens
-                .unsigned_abs()
-                .checked_ilog10()
-                .unwrap_or(0);
-            tokens = tokens.max((digits + digits / 3 + 2) as f32 * 8.);
-            if row.pricing_status != "unpriced" && row.cost_with_cache_usd >= 1_000. {
-                cost = cost.max((row.cost_with_cache_usd.log10().floor() as f32 + 13.) * 8.);
+            tokens = tokens.max(grouped(row.total_tokens as u64).len() as f32 * 8.);
+            if row.pricing_status != "unpriced" {
+                amount =
+                    amount.max(cost(Some(row.cost_with_cache_usd), 1, 1, true).len() as f32 * 8.);
             }
         }
-        let digits = page.position.selection.totals.event_count.ilog10() + 1;
-        let ordinal = (digits as f32 * 8. + 20.).max(44.);
+        let wide = available >= 780. + tokens + amount;
+        let ordinal = if wide {
+            (page.position.selection.totals.event_count.to_string().len() as f32 * 8. + 24.)
+                .max(44.)
+        } else {
+            20.
+        };
         Self {
+            wide,
             ordinal,
             tokens,
-            cost,
-            minimum: 696. + ordinal + tokens + cost,
+            cost: amount,
         }
     }
 
-    fn header(&self, p: Preferences, sky: Sky) -> Div {
+    // One template for the header and every row. Only model gets the remaining space.
+    fn cells(&self, p: Preferences, row: Option<&LogRecord>, values: [String; 6]) -> Div {
+        let [at, source, model, tokens, amount, session] = values;
+        let cell =
+            |value: String, width: f32| div().flex_shrink_0().w(px(width)).truncate().child(value);
+        let numeric = |value, width| {
+            cell(value, width)
+                .text_right()
+                .when(row.is_some(), |el| el.font_family("Consolas"))
+        };
+        let project = row.map_or(p.tr("项目", "Project"), |r| {
+            r.project_label
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(p.tr("未提供", "Not provided"))
+        });
         div()
             .flex()
+            .flex_1()
+            .min_w_0()
             .items_center()
-            .min_w(px(self.minimum))
+            .gap(px(12.))
+            .child(
+                cell(at, if self.wide { 212. } else { 156. })
+                    .when(row.is_some(), |el| el.font_family("Consolas")),
+            )
+            .when(self.wide, |line| line.child(cell(source, 80.)))
+            .child(div().flex_1().min_w_0().truncate().child(model))
+            .child(numeric(tokens, self.tokens))
+            .child(numeric(amount, self.cost))
+            .when(self.wide, |line| {
+                line.child(cell(session, 100.).ml(px(12.)))
+                    .child(cell(project.to_owned(), 88.))
+            })
+    }
+
+    fn header(&self, p: Preferences, sky: Sky) -> Stateful<Div> {
+        let time = p.tr("时间", "Time");
+        let model = p.tr("模型", "Model");
+        let tokens = p.tr("Token", "Tokens");
+        let fees = p.tr("费用 · USD", "Cost · USD");
+        let source = p.tr("来源", "Source");
+        let session = p.tr("会话", "Session");
+        let project = p.tr("项目", "Project");
+        let name = if self.wide {
+            format!("# · {time} · {source} · {model} · {tokens} · {fees} · {session} · {project}")
+        } else {
+            format!("{time} · {model} · {tokens} · {fees}")
+        };
+        div()
+            .id("records-header")
+            .accessibility_id("records-header")
+            .role(Role::Row)
+            .aria_label(name)
+            .flex()
+            .items_center()
+            .flex_shrink_0()
             .h(px(36.))
             .px(px(12.))
-            .gap(px(8.))
+            .gap(px(12.))
             .text_color(rgb(sky.secondary))
-            .child(div().w(px(self.ordinal)).child("#"))
-            .child(div().w(px(212.)).child(p.tr("时间", "Time")))
-            .child(div().w(px(96.)).child(p.tr("来源", "Source")))
-            .child(div().flex_1().child(p.tr("模型", "Model")))
+            .font_weight(FontWeight::SEMIBOLD)
+            .bg(rgb(sky.rail))
+            .rounded(px(4.))
             .child(
                 div()
-                    .w(px(self.tokens))
-                    .text_right()
-                    .child(p.tr("Token", "Tokens")),
+                    .w(px(self.ordinal))
+                    .when(self.wide, |el| el.child("#").text_right()),
             )
-            .child(
-                div()
-                    .w(px(self.cost))
-                    .text_right()
-                    .child(p.tr("费用 · USD", "Cost · USD")),
-            )
-            .child(div().w(px(100.)).child(p.tr("会话", "Session")))
-            .child(div().w(px(96.)).child(p.tr("项目", "Project")))
+            .child(self.cells(
+                p,
+                None,
+                [time, source, model, tokens, fees, session].map(str::to_owned),
+            ))
     }
 
     fn row(
@@ -359,12 +463,6 @@ impl Columns {
             1,
             p.english,
         );
-        let label = format!(
-            "{verb} {number} · {} · {} · {tokens} {} · {amount}",
-            row.source,
-            row.model,
-            p.tr("Token", "tokens")
-        );
         let at = timestamp(
             row,
             &state.page.as_ref().unwrap().position.selection.timezone,
@@ -376,56 +474,71 @@ impl Columns {
             .filter(|s| !s.trim().is_empty())
             .or(row.session_id.as_deref().filter(|s| !s.trim().is_empty()))
             .unwrap_or(missing);
-        let project = row
-            .project_label
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or(missing);
+        let project = row.project_label.as_deref().unwrap_or(missing);
+        let label = format!(
+            "{verb} {number} · {at} · {} · {} · {tokens} {} · {amount} · {session} · {project}",
+            row.source,
+            row.model,
+            p.tr("Token", "tokens")
+        );
+        let time = if self.wide {
+            at
+        } else {
+            at.split_once(" +")
+                .or_else(|| at.split_once(" -"))
+                .map_or(at.as_str(), |pair| pair.0)
+                .to_owned()
+        };
         div()
             .id(("record-row", index))
+            .accessibility_id(format!("event-row-{index}"))
             .role(Role::Button)
             .aria_label(label)
             .aria_expanded(expanded)
             .track_focus(&state.focus[index].0)
             .flex()
             .items_center()
-            .h(px(44.))
+            .h(px(48.))
             .px(px(10.))
-            .gap(px(8.))
+            .gap(px(12.))
             .border_2()
             .border_color(gpui::transparent_black())
             .rounded(px(4.))
             .when(expanded, |el| {
                 el.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
             })
-            .cursor_pointer()
-            .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+            .hover(move |s| s.bg(rgb(sky.rail)).text_color(rgb(sky.ink)))
+            .active(move |s| {
+                s.bg(rgb(sky.input_wash))
+                    .text_color(rgb(sky.input))
+                    .border_color(rgb(sky.focus))
+            })
             .focus(move |s| sky.focus_outline(s))
             .on_click(cx.listener(move |this, _, window, cx| this.toggle_record(index, window, cx)))
             .child(
                 div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_between()
                     .w(px(self.ordinal))
-                    .child(format!("{} {number}", if expanded { "−" } else { "+" })),
+                    .child(if expanded { Icon::Down } else { Icon::Next }.draw())
+                    .when(self.wide, |el| {
+                        el.child(div().font_family("Consolas").child(number.to_string()))
+                    }),
             )
-            .child(div().w(px(212.)).font_family("Consolas").child(at))
-            .child(div().w(px(96.)).truncate().child(row.source.clone()))
-            .child(div().flex_1().min_w_0().truncate().child(row.model.clone()))
-            .child(
-                div()
-                    .w(px(self.tokens))
-                    .font_family("Consolas")
-                    .text_right()
-                    .child(tokens),
-            )
-            .child(
-                div()
-                    .w(px(self.cost))
-                    .font_family("Consolas")
-                    .text_right()
-                    .child(amount),
-            )
-            .child(div().w(px(100.)).truncate().child(session.to_owned()))
-            .child(div().w(px(96.)).truncate().child(project.to_owned()))
+            .child(self.cells(
+                p,
+                Some(row),
+                [
+                    time,
+                    row.source.clone(),
+                    row.model.clone(),
+                    tokens,
+                    amount,
+                    session.to_owned(),
+                ],
+            ))
     }
 }
 
@@ -446,6 +559,7 @@ impl Detail {
             .items_start()
             .whitespace_nowrap()
             .gap(px(4.))
+            .child(sky.section(p.tr("事件详情", "Event details")))
             .child(text!(format!(
                 "{} · {}",
                 p.tr("事件 ID", "Event ID"),
@@ -533,12 +647,10 @@ impl Detail {
         if matches!(self.archive, Some(Err(_))) {
             detail = detail.child(
                 div().flex().child(
-                    action(
+                    sky.primary(
                         "record-retry",
                         p.tr("重试原文", "Retry archive"),
                         row_order(index) + 1,
-                        false,
-                        sky,
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.records.detail = None;

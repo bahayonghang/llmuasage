@@ -1,5 +1,6 @@
 mod behavior;
 mod caption;
+mod controls;
 mod export;
 mod field;
 mod filters;
@@ -476,7 +477,21 @@ impl Render for Workbench {
             .when(self.editor.is_none(), |body| {
                 let body = body
                     .when(self.page != Page::Quota, |body| {
-                        body.child(self.quick_ranges(sky, cx))
+                        let ranges = self.quick_ranges(sky, cx);
+                        if self.page == Page::Records {
+                            body.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .flex_shrink_0()
+                                    .gap(px(8.))
+                                    .when(compact, |row| row.flex_col().items_start())
+                                    .child(ranges)
+                                    .child(self.applied_scope(sky)),
+                            )
+                        } else {
+                            body.child(ranges)
+                        }
                     })
                     .when_some(self.export_notice(), |body, message| body.child(message));
                 let panel = match self.page {
@@ -490,7 +505,7 @@ impl Render for Workbench {
                 };
                 if let Some(panel) = panel {
                     return body
-                        .when(self.page != Page::Quota, |body| {
+                        .when(!matches!(self.page, Page::Quota | Page::Records), |body| {
                             body.child(self.applied_scope(sky))
                         })
                         .child(panel);
