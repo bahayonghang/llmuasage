@@ -1403,6 +1403,69 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn shared_policy_pins_defaults_but_keeps_each_explicit_job_field() -> anyhow::Result<()> {
+        struct Capture(mpsc::UnboundedSender<SyncRunOptions>);
+
+        impl crate::sync::executor::SyncExecutor for Capture {
+            fn run_once<'a>(
+                &'a self,
+                _app: &'a AppContext,
+                _store: &'a Store,
+                _wait: u64,
+                options: &'a SyncRunOptions,
+                _sender: Option<&'a mut mpsc::Sender<SyncEvent>>,
+                _cancel: &'a CancellationToken,
+            ) -> crate::sync::executor::BoxFuture<'a, anyhow::Result<SyncSummary>> {
+                self.0.send(options.clone()).unwrap();
+                Box::pin(async {
+                    Ok(SyncSummary {
+                        sources: Vec::new(),
+                        total_seen: 0,
+                        total_inserted: 0,
+                        stored_events: 0,
+                    })
+                })
+            }
+        }
+
+        let temp = TempDir::new()?;
+        let paths = AppPaths::with_root(temp.path().to_path_buf())?;
+        let store = Store::new(&paths)?;
+        let file = paths.root_dir.join("sync-policy.json");
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let registry = JobRegistry::new(Arc::new(Capture(tx)));
+        for (requested_days, requested_workers) in [(None, None), (None, Some(1)), (Some(4), None)]
+        {
+            std::fs::write(
+                &file,
+                include_bytes!("../../tests/fixtures/policy/subset.json"),
+            )?;
+            let (id, mut events) = registry.try_start(
+                &store,
+                SyncOptions {
+                    recent_days: requested_days,
+                    parallelism: requested_workers,
+                    ..Default::default()
+                },
+            )?;
+            std::fs::write(&file, b"{")?;
+            while events.recv().await.is_some() {}
+            assert_eq!(registry.snapshot(&id).unwrap().status, JobStatus::Completed);
+            let observed = rx.try_recv()?;
+            assert_eq!(observed.recent_days, requested_days.or(Some(7)));
+            assert_eq!(observed.parallelism, requested_workers.or(Some(2)));
+            assert!(observed.source.is_none());
+        }
+        let (id, mut events) = registry.try_start(&store, SyncOptions::default())?;
+        while events.recv().await.is_some() {}
+        let failed = registry.snapshot(&id).unwrap();
+        assert_eq!(failed.status, JobStatus::Failed);
+        assert!(failed.error.unwrap().contains("sync-policy.json"));
+        assert!(rx.try_recv().is_err());
+        Ok(())
+    }
+
     #[test]
     fn sync_options_accepts_parallelism_without_breaking_source_json() -> anyhow::Result<()> {
         let options: SyncOptions = serde_json::from_str(
