@@ -17,7 +17,7 @@ pub fn cost(value: Option<f64>, priced: u64, events: u64, english: bool) -> Stri
     // Strip at most six of the eight decimals, retaining cents even for zero.
     let trimmed = label.trim_end_matches('0').len().max(label.len() - 6);
     label.truncate(trimmed);
-    if amount > 0.0 && label == "$0.00" {
+    if amount > 0.0 && amount < 0.00000001 {
         label = "<$0.00000001".into();
     }
     if priced < events {
@@ -41,6 +41,14 @@ mod tests {
         assert_eq!(cost(Some(0.375), 3, 96, false), "$0.375 · 部分计价");
         assert_eq!(cost(Some(0.0), 1, 2, true), "$0.00 · Partial");
         assert_eq!(cost(Some(0.000001), 1, 1, true), "$0.000001");
+    }
+
+    #[test]
+    fn sub_resolution_prices_are_never_displayed_as_a_full_billing_unit() {
+        assert_eq!(cost(Some(0.000000009), 1, 1, true), "<$0.00000001");
+        assert_eq!(cost(Some(0.00000001), 1, 1, true), "$0.00000001");
+        assert_eq!(cost(Some(0.), 1, 1, true), "$0.00");
+        assert_eq!(cost(Some(0.), 0, 1, true), "Unpriced");
     }
 
     #[test]
