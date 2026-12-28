@@ -75,6 +75,12 @@ fn load_dashboard(store: &Store) -> Result<()> {
 
 `Dashboard::snapshot(&QueryFilter)` 是 Web 看板和静态导出的稳定接口。它包含固定看板区块和默认用量分析数据。自定义用量分析查询使用 `Dashboard::explorer(&ExplorerQuery)`，用于切换指标、分组维度、结果上限、会话筛选、工具筛选和 Token 类型筛选。
 
+要取得与 Windows 应用一致的结果，调用 `Dashboard::explorer_analysis(&ExplorerQuery)`。返回类型为 `llmusage::query::ExplorerAnalysis`，其中 `report` 包含报表、支持状态和计价覆盖。
+
+`ExplorerAnalysis.counts` 的类型为 `Option<ExplorerCounts>`。有值时，`total`、`rows` 和 `series` 按报表顺序提供精确的 `ExplorerCount`，包括按工具分摊的 Token 小数。用这些值显示和比较读数，可避免 `f64` 舍入。`Display` 实现保留完整的整数部分，最多显示 12 位小数。末尾的 `…` 表示还有未显示的数字，比较时仍使用精确值。
+
+分析会在整个范围、每个分组、“其他”所含分组的并集和每个时间点内分别去重会话。不同来源的同名会话 ID 分开计数。按工具分析轮次时也会为重叠分组分别去重。原有 `explorer` 和 `explorer_with_coverage` 方法保留原来的分组汇总方式。
+
 行为查询和 Explorer 在所选指标或维度需要时会使用标准化 `usage_turn` 与 `usage_tool_call` facts。它们会返回显式 `normalized`、`no_data`、`degraded` 或 `unsupported` 支持状态，而不是把缺失事实伪装成 0。
 
 ## 进程内 sync jobs

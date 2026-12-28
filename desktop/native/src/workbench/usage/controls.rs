@@ -5,7 +5,7 @@ use llmusage::query::{
 };
 
 use super::*;
-use crate::workbench::field::Field;
+use crate::workbench::{controls::Reveal, field::Field};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Setting {
@@ -168,8 +168,21 @@ impl Setting {
         }
     }
 
+    fn id(self) -> &'static str {
+        match self {
+            Self::Metric => "usage-metric",
+            Self::Group => "usage-group",
+            Self::Period => "usage-period",
+            Self::Limit => "usage-limit",
+            Self::Session => "usage-session",
+            Self::Tool => "usage-tool",
+            Self::Kind => "usage-kind",
+            Self::Token => "usage-token",
+        }
+    }
+
     fn order(self) -> isize {
-        30 + 10 * self as isize
+        30 + 10 * self as isize + if (self as usize) >= 4 { 10 } else { 0 }
     }
 }
 
@@ -249,6 +262,7 @@ impl Workbench {
         let Some(field) = &picker.field else { return };
         let value = field.read(cx).value.trim();
         let q = &mut self.usage.query;
+        let previous = picker.setting.value(q, self.prefs);
         match picker.setting {
             Setting::Limit => {
                 let Some(limit) = value.parse::<usize>().ok().filter(|v| (1..=50).contains(v))
@@ -264,8 +278,11 @@ impl Workbench {
             Setting::Tool => q.filters.tool_name = (!value.is_empty()).then(|| value.into()),
             _ => unreachable!("text field"),
         }
+        let changed = previous != picker.setting.value(q, self.prefs);
         self.close_usage_picker(window, cx);
-        self.rerun_usage(cx);
+        if changed {
+            self.rerun_usage(cx);
+        }
     }
 
     fn usage_picker(&self, picker: &Picker, sky: Sky, cx: &Context<Self>) -> Div {
@@ -274,8 +291,8 @@ impl Workbench {
         let mut panel = div()
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .p(px(12.))
+            .gap(sky.metrics.gap(8.))
+            .p(sky.metrics.gap(12.))
             .bg(rgb(sky.rail))
             .rounded(px(8.));
         let cancel = self
@@ -305,7 +322,14 @@ impl Workbench {
                                 cx.stop_propagation();
                             }
                         }))
-                        .child(Field::view(field, sky)),
+                        .child(
+                            Reveal::child(
+                                div(),
+                                self.reveal.targets(&field.read(cx).focus).then_some(0),
+                                &self.usage.scroll,
+                            )
+                            .child(Field::view(field, sky)),
+                        ),
                 )
                 .when(picker.invalid, |panel| {
                     panel.child(status(p.tr(
@@ -316,7 +340,7 @@ impl Workbench {
                 .child(
                     div()
                         .flex()
-                        .gap(px(8.))
+                        .gap(sky.metrics.gap(8.))
                         .child(
                             self.actions
                                 .button(
@@ -343,13 +367,16 @@ impl Workbench {
                                         sky,
                                     )
                                     .on_click(cx.listener(move |view, _, window, cx| {
-                                        if setting == Setting::Session {
-                                            view.usage.query.filters.session_id = None;
+                                        let filters = &mut view.usage.query.filters;
+                                        let removed = if setting == Setting::Session {
+                                            filters.session_id.take()
                                         } else {
-                                            view.usage.query.filters.tool_name = None;
-                                        }
+                                            filters.tool_name.take()
+                                        };
                                         view.close_usage_picker(window, cx);
-                                        view.rerun_usage(cx);
+                                        if removed.is_some() {
+                                            view.rerun_usage(cx);
+                                        }
                                     })),
                             )
                         })
@@ -370,6 +397,7 @@ impl Workbench {
                         selected,
                         sky,
                     )
+                    .accessibility_id(format!("usage-choice-{i}"))
                     .role(Role::ListBoxOption)
                     .aria_selected(selected)
                     .track_focus(&picker.options[i])
@@ -389,28 +417,34 @@ impl Workbench {
                         cx.stop_propagation();
                     }))
                     .on_click(cx.listener(move |view, _, window, cx| {
-                        choice.apply(&mut view.usage.query);
+                        let changed = !choice.selected(&view.usage.query);
                         view.close_usage_picker(window, cx);
-                        view.rerun_usage(cx);
+                        if changed {
+                            choice.apply(&mut view.usage.query);
+                            view.rerun_usage(cx);
+                        }
                     }))
                 });
             panel = panel
                 .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(4.))
-                        .id("usage-options")
-                        .role(Role::ListBox)
-                        .aria_label(setting.label(p))
-                        .children(options),
+                    Reveal::child(
+                        div().flex().flex_wrap().gap(px(4.)).children(options),
+                        picker
+                            .options
+                            .iter()
+                            .position(|handle| self.reveal.targets(handle)),
+                        &self.usage.scroll,
+                    )
+                    .id("usage-options")
+                    .role(Role::ListBox)
+                    .aria_label(setting.label(p)),
                 )
                 .child(div().flex().child(cancel));
         }
         panel
     }
 
-    pub(super) fn usage_controls(&mut self, sky: Sky, narrow: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn usage_controls(&mut self, sky: Sky, columns: usize, cx: &Context<Self>) -> Div {
         if self.usage.triggers.is_empty() {
             self.usage.triggers = SETTINGS
                 .iter()
@@ -419,11 +453,19 @@ impl Workbench {
         }
         let p = self.prefs;
         let q = &self.usage.query;
-        let mut column = div().flex().flex_col().gap(px(8.));
-        for chunk in SETTINGS.chunks(if narrow { 2 } else { 4 }) {
+        let mut column = div().flex().flex_col().gap(sky.metrics.gap(8.));
+        let settings = if self.usage.filters_open {
+            &SETTINGS[..]
+        } else {
+            &SETTINGS[..4]
+        };
+        for (i, chunk) in settings.chunks(columns).enumerate() {
+            if i * columns == 4 {
+                column = column.child(self.usage_toolbar(sky, cx));
+            }
             let row = div()
                 .flex()
-                .gap(px(12.))
+                .gap(sky.metrics.gap(12.))
                 .children(chunk.iter().copied().map(|setting| {
                     let value = setting.value(q, p);
                     let label = if value.is_empty() {
@@ -455,6 +497,7 @@ impl Workbench {
                                 sky,
                             )
                             .track_focus(&self.usage.triggers[setting as usize])
+                            .accessibility_id(setting.id())
                             .aria_label(format!("{} · {label}", setting.label(p)))
                             .aria_expanded(open)
                             .justify_between()
@@ -479,70 +522,183 @@ impl Workbench {
                             )),
                         )
                 }));
-            column = column.child(row);
+            let focused = chunk
+                .iter()
+                .position(|s| self.reveal.targets(&self.usage.triggers[*s as usize]));
+            column = column.child(Reveal::child(row, focused, &self.usage.scroll));
             if let Some(picker) = &self.usage.picker
                 && chunk.contains(&picker.setting)
             {
                 column = column.child(self.usage_picker(picker, sky, cx));
             }
         }
-        let toggles = [
-            (p.tr("包含其他", "Include Other"), q.include_other),
-            (
-                p.tr("包含非工具项", "Include non-tool"),
-                q.filters.is_tool.is_none(),
-            ),
-        ];
-        column.child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(px(8.))
-                .children(toggles.into_iter().enumerate().map(|(i, (label, active))| {
-                    self.actions
-                        .button(
-                            cx,
-                            ("usage-toggle", i),
-                            label,
-                            110 + i as isize,
-                            active,
-                            sky,
-                        )
-                        .aria_label(format!(
-                            "{label} · {}",
-                            if active {
-                                p.tr("开", "On")
-                            } else {
-                                p.tr("关", "Off")
-                            }
-                        ))
-                        .border_color(rgb(sky.secondary))
-                        .on_click(cx.listener(move |view, _, window, cx| {
-                            view.close_usage_picker(window, cx);
-                            if i == 0 {
-                                view.usage.query.include_other = !active;
-                            } else {
-                                view.usage.query.filters.is_tool = active.then_some(true);
-                            }
+        if !self.usage.filters_open {
+            return column.child(self.usage_toolbar(sky, cx));
+        }
+        let include = self.usage.query.filters.is_tool.is_none();
+        let non_tool = self.actions.focus("usage-non-tool", 120, cx);
+        let clear = self.actions.focus("usage-clear-local", 121, cx);
+        let row = div()
+            .flex()
+            .flex_wrap()
+            .gap(sky.metrics.gap(8.))
+            .child(
+                self.usage_toggle(
+                    "usage-non-tool",
+                    p.tr("包含非工具项", "Include non-tool"),
+                    120,
+                    include,
+                    sky,
+                    cx,
+                )
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.close_usage_picker(window, cx);
+                    view.usage.query.filters.is_tool = include.then_some(true);
+                    window.focus(&view.actions.focus("usage-non-tool", 120, cx), cx);
+                    view.rerun_usage(cx);
+                })),
+            )
+            .child(
+                self.actions
+                    .button(
+                        cx,
+                        "usage-clear-local",
+                        p.tr("清除本页筛选", "Clear page filters"),
+                        121,
+                        false,
+                        sky,
+                    )
+                    .accessibility_id("usage-clear-local")
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.close_usage_picker(window, cx);
+                        window.focus(&view.actions.focus("usage-filters", 71, cx), cx);
+                        if view.usage.filter_count() != 0 {
+                            view.usage.query.filters = Default::default();
                             view.rerun_usage(cx);
-                        }))
-                }))
-                .child(
-                    self.actions
-                        .button(
-                            cx,
-                            "usage-reset",
-                            p.tr("重置分析", "Reset analysis"),
-                            112,
-                            false,
-                            sky,
-                        )
-                        .on_click(cx.listener(|view, _, window, cx| {
-                            view.close_usage_picker(window, cx);
-                            view.usage.query = ExplorerQuery::default();
+                        }
+                    })),
+            );
+        let focus = [non_tool, clear]
+            .iter()
+            .position(|f| self.reveal.targets(f));
+        column.child(Reveal::child(row, focus, &self.usage.scroll))
+    }
+
+    fn usage_toggle(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        order: isize,
+        active: bool,
+        sky: Sky,
+        cx: &Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        let p = self.prefs;
+        let state = if active {
+            p.tr("开", "On")
+        } else {
+            p.tr("关", "Off")
+        };
+        self.actions
+            .button(cx, id, label, order, active, sky)
+            .accessibility_id(id)
+            .aria_toggled(active.into())
+            .aria_label(format!("{label} · {state}"))
+            .border_color(rgb(sky.secondary))
+    }
+
+    fn usage_toolbar(&self, sky: Sky, cx: &Context<Self>) -> Div {
+        let p = self.prefs;
+        let other = self.usage.query.include_other;
+        let count = self.usage.filter_count();
+        let label = format!("{} · {count}", p.tr("本页筛选", "Page filters"));
+        let expanded = self.usage.filters_open;
+        let row = div()
+            .flex()
+            .flex_wrap()
+            .gap(sky.metrics.gap(8.))
+            .child(
+                self.usage_toggle(
+                    "usage-other",
+                    p.tr("包含其他", "Include Other"),
+                    70,
+                    other,
+                    sky,
+                    cx,
+                )
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.close_usage_picker(window, cx);
+                    window.focus(&view.actions.focus("usage-other", 70, cx), cx);
+                    view.usage.query.include_other = !other;
+                    view.rerun_usage(cx);
+                })),
+            )
+            .child(
+                self.actions
+                    .button(cx, "usage-filters", label, 71, false, sky)
+                    .accessibility_id("usage-filters")
+                    .aria_expanded(expanded)
+                    .child(if expanded { " ▴" } else { " ▾" })
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        view.close_usage_picker(window, cx);
+                        view.usage.filters_open = !expanded;
+                        window.focus(&view.actions.focus("usage-filters", 71, cx), cx);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                self.actions
+                    .button(
+                        cx,
+                        "usage-reset",
+                        p.tr("重置分析", "Reset analysis"),
+                        72,
+                        false,
+                        sky,
+                    )
+                    .accessibility_id("usage-reset")
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.close_usage_picker(window, cx);
+                        window.focus(&view.usage.triggers[0], cx);
+                        view.usage.filters_open = false;
+                        let defaults = ExplorerQuery::default();
+                        let query = &view.usage.query;
+                        if view.usage.filter_count() != 0
+                            || query.metric != defaults.metric
+                            || query.group_by != defaults.group_by
+                            || query.granularity != defaults.granularity
+                            || query.limit != defaults.limit
+                            || !query.include_other
+                        {
+                            view.usage.query = defaults;
                             view.rerun_usage(cx);
-                        })),
-                ),
-        )
+                        }
+                        cx.notify();
+                    })),
+            );
+        let focus = ["usage-other", "usage-filters", "usage-reset"]
+            .iter()
+            .enumerate()
+            .position(|(i, id)| {
+                self.reveal
+                    .targets(&self.actions.focus(*id, 70 + i as isize, cx))
+            });
+        Reveal::child(row, focus, &self.usage.scroll)
+    }
+}
+
+impl State {
+    fn filter_count(&self) -> usize {
+        let f = &self.query.filters;
+        [
+            f.session_id.is_some(),
+            f.tool_name.is_some(),
+            f.tool_kind.is_some(),
+            f.is_tool.is_some(),
+            f.token_type.is_some(),
+        ]
+        .into_iter()
+        .filter(|active| *active)
+        .count()
     }
 }
