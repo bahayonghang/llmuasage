@@ -34,6 +34,20 @@ class ShellWindow(ScopeWindow):
                       .replace("name=$c.Name;", """name=$c.Name; id=$c.AutomationId; key=$c.AcceleratorKey;
                          width=$c.BoundingRectangle.Width; height=$c.BoundingRectangle.Height;"""))
 
+    def capture(self, width, mode, panel=None):
+        # Multiple private launches share one receipt and output directory.
+        # Preserve every inactive frame, even for the same size and theme.
+        label = panel
+        sequence = 1
+        while (self.out / f"{label + '-' if label else ''}{mode}-{width}x800.png").exists():
+            require(panel, "Duplicate unlabelled screenshot")
+            sequence += 1
+            label = f"{panel}-{sequence}"
+        super().capture(width, mode, label)
+        shot = self.receipt["images"][-1]
+        shot["sha256"] = digest(self.out / shot["file"])
+        shot["step_count"] = len(self.receipt["steps"])
+
     def capture_overview(self, theme, backdrop, *, hovered=False, active=True):
         from PIL import Image
 
@@ -44,7 +58,6 @@ class ShellWindow(ScopeWindow):
         shot = self.receipt["images"][-1]
         path = self.out / shot["file"]
         shot["active"] = active
-        shot["sha256"] = digest(path)
         with Image.open(path) as image:
             # A private non-input desktop can lack a live Mica renderer.
             mode = "auto" if shot["dwm_backdrop"] == 2 and backdrop == "auto" else "solid"

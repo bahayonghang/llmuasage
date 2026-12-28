@@ -516,6 +516,10 @@ def main():
                     exercise(args, env, db, receipt)
             finally:
                 gui.DestroyWindow(anchor)
+        images = receipt["images"]
+        require(len({image["file"] for image in images}) == len(images)
+                and all(image["sha256"] == digest(args.out / image["file"]) for image in images),
+                "Missing, overwritten or duplicate settings capture")
         receipt["passed"] = True
     except Exception as error:
         receipt["error"] = f"{type(error).__name__}: {error}"
