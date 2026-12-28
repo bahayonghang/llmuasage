@@ -29,6 +29,10 @@ The Windows app opens **Overview** in a native GPUI window. It reads the CLI's `
 
 Launching the same profile again restores its existing window and keeps keyboard focus on the last control you used. If you switch to another window while llmusage is starting or restoring, it opens in the background. Windows decides whether to grant foreground focus.
 
+Drag the top strip to move the window. Double-click it to maximize or restore. Right-click it or press `Alt+Space` for the system menu. Windows 11 can show Mica behind the title, page header and navigation when transparency is enabled. The app uses a solid background when effects are unavailable and system colours in high contrast. Reports and popups always have a solid background.
+
+Use the navigation button to switch between labels and icons. At 760 logical pixels or narrower the rail defaults to icons. Hover or use `Tab` and `Shift+Tab` to see an icon’s name beside the app title. Press `Enter` or `Space` to open a page. The bottom indicator opens **Status** without starting another sync.
+
 Run `just desktop-dev` (or `just tdev`) from the repository root. `just desktop-build` creates an unsigned NSIS package without running it. `just tinstall` also launches the installer. Check the [Windows requirements, SmartScreen warning and rollback instructions](../guide/install-and-init#windows-desktop) first.
 
 - Use **Filters** (`Ctrl+F`) to set the reporting scope. Switch language with `Ctrl+L` and theme with `Ctrl+T`. The app saves these choices and the refresh interval in `desktop.json`, independently of the CLI language.

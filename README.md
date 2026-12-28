@@ -135,6 +135,8 @@ The browser dashboard includes behavior panels and a local usage-analysis workbe
 
 The native GPUI app shares the CLI's `llmusage.db`. It opens **Overview** without starting `llmusage serve`, binding a dashboard port or loading WebView2. **Usage records** and **Sessions** keep your filters. Use **Recent sessions** to find sessions outside the top ten.
 
+Use the top-left navigation button to keep a compact icon rail. Hover over an icon or tab to it to see its name beside the app title. The footer shows the same sync state as **Status**.
+
 Only opening **Quota** or refreshing it can query providers. The page reuses a fresh five-minute cache, hides email addresses by default and shows reset times with known offsets in UTC. **Refresh** bypasses the cache. Statistics auto-refresh does not poll providers. Starting a sync can refresh public prices and pull from registered SSH hosts.
 
 From the repository root on Windows x64, use `just`, Rust 1.100.1 (MSVC), the C++ build tools and Windows SDK. Packaging also needs Python 3.11+ and NSIS 3.11. No desktop npm setup is required.
