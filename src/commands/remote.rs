@@ -6,7 +6,6 @@ use tracing::info;
 
 use crate::{
     app::AppContext,
-    models::SourceKind,
     remote::{HandshakeResponse, RemoteImporter, ShardSource, SshCommandRunner, SshShardSource},
     store::{HolderKind, LOCAL_HOST_ID, Store},
 };
@@ -137,41 +136,25 @@ fn remove(app: &AppContext, label: &str, delete_usage: bool, yes: bool) -> Resul
         .into());
     }
     let store = Store::new(&app.paths)?;
+    let host = crate::store::HostStore::registered_before_sync(&app.paths.db_path)?
+        .into_iter()
+        .find(|h| h.label == label)
+        .ok_or_else(|| {
+            Diagnostic::new(
+                format!("host '{label}' is not registered"),
+                format!("主机 '{label}' 尚未注册"),
+            )
+        })?;
+    if host.host_id == LOCAL_HOST_ID || host.transport == "local" {
+        return Err(Diagnostic::new("cannot remove the local host", "不能移除本地主机").into());
+    }
     let lock =
         store.acquire_worker_lock_with(std::time::Duration::from_secs(30), HolderKind::Cli)?;
     let fenced = lock.fenced_store();
     let heartbeat = lock.start_default_heartbeat();
     super::cli_errors::pricing_result(fenced.bootstrap_with_pricing_facts())?;
-    let host = fenced.hosts().get_by_label(label)?.ok_or_else(|| {
-        Diagnostic::new(
-            format!("host '{label}' is not registered"),
-            format!("主机 '{label}' 尚未注册"),
-        )
-    })?;
-    if host.host_id == LOCAL_HOST_ID || host.transport == "local" {
-        return Err(Diagnostic::new("cannot remove the local host", "不能移除本地主机").into());
-    }
     let policy = crate::runtime::policy::SharedPolicy::load(&app.paths)?;
-    if delete_usage {
-        for kind in [
-            SourceKind::Codex,
-            SourceKind::Claude,
-            SourceKind::Opencode,
-            SourceKind::Antigravity,
-            SourceKind::AntigravityIde,
-            SourceKind::AntigravityApp,
-            SourceKind::KimiCode,
-            SourceKind::Pi,
-            SourceKind::Omp,
-            SourceKind::Cindy,
-            SourceKind::Grok,
-            SourceKind::Zcode,
-            SourceKind::DeepseekHarness,
-        ] {
-            fenced.reset_for_source(kind, &host.host_id)?;
-        }
-    }
-    crate::remote::retire_host(&fenced, &policy, &host)?;
+    fenced.hosts().retire_ssh(&host, &policy, delete_usage)?;
     drop(heartbeat);
     drop(lock);
     if delete_usage {
@@ -329,7 +312,7 @@ fn import_warning_line(facts: &crate::remote::diagnostic::DiagnosticFacts) -> St
 mod tests {
     use super::*;
     use crate::{
-        models::{ParseIssues, UsageEvent, UsageTokens},
+        models::{ParseIssues, SourceKind, UsageEvent, UsageTokens},
         paths::AppPaths,
         remote::{MemoryShardSource, ScriptedShardSource, ShardRecord, encode_record},
         store::{FileCursor, SyncShard},

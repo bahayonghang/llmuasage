@@ -826,3 +826,166 @@ fn host_edits_reject_stale_identity_but_preserve_unrelated_grants() -> Result<()
     assert!(store.hosts().get_by_label("local")?.is_some());
     Ok(())
 }
+
+#[test]
+fn legacy_failure_is_not_a_verified_ssh_contact() -> Result<()> {
+    let app = Fixture::new()?;
+    let paths = app.app()?.paths;
+    let store = Store::new(&paths)?;
+    store.bootstrap()?;
+    let old = "2026-06-01T01:23:45Z";
+    store.hosts().upsert(&Host {
+        last_contacted_at: Some(old.into()),
+        last_error: Some("legacy failure".into()),
+        ..ssh_host("lab", "lab")
+    })?;
+    let snapshot = llmusage::remote::ManagedHosts::load(&paths).unwrap();
+    assert_eq!(snapshot.list()[0].last_contacted_at, None);
+    let listing = crate::test_process::llmusage_command()
+        .arg("--home")
+        .arg(&paths.root_dir)
+        .args(["remote", "list"])
+        .output()?;
+    assert!(listing.status.success());
+    assert!(!String::from_utf8_lossy(&listing.stdout).contains(old));
+    store.hosts().record_contact("lab", None)?;
+    let success = store
+        .hosts()
+        .get_by_label("lab")?
+        .unwrap()
+        .last_contacted_at;
+    assert!(success.is_some());
+    store.hosts().record_contact("lab", Some("unreachable"))?;
+    assert_eq!(
+        store
+            .hosts()
+            .list()?
+            .into_iter()
+            .find(|h| h.label == "lab")
+            .unwrap()
+            .last_contacted_at,
+        success
+    );
+    Ok(())
+}
+
+#[test]
+fn host_store_removal_revokes_policy() -> Result<()> {
+    use llmusage::runtime::policy::SharedPolicy;
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let host = llmusage::remote::register_remote_host(
+        &store,
+        "lab",
+        "lab.invalid",
+        "llmusage",
+        &accepted(),
+    )?;
+    store.hosts().remove("lab")?;
+    assert!(!SharedPolicy::load(&app.paths)?.host_enabled(&host));
+    Ok(())
+}
+
+#[test]
+fn destructive_removal_rolls_back_history_on_policy_failure() -> Result<()> {
+    use llmusage::runtime::policy::{MAX_POLICY_BYTES, SharedPolicy};
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    seed_remote_codex(&store, "lab", "/remote/file", "codex:r:1")?;
+    // Valid on read, too large after the first edit serializes pretty JSON.
+    let mut policy = serde_json::json!({"version":1,"future":""});
+    policy["future"] = "x"
+        .repeat(MAX_POLICY_BYTES as usize - serde_json::to_vec(&policy)?.len())
+        .into();
+    let path = app.paths.root_dir.join("sync-policy.json");
+    let bytes = serde_json::to_vec(&policy)?;
+    std::fs::write(&path, &bytes)?;
+    SharedPolicy::load(&app.paths)?;
+    let result = crate::test_process::llmusage_command()
+        .arg("--home")
+        .arg(&app.paths.root_dir)
+        .args(["remote", "remove", "lab", "--delete-usage", "--yes"])
+        .output()?;
+    assert!(!result.status.success());
+    assert!(store.hosts().get_by_label("lab")?.is_some());
+    assert_eq!(store.host_source_event_count("lab", SourceKind::Codex)?, 1);
+    assert_eq!(std::fs::read(path)?, bytes);
+    Ok(())
+}
+
+#[test]
+fn destructive_removal_forgets_only_the_removed_hosts_certification() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    seed_remote_codex(&store, "lab", "/remote/file", "codex:r:1")?;
+    let con = store.open_connection()?;
+    for host in ["local", "lab", "other"] {
+        store.mark_current_token_accounting_for_host(host, SourceKind::Codex)?;
+        con.execute(
+            "insert or replace into meta(key,value) values (?1,'1')",
+            [format!("omp_split_migrated.{host}")],
+        )?;
+    }
+    let result = crate::test_process::llmusage_command()
+        .arg("--home")
+        .arg(&app.paths.root_dir)
+        .args(["remote", "remove", "lab", "--delete-usage", "--yes"])
+        .output()?;
+    assert!(result.status.success(), "{result:?}");
+    for host in ["local", "lab", "other"] {
+        assert_eq!(
+            store
+                .token_accounting_version_for_host(host, SourceKind::Codex)?
+                .is_some(),
+            host != "lab"
+        );
+        let present: bool = con.query_row(
+            "select exists(select 1 from meta where key=?1)",
+            [format!("omp_split_migrated.{host}")],
+            |r| r.get(0),
+        )?;
+        assert_eq!(present, host != "lab");
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_removal_does_not_follow_a_label_reassigned_while_waiting() -> Result<()> {
+    for (present, destructive) in [(false, true), (true, false), (true, true)] {
+        let fixture = Fixture::new()?;
+        let app = fixture.app()?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        if present {
+            store.hosts().upsert(&ssh_host("lab", "lab"))?;
+        }
+        let lock = store.acquire_worker_lock_with(
+            std::time::Duration::ZERO,
+            llmusage::store::HolderKind::Cli,
+        )?;
+        let mut cmd = crate::test_process::llmusage_command();
+        cmd.arg("--home")
+            .arg(&app.paths.root_dir)
+            .args(["remote", "remove", "lab"]);
+        if destructive {
+            cmd.args(["--delete-usage", "--yes"]);
+        }
+        let child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        std::thread::sleep(std::time::Duration::from_millis(900));
+        let writer = lock.fenced_store();
+        let mut target = ssh_host("lab", "lab");
+        target.ssh_target = Some("replacement.invalid".into());
+        writer.hosts().upsert(&target)?;
+        drop(lock);
+        let result = child.wait_with_output()?;
+        assert!(!result.status.success(), "removed replacement: {result:?}");
+        assert_eq!(store.hosts().get_by_label("lab")?, Some(target));
+    }
+    Ok(())
+}

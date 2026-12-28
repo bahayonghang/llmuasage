@@ -10,7 +10,6 @@ pub mod protocol;
 pub mod register;
 pub mod transport;
 
-pub(crate) use hosts::retire_host;
 pub use hosts::{HostIssue, ManagedHosts, TestedHost};
 pub use importer::{IMPORT_WATERMARK_OVERLAP_HOURS, ImportOutcome, RemoteImporter};
 pub use protocol::{

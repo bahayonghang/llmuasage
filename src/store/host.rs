@@ -8,6 +8,7 @@ use rusqlite::{OptionalExtension, params};
 
 use super::Store;
 use crate::error::{LlmusageError, Result};
+use crate::runtime::policy::{SharedPolicy, host_identity};
 use crate::util::now_utc;
 
 /// Stable host_id written by v23 for this machine's own usage rows.
@@ -78,7 +79,9 @@ impl<'a> HostStore<'a> {
             r#"
             SELECT
                 host_id, label, transport, ssh_target, command, added_at,
-                last_contacted_at, last_error, import_watermark
+                CASE WHEN coalesce(last_error, '') = '' OR EXISTS (
+                    SELECT 1 FROM meta WHERE key = 'ssh_success.' || host_id AND value = last_contacted_at
+                ) THEN last_contacted_at END, last_error, import_watermark
             FROM host
             ORDER BY label ASC
             "#,
@@ -95,7 +98,9 @@ impl<'a> HostStore<'a> {
                 r#"
                 SELECT
                     host_id, label, transport, ssh_target, command, added_at,
-                    last_contacted_at, last_error, import_watermark
+                    CASE WHEN coalesce(last_error, '') = '' OR EXISTS (
+                        SELECT 1 FROM meta WHERE key = 'ssh_success.' || host_id AND value = last_contacted_at
+                    ) THEN last_contacted_at END, last_error, import_watermark
                 FROM host
                 WHERE label = ?1
                 "#,
@@ -135,6 +140,10 @@ impl<'a> HostStore<'a> {
                     host.last_error,
                     host.import_watermark,
                 ],
+            )?;
+            tx.execute(
+                "DELETE FROM meta WHERE key = ?1",
+                [success_key(&host.host_id)],
             )?;
             Ok(())
         })?;
@@ -192,28 +201,44 @@ impl<'a> HostStore<'a> {
 
     /// Deletes an SSH host row. Usage rows for that host are left in place.
     pub fn remove(&self, host_id: &str) -> Result<()> {
-        self.retire_ssh(host_id, || Ok(()))
+        let Some(host) = self.list()?.into_iter().find(|h| h.host_id == host_id) else {
+            return Ok(());
+        };
+        let policy = SharedPolicy::load(&self.store.paths).map_err(policy_error)?;
+        self.retire_ssh(&host, &policy, false)
     }
 
     pub(crate) fn retire_ssh(
         &self,
-        host_id: &str,
-        publish: impl FnOnce() -> Result<()>,
+        selected: &Host,
+        policy: &SharedPolicy,
+        delete_usage: bool,
     ) -> Result<()> {
-        if host_id == LOCAL_HOST_ID {
+        let host_id = &selected.host_id;
+        if host_id == LOCAL_HOST_ID || selected.transport != "ssh" {
             return Err(LlmusageError::ConfigInvalid {
                 detail: "cannot remove the local host".into(),
             });
         }
         self.store.write_transaction(|tx| {
-            let old = Self::list_in(tx)?
-                .into_iter()
-                .find(|h| h.host_id == host_id && h.transport == "ssh");
-            if let Some(host) = old {
-                super::schema::write_meta_value(tx, &retired_key(host_id), &destination(&host))?;
-                tx.execute("DELETE FROM host WHERE host_id = ?1", [host_id])?;
-                publish()?;
+            let hosts = Self::list_in(tx)?;
+            if !hosts.iter().any(|h| host_identity(h) == host_identity(selected)) {
+                return Err(LlmusageError::ConfigInvalid {
+                    detail: "Host registration changed. Check the label and retry. / 主机登记已变更，请核对标识后重试。".into(),
+                });
             }
+            if delete_usage {
+                for source in crate::domain::source_descriptor::registered_source_descriptors() {
+                    super::schema::reset_for_source_tx(tx, source.kind, host_id)?;
+                    tx.execute("DELETE FROM meta WHERE key = ?1",
+                        [super::schema::token_accounting_key_for_host(host_id, source.kind)])?;
+                }
+                tx.execute("DELETE FROM meta WHERE key = ?1", [super::schema::omp_split_migrated_key(host_id)])?;
+            }
+            super::schema::write_meta_value(tx, &retired_key(host_id), &destination(selected))?;
+            tx.execute("DELETE FROM meta WHERE key = ?1", [success_key(host_id)])?;
+            tx.execute("DELETE FROM host WHERE host_id = ?1", [host_id])?;
+            policy.publish_host(&hosts, selected, None).map_err(policy_error)?;
             Ok(())
         })
     }
@@ -234,6 +259,18 @@ impl<'a> HostStore<'a> {
     pub fn record_contact(&self, host_id: &str, last_error: Option<&str>) -> Result<()> {
         let contacted_at = now_utc();
         self.store.write_transaction(|tx| {
+            // Older v25 writers stamped failed attempts as contacts. Certify
+            // only our own successes or a previously error-free legacy row.
+            if last_error.is_none() {
+                super::schema::write_meta_value(tx, &success_key(host_id), &contacted_at)?;
+            } else {
+                tx.execute(
+                    "INSERT OR REPLACE INTO meta(key,value)
+                    SELECT ?1, last_contacted_at FROM host WHERE host_id = ?2
+                    AND last_contacted_at IS NOT NULL AND coalesce(last_error,'') = ''",
+                    params![success_key(host_id), host_id],
+                )?;
+            }
             tx.execute(
                 r#"
                 UPDATE host
@@ -247,6 +284,16 @@ impl<'a> HostStore<'a> {
         })?;
         Ok(())
     }
+}
+
+fn policy_error(error: anyhow::Error) -> LlmusageError {
+    LlmusageError::ConfigInvalid {
+        detail: error.to_string(),
+    }
+}
+
+fn success_key(id: &str) -> String {
+    format!("ssh_success.{id}")
 }
 
 fn retired_key(id: &str) -> String {

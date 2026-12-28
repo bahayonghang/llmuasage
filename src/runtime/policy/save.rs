@@ -28,6 +28,28 @@ pub enum PolicyChange {
 }
 
 impl SharedPolicy {
+    pub(crate) fn publish_host(
+        &self,
+        registrations: &[Host],
+        host: &Host,
+        enabled: Option<bool>,
+    ) -> Result<Self> {
+        let mut changes = Vec::new();
+        if !self.has_host_map() {
+            // First edit of a legacy profile must preserve the other active hosts.
+            for other in registrations {
+                if other.host_id != host.host_id && self.host_enabled(other) {
+                    changes.push(PolicyChange::Host(other.clone(), true));
+                }
+            }
+        }
+        changes.push(match enabled {
+            Some(value) => PolicyChange::Host(host.clone(), value),
+            None => PolicyChange::ForgetHost(host.host_id.clone()),
+        });
+        self.save(&changes)
+    }
+
     /// Re-read under the same cross-process writer lock. Merge unrelated
     /// changes, reject conflicts, then validate the whole document before
     /// replacing it atomically. A damaged original is never auto-repaired.

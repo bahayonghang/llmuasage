@@ -8,8 +8,8 @@ use super::{
 use crate::{
     AppPaths,
     error::{LlmusageError, Result},
+    runtime::policy::SharedPolicy,
     runtime::policy::host_identity,
-    runtime::policy::{PolicyChange, SharedPolicy},
     store::{HolderKind, HostStore},
     store::{Host, Store},
 };
@@ -27,27 +27,10 @@ pub(super) fn publish(
     host: &Host,
     enabled: Option<bool>,
 ) -> Result<()> {
-    let mut changes = Vec::new();
-    if !policy.has_host_map() {
-        // First edit of a legacy profile must preserve the other active hosts.
-        for other in store.hosts().list()? {
-            if other.host_id != host.host_id && policy.host_enabled(&other) {
-                changes.push(PolicyChange::Host(other, true));
-            }
-        }
-    }
-    changes.push(match enabled {
-        Some(value) => PolicyChange::Host(host.clone(), value),
-        None => PolicyChange::ForgetHost(host.host_id.clone()),
-    });
-    policy.save(&changes).map_err(policy_error)?;
+    policy
+        .publish_host(&store.hosts().list()?, host, enabled)
+        .map_err(policy_error)?;
     Ok(())
-}
-
-pub(crate) fn retire_host(store: &Store, policy: &SharedPolicy, host: &Host) -> Result<()> {
-    store
-        .hosts()
-        .retire_ssh(&host.host_id, || publish(store, policy, host, None))
 }
 
 /// Only classifications cross the settings boundary. SSH stderr, paths and
@@ -226,7 +209,7 @@ impl ManagedHosts {
             if enabled.is_some() {
                 store.write_transaction(|_| publish(store, &self.policy, &current, enabled))?;
             } else {
-                retire_host(store, &self.policy, &current)?;
+                store.hosts().retire_ssh(&current, &self.policy, false)?;
             }
             Ok(())
         })
