@@ -59,6 +59,17 @@ class Marker:
         return self.content is not None
 
 
+def shell_prompt(gui):
+    """Opaque shell dialogs may bypass the application's HWND z-order."""
+    handle = 0
+    seen = set()
+    while handle := gui.FindWindowEx(0, handle, "Shell_SystemDialog", None):
+        if handle in seen or gui.IsWindowVisible(handle):
+            return True
+        seen.add(handle)
+    return False
+
+
 def desktop_idle():
     import win32api
     import win32gui
@@ -83,6 +94,7 @@ def desktop_idle():
             and is_default(desktop)
             and is_default(user.GetThreadDesktop(win32api.GetCurrentThreadId()))
             and win32gui.GetForegroundWindow()
+            and not shell_prompt(win32gui)
         )
     finally:
         if desktop:

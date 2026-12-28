@@ -26,6 +26,22 @@ class ComposedClientTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "obscured"):
             check_frame(image, "candidate")
 
+    def test_shell_prompt_blocks_sampling_even_without_foreground_ownership(self):
+        from frames import shell_prompt
+
+        class Windows:
+            def FindWindowEx(self, parent, previous, kind, caption):
+                assert not parent and kind == "Shell_SystemDialog" and caption is None
+                return {0: 1, 1: 2, 2: 0}[previous]
+
+            def IsWindowVisible(self, handle):
+                return handle == 2
+
+        windows = Windows()
+        self.assertTrue(shell_prompt(windows))
+        windows.IsWindowVisible = lambda _: False
+        self.assertFalse(shell_prompt(windows))
+
     def test_idle_requires_unbroken_colour_checks(self):
         from frame_probe.composition import check_idle
 
