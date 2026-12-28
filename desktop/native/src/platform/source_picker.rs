@@ -145,7 +145,7 @@ unsafe extern "system" fn initialize(hwnd: HWND, msg: u32, value: LPARAM, data: 
         if let Some(path) = unsafe { folder_path(value.0 as *const ITEMIDLIST) }
             && path
                 .as_os_str()
-                .eq_ignore_ascii_case(&start.path.to_os_string())
+                .eq_ignore_ascii_case(start.path.to_os_string())
         {
             start.confirmed.set(true);
         }

@@ -110,6 +110,11 @@ def choose(args, win, source, path, cancel):
         return edits[0] if matched and len(edits) == 1 else None
 
     edit = until("Picker has no isolated address or edit", lambda: address(docs))
+    # The shell populates the edit before it finishes initializing the
+    # dialog. Recheck visibility, ownership and address after it settles.
+    sleep(.45)
+    require(gui.IsWindowVisible(dialog) and gui.IsWindowVisible(edit) and
+            address(docs) == edit, "Picker moved before the selection")
     name = str(path) if kind == "folder" else path.name
     text = ctypes.create_unicode_buffer(name)
     require(dialog == picker() and owned(edit), "Picker lost focus")
