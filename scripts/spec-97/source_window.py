@@ -1,8 +1,10 @@
 """Replay source settings on a private desktop using a disposable #98 DB copy."""
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+import ctypes
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -11,6 +13,7 @@ from time import sleep
 import win32api
 import win32con as wc
 import win32gui as gui
+import win32process
 
 from reading_window import ReadingWindow
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
@@ -45,6 +48,95 @@ def opened(args, env, receipt, theme):
             win.private_input(args.desktop, theme, "auto")
             yield win
             win.close()
+
+
+def choose(args, win, source, path, cancel):
+    """Only address and filename controls on this app's private native dialog."""
+    docs = Path(win.env["USERPROFILE"]) / "Documents"
+    require(path.parent == docs == docs.resolve() and path.resolve() == path and path.exists(),
+            "Source outside the synthetic documents directory")
+    kind = "file" if path.is_file() else "folder"
+    win.choose_id(f"source-{source}-{kind}")
+
+    def owned(hwnd):
+        return win.owned() and win32process.GetWindowThreadProcessId(hwnd)[1] == win.app.pid
+
+    def picker():
+        assert_private(args.desktop)
+        USER.GetLastActivePopup.restype = ctypes.c_void_p
+        popup = USER.GetLastActivePopup(ctypes.c_void_p(win.hwnd))
+        if not popup or popup == win.hwnd:
+            return None
+        require(owned(popup) and gui.GetWindow(popup, wc.GW_OWNER) == win.hwnd
+                and gui.GetClassName(popup) == "#32770", "Foreign picker")
+        return popup
+
+    dialog = until("Missing owned path picker", picker)
+    proof = dict(source=source, kind=kind, cancel=cancel)
+    win.receipt.setdefault("pickers", []).append(proof)
+
+    def read(hwnd):
+        require(dialog == picker() and owned(hwnd), "Unexpected picker control")
+        buf = ctypes.create_unicode_buffer(32768)
+        gui.SendMessageTimeout(hwnd, wc.WM_GETTEXT, len(buf), ctypes.addressof(buf),
+                               wc.SMTO_ABORTIFHUNG, 2000)
+        return buf.value
+
+    def address(directory):
+        edits, bars = [], []
+
+        def inspect(hwnd, _):
+            if owned(hwnd) and gui.GetClassName(hwnd) == "Edit" and gui.GetDlgCtrlID(hwnd) == 1001:
+                edits.append(hwnd)
+            if owned(hwnd) and gui.GetClassName(hwnd) == "ToolbarWindow32":
+                bars.append(hwnd)
+            return True
+
+        require(dialog == picker(), "Unexpected active dialog")
+        gui.EnumChildWindows(dialog, inspect, None)
+        matched = any(read(bar).casefold().endswith(str(directory).casefold()) for bar in bars)
+        proof.update(matched=matched, edits=len(edits), bars=len(bars))
+        return edits[0] if matched and len(edits) == 1 else None
+
+    def accept(directory, name):
+        edit = until("Picker has no isolated address or edit", lambda: address(directory))
+        if name:
+            text = ctypes.create_unicode_buffer(name)
+            require(dialog == picker() and owned(edit), "Picker lost focus")
+            gui.SendMessageTimeout(edit, wc.WM_SETTEXT, 0, ctypes.addressof(text),
+                                   wc.SMTO_ABORTIFHUNG, 2000)
+            require(read(edit) == name, "Picker rejected the test name")
+        action = gui.GetDlgItem(dialog, wc.IDCANCEL if cancel else wc.IDOK)
+        require(action and dialog == picker() and owned(action)
+                and gui.IsWindowEnabled(action) and gui.IsWindowVisible(action),
+                "Missing picker action")
+        gui.PostMessage(action, wc.BM_CLICK, 0, 0)
+
+    accept(docs, path.name)
+    if not cancel and kind == "folder":
+        # Some shell builds navigate into a typed folder before accepting.
+        def changed():
+            return not gui.IsWindow(dialog) or address(path)
+        until("Folder did not open", changed)
+        if gui.IsWindow(dialog):
+            accept(path, None)
+    until("Path picker did not close", lambda: not gui.IsWindow(dialog) and win.owned())
+    sleep(.3)
+    win.check()
+    proof["closed"] = True
+
+
+def counts(db):
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+        totals = conn.execute(
+            "SELECT count(*), coalesce(sum(total_tokens),0) FROM usage_event "
+            "WHERE source='pi' AND host_id='local'").fetchone()
+        others = []
+        for table in ("usage_event", "source_file", "source_cursor"):
+            others.append(conn.execute(
+                f"SELECT * FROM {table} WHERE source!='pi' OR host_id!='local' ORDER BY rowid"
+            ).fetchall())
+        return totals, others
 
 
 def run(args, env, receipt, prefs):
@@ -141,6 +233,79 @@ def run(args, env, receipt, prefs):
         until("Did not restore automatic discovery",
               lambda: "claude" not in json.loads(file.read_bytes())["sources"]["paths"])
         synced("codex")
+
+    # Synthetic live Pi and disabled OpenCode both carry importable records.
+    docs = Path(env["USERPROFILE"]) / "Documents"
+    require(not list(docs.iterdir()), "Unexpected synthetic documents")
+    folder = docs / "opaque-pi-folder"
+    folder.mkdir()
+    sqlite = docs / "opaque-opencode.sqlite"
+    with closing(sqlite3.connect(sqlite)) as external:
+        external.executescript("""
+            CREATE TABLE project(id TEXT PRIMARY KEY, worktree TEXT);
+            CREATE TABLE session(id TEXT PRIMARY KEY, project_id TEXT);
+            CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);
+            INSERT INTO message VALUES ('msg', 's', 1767312000000,
+              '{"id":"msg","role":"assistant","modelID":"gpt-5","tokens":{"input":14,"output":1},"time":{"created":1767312000000,"completed":1767312000000}}');
+        """)
+    original = digest(sqlite)
+    db = file.parent / "llmusage.db"
+
+    def seed(index):
+        msg = dict(type="message", timestamp=f"2026-01-0{index}T00:00:00.000Z",
+                   message=dict(role="assistant", model="gpt-5", usage=dict(input=10, output=5)))
+        (folder / f"session-{index}.jsonl").write_text(json.dumps(msg) + "\n", encoding="utf-8")
+
+    def check(stage, inserted):
+        (events, tokens), remaining = counts(db)
+        require((events, tokens) == (base[0]+inserted, base[1]+15*inserted)
+                and remaining == untouched and original == digest(sqlite),
+                f"{stage} import or exclusion mismatch")
+        receipt.setdefault("writes", []).append(
+            dict(stage=stage, inserted=inserted, tokens=tokens-base[1], others_unchanged=True))
+
+    base, untouched = counts(db)
+    seed(1)
+    save(prefs, dict(locale="en", theme="light", filter={"timezone": "America/New_York"}))
+    with opened(args, env, receipt, "light") as win:
+        win.ctrl(",")
+        win.see("picker entry", "Data sources")
+        win.click("Data sources")
+        win.click("Disable all")
+        enabled()
+        for source, target in [("pi", folder), ("opencode", sqlite)]:
+            before = digest(file)
+            choose(args, win, source, target, True)
+            require(before == digest(file), "Cancel changed policy")
+            choose(args, win, source, target, False)
+            expected = {"file": str(target)} if target.is_file() else {"folders": [str(target)]}
+            until("Wrong recorded location",
+                  lambda: json.loads(file.read_bytes())["sources"]["paths"].get(source) == expected)
+        toggle(win, "pi")
+        enabled("pi")
+        win.shot("source-selected", 1280, "light")
+        require("opaque-" not in json.dumps(win.snapshot()), "Picker path was exposed")
+        synced("pi")
+        require(receipt["sync"][-1]["summary"]["total_inserted"] == 1, "No CLI write")
+        check("CLI", 1)
+        seed(2)
+        win.key(wc.VK_ESCAPE)
+        win.see("back to reports", "Sync")
+        win.click("Sync")
+        win.see("GPUI sync completed", "Sync again", timeout=25)
+        check("GPUI", 2)
+        win.ctrl(",")
+        win.see("automatic discovery", "Data sources")
+        win.click("Data sources")
+        for source in ("pi", "opencode"):
+            win.choose_id(f"source-{source}-auto")
+            until("Did not restore automatic discovery",
+                  lambda: source not in json.loads(file.read_bytes())["sources"]["paths"])
+        seed(3)
+        synced("pi")
+        require(receipt["sync"][-1]["summary"]["total_inserted"] == 0,
+                "Automatic discovery used previous directory")
+        check("Automatic", 2)
 
 
 def main():
