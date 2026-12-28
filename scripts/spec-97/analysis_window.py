@@ -8,10 +8,12 @@ import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter, sleep
 
+from PIL import Image
 import win32con as wc
 import win32gui as gui
 
-from reading_window import ReadingWindow
+from reading_window import ReadingWindow, visible
+from shell_material import ratio
 from status_window import pixels
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
                           private_desktop, require, save)
@@ -32,6 +34,47 @@ def seed_copy(work, original, receipt):
         require(check == (5, 74), "Unexpected records in the test window")
     receipt["fixture_sha256"] = digest(db)
     return env, db
+
+
+def bounds(win, node):
+    start = round(node["left"]), round(node["y"] - node["height"] / 2)
+    left, top = gui.ScreenToClient(win.hwnd, start)
+    return left, top, left + round(node["width"]), top + round(node["height"])
+
+
+def focused_edges(win, row, selected_frame):
+    """A selected light-theme row must retain a top and bottom focus edge."""
+    color = (0, 0, 0) if win.receipt["simulated_contrast"] else (31, 108, 176)
+    with Image.open(win.out / selected_frame) as frame:
+        region = frame.convert("RGB").crop(bounds(win, row))
+    pixels = region.load()
+    coverage = [max(sum(pixels[x, y] == color for x in range(region.width))
+                    for y in range(start, start + 3)) / region.width
+                for start in (0, region.height - 3)]
+    win.receipt["focus_edges"] = coverage
+    # High contrast uses a dashed border. An underline alone is insufficient.
+    require(min(coverage) >= .2, "Missing top or bottom focus edge on selected row")
+
+
+def measure_total(win, theme, nodes):
+    """Require actual digits on the reading sheet inside the UIA bounds."""
+    visible(nodes, "usage-total", "usage-analysis")
+    node, = [n for n in nodes if n["id"] == "usage-total"]
+    box = bounds(win, node)
+    with Image.open(win.out / win.receipt["images"][-1]["file"]) as frame:
+        colors = {color: count for count, color in frame.convert("RGB").crop(box).getcolors(65536)}
+    if win.receipt["simulated_contrast"]:
+        pair = ((255, 255, 255), (0, 0, 0))
+        ink, paper = pair if theme == "dark" else pair[::-1]
+    elif theme == "dark":
+        ink, paper = (231, 237, 243), (24, 33, 43)
+    else:
+        ink, paper = (36, 48, 58), (255, 255, 255)
+    require(colors.get(ink, 0) >= 5 and colors.get(paper, 0) >= 100, "Expected visible digits and sheet")
+
+    contrast = ratio(ink, paper)
+    win.receipt["total_contrast"] = dict(box=box, ink=ink, paper=paper, ratio=round(contrast, 2))
+    require(contrast >= 4.5, "Insufficient contrast for the numeric reading")
 
 
 def observe(win, current, target, expected_total):
@@ -139,6 +182,73 @@ def narrow(win):
     win.capture(720, "light", "rank")
 
 
+LONG_MODEL = "混合-" + "W12" * 14 + "-long-model-end"
+
+
+def extend_copy(db):
+    with closing(sqlite3.connect(db)) as conn, conn:
+        for index, amount in enumerate([2**53 + 1, *range(9, 17)]):
+            model = "label-" + str(index) if index else LONG_MODEL
+            conn.execute("""INSERT INTO usage_event (event_key, source, model, event_at, hour_start,
+                input_tokens, cache_creation_tokens, cache_read_tokens, output_tokens,
+                reasoning_output_tokens, total_tokens, session_id, pricing_status, created_at)
+                VALUES (?, 'codex', ?, '2026-06-01T00:05:00Z', '2026-06-01T00:00:00Z',
+                        ?,0,0,0,0,?, 'label', 'unpriced', '2026-06-01T00:05:00Z')""",
+                (f"analysis:label-{index}", model, amount, amount))
+        conn.execute("""INSERT INTO usage_bucket_30m (source,model,hour_start,input_tokens,
+            cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,
+            total_tokens,event_count,pricing_status,updated_at)
+            SELECT source,model,hour_start,input_tokens,0,0,0,0,total_tokens,1,pricing_status,created_at
+            FROM usage_event WHERE event_key LIKE 'analysis:label-%'""")
+
+
+def verify_labels(win):
+    win.layout(720)
+    win.click("Group by · Source")
+    win.click("Model")
+    win.click("Metric · Attributed cost · USD")
+    win.click("Total tokens")
+    expected = "9,007,199,254,740,993"
+    nodes = win.see("exact total, tick and legend", "9,007,199,254,741,167",
+                    "Scale · 0 → " + expected, contains=[LONG_MODEL + " · " + expected])
+    for section in ("usage-rank-", "usage-point-"):
+        require(len([n for n in nodes if n["id"].startswith(section)]) == 8,
+                "Unexpected hidden page materialization")
+    win.capture(720, "light", "precision")
+    measure_total(win, "light", nodes)
+    win.tab_to("usage-page-1", "usage-analysis")
+    win.key(wc.VK_RETURN)
+    nodes = win.focus("next series", "usage-point-8", "2 / 2")
+    visible(nodes, "usage-point-8", "usage-analysis")
+    win.tab_to("usage-rank-0", "usage-analysis")
+    win.key(wc.VK_SPACE)
+    nodes = win.see("long selected label", contains=[LONG_MODEL, "Selected · Total tokens"])
+    win.capture(720, "light", "label")
+    row, = [n for n in nodes if n["id"] == "usage-rank-0"]
+    require(row["focused"] and row["selected"], "Selection did not retain focus")
+    selected_frame = win.receipt["images"][-1]["file"]
+    expanded = nodes
+    win.key(wc.VK_PRIOR)
+    moved = win.focus("free scroll after expansion", "usage-rank-0")
+    require(next(n for n in moved if n["id"] == row["id"])["y"] > row["y"] + 50,
+            "The selected row prevented keyboard scrolling")
+    win.key(wc.VK_NEXT)
+    win.focus("return to detail", "usage-rank-0")
+    win.click("Ranking · Next")
+    nodes = win.focus("next rank", "usage-rank-8", "Ranking · Previous")
+    visible(nodes, "usage-rank-8", "usage-analysis")
+    require(not any(n["selected"] for n in nodes if n["id"].startswith("usage-rank-")),
+            "Old selection leaked into next page")
+    win.capture(720, "light", "pager")
+    win.click("Ranking · Previous")
+    nodes = win.focus("back to first rank", "usage-rank-0", "Ranking · Next")
+    win.capture(720, "light", "first-rank")
+    # The same focus handle can cover taller rows after an expansion or page change.
+    for frame in [nodes, expanded]:
+        visible(frame, "usage-rank-0", "usage-analysis")
+    focused_edges(win, row, selected_frame)
+
+
 def delay(db):
     # Add latency to tool labels on this temporary database only.
     with closing(sqlite3.connect(db)) as conn, conn:
@@ -175,12 +285,18 @@ def late(win, db):
     win.capture(1280, "dark", "post-write")
     with closing(sqlite3.connect(db)) as conn, conn:
         conn.execute("UPDATE usage_event SET model=CAST(X'80' AS TEXT) WHERE event_key='analysis:late'")
+    # A redundant selection should not reissue SQL against the damaged copy.
+    win.click("分组 · 模型")
+    win.click("模型")
+    win.see("same selection keeps its series", "分组 · 模型",
+            contains=["fresh · $1.00", "$1.375"], absent=["重试", "正在读取用量…"])
     win.click("刷新")
     win.see("unreadable model", "重试", absent=["总计 · 归因费用 · USD"])
     with closing(sqlite3.connect(db)) as conn, conn:
         conn.execute("UPDATE usage_event SET model='fresh' WHERE event_key='analysis:late'")
     win.click("重试")
     win.see("retry latest", "分组 · 模型", contains=["fresh · $1.00", "$1.375"])
+    win.focus("retry returns to metric", "usage-metric")
 
 
 def sessions(args, env, db, receipt):
@@ -192,7 +308,10 @@ def sessions(args, env, db, receipt):
         if args.case == "late":
             delay(db)
         receipt["fixture_sha256"] = digest(db)
-    english = args.case == "narrow"
+    if args.case == "labels":
+        extend_copy(db)
+        receipt["fixture_sha256"] = digest(db)
+    english = args.case in ("narrow", "labels")
     theme = "light" if english else "dark"
     save(db.parent / "desktop.json", dict(
         theme=theme, locale="en" if english else "zh", backdrop="solid", range_preset="custom", auto_refresh_ms=0,
@@ -202,11 +321,14 @@ def sessions(args, env, db, receipt):
         with win.observer():
             win.layout(1280)
             name = "Usage analysis" if english else "用量分析"
-            win.see("five events in the selected interval", name, "74")
+            win.see("initial range", name, "9,007,199,254,741,167" if args.case == "labels" else "74")
             win.private_input(args.desktop, theme, "solid")
             win.click(name)
             if english:
-                narrow(win)
+                if args.case == "labels":
+                    verify_labels(win)
+                else:
+                    narrow(win)
                 return win.close()
             win.see("known cost and price coverage", "指标 · 归因费用 · USD", "分组 · 来源",
                     contains=["$0.375", "已计价 2 / 5"])
@@ -259,6 +381,7 @@ def sessions(args, env, db, receipt):
             result = win.see("session response", "指标 · 会话数", "总计 · 会话数")
             receipt["uia_result_ms"] = round((perf_counter() - start) * 1_000, 3)
             win.capture(1280, "dark", "sessions")
+            measure_total(win, "dark", result)
             labels = [n["name"] for n in result if not n["offscreen"]]
             at = labels.index("总计 · 会话数")
             require(labels[at + 1] == "3", f"Expected 3 distinct sessions, saw {labels[at + 1]}")
@@ -280,6 +403,9 @@ def sessions(args, env, db, receipt):
             win.click("分组 · 模型")
             win.click("工具名")
             win.see("without tool evidence", contains=["缺少工具归因明细"], absent=["总计 · 会话数"])
+            win.click("重置分析")
+            win.focus("restore default analysis", "usage-metric", "分组 · 来源", "粒度 · 按日",
+                      "排行条数 · 8", "包含其他 · 开", "本页筛选 · 0", "指标 · 归因费用 · USD")
             win.click("总览")
             win.see("overview unchanged", "74", "3", contains=["2026-05-31 → 2026-06-01"])
             win.close()
@@ -289,8 +415,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
-    parser.add_argument("--case", choices=("sessions", "tools", "late", "narrow", "timing"),
+    parser.add_argument("--case", choices=("sessions", "tools", "late", "narrow", "labels", "timing"),
                         default="sessions")
+    parser.add_argument("--simulated-contrast", action="store_true")
     parser.add_argument("--samples", type=int, default=20)
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -305,7 +432,8 @@ def main():
     require(USER.SetThreadDpiAwarenessContext(-4), "Per-monitor DPI required")
     args.out.mkdir(parents=True, exist_ok=False)
     receipt = dict(passed=False, windows=sys.getwindowsversion().build, lane="private-desktop",
-                   case=args.case, launches=[], steps=[], images=[], exe_sha256=digest(args.exe))
+                   simulated_contrast=args.simulated_contrast, case=args.case,
+                   launches=[], steps=[], images=[], exe_sha256=digest(args.exe))
     try:
         with TemporaryDirectory() as work:
             env, db = seed_copy(Path(work), args.db, receipt)

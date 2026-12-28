@@ -206,8 +206,13 @@ impl Plot<'_> {
                 let order = 142 + slot as isize * 20 + (index % PAGE_SIZE) as isize;
                 let target = view.actions.focus(("usage-row", row), order, cx);
                 window.focus(&target, cx);
-                view.usage.selected = Some((slot, index));
-                cx.notify();
+                if view.usage.selected != Some((slot, index)) {
+                    view.usage.selected = Some((slot, index));
+                    // Space expands the focused row. Reveal its new bounds once,
+                    // then leave wheel and keyboard scrolling free.
+                    view.reveal = Reveal::default();
+                    cx.notify();
+                }
             }))
             .border_2()
             .border_color(gpui::transparent_black())
@@ -355,6 +360,8 @@ impl Plot<'_> {
                     .on_click(cx.listener(move |view, _, window, cx| {
                         view.usage.pages[slot] = if forward { page + 1 } else { page - 1 };
                         view.usage.selected = None;
+                        // Pages reuse the first tab stop, even for a taller row.
+                        view.reveal = Reveal::default();
                         window.focus(
                             &view
                                 .actions

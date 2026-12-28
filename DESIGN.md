@@ -310,6 +310,24 @@ coverage as unknown when the table fills without such a row. Keep any
 findings. With incomplete evidence, an empty list of suggestions cannot
 establish a perfect score or zero potential savings.
 
+### Reading usage analysis
+
+Keep the shared date range and time zone above the metric, grouping,
+interval and rank limit. Show the state of Include Other and the count
+of active page filters before the detailed filters. Clearing page filters
+preserves the metric and ranking. Resetting the analysis restores the
+default combination without changing the shared scope.
+
+Give the total visual priority. Keep pricing coverage and any overlap
+warning beside it. Label each time point and rank with its group and
+value. Repeat the metric in both plots and on the selected row. Show
+exact integer counts in the scale and labels. Omit shares for unknown
+prices and overlapping session or turn counts.
+
+Stack the plots at narrow widths. Paint at most eight rows per plot
+and page them independently. Keep selection distinct from focus. Reveal
+a focused row when it grows or a page changes, then allow free scrolling.
+
 ### Reading usage records
 
 Keep the page heading and report commands together. Pin the sync action
