@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use llmusage::{
     AppPaths,
-    query::{ExplorerAnalysis, ExplorerIntegers, ExplorerQuery, ExplorerReport},
+    query::{ExplorerAnalysis, ExplorerCount, ExplorerCounts, ExplorerQuery, ExplorerReport},
 };
 
 use super::{Budget, Cancel, LOAD_TIMEOUT, LoadError, Reader};
@@ -12,24 +12,22 @@ pub(crate) struct Usage {
     pub revision: String,
     pub report: ExplorerReport,
     pub timezone: String,
-    pub integers: Option<ExplorerIntegers>,
+    pub counts: Option<ExplorerCounts>,
     pub series_peak: Peak,
     pub rank_peak: Peak,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub(crate) struct Peak {
     pub value: f64,
-    pub integer: Option<i64>,
+    pub count: Option<ExplorerCount>,
 }
 
 impl Peak {
-    fn new(values: impl Iterator<Item = f64>, integers: Option<&[Option<i64>]>) -> Self {
+    fn new(values: impl Iterator<Item = f64>, counts: Option<&[ExplorerCount]>) -> Self {
         let value = values.fold(0., f64::max);
-        let integer = integers
-            .and_then(|counts| counts.iter().flatten().copied().max())
-            .filter(|&maximum| maximum as f64 == value);
-        Self { value, integer }
+        let count = counts.and_then(|items| items.iter().max().cloned());
+        Self { value, count }
     }
 }
 
@@ -47,18 +45,18 @@ impl Reader {
             let applied = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
             query.filter = applied.filter;
             let dashboard = read.dashboard(applied.window)?;
-            let ExplorerAnalysis { report, integers } = dashboard.explorer_analysis(&query)?;
+            let ExplorerAnalysis { report, counts } = dashboard.explorer_analysis(&query)?;
             Ok(Usage {
                 revision: read.revision.to_owned(),
                 series_peak: Peak::new(
                     report.payload.series.iter().map(|point| point.value),
-                    integers.as_ref().map(|values| values.series.as_slice()),
+                    counts.as_ref().map(|values| values.series.as_slice()),
                 ),
                 rank_peak: Peak::new(
                     report.payload.rows.iter().map(|row| row.value),
-                    integers.as_ref().map(|values| values.rows.as_slice()),
+                    counts.as_ref().map(|values| values.rows.as_slice()),
                 ),
-                integers,
+                counts,
                 report,
                 timezone: applied.timezone,
             })
@@ -78,13 +76,14 @@ mod tests {
     use crate::scope::Scope;
 
     #[test]
-    fn mixed_scale_uses_the_largest_amount_and_preserves_its_integer_label() {
-        let exact = 9_007_199_254_741_023;
-        let peak = super::Peak::new([5.5, exact as f64].into_iter(), Some(&[None, Some(exact)]));
-        assert_eq!(peak.integer, Some(exact));
-        let peak = super::Peak::new([5.5, 5.].into_iter(), Some(&[None, Some(5)]));
-        assert_eq!(peak.value, 5.5);
-        assert_eq!(peak.integer, None);
+    fn scale_preserves_the_larger_count_when_lengths_tie() {
+        let exact = 9_007_199_254_740_993_i64;
+        let counts = [
+            super::ExplorerCount::from(exact - 1),
+            super::ExplorerCount::from(exact),
+        ];
+        let peak = super::Peak::new([exact as f64, exact as f64].into_iter(), Some(&counts));
+        assert_eq!(peak.count.as_ref(), Some(&counts[1]));
     }
 
     fn scoped() -> Scope {
@@ -247,6 +246,10 @@ mod tests {
         assert_eq!(load(&query).report.payload.support.level, "unsupported");
         query.metric = ExplorerMetric::TotalTokens;
         assert_eq!(load(&query).report.payload.totals.value, 3.5);
+        query.granularity = ExplorerGranularity::Day;
+        let read = load(&query);
+        assert_eq!(read.series_peak.count.unwrap().to_string(), "3.5");
+        assert_eq!(read.rank_peak.count.unwrap().to_string(), "3.5");
         query.filters.session_id = Some("missing".into());
         assert_eq!(load(&query).report.payload.support.level, "no_data");
         Ok(())

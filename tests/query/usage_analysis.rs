@@ -1,7 +1,7 @@
 use anyhow::Result;
 use llmusage::{
     AppPaths, Dashboard, QueryFilter, ReportTimezone, Store,
-    query::{ExplorerDimension, ExplorerMetric, ExplorerQuery},
+    query::{ExplorerCount, ExplorerDimension, ExplorerMetric, ExplorerQuery},
 };
 
 fn crossed_sessions() -> Result<(tempfile::TempDir, Store)> {
@@ -109,29 +109,39 @@ fn integer_rank_and_series_keep_the_last_token_above_f64_precision() -> Result<(
         ..Default::default()
     };
     let visible = dashboard.explorer_analysis(&query)?;
-    let exact = visible.integers.expect("unrounded amounts");
-    assert_eq!(exact.total, Some(9_007_199_254_741_048));
-    assert_eq!(exact.rows, [Some(9_007_199_254_740_993), Some(55)]);
+    let exact = visible.counts.expect("unrounded amounts");
+    assert_eq!(exact.total, ExplorerCount::from(9_007_199_254_741_048));
+    assert_eq!(
+        exact.rows,
+        [
+            ExplorerCount::from(9_007_199_254_740_993),
+            ExplorerCount::from(55)
+        ]
+    );
     assert_eq!(
         exact.series,
-        [Some(11), Some(44), Some(9_007_199_254_740_993)]
+        [
+            ExplorerCount::from(11),
+            ExplorerCount::from(44),
+            ExplorerCount::from(9_007_199_254_740_993)
+        ]
     );
     assert_eq!(visible.report.payload.rows[0].key, "gamma");
     assert_eq!(
-        dashboard.statistics_summary(&query.filter)?.total_tokens,
-        exact.total.unwrap()
+        ExplorerCount::from(dashboard.statistics_summary(&query.filter)?.total_tokens),
+        exact.total
     );
     query.include_other = false;
     query.filters.session_id = Some("tail".into());
     query.filters.token_type = Some(llmusage::ExplorerTokenType::Input);
-    let scoped = dashboard.explorer_analysis(&query)?.integers.unwrap();
-    assert_eq!(scoped.total, Some(9_007_199_254_741_010));
-    assert_eq!(scoped.rows, [Some(9_007_199_254_740_993)]);
+    let scoped = dashboard.explorer_analysis(&query)?.counts.unwrap();
+    assert_eq!(scoped.total, ExplorerCount::from(9_007_199_254_741_010));
+    assert_eq!(scoped.rows, [ExplorerCount::from(9_007_199_254_740_993)]);
     assert_eq!(scoped.series, scoped.rows);
     query.group_by = ExplorerDimension::TokenType;
-    let mix = dashboard.explorer_analysis(&query)?.integers.unwrap();
+    let mix = dashboard.explorer_analysis(&query)?.counts.unwrap();
     assert_eq!(mix.total, scoped.total);
-    assert_eq!(mix.rows, [Some(9_007_199_254_741_010)]);
+    assert_eq!(mix.rows, [ExplorerCount::from(9_007_199_254_741_010)]);
     Ok(())
 }
 
@@ -475,28 +485,178 @@ fn attributed_tokens_keep_whole_rows_alongside_fractional_sibling_shares() -> Re
     };
     let exact = dashboard
         .explorer_analysis(&query)?
-        .integers
+        .counts
         .expect("whole non-tool event");
-    assert_eq!(exact.total, Some(9_007_199_254_740_993));
-    assert_eq!(exact.rows, [Some(9_007_199_254_740_993)]);
+    assert_eq!(exact.total, ExplorerCount::from(9_007_199_254_740_993));
+    assert_eq!(exact.rows, [ExplorerCount::from(9_007_199_254_740_993)]);
     assert_eq!(exact.series, exact.rows);
     query.filter.model = None;
     let mixed = dashboard.explorer_analysis(&query)?;
-    let exact = mixed.integers.expect("integer parts survive siblings");
-    assert_eq!(exact.total, Some(9_007_199_254_741_034));
-    assert_eq!(exact.rows, [Some(9_007_199_254_741_023), None, None]);
-    assert_eq!(exact.series, [None, None, Some(9_007_199_254_741_023)]);
+    let exact = mixed.counts.expect("integer parts survive siblings");
+    assert_eq!(exact.total, ExplorerCount::from(9_007_199_254_741_034));
+    assert_eq!(
+        exact
+            .rows
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["9007199254741023", "5.5", "5.5"]
+    );
+    assert_eq!(
+        exact
+            .series
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["5.5", "5.5", "9007199254741023"]
+    );
     assert_eq!(mixed.report.payload.rows[1].value, 5.5);
     assert_eq!(mixed.report.payload.rows[2].value, 5.5);
     query.limit = 1;
-    let merged = dashboard.explorer_analysis(&query)?.integers.unwrap();
+    let merged = dashboard.explorer_analysis(&query)?.counts.unwrap();
     assert_eq!(merged.total, exact.total);
-    assert_eq!(merged.rows, [Some(9_007_199_254_741_023), Some(11)]);
-    assert_eq!(merged.series, [Some(11), Some(9_007_199_254_741_023)]);
+    assert_eq!(
+        merged.rows,
+        [
+            ExplorerCount::from(9_007_199_254_741_023),
+            ExplorerCount::from(11)
+        ]
+    );
+    assert_eq!(
+        merged.series,
+        [
+            ExplorerCount::from(11),
+            ExplorerCount::from(9_007_199_254_741_023)
+        ]
+    );
     query.group_by = ExplorerDimension::TokenType;
     query.filters.is_tool = Some(false);
-    let components = dashboard.explorer_analysis(&query)?.integers.unwrap();
-    assert_eq!(components.total, Some(9_007_199_254_741_023));
-    assert_eq!(components.rows[0], Some(9_007_199_254_741_023));
+    let components = dashboard.explorer_analysis(&query)?.counts.unwrap();
+    assert_eq!(components.total, ExplorerCount::from(9_007_199_254_741_023));
+    assert_eq!(
+        components.rows[0],
+        ExplorerCount::from(9_007_199_254_741_023)
+    );
+    Ok(())
+}
+
+fn paid_tools() -> ExplorerQuery {
+    ExplorerQuery {
+        filter: QueryFilter {
+            timezone: ReportTimezone::Utc,
+            model: Some("alpha".into()),
+            until: Some("2026-05-31".parse().unwrap()),
+            ..Default::default()
+        },
+        metric: ExplorerMetric::TotalTokens,
+        group_by: ExplorerDimension::Tool,
+        limit: 1,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn twenty_two_shares_of_fifteen_accumulate_to_exact_whole_tokens() -> Result<()> {
+    let (_home, store) = crossed_sessions()?;
+    let conn = store.open_connection()?;
+    conn.execute_batch(include_str!("fixtures/usage-analysis-tools.sql"))?;
+    conn.execute_batch(include_str!("fixtures/usage-analysis-siblings.sql"))?;
+    let dashboard = Dashboard::open(&store)?;
+    let mut query = paid_tools();
+    let read = dashboard.explorer_analysis(&query)?;
+    assert_eq!(read.report.samples, 22);
+    assert_eq!(read.report.payload.rows[0].key, "Read");
+    assert_eq!(read.report.payload.totals.value, 15.);
+    let exact = read.counts.unwrap();
+    assert_eq!(exact.total, ExplorerCount::from(15));
+    assert_eq!(exact.rows, [ExplorerCount::from(15)]);
+    assert_eq!(exact.series, exact.rows);
+
+    query.filter.model = None;
+    query.filter.until = None;
+    let both = dashboard.explorer_analysis(&query)?;
+    assert!(both.report.payload.rows[1].is_other);
+    let exact = both.counts.unwrap();
+    assert_eq!(exact.total, ExplorerCount::from(64));
+    assert_eq!(
+        exact.rows,
+        [ExplorerCount::from(49), ExplorerCount::from(15)]
+    );
+    assert_eq!(
+        exact.series,
+        [ExplorerCount::from(15), ExplorerCount::from(49)]
+    );
+    Ok(())
+}
+
+#[test]
+fn two_half_tokens_above_doubles_precision_survive_ranking_and_filtering() -> Result<()> {
+    let (_home, store) = crossed_sessions()?;
+    let conn = store.open_connection()?;
+    conn.execute_batch(include_str!("fixtures/usage-analysis-tools.sql"))?;
+    conn.execute_batch(
+        "UPDATE usage_event SET total_tokens=9007199254740993,input_tokens=9007199254740993
+         WHERE event_key='analysis:a';
+         UPDATE usage_bucket_30m SET total_tokens=9007199254740993,input_tokens=9007199254740993
+         WHERE model='alpha' AND source='codex';",
+    )?;
+    let dashboard = Dashboard::open(&store)?;
+    let mut query = paid_tools();
+    let both = dashboard.explorer_analysis(&query)?;
+    assert_eq!(
+        both.counts.as_ref().unwrap().total,
+        ExplorerCount::from(9_007_199_254_740_993)
+    );
+    assert_eq!(both.report.payload.rows[0].key, "Edit");
+    assert!(both.report.payload.rows[1].is_other);
+    let half = "4503599627370496.5";
+    let exact = both.counts.unwrap();
+    assert_eq!(exact.rows.len(), 2);
+    assert_eq!(exact.series.len(), 2);
+    for count in exact.rows.iter().chain(&exact.series) {
+        assert_eq!(count.to_string(), half);
+    }
+    query.filters.tool_name = Some("Read".into());
+    let single = dashboard.explorer_analysis(&query)?;
+    assert_eq!(single.report.samples, 1);
+    let exact = single.counts.unwrap();
+    assert_eq!(exact.total.to_string(), half);
+    assert_eq!(exact.series, exact.rows);
+    assert_eq!(exact.rows, [exact.total]);
+    Ok(())
+}
+
+#[test]
+fn a_quarter_token_breaks_a_large_tie_before_assigning_other() -> Result<()> {
+    let (_home, store) = crossed_sessions()?;
+    let conn = store.open_connection()?;
+    conn.execute_batch(include_str!("fixtures/usage-analysis-tools.sql"))?;
+    conn.execute_batch(
+        "UPDATE usage_event SET total_tokens=9007199254740992,input_tokens=9007199254740992
+         WHERE event_key='analysis:a';
+         UPDATE usage_event SET total_tokens=1,input_tokens=1
+         WHERE event_key='analysis:d';
+         INSERT INTO usage_tool_call (
+            tool_call_key, turn_key, event_key, source, session_id, source_path_hash, project_hash,
+            model, occurred_at, tool_name, tool_kind, input_fingerprint, safe_preview, created_at
+         )
+         SELECT 'analysis:quarter-' || name,'turn:' || event_key,event_key,source,session_id,
+                'fixture',project_hash,model,event_at,name,'read',name,name,created_at
+         FROM usage_event CROSS JOIN (SELECT 'Read' AS name UNION ALL SELECT 'A' UNION ALL SELECT 'B' UNION ALL SELECT 'C')
+         WHERE event_key='analysis:d';",
+    )?;
+    let dashboard = Dashboard::open(&store)?;
+    let mut query = paid_tools();
+    query.filter.model = None;
+    query.filter.until = None;
+    query.filters.is_tool = Some(true);
+    let result = dashboard.explorer_analysis(&query)?;
+    assert_eq!(result.report.payload.rows[0].key, "Read");
+    assert!(result.report.payload.rows[1].is_other);
+    let exact = result.counts.unwrap();
+    assert_eq!(exact.rows[0].to_string(), "4503599627370496.25");
+    assert_eq!(exact.rows[1].to_string(), "4503599627370496.75");
+    assert_eq!(exact.total.to_string(), "9007199254740993");
+    assert!(exact.rows[1] > exact.rows[0]);
     Ok(())
 }

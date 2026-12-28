@@ -1,6 +1,6 @@
 use gpui::{FontWeight, relative};
 use llmusage::query::{
-    ExplorerCoverage, ExplorerDimension as Group, ExplorerGranularity as Period,
+    ExplorerCount, ExplorerCoverage, ExplorerDimension as Group, ExplorerGranularity as Period,
     ExplorerMetric as Metric, ExplorerReport, ExplorerTokenType as Token,
 };
 
@@ -15,12 +15,15 @@ const PAGE_SIZE: usize = 8;
 
 fn number(
     value: f64,
-    exact: Option<i64>,
+    exact: Option<&ExplorerCount>,
     price: Option<ExplorerCoverage>,
     p: Preferences,
 ) -> String {
     if let Some(exact) = exact {
-        return grouped(exact as u64);
+        return match exact.whole() {
+            Some(whole) => grouped(whole) + &exact.suffix(),
+            None => exact.to_string(),
+        };
     }
     if let Some(price) = price {
         return cost(
@@ -113,8 +116,8 @@ fn group_name(group: Group, label: &str, key: &str, other: bool, p: Preferences)
 struct Plot<'a> {
     report: &'a ExplorerReport,
     series: bool,
-    peak: Peak,
-    integers: Option<&'a [Option<i64>]>,
+    peak: &'a Peak,
+    counts: Option<&'a [ExplorerCount]>,
     sky: Sky,
     prefs: Preferences,
 }
@@ -167,12 +170,7 @@ impl Plot<'_> {
             (Group::TokenType, "output") => (sky.output_mark().fill(), sky.output_wash),
             _ => (rgb(sky.ink).into(), sky.rail),
         };
-        let display = number(
-            value,
-            self.integers.and_then(|values| values[index]),
-            price,
-            p,
-        );
+        let display = number(value, self.counts.map(|values| &values[index]), price, p);
         let metric = Choice::Metric(data.metric).label(p);
         let slot = usize::from(!self.series);
         let details = if let Some(coverage) = price {
@@ -331,12 +329,22 @@ impl Plot<'_> {
             let peak = if self.report.pricing.is_some() {
                 format!("${}", self.peak.value)
             } else {
-                number(self.peak.value, self.peak.integer, None, p)
+                number(self.peak.value, self.peak.count.as_ref(), None, p)
+            };
+            let scale = format!("{} · 0 → {peak}", p.tr("刻度", "Scale"));
+            let id = if self.series {
+                "usage-scale-series"
+            } else {
+                "usage-scale-rank"
             };
             plot = plot.child(
                 div()
+                    .id(id)
+                    .accessibility_id(id)
+                    .role(Role::Label)
+                    .aria_label(scale.clone())
                     .text_color(rgb(sky.secondary))
-                    .child(text!(format!("{} · 0 → {peak}", p.tr("刻度", "Scale")))),
+                    .child(text!(scale)),
             );
         }
         if pages > 1 {
@@ -481,7 +489,7 @@ impl Workbench {
         }
         let total = number(
             data.totals.value,
-            usage.integers.as_ref().and_then(|values| values.total),
+            usage.counts.as_ref().map(|values| &values.total),
             report.pricing.as_ref().map(|v| v.total),
             p,
         );
@@ -575,7 +583,7 @@ impl Workbench {
             Plot {
                 report,
                 series,
-                integers: usage.integers.as_ref().map(|v| {
+                counts: usage.counts.as_ref().map(|v| {
                     if series {
                         v.series.as_slice()
                     } else {
@@ -593,8 +601,8 @@ impl Workbench {
                 .flex()
                 .gap(sky.metrics.gap(24.))
                 .when(narrow, |row| row.flex_col())
-                .child(plot(true, usage.series_peak))
-                .child(plot(false, usage.rank_peak)),
+                .child(plot(true, &usage.series_peak))
+                .child(plot(false, &usage.rank_peak)),
         )
     }
 }

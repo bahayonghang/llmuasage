@@ -1,23 +1,23 @@
 //! Exact desktop rollups. The serialized explorer keeps its original sum-of-groups contract.
 use super::*;
 use crate::query::{statistics::PRICED, top_sessions::report_session_identity_sql};
-use rusqlite::types::ValueRef;
+mod shares;
+pub use shares::ExplorerCount;
 
-/// Exact labels in report order. A fractional tool share has no integer
-/// label. Its neighbours and the sum may still be whole token amounts.
+/// Exact count labels in the same order as the report.
 #[derive(Debug, Default)]
-pub struct ExplorerIntegers {
-    pub total: Option<i64>,
-    pub rows: Vec<Option<i64>>,
-    pub series: Vec<Option<i64>>,
+pub struct ExplorerCounts {
+    pub total: ExplorerCount,
+    pub rows: Vec<ExplorerCount>,
+    pub series: Vec<ExplorerCount>,
 }
 
-/// A single snapshot for the analysis workspace. Use integers for labels and
+/// A single snapshot for the analysis workspace. Use counts for labels and
 /// the report's floating point values for relative chart lengths.
 #[derive(Debug)]
 pub struct ExplorerAnalysis {
     pub report: ExplorerReport,
-    pub integers: Option<ExplorerIntegers>,
+    pub counts: Option<ExplorerCounts>,
 }
 
 impl Dashboard {
@@ -33,7 +33,7 @@ impl Dashboard {
             if unsupported_reason(&query).is_some() {
                 return Ok(ExplorerAnalysis {
                     report: load_report(self, &query, true)?,
-                    integers: None,
+                    counts: None,
                 });
             }
             // A bucket cannot tell missing prices apart from known zeroes.
@@ -52,7 +52,7 @@ impl Dashboard {
                         pricing: None,
                         omitted_sources: scope.omitted_sources,
                     },
-                    integers: None,
+                    counts: None,
                 });
             }
             let (facts, params) = match strategy {
@@ -257,17 +257,11 @@ fn rollup_report(
     params: Vec<Value>,
 ) -> Result<ExplorerAnalysis> {
     let attributed = choose_strategy(query) == ExplorerStrategy::Attribution;
-    let split = attributed && query.metric == ExplorerMetric::TotalTokens;
-    let divisor = if split { ", divisor" } else { "" };
+    if attributed && query.metric == ExplorerMetric::TotalTokens {
+        return shares::report(conn, query, scope, facts, params);
+    }
     let aggregate = match query.metric {
         ExplorerMetric::Sessions | ExplorerMetric::Turns => "COUNT(DISTINCT amount)",
-        // Sum integer quotients separately. An integral sum of remainders
-        // (e.g. 5.5 + 5.5) stays an INTEGER even with a huge unsplit sibling.
-        ExplorerMetric::TotalTokens if split =>
-            "COALESCE(SUM(amount / divisor), 0) +
-             CASE WHEN SUM((amount % divisor) * 1.0 / divisor) = CAST(SUM((amount % divisor) * 1.0 / divisor) AS INTEGER)
-                  THEN CAST(SUM((amount % divisor) * 1.0 / divisor) AS INTEGER)
-                  ELSE COALESCE(SUM((amount % divisor) * 1.0 / divisor), 0) END",
         _ => "COALESCE(SUM(amount), 0)",
     };
     // NULL here means no match in the top N. A real "__other__" key remains
@@ -300,7 +294,7 @@ fn rollup_report(
            FROM facts GROUP BY group_key
            ORDER BY value DESC, label, group_key LIMIT {}
          ), classified AS (
-           SELECT bucket, leaders.group_key, leaders.label, amount{divisor}
+           SELECT bucket, leaders.group_key, leaders.label, amount
            FROM facts LEFT JOIN leaders USING (group_key)
          )
          SELECT * FROM (
@@ -316,17 +310,14 @@ fn rollup_report(
     let mut payload = empty_payload(query, scope.support.clone(), scope.support.reason);
     let mut pricing =
         (query.metric == ExplorerMetric::AttributedCostUsd).then(ExplorerPricing::default);
-    let mut integers = pricing.is_none().then(ExplorerIntegers::default);
+    let mut counts = pricing.is_none().then(ExplorerCounts::default);
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query(params_from_iter(params))?;
     while let Some(row) = rows.next()? {
         let kind: i64 = row.get(0)?;
         let value: f64 = row.get(4)?;
-        if let Some(exact) = &mut integers {
-            let amount = match row.get_ref(4)? {
-                ValueRef::Integer(n) => Some(n),
-                _ => None,
-            };
+        if let Some(exact) = &mut counts {
+            let amount = ExplorerCount::from(row.get::<_, i64>(4)?);
             match kind {
                 0 => exact.total = amount,
                 3 => exact.series.push(amount),
@@ -347,9 +338,6 @@ fn rollup_report(
         if kind == 0 {
             if attributed || query.metric == ExplorerMetric::Turns {
                 samples = row.get(5)?;
-                if all_components(query) {
-                    samples /= 5;
-                }
             }
             payload.totals.value = value;
             continue;
@@ -389,6 +377,6 @@ fn rollup_report(
             omitted_sources: scope.omitted_sources,
             pricing,
         },
-        integers,
+        counts,
     })
 }

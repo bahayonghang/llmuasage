@@ -1,5 +1,5 @@
 mod analysis;
-pub use analysis::{ExplorerAnalysis, ExplorerIntegers};
+pub use analysis::{ExplorerAnalysis, ExplorerCount, ExplorerCounts};
 
 use std::collections::{BTreeMap, BTreeSet};
 
