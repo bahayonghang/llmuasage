@@ -65,6 +65,39 @@ def replay_action(raw, receipt, name):
     return posted, observed
 
 
+def terminal_only(raw, receipt, *, measured):
+    """The measured old stress run can prove completion despite its preserved browse timeout."""
+    actions = receipt.get("actions", [])
+    flag = "terminal_only_after_failed_browse"
+    old_finish = measured and (raw["side"], raw["profile"], raw["scenario"]) == (
+        "base", "stress", "sync.finish"
+    )
+    if flag not in receipt:
+        require(not any(a.get("error") for a in actions), "failed replay action")
+        if old_finish:
+            observed_action(receipt, "sync.browse")
+        return False
+    require(old_finish and receipt[flag] is True and receipt.get("scenario") == "sync",
+            "terminal-only receipt outside old stress finish")
+    steps = ("initial", "start", "browse", "finish", "recovery", "readback", "all")
+    require([a.get("id") for a in actions] == ["sync." + step for step in steps],
+            "incomplete terminal replay")
+    _, initial = observed_action(receipt, "sync.initial")
+    start, busy = replay_action(raw, receipt, "sync.start")
+    _, terminal = replay_action(raw, receipt, "sync.finish")
+    read, returned = observed_action(receipt, "sync.readback")
+    all_time, _ = observed_action(receipt, "sync.all")
+    browse, recovery = actions[2], actions[4]
+    posted, timeout = browse.get("start_qpc_ns"), browse.get("uia_observed_qpc_ns")
+    recovered = recovery.get("uia_observed_qpc_ns")
+    require(browse.get("error") == "browse timeout" and browse.get("observed", False) is False
+            and recovery.get("observed") is True and not recovery.get("error")
+            and all(type(t) is int for t in (posted, timeout, recovered))
+            and initial < start < busy < posted < timeout < terminal < recovered < read < returned < all_time
+            and timeout - posted >= 22_000_000_000, "wrong terminal replay or missing browse timeout")
+    return True
+
+
 def check_prefetch(receipt, events, posted):
     # The form starts the worker. Opening its list still owns the feedback and display clocks.
     actions = receipt["actions"]
@@ -191,6 +224,7 @@ class Evidence:
         self.seen = set()
         self.last = {}
         self.startups = {}
+        self.terminal_timeouts = []
         self.builds = {"base": baseline} if baseline else {}
         self.dpi = None
         self.driver = probes["driver"] if probes else None
@@ -245,11 +279,12 @@ class Evidence:
 
         receipt = sibling("receipt")
         self.check_launch(raw, row, receipt)
+        timed_out = terminal_only(raw, receipt, measured=bool(self.probes))
+        folder = (self.root / row["evidence"].replace("\\", "/")).parent
         if row["scenario"] == "idle":
             start, end = check_idle(raw, row, receipt, sibling("dxgi"))
         else:
             if self.probes:
-                folder = (self.root / row["evidence"].replace("\\", "/")).parent
                 require(raw["present_source"] == "presentmon_displayed", "missing measured display")
                 from frame_probe.timing import verify_sample
 
@@ -260,6 +295,8 @@ class Evidence:
         key = row["profile"], row["scenario"]
         require(self.last.get(key, 0) < start, "reused or out-of-order action")
         self.last[key] = end
+        if timed_out:
+            self.terminal_timeouts.append((folder, raw))
         if row["scenario"] in ("cold.overview", "overview.trend"):
             launch = row["profile"], row["side"], row["round"]
             # The verified receipt identifies the single process and HWND. The replay

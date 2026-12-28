@@ -184,14 +184,16 @@ def check_stress_sync(root, browse, finish):
     content = raw["events_qpc_ns"]["content"]
     require(busy < posted < content <= observed < terminal and content < end["events_qpc_ns"]["content"],
             "stress browse not displayed during active sync")
+    check_stress_snapshots(root / folder, raw, terminal=False)
+
+
+def check_stress_snapshots(folder, raw, *, terminal):
+    frozen = original_protocol()
     require(raw.get("fixture_manifest_sha256") == frozen["raw_sha256"]["98/fixtures/manifest.json"],
             "wrong stress fixture")
 
     def names(action):
-        path = root / folder / (action + ".uia.json")
-        require(path.is_file() and not path.is_symlink() and path.stat().st_nlink == 1,
-                "missing sync snapshot")
-        data = path.read_bytes()
+        data = evidence_file(folder, action + ".uia.json").read_bytes()
         require(sha256(data).hexdigest() == raw.get("uia_sha256", {}).get(action),
                 "wrong sync snapshot digest")
         return [node["name"] for node in json.loads(data) if node["offscreen"] is False]
@@ -207,10 +209,15 @@ def check_stress_sync(root, browse, finish):
     overview("sync.initial", {"同步", "全部来源", "2026-01-01 → 2026-11-14", "时区 · UTC"},
              "3,608,640", "157,440")
     history = set(names("sync.browse"))
-    require({"取消", "全部来源  ·  2026-01-01 → 2026-11-14  ·  UTC"} <= history
-            and "再次同步" not in history
-            and any(label.startswith("3,608,640 Token · 157,440 条记录 · ") for label in history),
-            "missing correct history during active stress sync")
+    if terminal:
+        # Preserve the timed-out snapshot. It cannot contribute a browsing measurement.
+        finish = set(names("sync.finish"))
+        require("再次同步" in finish and "取消" not in finish, "missing independent terminal state")
+    else:
+        require({"取消", "全部来源  ·  2026-01-01 → 2026-11-14  ·  UTC"} <= history
+                and "再次同步" not in history
+                and any(label.startswith("3,608,640 Token · 157,440 条记录 · ") for label in history),
+                "missing correct history during active stress sync")
     overview("sync.all", {"再次同步", "全部时间", "时区 · UTC"}, "5,708,384", "263,168")
 
 
@@ -295,6 +302,11 @@ def compare(rows, contract, hotspot, *, paired=True, evidence_root=None, baselin
         require(key in contract, f"unexpected or incomplete attempt {key}")
         validate(row, key[1], contract[key], evidence)
         groups[key].append(row)
+    for folder, raw in evidence.terminal_timeouts:
+        require(BROWSE in contract, "missing stress failure record")
+        check_stress_snapshots(folder, raw, terminal=True)
+        failure.setdefault("terminal_timeouts", []).append(
+            {"round": raw["round"], "receipt_sha256": raw["receipt_sha256"]})
     evidence.check_launch_pairs(contract)
     require(len({row["device"] for row in rows}) == 1, "missing samples or device mismatch")
     for key, case in contract.items():

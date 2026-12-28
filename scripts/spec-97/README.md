@@ -37,6 +37,8 @@ python -B "$S/compare.py" "$F" "$E/116/measured.json" --windows "$E/116/scenario
 - `fixture_manifest_sha256` 为实际使用的原夹具 `manifest.json` 字节摘要，须与冻结清单一致。
 - `uia_sha256` 将 `sync.initial`、`sync.browse`、`sync.all` 分别映射到同目录对应的 `<动作>.uia.json` 字节摘要。保留原始快照。UTC 2026-01-01 至 2026-11-14 的历史数据为 157,440 条、3,608,640 Token。同步完成后全部时间为 263,168 条、5,708,384 Token。
 
+仅在显式测量模式下，原版压力库的 `sync.finish` 可以使用带 `terminal_only_after_failed_browse: true` 的成功回执。比较器核对开始、浏览超时、独立完成、恢复和回读的动作顺序。保留超时的 `sync.browse.uia.json`，单独核对 `sync.finish.uia.json` 中的终态及 `sync.initial`、`sync.all` 两次对账。四份快照都须在事件的 `uia_sha256` 中列出。显示时间仍由同步完成后的首次实际显示决定。以后看到的 UIA 终态和恢复页面都不计作浏览成功。新增超时按轮次和回执摘要列入 `windows.stress["sync.browse"].base.terminal_timeouts`，先前 12 次超时继续保留。
+
 `sync.finish` 仍须提交双侧交替样本，其他规模和场景沿用原门槛。仅独立设置页使用原有的 `candidate_only`。新超时、错数和缺样均不能用补采取代。
 
 用 `python -B -m unittest discover -s scripts/spec-97 -p test_stress_browse.py` 检查比较器。设置 `SPEC97_EVIDENCE` 可指定封存证据根，默认取仓库同级的 `llmusage-spec-97-evidence`。没有原始诊断时，依赖封存记录的测试会跳过，正式比较会拒绝缺档。测试的候选时序和快照均为合成数据。
