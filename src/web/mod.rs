@@ -4657,16 +4657,8 @@ mod tests {
             .find(|asset| asset.path == "app.js")
             .expect("app.js asset")
             .body;
-        assert!(app_js.contains("postJson('/api/jobs', syncOptionsFromState(state))"));
-        let sync_options = app_js
-            .split("function syncOptionsFromState(state)")
-            .nth(1)
-            .and_then(|rest| rest.split("async function postJson").next())
-            .expect("syncOptionsFromState");
-        assert!(
-            !sync_options.contains("rebuild"),
-            "live UI must not post rebuild on HTTP jobs"
-        );
+        assert!(app_js.contains("postJson('/api/jobs', {})"));
+        assert!(!app_js.contains("syncOptionsFromState"));
         assert!(app_js.contains("/api/jobs/${encodeURIComponent(state.activeJobId)}/cancel"));
         assert!(app_js.contains("pollJobUntilTerminal(state, state.activeJobId)"));
         let completed = app_js
@@ -7281,6 +7273,56 @@ mod tests {
         let sources = center["sources"].as_array().unwrap();
         assert_eq!(sources.len(), 1);
         assert_eq!(sources[0]["source"], "codex");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn ordinary_web_job_uses_shared_policy_while_explicit_api_source_is_one_shot()
+    -> anyhow::Result<()> {
+        let (temp, store) = make_store()?;
+        let _env = EnvGuard::set([
+            ("HOME", temp.path().to_string_lossy().into_owned()),
+            ("USERPROFILE", temp.path().to_string_lossy().into_owned()),
+            ("CODEX_HOME", temp.path().to_string_lossy().into_owned()),
+            ("LLMUSAGE_PRICING_REFRESH", "off".into()),
+        ]);
+        let file = store.paths.root_dir.join("sync-policy.json");
+        let off = include_str!("../../tests/fixtures/policy/all-disabled.json");
+        fs::write(&file, off)?;
+        let server = bind_server(
+            store,
+            Some(0),
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            WriteExposure::LocalOnly,
+        )
+        .await?;
+        let addr = server.addr();
+        for (request, expected) in [("{}", 0), (r#"{"source":"codex"}"#, 1), ("{}", 0)] {
+            let (status, start) =
+                route_json(addr, "POST", "/api/jobs", Some(request.into())).await?;
+            assert_eq!(status, StatusCode::OK);
+            let url = format!("/api/jobs/{}", start["job_id"].as_str().unwrap());
+            let last = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+                loop {
+                    let (_, job) = route_json(addr, "GET", &url, None).await.unwrap();
+                    if job["finished_at"].is_string() {
+                        break job;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+                }
+            })
+            .await?;
+            assert_eq!(last["status"], "completed", "{last}");
+            assert!(
+                last["summary"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&format!("sources={expected}")),
+                "{last}"
+            );
+        }
+        assert_eq!(fs::read_to_string(file)?, off);
+        server.shutdown().await?;
         Ok(())
     }
 

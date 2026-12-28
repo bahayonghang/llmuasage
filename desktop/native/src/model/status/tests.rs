@@ -6,16 +6,8 @@ use super::*;
 use crate::{model::Reader, scope::Scope};
 
 #[test]
-fn import_has_only_the_selected_source_and_supported_lookback() {
-    for (preset, days) in [
-        ("today", Some(1)),
-        ("rolling24h", Some(1)),
-        ("1d", Some(1)),
-        ("7d", Some(7)),
-        ("30d", Some(30)),
-        ("all", None),
-        ("custom", None),
-    ] {
+fn ordinary_sync_ignores_every_report_preset_and_source() {
+    for preset in ["today", "rolling24h", "1d", "7d", "30d", "all", "custom"] {
         let options = import_options(&Scope {
             source: "codex".into(),
             model: "other-model".into(),
@@ -26,8 +18,8 @@ fn import_has_only_the_selected_source_and_supported_lookback() {
             until: "2026-01-03".into(),
             ..Scope::default()
         });
-        assert_eq!(options.recent_days, days);
-        assert_eq!(options.source.as_deref(), Some("codex"));
+        assert_eq!(options.recent_days, None);
+        assert_eq!(options.source, None);
         assert!(!options.rebuild);
         assert_eq!(options.parallelism, None);
     }
@@ -103,8 +95,11 @@ fn exercise_import(root: &Path) -> anyhow::Result<()> {
     store.bootstrap()?;
     let reader = Reader::default();
     let life = SyncLife::default();
+    use llmusage::runtime::policy::{PolicyChange, SharedPolicy};
+    SharedPolicy::load(&paths)?.save(&[PolicyChange::Enabled([SourceKind::Codex].into())])?;
     let scope = Scope {
-        source: "codex".into(),
+        source: "claude".into(),
+        preset: "today".into(),
         ..Scope::default()
     };
     let start = |life: &SyncLife| {
@@ -198,17 +193,24 @@ fn exercise_import(root: &Path) -> anyhow::Result<()> {
     assert_eq!(totals()?, (96, 1248));
     store.clear_token_accounting_version(SourceKind::Codex)?;
     fs::rename(session.join("000"), root.join("offline"))?;
-    let report = reader
-        .status(
-            &paths,
-            &scope,
-            "2026-05-09T00:00:00Z".parse().unwrap(),
-            Section::Sync,
-            0,
-            &Default::default(),
-        )
-        .unwrap();
-    assert_eq!(report.center.unwrap().legacy, vec!["codex"]);
+    // The status report remains filtered even though starting a sync ignores it.
+    let legacy = |filter: &Scope| {
+        reader
+            .status(
+                &paths,
+                filter,
+                "2026-05-09T00:00:00Z".parse().unwrap(),
+                Section::Sync,
+                0,
+                &Default::default(),
+            )
+            .unwrap()
+            .center
+            .unwrap()
+            .legacy
+    };
+    assert!(legacy(&scope).is_empty());
+    assert_eq!(legacy(&Scope::default()), vec!["codex"]);
     assert!(matches!(
         receive(&start(&restarted), Phase::terminal),
         Phase::Completed { inserted: 0, .. }
