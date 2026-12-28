@@ -2,13 +2,16 @@
 
 Call capture(win, "light" | "dark", "auto" | "solid", output) from the
 foreground harness with its spec-77 first_window.Window. Never activate a
-window here. Only sample its client DC, never another window or the desktop.
+window here. Read only the composited client area of this unobstructed app.
 """
+from contextlib import ExitStack
 import ctypes
 import hashlib
+import math
 from pathlib import Path
 import subprocess
 import sys
+import threading
 
 from PIL import Image
 import win32con as wc
@@ -29,25 +32,63 @@ def effects():
     return value == "True"
 
 
+def require_input_desktop():
+    """A locked or non-interactive desktop cannot supply foreground evidence."""
+    USER.OpenInputDesktop.restype = USER.GetThreadDesktop.restype = ctypes.c_void_p
+    desktop = USER.OpenInputDesktop(0, False, 1)  # DESKTOP_READOBJECTS
+    require(desktop, "Input desktop unavailable")
+    try:
+        for handle in (desktop, USER.GetThreadDesktop(threading.get_native_id())):
+            name, size = ctypes.create_unicode_buffer(128), ctypes.c_ulong()
+            require(handle and USER.GetUserObjectInformationW(
+                ctypes.c_void_p(handle), 2, name, ctypes.sizeof(name), ctypes.byref(size)
+            ) and name.value.casefold() == "default", "Not on the unlocked input desktop")
+    finally:
+        USER.CloseDesktop(ctypes.c_void_p(desktop))
+
+
+def client_geometry(win):
+    require_input_desktop()
+    require(win.interactive and win.owned() and win.unobscured() and all(win.input_state()),
+            "Need an active, owned, unobstructed client")
+    require(win.dpi > 0 and USER.GetDpiForWindow(win.hwnd) == win.dpi, "DPI changed")
+    origin = gui.ClientToScreen(win.hwnd, (0, 0))
+    size = win.size()
+    require(size == win.pixels(1280), "Expected 1280 × 800 client")
+    return origin, size
+
+
 def pixels(win):
     win.check()
-    require(win.interactive and win.unobscured(), "Need foreground unobstructed client")
-    w, h = win.size()
-    dc = gui.GetDC(win.hwnd)
-    target = gui.CreateCompatibleDC(dc)
-    bitmap = gui.CreateCompatibleBitmap(dc, w, h)
-    previous = gui.SelectObject(target, bitmap)
-    try:
-        gui.BitBlt(target, 0, 0, w, h, dc, 0, 0, wc.SRCCOPY)
-        require(win.unobscured() and (w, h) == win.size(), "Changed visibility or geometry")
+    geometry = client_geometry(win)
+    (x, y), (w, h) = geometry
+    # The GPUI swap chain can return black through GetDC(hwnd). Copy only
+    # the composed client pixels, leaving the four rounded corners unread.
+    inset = math.ceil(10 * win.dpi / 96)
+    require(w > 2 * inset and h > 2 * inset, "Client too small to mask corners")
+    with ExitStack() as resources:
+        dc = gui.GetDC(0)
+        resources.callback(gui.ReleaseDC, 0, dc)
+        target = gui.CreateCompatibleDC(dc)
+        resources.callback(gui.DeleteDC, target)
+        bitmap = gui.CreateCompatibleBitmap(dc, w, h)
+        resources.callback(gui.DeleteObject, bitmap)
+        previous = gui.SelectObject(target, bitmap)
+        resources.callback(gui.SelectObject, target, previous)
+        gui.PatBlt(target, 0, 0, w, h, wc.BLACKNESS)
+        for left, top, width, height in (
+            (inset, 0, w - 2 * inset, inset),
+            (0, inset, w, h - 2 * inset),
+            (inset, h - inset, w - 2 * inset, inset),
+        ):
+            require(client_geometry(win) == geometry, "Client moved before capture")
+            gui.BitBlt(target, left, top, width, height, dc, x + left, y + top, wc.SRCCOPY)
+        require(client_geometry(win) == geometry, "Client moved during capture")
         data = ctypes.create_string_buffer(w * h * 4)
         require(GET_BITS(int(bitmap), len(data), data) == len(data), "Expected 32-bit client pixels")
-        return Image.frombytes("RGB", (w, h), data, "raw", "BGRX")
-    finally:
-        gui.SelectObject(target, previous)
-        gui.DeleteObject(bitmap)
-        gui.DeleteDC(target)
-        gui.ReleaseDC(win.hwnd, dc)
+        image = Image.frombytes("RGB", (w, h), data, "raw", "BGRX")
+        require(image.getbbox() is not None, "Black foreground capture")
+        return image
 
 
 def ratio(ink, background):
@@ -132,8 +173,10 @@ def capture(win, theme, backdrop, output):
     dpi = USER.GetDpiForWindow(win.hwnd)
     require(dpi == win.dpi and win.size() == win.pixels(1280), "Expected 1280 × 800 client")
     enabled = effects()
+    geometry = client_geometry(win)
     image = pixels(win)
-    origin = gui.ClientToScreen(win.hwnd, (0, 0))
+    require(client_geometry(win) == geometry, "Client changed before saving")
+    origin, _ = geometry
     target = output / f"{theme}-{backdrop}.png"
     require(not target.exists(), "Would overwrite capture")
     image.save(target)
@@ -153,6 +196,7 @@ def capture(win, theme, backdrop, output):
         controls = {"error": str(error)}
     return dict(controls=controls, image=target.name, sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
                 origin=origin, client=image.size, dpi=dpi, foreground_unobstructed=True,
+                corner_mask_px=math.ceil(10 * dpi / 96),
                 theme=theme, backdrop=backdrop, advanced_effects=enabled,
                 dwm_dark=attribute(win.hwnd, 20), dwm_backdrop=attribute(win.hwnd, 38),
                 samples=samples, sheet=contrast(image, theme, series=False))

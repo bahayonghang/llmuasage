@@ -1,0 +1,82 @@
+"""Exercise only the screen-reading boundary. No window or actual DC is opened."""
+import unittest
+from unittest.mock import Mock, call, patch
+
+import shell_material as material
+
+
+class CompositedClient(unittest.TestCase):
+    def setUp(self):
+        self.win = Mock(hwnd=987, dpi=120, interactive=True)
+        self.win.input_state.return_value = (True, True)
+        self.win.owned.return_value = self.win.unobscured.return_value = True
+        self.win.size.return_value = self.win.pixels.return_value = (1600, 1000)
+        gui = self.gui = Mock()
+        gui.GetDC.return_value = 71
+        gui.CreateCompatibleDC.return_value = 72
+        gui.CreateCompatibleBitmap.return_value = 73
+        gui.ClientToScreen.return_value = (-1670, 20)
+        user = Mock()
+        user.GetDpiForWindow.return_value = self.win.dpi
+        self.read = Mock(side_effect=self.readback)
+        for name, value in [
+            ("require_input_desktop", Mock()), ("gui", gui), ("USER", user), ("GET_BITS", self.read)
+        ]:
+            guard = patch.object(material, name, value)
+            guard.start()
+            self.addCleanup(guard.stop)
+
+    def readback(self, _bitmap, size, data):
+        # The original client DC returned only black on the foreground GPUI
+        # swap chain. Only a read of the composed display gets fixture pixels.
+        if self.gui.GetDC.call_args == call(0):
+            data[100 * 1600 * 4] = 127
+        return size
+
+    def test_samples_only_three_interior_strips_with_corners_excluded(self):
+        image = material.pixels(self.win)
+        self.assertIsNotNone(image.getbbox(), "Black frame from an uncomposited client DC")
+        self.assertEqual(image.getpixel((0, 100)), (0, 0, 127))
+        self.gui.PatBlt.assert_called_once_with(72, 0, 0, 1600, 1000, material.wc.BLACKNESS)
+        self.assertEqual(self.gui.BitBlt.call_args_list, [
+            call(72, 13, 0, 1574, 13, 71, -1657, 20, material.wc.SRCCOPY),
+            call(72, 0, 13, 1600, 974, 71, -1670, 33, material.wc.SRCCOPY),
+            call(72, 13, 987, 1574, 13, 71, -1657, 1007, material.wc.SRCCOPY),
+        ])
+        self.gui.ReleaseDC.assert_called_once_with(0, 71)
+
+    def test_refuses_to_read_a_hidden_foreign_or_unfocused_window(self):
+        for probe, failed in [("owned", False), ("unobscured", False), ("input_state", (True, False))]:
+            with self.subTest(probe=probe):
+                self.gui.GetDC.reset_mock()
+                method = getattr(self.win, probe)
+                original = method.return_value
+                method.return_value = failed
+                with self.assertRaises(RuntimeError):
+                    material.pixels(self.win)
+                self.gui.GetDC.assert_not_called()
+                method.return_value = original
+
+    def test_moving_before_the_next_strip_aborts_without_readback(self):
+        self.gui.BitBlt.side_effect = lambda *_: setattr(self.gui.ClientToScreen, "return_value", (1, 1))
+        with self.assertRaises(RuntimeError):
+            material.pixels(self.win)
+        self.assertEqual(self.gui.BitBlt.call_count, 1)
+        self.read.assert_not_called()
+        self.gui.DeleteObject.assert_called_once_with(73)
+        self.gui.ReleaseDC.assert_called_once_with(0, 71)
+
+    def test_refuses_the_locked_desktop_before_acquiring_a_dc(self):
+        material.require_input_desktop.side_effect = RuntimeError("locked")
+        with self.assertRaisesRegex(RuntimeError, "locked"):
+            material.pixels(self.win)
+        self.gui.GetDC.assert_not_called()
+
+    def test_discards_an_entirely_black_capture(self):
+        self.read.side_effect = lambda _bitmap, size, _data: size
+        with self.assertRaises(RuntimeError):
+            material.pixels(self.win)
+
+
+if __name__ == "__main__":
+    unittest.main()
