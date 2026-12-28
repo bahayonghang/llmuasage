@@ -250,13 +250,27 @@ impl Dashboard {
         timeout: std::time::Duration,
         window: StatisticsWindow,
     ) -> Result<Option<RecordFirstRead<'a>>> {
+        if store.emit_only() {
+            return Err(crate::LlmusageError::NotInitialized);
+        }
         let opening = observer.database_fence(store)?;
         #[cfg(test)]
         if let Some(barrier) = BEFORE_RECORD_OPEN.take() {
             barrier();
         }
-        let dashboard =
-            Self::open_with_busy_timeout(store, timeout)?.with_statistics_window(window);
+        // The configured path may have been repointed since the first check.
+        // Never create a replacement database or change its journal mode.
+        let conn = Connection::open_with_flags(
+            &store.paths.db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        conn.busy_timeout(timeout)?;
+        crate::store::sqlite_functions::register_functions(&conn)?;
+        let dashboard = Self {
+            store: store.clone(),
+            conn,
+            window,
+        };
         let Some(pin) = observer.follow_fence(store, &opening)? else {
             return Ok(None);
         };

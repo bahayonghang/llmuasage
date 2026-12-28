@@ -135,6 +135,57 @@ fn record_first_snapshot_refuses_observer_reconnection_and_invalid_schema() -> R
     Ok(())
 }
 
+#[cfg(windows)]
+#[test]
+fn record_first_snapshot_cannot_create_or_switch_journal_at_a_replaced_path() -> anyhow::Result<()>
+{
+    use std::{fs, path::Path, process::Command};
+    fn point(alias: &Path, target: &Path) {
+        let result = Command::new("cmd")
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(alias)
+            .arg(target)
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+    }
+    let original = Fixture::new()?;
+    let temp = tempfile::tempdir()?;
+    for exists in [true, false] {
+        let alias = temp.path().join("runtime");
+        let other = tempfile::tempdir()?;
+        let db = other.path().join("llmusage.db");
+        if exists {
+            let conn = rusqlite::Connection::open(&db)?;
+            conn.execute_batch("PRAGMA journal_mode=DELETE; CREATE TABLE meta(key TEXT, value TEXT); INSERT INTO meta VALUES('schema_version','99999');")?;
+        }
+        let before = fs::read(&db).ok();
+        point(&alias, &original.store().paths.root_dir);
+        let mut store = original.store().clone();
+        store.paths.db_path = alias.join("llmusage.db");
+        let junction = alias.clone();
+        let destination = other.path().to_owned();
+        super::snapshot::BEFORE_RECORD_OPEN.set(Some(Box::new(move || {
+            fs::remove_dir(&junction).unwrap();
+            point(&junction, &destination);
+        })));
+        let observer = crate::store::UsageRevisionObserver::default();
+        let result = Dashboard::open_record_first(
+            &store,
+            &observer,
+            std::time::Duration::from_secs(1),
+            Default::default(),
+        );
+        assert!(!matches!(result, Ok(Some(_))));
+        fs::remove_dir(&alias)?;
+        assert!(
+            before == fs::read(&db).ok(),
+            "rejected read mutated or created another database"
+        );
+    }
+    Ok(())
+}
+
 fn seed_recent_event(fixture: &Fixture, event_key: &str, tokens: i64) -> Result<()> {
     let event_at = crate::util::now_utc();
     fixture.seed_event(SeedEvent {
