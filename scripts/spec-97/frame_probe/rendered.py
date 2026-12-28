@@ -26,6 +26,21 @@ def key_info(key):
     return len(data), value if value < 2**63 else value - 2**64
 
 
+def prior_picker_length(tl, start):
+    previous = [d for d in tl.draws if d.shown and d.shown < start]
+    require(previous, "missing previous search")
+    draw = previous[-1]
+    lengths = [
+        e.values[0]
+        for e in tl.events
+        if e.frame == draw.frame
+        and e.name == "picker.render"
+        and draw.layout <= e.ns <= draw.paint
+    ]
+    require(len(lengths) == 1, "missing previous search")
+    return lengths[0]
+
+
 def check_render(tl, name, clocks, ref):
     family = name.split(".")[0]
     for phase in ("feedback", "content"):
@@ -62,6 +77,15 @@ def check_render(tl, name, clocks, ref):
         if family == "filter":
             pickers = metrics("picker.render")
             require(len(pickers) == 1 and pickers[0][1] == 1, "missing options")
+            if phase == "feedback" and name != "filter.open":
+                previous = prior_picker_length(tl, clocks["start"])
+                current = pickers[0][0]
+                require(
+                    (previous == 0 and 0 < current <= len(ref.encode("utf8")))
+                    if name == "filter.type"
+                    else 0 <= current < previous,
+                    "unchanged search",
+                )
             if phase == "content":
                 length = len(ref.encode("utf8")) if name == "filter.type" else 0
                 require(pickers[0][0] == length, "wrong displayed search")

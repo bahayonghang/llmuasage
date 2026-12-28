@@ -42,6 +42,49 @@ class RenderedState(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_render(tl, "records.prev", self.clocks, self.keys)
 
+    def test_picker_feedback_requires_the_search_to_change(self):
+        for name, ref, unchanged, changed, end in (
+            ("filter.type", "gpt-5", 0, 1, 5),
+            ("filter.clear", {}, 5, 4, 0),
+        ):
+            with self.subTest(name=name):
+                clocks = {
+                    "start": 36,
+                    "feedback": 54,
+                    "content": 72,
+                    "layout": 60,
+                    "paint": 61,
+                }
+                events = []
+                for frame, length in enumerate([unchanged, unchanged, end], 1):
+                    events.append(
+                        Event(
+                            frame * 20 + 1,
+                            1,
+                            0,
+                            frame,
+                            "surface.render",
+                            "point",
+                            (1, 1, 0, 0),
+                        )
+                    )
+                    events.append(
+                        Event(
+                            frame * 20 + 1,
+                            1,
+                            0,
+                            frame,
+                            "picker.render",
+                            "point",
+                            (length, 1, 0, 0),
+                        )
+                    )
+                tl = timeline(events, [(20, 30), (40, 54), (60, 72)])
+                with self.assertRaisesRegex(ValueError, "unchanged search"):
+                    check_render(tl, name, clocks, ref)
+                tl.events[3] = mark("picker.render", changed, 1, 0, 0, frame=2)
+                check_render(tl, name, clocks, ref)
+
     def test_feedback_is_active_and_completion_is_no_longer_busy(self):
         marks = [
             mark("surface.render", 1, 0, 1, 0),
