@@ -47,6 +47,16 @@ pub struct SharedPolicy {
 
 impl SharedPolicy {
     pub fn load(paths: &AppPaths) -> Result<Self> {
+        Self::read_consistent(paths, true)
+    }
+
+    /// Like `load`, but immediately fails when another client is replacing
+    /// this policy. Use for interactive operations that must remain cancellable.
+    pub fn try_load(paths: &AppPaths) -> Result<Self> {
+        Self::read_consistent(paths, false)
+    }
+
+    fn read_consistent(paths: &AppPaths, wait: bool) -> Result<Self> {
         // A Windows replacement can temporarily lose the old name. Readers
         // must wait for repair and never turn a disappearing file into defaults,
         // including when a manual snapshot predates the first writer lock.
@@ -58,7 +68,11 @@ impl SharedPolicy {
         };
         let _lock = match fs::File::open(paths.root_dir.join("sync-policy.lock")) {
             Ok(file) => {
-                fs4::FileExt::lock_shared(&file).map_err(|_| anyhow::anyhow!(INVALID))?;
+                if wait {
+                    fs4::FileExt::lock_shared(&file).map_err(|_| anyhow::anyhow!(INVALID))?;
+                } else {
+                    file.try_lock_shared().map_err(std::io::Error::from)?;
+                }
                 Some(file)
             }
             Err(error) if error.kind() == ErrorKind::NotFound => None,
@@ -178,16 +192,18 @@ impl SharedPolicy {
     /// admission. The engine checks each current registration again under
     /// the worker lock, including when the document has no SSH map.
     pub(crate) fn admitted(paths: &AppPaths) -> Result<Self> {
-        Self::admitted_with_hosts(paths).map(|(policy, _)| policy)
+        Self::load(paths)?
+            .with_registered_hosts(paths)
+            .map(|(policy, _)| policy)
     }
 
-    pub(crate) fn admitted_with_hosts(paths: &AppPaths) -> Result<(Self, Vec<Host>)> {
-        let mut policy = Self::load(paths)?;
+    pub(crate) fn with_registered_hosts(mut self, paths: &AppPaths) -> Result<(Self, Vec<Host>)> {
+        ensure!(self.belongs_to(paths), INVALID);
         let mut hosts = crate::store::HostStore::registered_before_sync(&paths.db_path)
             .map_err(|_| anyhow::anyhow!(INVALID))?;
-        hosts.retain(|host| policy.host_enabled(host));
-        policy.admitted_hosts = Some(hosts.iter().map(host_identity).collect());
-        Ok((policy, hosts))
+        hosts.retain(|host| self.host_enabled(host));
+        self.admitted_hosts = Some(hosts.iter().map(host_identity).collect());
+        Ok((self, hosts))
     }
 
     pub(crate) fn belongs_to(&self, paths: &AppPaths) -> bool {

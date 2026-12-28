@@ -16,6 +16,7 @@ struct LocalInput {
     source: SourceKind,
     location: Option<SourceLocation>,
     roots: Vec<(PathBuf, Option<PathBuf>)>,
+    selected_db: Option<(PathBuf, Option<PathBuf>)>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -43,7 +44,13 @@ fn inputs(policy: &SharedPolicy) -> Vec<LocalInput> {
                     (path, target)
                 })
                 .collect();
+            let selected_db = (source == SourceKind::Opencode).then(|| {
+                let path = crate::integrations::opencode::parser_db(location.clone());
+                let target = path.canonicalize().ok();
+                (path, target)
+            });
             LocalInput {
+                selected_db,
                 source,
                 location,
                 roots,
@@ -60,7 +67,8 @@ impl SyncPreview {
     }
 
     fn read(store: &Store) -> Result<(Self, SharedPolicy)> {
-        let (policy, registered) = SharedPolicy::admitted_with_hosts(&store.paths)?;
+        let (policy, registered) =
+            SharedPolicy::try_load(&store.paths)?.with_registered_hosts(&store.paths)?;
         super::policy::Discovery::new(&policy, &SyncRunOptions::default())?;
         let local = inputs(&policy);
         let hosts = registered
@@ -128,12 +136,24 @@ pub(super) fn pricing_permitted() -> bool {
         .unwrap_or(true)
 }
 
-pub(super) fn check_roots(policy: &SharedPolicy) -> Result<()> {
-    ensure!(
-        APPROVED
-            .try_with(|scope| scope.as_ref().is_none_or(|p| p.local == inputs(policy)))
-            .unwrap_or(true),
-        "sync paths changed"
-    );
-    Ok(())
+pub(super) fn pin_inputs(
+    policy: &SharedPolicy,
+    paths: &mut BTreeMap<SourceKind, SourceLocation>,
+) -> Result<()> {
+    APPROVED
+        .try_with(|scope| {
+            if let Some(approved) = scope {
+                ensure!(approved.local == inputs(policy), "sync paths changed");
+                // Only the approved channel is in scope. In particular a new
+                // opencode.db must not override an already selected nightly DB.
+                if let Some((path, target)) =
+                    approved.local.iter().find_map(|p| p.selected_db.as_ref())
+                {
+                    let path = target.as_ref().unwrap_or(path).clone();
+                    paths.insert(SourceKind::Opencode, SourceLocation::File(path));
+                }
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
 }

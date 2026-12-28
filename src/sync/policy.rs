@@ -39,8 +39,7 @@ impl Discovery {
         policy: &SharedPolicy,
         options: &super::SyncRunOptions,
     ) -> anyhow::Result<Self> {
-        super::preview::check_roots(policy)?;
-        let paths = policy.effective_locations();
+        let mut paths = policy.effective_locations();
         // Preserve the historical three-root reconciliation for legacy
         // profiles and explicit repair. A configured subset authorizes only
         // those passive input roots, even when a parser is shared.
@@ -64,6 +63,7 @@ impl Discovery {
         {
             crate::runtime::policy::validate_discovery(&paths, selected)?;
         }
+        super::preview::pin_inputs(policy, &mut paths)?;
         Ok(Self { paths, allowed })
     }
 

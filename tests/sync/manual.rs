@@ -138,3 +138,61 @@ async fn changed_root_with_the_same_display_count_requires_new_confirmation() ->
     assert!(!paths.db_path.exists());
     Ok(())
 }
+
+#[tokio::test]
+async fn opencode_channel_selection_cannot_change_between_preview_and_start() -> Result<()> {
+    let home = TempDir::new()?;
+    let paths = AppPaths::with_root(home.path().join("profile"))?;
+    fs::create_dir_all(&paths.root_dir)?;
+    let folder = home.path().join("data");
+    fs::create_dir_all(&folder)?;
+    let policy = serde_json::json!({
+      "version":1,"sources":{"enabled":["opencode"],"paths":{"opencode":{"folders":[folder]}}}
+    });
+    fs::write(
+        paths.root_dir.join("sync-policy.json"),
+        serde_json::to_vec(&policy)?,
+    )?;
+    fs::write(folder.join("opencode-nightly.db"), "")?;
+    let store = Store::new(&paths)?;
+    let preview = SyncPreview::load(&store)?;
+    fs::write(folder.join("opencode.db"), "")?;
+    let jobs = JobRegistry::default();
+    assert!(
+        preview.start(&jobs, &store).is_err(),
+        "admitted a newly preferred OpenCode database"
+    );
+    assert!(jobs.list_recent(1).is_empty());
+    assert!(!paths.db_path.exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn contended_policy_lock_cannot_hold_an_unregistered_job() -> Result<()> {
+    let home = TempDir::new()?;
+    let paths = AppPaths::with_root(home.path().to_owned())?;
+    fs::write(
+        paths.root_dir.join("sync-policy.json"),
+        include_bytes!("../fixtures/policy/subset.json"),
+    )?;
+    let store = Store::new(&paths)?;
+    let preview = SyncPreview::load(&store)?;
+    let lock = fs::File::create(paths.root_dir.join("sync-policy.lock"))?;
+    lock.lock()?;
+    let (release, wait) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let done = wait.recv_timeout(Duration::from_secs(2));
+        drop(lock);
+        done.is_ok()
+    });
+    let jobs = JobRegistry::default();
+    let failed = preview.start(&jobs, &store).is_err();
+    let _ = release.send(());
+    assert!(
+        holder.join().unwrap() && failed,
+        "blocked admission behind the external policy lock"
+    );
+    assert!(jobs.list_recent(1).is_empty());
+    assert!(SyncPreview::load(&store)?.has_targets());
+    Ok(())
+}
