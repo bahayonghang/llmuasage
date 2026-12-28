@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from time import perf_counter, sleep
 
 from PIL import Image
+import win32api
 import win32con as wc
 import win32gui as gui
 
@@ -20,6 +21,49 @@ from shell_window import (USER, assert_private, check_exe, digest, fixture, laun
 
 
 SCENARIO = Path(__file__).resolve().parents[2] / "tests/query/fixtures/usage-analysis.sql"
+
+
+class ContrastWindow(ReadingWindow):
+    """The standard capture checks the normal Sky palette on every frame."""
+    def capture(self, width, mode, panel=None):
+        self.check()
+        size = self.size()
+        require(not self.interactive and size == self.pixels(width), "Unexpected private window size")
+        with pixels(self) as read:
+            frame = Image.frombytes("RGB", size, read().tobytes(), "raw", "BGRX")
+        levels = frame.convert("L").histogram()
+        require(min(levels[0], levels[255]) > 500 and (levels[255] > levels[0]) == (mode == "light"),
+                "Expected a high contrast frame with both system colors")
+        path = self.out / f"{panel}-{mode}-{width}x800.png"
+        require(not path.exists(), "Repeated image name")
+        frame.save(path)
+        self.receipt["images"].append(dict(file=path.name, sha256=digest(path), client_px=size,
+            foreground_clear=False, step_count=len(self.receipt["steps"])))
+
+
+def check_buttons(win, nodes, *targets):
+    """UIA still sees labels when reflow changes the hover fill before glyphs repaint."""
+    if not win.receipt["simulated_contrast"]:
+        return
+    image = win.receipt["images"][-1]["file"]
+    checks = win.receipt.setdefault("button_captions", {}).setdefault(image, {})
+    with Image.open(win.out / image) as shot:
+        frame = shot.convert("L")
+        for key in targets:
+            node, = [n for n in nodes if n["id"] == key]
+            visible(nodes, key, "usage-analysis")
+            left, top, right, bottom = bounds(win, node)
+            y = (top + bottom) // 2
+            # Exclude the focus outline, checkmark and disclosure arrow.
+            x = left + (30 if key == "usage-other" else 9)
+            box = x, y - 10, right - (9 if key == "usage-reset" else 27), y + 10
+            levels = frame.crop(box).histogram()
+            # ClearType can leave only four pure white pixels on a single "1".
+            # Require both extremes and a larger area of strongly contrasting ink.
+            dark, light = sum(levels[:40]), sum(levels[215:])
+            checks[key] = dict(box=box, black=levels[0], white=levels[255], dark=dark, light=light)
+            require(min(levels[0], levels[255]) >= (1 if key == "usage-limit" else 5)
+                    and min(dark, light) >= 10, f"Missing caption on {key} in {image}")
 
 
 def seed_copy(work, original, receipt):
@@ -116,6 +160,43 @@ def timing(win, samples):
         current = "Token 总量"
     win.see("last timed query", "总计 · Token 总量", "74", contains=["beta · 30"])
     win.capture(1280, "dark", "timing")
+
+
+def controls(win):
+    def inspect(step, label):
+        nodes = win.see(step, label)
+        win.capture(1280, "dark", step)
+        check_buttons(win, nodes, "usage-reset", "usage-other", "usage-limit", "usage-filters")
+        return nodes
+
+    on, off = "包含其他 · 开", "包含其他 · 关"
+    win.hover("usage-reset")
+    inspect("reset-hover", on)
+    win.hover("usage-other")
+    nodes = inspect("selected-hover", on)
+    toggle, = [n for n in nodes if n["id"] == "usage-other"]
+    x, y = gui.ScreenToClient(win.hwnd, (round(toggle["x"]), round(toggle["y"])))
+    w, h = win.size()
+    require(win.owned() and not win.interactive and 0 <= x < w and 0 <= y < h,
+            "Expected the private application toggle")
+    pos = win32api.MAKELONG(x, y)
+    gui.PostMessage(win.hwnd, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, pos)
+    try:
+        sleep(.2)
+        inspect("selected-pressed", on)
+    finally:
+        if win.owned():
+            gui.PostMessage(win.hwnd, wc.WM_LBUTTONUP, 0, pos)
+    win.focus("mouse toggled once", "usage-other", off)
+    win.hover("usage-other")
+    inspect("unselected-hover", off)
+    win.key(wc.VK_SPACE)
+    win.focus("space toggled once", "usage-other", on)
+    inspect("selected-keyboard", on)
+    win.key(wc.VK_RETURN)
+    win.focus("enter toggled once", "usage-other", off)
+    win.click(off)
+    win.focus("restored", "usage-other", on)
 
 
 def tools(win):
@@ -216,6 +297,7 @@ def verify_labels(win):
                 "Unexpected hidden page materialization")
     win.capture(720, "light", "precision")
     measure_total(win, "light", nodes)
+    check_buttons(win, nodes, "usage-limit", "usage-other", "usage-reset", "usage-filters")
     win.tab_to("usage-page-1", "usage-analysis")
     win.key(wc.VK_RETURN)
     nodes = win.focus("next series", "usage-point-8", "2 / 2")
@@ -317,7 +399,8 @@ def sessions(args, env, db, receipt):
         theme=theme, locale="en" if english else "zh", backdrop="solid", range_preset="custom", auto_refresh_ms=0,
         filter=dict(timezone="UTC", since="2026-05-31", until="2026-06-01")))
     with launch(args.exe, env) as pid:
-        win = ReadingWindow(pid, env, args.out, receipt)
+        window_type = ContrastWindow if args.simulated_contrast else ReadingWindow
+        win = window_type(pid, env, args.out, receipt)
         with win.observer():
             win.layout(1280)
             name = "Usage analysis" if english else "用量分析"
@@ -333,7 +416,9 @@ def sessions(args, env, db, receipt):
             win.see("known cost and price coverage", "指标 · 归因费用 · USD", "分组 · 来源",
                     contains=["$0.375", "已计价 2 / 5"])
             if args.case != "sessions":
-                if args.case == "tools":
+                if args.case == "controls":
+                    controls(win)
+                elif args.case == "tools":
                     tools(win)
                 elif args.case == "late":
                     late(win, db)
@@ -382,6 +467,7 @@ def sessions(args, env, db, receipt):
             receipt["uia_result_ms"] = round((perf_counter() - start) * 1_000, 3)
             win.capture(1280, "dark", "sessions")
             measure_total(win, "dark", result)
+            check_buttons(win, result, "usage-reset", "usage-other", "usage-limit", "usage-filters")
             labels = [n["name"] for n in result if not n["offscreen"]]
             at = labels.index("总计 · 会话数")
             require(labels[at + 1] == "3", f"Expected 3 distinct sessions, saw {labels[at + 1]}")
@@ -415,7 +501,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
-    parser.add_argument("--case", choices=("sessions", "tools", "late", "narrow", "labels", "timing"),
+    parser.add_argument("--case", choices=("sessions", "tools", "late", "narrow", "labels", "controls", "timing"),
                         default="sessions")
     parser.add_argument("--simulated-contrast", action="store_true")
     parser.add_argument("--samples", type=int, default=20)

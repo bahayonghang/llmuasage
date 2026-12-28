@@ -207,7 +207,22 @@ pub(super) fn action(
                 .font_weight(FontWeight::SEMIBOLD)
                 .child("✓ ")
         })
-        .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+        .when(sky.high_contrast, |el| {
+            // A picker can move this button under the pointer between text
+            // layout and paint. Keep each system foreground and fill together.
+            el.hover(move |s| {
+                let s = s.rounded(px(12.));
+                if active {
+                    s
+                } else {
+                    s.border_color(rgb(sky.focus))
+                }
+            })
+            .active(|s| s.rounded(px(2.)))
+        })
+        .when(!sky.high_contrast, |el| {
+            el.hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+        })
         .focus(move |s| sky.focus_outline(s))
         .child(div().min_w_0().truncate().child(label))
 }
