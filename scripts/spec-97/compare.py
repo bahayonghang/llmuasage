@@ -1,11 +1,12 @@
 """Fail-closed paired comparison of the predeclared #97 matrix."""
 from collections import defaultdict
 from math import isfinite
-from pathlib import PureWindowsPath
+from pathlib import Path
 from statistics import median
 
 from fixtures import require
 from scenarios import BUDGET
+from window_evidence import Evidence
 
 
 def p95(values):
@@ -40,7 +41,7 @@ def enforce(key, pair, hotspot):
                                     before + BUDGET["other_floor_ms"]), label)
 
 
-def validate(row, name, case):
+def validate(row, name, case, evidence):
     require(row.get("ok") is True and not row.get("error"), name + " failed attempt")
     require(row.get("oracle") == case["oracle"], name + " wrong output")
     metrics = row.get("metrics", {})
@@ -52,11 +53,8 @@ def validate(row, name, case):
         require(metrics["query_ms"] > 0, name + " empty read")
         return
     require(row.get("foreground") is True and row.get("unobscured") is True, name + " not visible")
-    path = PureWindowsPath(row.get("evidence", ""))
-    require(path.name and not path.anchor and ".." not in path.parts, name + " missing local evidence")
-    sources = {"etw_displayed", "presentmon_displayed"}
+    require(type(row.get("lost")) is int and row["lost"] == 0, name + " dropped events")
     if name == "idle":
-        sources.add("etw_dxgi")
         require(row.get("quiet") is True and row.get("recorder_control") is True, "idle disturbed")
         require(metrics["idle_s"] == BUDGET["idle_seconds"], "idle interval")
         require(type(metrics["extra_presents"]) is int, "idle count")
@@ -66,20 +64,19 @@ def validate(row, name, case):
         private_bytes(points)
         require(metrics["peak_bytes"] >= max(sum(p["private"].values()) for p in points), "peak bytes")
     else:
-        sources.add("client_pixels")
-        require(metrics["content_ms"] >= metrics.get("feedback_ms", 0), "content before feedback")
-    require(row.get("present_source") in sources, name + " missing displayed frames")
-    if row["present_source"] != "client_pixels":
-        require(row.get("lost") == 0, name + " dropped events")
+        require(row.get("present_source") in ("etw_displayed", "presentmon_displayed"),
+                name + " missing displayed frames")
+    evidence.check(row, case)
 
 
-def compare(rows, contract, hotspot, *, paired=True):
+def compare(rows, contract, hotspot, *, paired=True, evidence_root=None, baseline_exe=None):
+    evidence = Evidence(evidence_root, baseline_exe)
     result = {}
     groups = defaultdict(list)
     for row in rows:
         key = (row.get("profile"), row.get("scenario"))
         require(key in contract, f"unexpected or incomplete attempt {key}")
-        validate(row, key[1], contract[key])
+        validate(row, key[1], contract[key], evidence)
         groups[key].append(row)
     require(len({row["device"] for row in rows}) == 1, "missing samples or device mismatch")
     for key, case in contract.items():
@@ -134,7 +131,7 @@ def rust_contract(oracles):
 def main():
     import argparse
     import json
-    from pathlib import Path
+
     from fixtures import REVISION, save
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("frozen", type=Path, help="checked-in #98 baseline manifest")
@@ -153,12 +150,18 @@ def main():
     summary = {"scope": args.scope, "paired": paired, "hotspot": hotspot}
     if args.scope in ("all", "rust"):
         require(args.rust, "--rust samples required")
-        summary["rust"] = compare(read_rows(args.rust), rust_contract(frozen["oracles"]), hotspot,
+        rust = read_rows(args.rust)
+        summary["rust"] = compare(rust, rust_contract(frozen["oracles"]), hotspot,
                                   paired=paired)
     if args.scope in ("all", "windows"):
         require(args.windows, "--windows samples required")
         cases = {(p, name): case for p, group in frozen["window"].items() for name, case in group.items()}
-        summary["windows"] = compare(read_rows(args.windows), cases, hotspot, paired=paired)
+        windows = read_rows(args.windows)
+        summary["windows"] = compare(windows, cases, hotspot, paired=paired,
+                                     evidence_root=args.windows.parent,
+                                     baseline_exe=frozen["release"]["desktop"])
+        if args.scope == "all":
+            require(rust[0]["device"] == windows[0]["device"], "Rust/window device mismatch")
     save(args.output, summary)
     print(f"verified {args.scope}, paired={paired}")
 
