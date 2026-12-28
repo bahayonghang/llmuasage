@@ -82,3 +82,9 @@ python -B -m unittest discover -s "$S"
 D="$E/diagnosis"
 python -B "$S/evidence.py" "$E" "$E"/frames/stress-sync-* "$D/repro" "$D/repro-2" "$D/observe" "$D/phase-1" "$D/static" "$D/active" "$D/importing" "$D/recheck/static" "$D/recheck/active" "$D/recheck/importing"
 ```
+
+## 仅对旧版压力库同步中浏览的决定
+
+经用户确认，只有 `22f0ef8`、`stress`、`sync.browse` 这一格按已证实的旧版缺陷单列。保留 12 次超时和 49 次版本变化记录，有效样本 0，不填 p95，不按通过算，不用同步结束后的显示补样。此项不计算相对旧版的增幅。
+
+候选必须修复并在原负载、同一查询和同步仍在进行的条件下实测至少 20 个有效样本，单列各阶段绝对值和最近秩 p95。首次反馈仍须在 100 ms 内，所有正确性、同步前后对账、显示证明和失败保留规则继续生效。其他规模、同步完成时间、共享热点和全部其他场景的门槛均保持原样。
