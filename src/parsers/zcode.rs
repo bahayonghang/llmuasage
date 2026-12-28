@@ -111,7 +111,9 @@ async fn sync_zcode(
     );
 
     let parse_started = Instant::now();
-    let db_path = integrations::zcode::resolve_db_path();
+    let db_path = crate::sync::policy::folder(SourceKind::Zcode)
+        .map(|root| root.join("cli/db/db.sqlite"))
+        .unwrap_or_else(integrations::zcode::resolve_db_path);
     let mut cursor = store.cursors().load_zcode_cursor("local")?;
     let mut stats = SourceSyncStats {
         source: SourceKind::Zcode,

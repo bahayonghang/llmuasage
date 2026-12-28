@@ -231,12 +231,38 @@ async fn run_once_locked_with_remote_source(
     store: &Store,
     lock_wait_ms: u64,
     options: &SyncRunOptions,
-    mut sender: Option<&mut mpsc::Sender<SyncEvent>>,
+    sender: Option<&mut mpsc::Sender<SyncEvent>>,
     cancel: &CancellationToken,
     remote_source: &dyn ShardSource,
     feedback: Option<NoticeSink<'_>>,
 ) -> Result<SyncSummary> {
     let policy = super::policy::current(&store.paths)?;
+    let discovery = super::policy::Discovery::new(&policy, options);
+    discovery
+        .run(Box::pin(run_with_discovery(
+            store,
+            lock_wait_ms,
+            options,
+            sender,
+            cancel,
+            remote_source,
+            feedback,
+            &policy,
+        )))
+        .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_with_discovery(
+    store: &Store,
+    lock_wait_ms: u64,
+    options: &SyncRunOptions,
+    mut sender: Option<&mut mpsc::Sender<SyncEvent>>,
+    cancel: &CancellationToken,
+    remote_source: &dyn ShardSource,
+    feedback: Option<NoticeSink<'_>>,
+    policy: &crate::runtime::policy::SharedPolicy,
+) -> Result<SyncSummary> {
     let resolved = policy.resolve(options)?;
     let options = &resolved;
     let request = options.validate()?;

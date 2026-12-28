@@ -88,3 +88,42 @@ pub(super) fn validate_locations(locations: &BTreeMap<SourceKind, SourceLocation
     }
     Ok(())
 }
+
+/// Environment paths are process-local. They never change source enablement or
+/// the saved document, and are used only by the passive parser.
+pub fn environment_location(source: SourceKind) -> Option<SourceLocation> {
+    let env = |key: &str| std::env::var_os(key).filter(|v| !v.is_empty());
+    let key = match source {
+        SourceKind::Codex => "CODEX_HOME",
+        SourceKind::Claude | SourceKind::Omp => return None,
+        SourceKind::Antigravity | SourceKind::AntigravityIde | SourceKind::AntigravityApp => {
+            "GEMINI_CLI_HOME"
+        }
+        SourceKind::Grok => "GROK_HOME",
+        SourceKind::KimiCode => "KIMI_CODE_HOME",
+        SourceKind::Zcode => "ZCODE_HOME",
+        SourceKind::DeepseekHarness => "DSH_HOME",
+        SourceKind::Opencode => {
+            if let Some(file) = env("OPENCODE_DB") {
+                return Some(SourceLocation::File(file.into()));
+            }
+            "OPENCODE_HOME"
+        }
+        SourceKind::Pi | SourceKind::Cindy => {
+            let key = if source == SourceKind::Pi {
+                "PI_AGENT_DIR"
+            } else {
+                "LLMUSAGE_CINDY_SESSION_DIRS"
+            };
+            let folders: Vec<_> = env(key)?
+                .to_string_lossy()
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .collect();
+            return (!folders.is_empty()).then_some(SourceLocation::Folders(folders));
+        }
+    };
+    Some(SourceLocation::Folders(vec![env(key)?.into()]))
+}

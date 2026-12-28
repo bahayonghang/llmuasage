@@ -192,3 +192,124 @@ fn saved_defaults_are_applied_per_field_before_confirming_a_recovery() -> Result
     assert_eq!(actual, ["antigravity_ide", "claude", "codex"]);
     Ok(())
 }
+
+#[test]
+fn changed_paths_and_disabled_sources_keep_history_while_other_parsers_run() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let folder = fixture.home.join("custom-projects");
+    let codex = fixture.home.join("CODEX_HOME/sessions");
+    fs::create_dir_all(&folder)?;
+    fs::create_dir_all(&codex)?;
+    fs::write(
+        folder.join("session.jsonl"),
+        r#"{"timestamp":"2026-04-22T02:00:00Z","message":{"model":"claude-sonnet-4","usage":{"input_tokens":60,"output_tokens":20}}}
+"#,
+    )?;
+    fs::write(
+        codex.join("rollout-test.jsonl"),
+        r#"{"type":"session_meta","payload":{"model":"gpt-5"}}
+{"timestamp":"2026-04-22T01:12:00Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":11,"output_tokens":5,"total_tokens":16},"total_token_usage":{"input_tokens":11,"output_tokens":5,"total_tokens":16}}}}
+"#,
+    )?;
+    let policy = SharedPolicy::load(&fixture.paths)?.save(&[
+        PolicyChange::Enabled([SourceKind::Claude, SourceKind::Codex].into()),
+        PolicyChange::Location(
+            SourceKind::Claude,
+            Some(SourceLocation::Folders(vec![folder.clone()])),
+        ),
+        PolicyChange::Location(
+            SourceKind::Codex,
+            Some(SourceLocation::Folders(vec![fixture.home.join("unused")])),
+        ),
+    ])?;
+    let store = Store::new(&fixture.paths)?;
+    let counts = |source| store.source_files().counts(source, "local");
+    sync(&fixture, &[])?;
+    assert_eq!(counts(SourceKind::Codex)?.live, 1, "explicit env wins");
+    assert_eq!(counts(SourceKind::Claude)?.live, 1, "configured projects");
+    let cursors = store
+        .cursors()
+        .load_file_cursors(SourceKind::Claude, "local")?;
+    fs::rename(&folder, fixture.home.join("archived"))?;
+    let policy = policy.save(&[PolicyChange::Enabled([SourceKind::Codex].into())])?;
+    assert_eq!(sync(&fixture, &[])?, ["codex"]);
+    assert_eq!(counts(SourceKind::Claude)?.live, 1);
+    assert_eq!(counts(SourceKind::Claude)?.missing, 0);
+    let after = store
+        .cursors()
+        .load_file_cursors(SourceKind::Claude, "local")?;
+    for (key, cursor) in cursors {
+        assert_eq!(after[&key].updated_at, cursor.updated_at);
+    }
+    policy.save(&[
+        PolicyChange::Enabled([SourceKind::Claude].into()),
+        PolicyChange::Location(SourceKind::Claude, None),
+    ])?;
+    assert_eq!(sync(&fixture, &[])?, ["claude"]);
+    assert_eq!(
+        store.host_source_event_count("local", SourceKind::Claude)?,
+        1
+    );
+    assert_eq!(
+        store.host_source_event_count("local", SourceKind::Codex)?,
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn a_disabled_antigravity_root_is_not_discovered_or_swept() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let invalid = fixture
+        .home
+        .join("GEMINI_CLI_HOME/antigravity/conversations");
+    fs::create_dir_all(invalid.parent().unwrap())?;
+    fs::write(invalid, b"must not be opened")?;
+    SharedPolicy::load(&fixture.paths)?
+        .save(&[PolicyChange::Enabled([SourceKind::AntigravityIde].into())])?;
+    let output = super::language_commands::invoke(
+        &fixture,
+        Language::English,
+        &["sync", "--json-events"],
+        "off",
+    )?;
+    let events = String::from_utf8(output.stdout)?;
+    assert!(
+        output.status.success() && events.contains("antigravity_ide"),
+        "{events}"
+    );
+    assert!(
+        !events.contains("discovery_incomplete") && !events.contains("antigravity_app"),
+        "{events}"
+    );
+    Ok(())
+}
+
+#[test]
+fn local_inspection_masks_locations_and_distinguishes_bad_directory() -> Result<()> {
+    use llmusage::runtime::policy::LocationStatus;
+    let fixture = ReportCliFixture::new()?;
+    let projects = fixture.home.join("private-directory-test");
+    fs::create_dir_all(&projects)?;
+    let policy = SharedPolicy::load(&fixture.paths)?.save(&[PolicyChange::Location(
+        SourceKind::Claude,
+        Some(SourceLocation::Folders(vec![projects.clone()])),
+    )])?;
+    let inspect = || policy.inspect_source(SourceKind::Claude);
+    assert_eq!(inspect().status, LocationStatus::Found);
+    assert_eq!(inspect().legacy, Some(false));
+    assert!(!format!("{:?}", inspect()).contains("private-directory-test"));
+    fs::rename(&projects, fixture.home.join("moved"))?;
+    assert_eq!(inspect().status, LocationStatus::Missing);
+    fs::write(&projects, b"not a directory")?;
+    assert_eq!(inspect().status, LocationStatus::Unreadable);
+    assert!(
+        policy
+            .save(&[PolicyChange::Location(
+                SourceKind::Pi,
+                Some(SourceLocation::Folders(vec![projects.clone(), projects]))
+            )])
+            .is_err()
+    );
+    Ok(())
+}

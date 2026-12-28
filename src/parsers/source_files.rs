@@ -7,7 +7,12 @@ use tracing::warn;
 use walkdir::WalkDir;
 
 use super::feedback::{self, InventoryDiagnostic, InventoryIssue, ParserFeedback};
-use crate::{models::SourceKind, util::resolve_home_dir};
+use crate::{
+    models::SourceKind,
+    runtime::policy::SourceLocation,
+    sync::policy::{folder, location},
+    util::resolve_home_dir,
+};
 
 pub(crate) const GROK_SIDECAR_NAMES: [&str; 5] = [
     "updates.jsonl",
@@ -107,9 +112,13 @@ impl SourceFileListing {
 
 pub(crate) fn list_codex_session_files() -> SourceFileListing {
     let home_dir = resolve_home_dir();
-    let codex_home = std::env::var("CODEX_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home_dir.join(".codex"));
+    let codex_home = folder(SourceKind::Codex)
+        .or_else(|| {
+            std::env::var_os("CODEX_HOME")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        })
+        .unwrap_or_else(|| home_dir.join(".codex"));
     list_matching_files(codex_home.join("sessions"), |name, _path| {
         name.starts_with("rollout-") && name.ends_with(".jsonl")
     })
@@ -117,16 +126,20 @@ pub(crate) fn list_codex_session_files() -> SourceFileListing {
 
 pub(crate) fn list_claude_project_logs() -> SourceFileListing {
     let home_dir = resolve_home_dir();
-    list_matching_files(home_dir.join(".claude").join("projects"), |name, _path| {
-        name.ends_with(".jsonl")
-    })
+    list_matching_files(
+        folder(SourceKind::Claude).unwrap_or_else(|| home_dir.join(".claude").join("projects")),
+        |name, _path| name.ends_with(".jsonl"),
+    )
 }
 
 pub(crate) fn list_kimi_wire_files() -> SourceFileListing {
     let home_dir = resolve_home_dir();
-    let sessions_root = std::env::var_os("KIMI_CODE_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
+    let sessions_root = folder(SourceKind::KimiCode)
+        .or_else(|| {
+            std::env::var_os("KIMI_CODE_HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        })
         .map(|root| root.join("sessions"))
         .unwrap_or_else(|| home_dir.join(".kimi-code").join("sessions"));
     list_matching_files(sessions_root, |name, _path| name == "wire.jsonl")
@@ -139,9 +152,12 @@ pub(crate) fn list_kimi_wire_files() -> SourceFileListing {
 /// must never use the recursive [`list_matching_files`] helper.
 pub(crate) fn list_grok_session_files() -> SourceFileListing {
     let home_dir = resolve_home_dir();
-    let sessions_root = std::env::var_os("GROK_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
+    let sessions_root = folder(SourceKind::Grok)
+        .or_else(|| {
+            std::env::var_os("GROK_HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        })
         .map(|root| root.join("sessions"))
         .unwrap_or_else(|| home_dir.join(".grok").join("sessions"));
     list_grok_session_files_under(sessions_root)
@@ -209,6 +225,9 @@ pub(crate) fn list_omp_session_files() -> SourceFileListing {
 }
 
 pub(crate) fn pi_session_roots() -> Vec<PathBuf> {
+    if let Some(SourceLocation::Folders(roots)) = location(SourceKind::Pi) {
+        return roots;
+    }
     let home_dir = resolve_home_dir();
     let default_pi_root = home_dir.join(".pi").join("agent").join("sessions");
     std::env::var_os("PI_AGENT_DIR")
@@ -227,6 +246,9 @@ pub(crate) fn pi_session_roots() -> Vec<PathBuf> {
 }
 
 pub(crate) fn omp_session_root() -> PathBuf {
+    if let Some(root) = folder(SourceKind::Omp) {
+        return root;
+    }
     resolve_home_dir()
         .join(".omp")
         .join("agent")
@@ -251,6 +273,9 @@ pub(crate) fn list_cindy_session_files() -> SourceFileListing {
 
 /// Official or overridden Cindy session roots. Missing directories are empty.
 pub(crate) fn cindy_session_roots() -> Vec<PathBuf> {
+    if let Some(SourceLocation::Folders(roots)) = location(SourceKind::Cindy) {
+        return roots;
+    }
     std::env::var_os(CINDY_SESSION_DIR_ENV)
         .filter(|value| !value.is_empty())
         .map(|value| {
@@ -425,9 +450,12 @@ pub(crate) fn list_antigravity_app_conversation_files() -> SourceFileListing {
 
 fn list_antigravity_files(product: &str) -> SourceFileListing {
     let home_dir = resolve_home_dir();
-    let conversations = std::env::var_os("GEMINI_CLI_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
+    let conversations = folder(SourceKind::Antigravity)
+        .or_else(|| {
+            std::env::var_os("GEMINI_CLI_HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        })
         .unwrap_or_else(|| home_dir.join(".gemini"))
         .join(product)
         .join("conversations");
@@ -450,9 +478,12 @@ fn list_antigravity_files(product: &str) -> SourceFileListing {
 /// tree are excluded.
 pub(crate) fn list_dsh_session_files() -> SourceFileListing {
     let home_dir = resolve_home_dir();
-    let sessions_root = std::env::var_os("DSH_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
+    let sessions_root = folder(SourceKind::DeepseekHarness)
+        .or_else(|| {
+            std::env::var_os("DSH_HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        })
         .unwrap_or_else(|| home_dir.join(".dsh"))
         .join("sessions");
     list_dsh_session_files_under(sessions_root)

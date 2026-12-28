@@ -18,3 +18,62 @@ pub(super) fn current(paths: &AppPaths) -> anyhow::Result<SharedPolicy> {
         _ => SharedPolicy::load(paths),
     }
 }
+
+use crate::{SourceKind, registry, runtime::policy::SourceLocation};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+};
+
+pub(super) struct Discovery {
+    paths: BTreeMap<SourceKind, SourceLocation>,
+    allowed: Option<BTreeSet<SourceKind>>,
+}
+
+tokio::task_local! {
+    static DISCOVERY: Discovery;
+}
+
+impl Discovery {
+    pub(super) fn new(policy: &SharedPolicy, options: &super::SyncRunOptions) -> Self {
+        let paths = registry::registered_source_descriptors()
+            .iter()
+            .filter_map(|source| {
+                policy
+                    .effective_location(source.kind)
+                    .map(|v| (source.kind, v))
+            })
+            .collect();
+        // Preserve the historical three-root reconciliation for legacy
+        // profiles and explicit repair. A configured subset authorizes only
+        // those passive input roots, even when a parser is shared.
+        let allowed = (policy.explicit_sources() && !options.rebuild).then(|| {
+            options
+                .source
+                .map(|one| [one].into())
+                .unwrap_or_else(|| policy.enabled_sources().clone())
+        });
+        Self { paths, allowed }
+    }
+
+    pub(super) async fn run<F: Future>(self, future: F) -> F::Output {
+        DISCOVERY.scope(self, future).await
+    }
+}
+
+pub(crate) fn allowed(source: SourceKind) -> bool {
+    DISCOVERY
+        .try_with(|d| d.allowed.as_ref().is_none_or(|set| set.contains(&source)))
+        .unwrap_or(true)
+}
+
+pub(crate) fn location(source: SourceKind) -> Option<SourceLocation> {
+    DISCOVERY
+        .try_with(|d| d.paths.get(&source).cloned())
+        .ok()
+        .flatten()
+}
+
+pub(crate) fn folder(source: SourceKind) -> Option<PathBuf> {
+    location(source).and_then(|v| v.paths().first().cloned())
+}

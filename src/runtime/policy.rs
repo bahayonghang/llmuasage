@@ -1,8 +1,10 @@
 //! Shared per-runtime policy. A missing document keeps the original defaults.
+mod inspect;
 mod json;
 mod location;
+pub use inspect::{LocationStatus, SourceInspection};
 mod save;
-pub use location::{SourceLocation, path_owner};
+pub use location::{SourceLocation, environment_location, path_owner};
 pub use save::PolicyChange;
 
 use std::{
@@ -148,6 +150,14 @@ impl SharedPolicy {
 
     pub fn enabled_sources(&self) -> &BTreeSet<SourceKind> {
         &self.enabled
+    }
+
+    pub(crate) fn explicit_sources(&self) -> bool {
+        self.raw["sources"].get("enabled").is_some()
+    }
+
+    pub fn effective_location(&self, source: SourceKind) -> Option<SourceLocation> {
+        environment_location(source).or_else(|| self.location(source).cloned())
     }
 
     pub fn location(&self, source: SourceKind) -> Option<&SourceLocation> {

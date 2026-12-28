@@ -132,7 +132,8 @@ async fn sync_opencode(
 
     // 1.1 定位本地 DB 并读取当前 cursor
     let parse_started = Instant::now();
-    let db_path = integrations::opencode::resolve_db_path();
+    let db_path =
+        integrations::opencode::parser_db(crate::sync::policy::location(SourceKind::Opencode));
     let mut cursor = store.cursors().load_opencode_cursor("local")?;
     let mut stats = SourceSyncStats {
         source: SourceKind::Opencode,
