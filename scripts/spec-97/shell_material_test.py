@@ -2,6 +2,8 @@
 import unittest
 from unittest.mock import Mock, call, patch
 
+from PIL import Image
+
 import shell_material as material
 
 
@@ -12,6 +14,7 @@ class CompositedClient(unittest.TestCase):
         self.win.owned.return_value = self.win.unobscured.return_value = True
         self.win.size.return_value = self.win.pixels.return_value = (1600, 1000)
         gui = self.gui = Mock()
+        gui.WindowFromPoint.return_value = self.win.hwnd
         gui.GetDC.return_value = 71
         gui.CreateCompatibleDC.return_value = 72
         gui.CreateCompatibleBitmap.return_value = 73
@@ -56,6 +59,25 @@ class CompositedClient(unittest.TestCase):
                     material.pixels(self.win)
                 self.gui.GetDC.assert_not_called()
                 method.return_value = original
+
+    def test_rejects_a_different_window_at_a_client_point_before_sampling(self):
+        self.gui.WindowFromPoint.return_value = 35
+        with self.assertRaises(RuntimeError):
+            material.pixels(self.win)
+        self.gui.GetDC.assert_not_called()
+
+    def test_unexpected_overlay_over_sheet_margin_never_reaches_the_output_folder(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        sample = Image.new("RGB", (1600, 1000), "white")
+        sample.paste((90, 90, 90), (1360, 900, 1590, 990))
+        with TemporaryDirectory() as temp, patch.object(material, "effects", return_value=True), \
+                patch.object(material, "pixels", return_value=sample), \
+                patch.object(material, "attribute", return_value=0):
+            with self.assertRaisesRegex(RuntimeError, "Sheet margin"):
+                material.capture(self.win, "light", "solid", Path(temp))
+            self.assertEqual(list(Path(temp).iterdir()), [])
 
     def test_moving_before_the_next_strip_aborts_without_readback(self):
         self.gui.BitBlt.side_effect = lambda *_: setattr(self.gui.ClientToScreen, "return_value", (1, 1))

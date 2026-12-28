@@ -55,6 +55,14 @@ def client_geometry(win):
     origin = gui.ClientToScreen(win.hwnd, (0, 0))
     size = win.size()
     require(size == win.pixels(1280), "Expected 1280 × 800 client")
+    # Check hit ownership as well as z-order. Some transient surfaces may
+    # not appear in the same top-level enumeration.
+    x, y = origin
+    w, h = size
+    inset = math.ceil(10 * win.dpi / 96)
+    for dx in (inset, w // 4, w // 2, 3 * w // 4, w - inset - 1):
+        for dy in (inset, h // 4, h // 2, 3 * h // 4, h - inset - 1):
+            require(gui.WindowFromPoint((x + dx, y + dy)) == win.hwnd, "Client hit belongs elsewhere")
     return origin, size
 
 
@@ -167,6 +175,22 @@ def shell_contrast(image, theme, backdrop, dpi, *, hovered=False, active=True):
     return results
 
 
+def check_sheet_margins(image, theme, dpi):
+    # A shell notification can be composited without an HWND in our
+    # z-order enumeration. The Overview sheet has solid, empty margins.
+    px = lambda n: round(n * dpi / 96)
+    w, h = image.size
+    sheet = (24, 33, 43) if theme == "dark" else (255, 255, 255)
+    for rect in [
+        (px(239), px(120), px(242), h - px(32)),
+        (w - px(19), px(120), w - px(16), h - px(21)),
+        (px(252), h - px(19), w - px(23), h - px(16)),
+    ]:
+        area = image.crop(rect)
+        require(area.getcolors(1) == [(area.width * area.height, sheet)],
+                "Sheet margin obscured or wrong theme")
+
+
 def capture(win, theme, backdrop, output):
     """Record the free title strip, header and rail gaps separately from ink."""
     require(theme in ("light", "dark") and backdrop in ("auto", "solid"), "Unknown material")
@@ -179,7 +203,7 @@ def capture(win, theme, backdrop, output):
     origin, _ = geometry
     target = output / f"{theme}-{backdrop}.png"
     require(not target.exists(), "Would overwrite capture")
-    image.save(target)
+    check_sheet_margins(image, theme, dpi)
     px = lambda n: round(n * dpi / 96)
     samples = {}
     for name, line in {
@@ -189,17 +213,15 @@ def capture(win, theme, backdrop, output):
     }.items():
         colors = sorted({image.getpixel((px(x), px(y))) for x, y in line})
         samples[name] = colors
-    # Preserve all four captures for diagnosis even if one contrast check fails.
-    try:
-        controls = shell_contrast(image, theme, backdrop, dpi)
-    except RuntimeError as error:
-        controls = {"error": str(error)}
+    controls = shell_contrast(image, theme, backdrop, dpi)
+    sheet = contrast(image, theme, series=False)
+    image.save(target)
     return dict(controls=controls, image=target.name, sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
                 origin=origin, client=image.size, dpi=dpi, foreground_unobstructed=True,
                 corner_mask_px=math.ceil(10 * dpi / 96),
                 theme=theme, backdrop=backdrop, advanced_effects=enabled,
                 dwm_dark=attribute(win.hwnd, 20), dwm_backdrop=attribute(win.hwnd, 38),
-                samples=samples, sheet=contrast(image, theme, series=False))
+                samples=samples, sheet=sheet)
 
 
 def verify_pair(auto, solid):
