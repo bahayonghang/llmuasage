@@ -237,7 +237,14 @@ impl Workbench {
                 .w_full()
                 .child(widths.row(state, index, row, p, sky, cx));
             if let Some(detail) = detail {
-                entry = entry.child(detail.render(row, p, sky, compact, cx));
+                entry = entry.child(detail.render(
+                    row,
+                    &page.position.selection.timezone,
+                    p,
+                    sky,
+                    compact,
+                    cx,
+                ));
             }
             table = table.child(entry);
         }
@@ -476,7 +483,7 @@ impl Columns {
             .unwrap_or(missing);
         let project = row.project_label.as_deref().unwrap_or(missing);
         let label = format!(
-            "{verb} {number} · {at} · {} · {} · {tokens} {} · {amount} · {session} · {project}",
+            "{verb} {number} · {} · {} · {tokens} {} · {amount} · {at} · {session} · {project}",
             row.source,
             row.model,
             p.tr("Token", "tokens")
@@ -546,46 +553,13 @@ impl Detail {
     fn render(
         &self,
         row: &LogRecord,
+        timezone: &ReportTimezone,
         p: Preferences,
         sky: Sky,
         compact: bool,
         cx: &Context<Workbench>,
     ) -> Div {
         let index = self.index;
-        let mut lines = div()
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .items_start()
-            .whitespace_nowrap()
-            .gap(px(4.))
-            .child(sky.section(p.tr("事件详情", "Event details")))
-            .child(text!(format!(
-                "{} · {}",
-                p.tr("事件 ID", "Event ID"),
-                row.event_key
-            )))
-            .child(text!(format!(
-                "{} · {} {} · {} · {}",
-                row.event_at,
-                row.total_tokens,
-                p.tr("Token", "tokens"),
-                row.source,
-                row.model
-            )))
-            .child(text!(format!(
-                "{} {} · {} {} · {} {} · {} {} · {} {}",
-                p.tr("输入", "Input"),
-                row.input_tokens,
-                p.tr("输出", "Output"),
-                row.output_tokens,
-                p.tr("缓存读取", "Cache read"),
-                row.cache_read_tokens,
-                p.tr("缓存创建", "Cache creation"),
-                row.cache_creation_tokens,
-                p.tr("推理输出", "Reasoning output"),
-                row.reasoning_output_tokens,
-            )));
         let pricing = if row.pricing_status == "unpriced" {
             p.tr("未计价：没有可用的价格。", "Unpriced: no price available.")
                 .to_owned()
@@ -601,7 +575,55 @@ impl Detail {
                 row.cost_with_cache_usd
             )
         };
-        lines = lines.child(text!(pricing));
+        let mut lines = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .items_start()
+            .whitespace_nowrap()
+            .gap(px(4.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .child(sky.section(p.tr("事件详情", "Event details")))
+                    .child(div().text_color(rgb(sky.secondary)).child(text!(p.tr(
+                        "方向键滚动 · Esc 收起",
+                        "Arrow keys to scroll · Esc to collapse"
+                    )))),
+            )
+            .child(text!(format!(
+                "{} · {}",
+                timestamp(row, timezone),
+                row.event_at
+            )))
+            .child(text!(pricing))
+            .child(text!(format!(
+                "{} · {}",
+                p.tr("事件 ID", "Event ID"),
+                row.event_key
+            )))
+            .child(text!(format!(
+                "{} · {} {} · {}",
+                row.source,
+                row.total_tokens,
+                p.tr("Token", "tokens"),
+                row.model
+            )))
+            .child(text!(format!(
+                "{} {} · {} {} · {} {} · {} {} · {} {}",
+                p.tr("输入", "Input"),
+                row.input_tokens,
+                p.tr("输出", "Output"),
+                row.output_tokens,
+                p.tr("缓存读取", "Cache read"),
+                row.cache_read_tokens,
+                p.tr("缓存创建", "Cache creation"),
+                row.cache_creation_tokens,
+                p.tr("推理输出", "Reasoning output"),
+                row.reasoning_output_tokens,
+            )));
         match &self.archive {
             None => lines = lines.child(text!(p.tr("正在读取原文…", "Loading raw record…"))),
             Some(Ok(None)) => {

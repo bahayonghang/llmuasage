@@ -53,7 +53,7 @@ impl Sky {
             .when(selected, |el| {
                 el.font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(self.input))
-                    .bg(rgb(self.input_wash))
+                    .when(!tab || self.high_contrast, |el| el.bg(rgb(self.input_wash)))
             })
             .hover(move |s| s.bg(rgb(hover_fill)).text_color(rgb(hover_ink)))
             .active(move |s| {
@@ -63,7 +63,7 @@ impl Sky {
             })
             .focus(move |s| self.focus_outline(s))
             .child(name)
-            .when(selected, |el| {
+            .when(selected && (tab || self.high_contrast), |el| {
                 el.child(
                     canvas(
                         |_, _, _| (),

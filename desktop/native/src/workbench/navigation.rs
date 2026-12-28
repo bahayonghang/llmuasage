@@ -288,7 +288,7 @@ impl Workbench {
             .id("applied-scope")
             .role(Role::Group)
             .accessibility_id("applied-scope")
-            .aria_label(label.clone())
+            .aria_label(p.tr("已应用范围", "Applied scope"))
             .max_w_full()
             .flex_shrink(1.)
             .min_w_0()
