@@ -115,6 +115,24 @@ def load_trace(folder, receipt):
     return tl, created
 
 
+def sync_times(events, start):
+    # Sync content covers the whole job. Only the preflight observer is a shared query.
+    ran = one(events, "sync.run")
+    done = one(events, "sync.finished")
+    returned = one(events, "sync.returned")
+    publish = one(events, "sync.completed")
+    x, y = match_span(events, "query.sync.preflight")
+    require(
+        ran.request == done.request == returned.request == publish.request
+        and all(
+            e.request == ran.request for e in events if e.name == "query.sync.preflight"
+        )
+        and start <= ran.ns <= x < y <= done.ns <= returned.ns <= publish.ns,
+        "sync lifecycle",
+    )
+    return x, y, publish.ns
+
+
 def endpoints(tl, created, receipt, name):
     check = receipt["visibility"]
     require(
@@ -180,16 +198,8 @@ def endpoints(tl, created, receipt, name):
         clocks.update(query_start=begin, query_end=end)
         latest = max(start, last)
     elif name == "sync.finish":
-        ran = one(events, "sync.run")
-        done = one(events, "sync.finished")
-        publish = one(events, "sync.completed")
-        require(
-            ran.request == done.request == publish.request
-            and start <= ran.ns < done.ns <= publish.ns,
-            "sync lifecycle",
-        )
-        clocks.update(query_start=ran.ns, query_end=done.ns)
-        latest = publish.ns
+        x, y, latest = sync_times(events, start)
+        clocks.update(query_start=x, query_end=y)
     elif name == "quota.offline":
         marked = {
             e.frame

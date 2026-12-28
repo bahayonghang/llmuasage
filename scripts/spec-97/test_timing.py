@@ -66,3 +66,19 @@ class QueryCases(unittest.TestCase):
         self.assertEqual(accepted_query(events, "query.records.logs"), (2, 10, 14))
         with self.assertRaises(ValueError):
             accepted_query(events[1:], "query.records.logs")
+
+    def test_sync_read_does_not_include_the_import_writes(self):
+        from frame_probe.timing import sync_times
+
+        events = [
+            event(2, "sync.run"),
+            event(3, "query.sync.preflight", "begin"),
+            event(4, "query.sync.preflight", "end"),
+            event(80, "sync.finished"),
+            event(95, "sync.returned"),
+            event(97, "sync.completed"),
+        ]
+        self.assertEqual(sync_times(events, 1), (3, 4, 97))
+        events[2] = event(4, "query.sync.preflight", "end", 3)
+        with self.assertRaises(ValueError):
+            sync_times(events, 1)

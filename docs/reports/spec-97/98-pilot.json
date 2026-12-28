@@ -121,9 +121,10 @@
         "sync.finish": {
           "feedback_ms": 10.7976,
           "content_ms": 5767.5996,
-          "query_ms": 5746.4581,
+          "query_ms": 0.9785,
           "layout_paint_ms": 0.5687,
-          "present_ms": 12.9925
+          "present_ms": 12.9925,
+          "pilot_run_to_finished_ms": 5746.4581
         }
       }
     },
@@ -150,9 +151,10 @@
         "sync.finish": {
           "feedback_ms": 9.791,
           "content_ms": 15238.708,
-          "query_ms": 15225.5785,
+          "query_ms": 1.2457,
           "layout_paint_ms": 0.62,
-          "present_ms": 9.3254
+          "present_ms": 9.3254,
+          "pilot_run_to_finished_ms": 15225.5785
         }
       }
     },
