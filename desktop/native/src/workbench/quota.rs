@@ -22,6 +22,7 @@ use crate::{
 pub(super) struct State {
     pending: Option<Arc<Cancel>>,
     watch: Option<gpui::Task<()>>,
+    reveal: Option<gpui::Task<()>>,
     manual: bool,
     data: Option<QuotaFetchOutcome>,
     error: Option<LoadError>,
@@ -44,7 +45,16 @@ impl Drop for State {
 }
 
 impl State {
+    fn restrict_to(&mut self, access: QuotaAccess, cx: &mut Context<Workbench>) {
+        if let Some(mut data) = self.data.take() {
+            data.restrict_to(access);
+            self.bind(data, cx);
+            cx.notify();
+        }
+    }
+
     fn bind(&mut self, data: QuotaFetchOutcome, cx: &mut Context<Workbench>) {
+        self.reveal = None;
         // Keep a disappearing button's handle until the next frame so
         // keyboard input can return to the details group on revocation.
         self.retired
@@ -86,11 +96,7 @@ impl Workbench {
                 before = next;
                 if this
                     .update(cx, |view, cx| {
-                        if let Some(mut data) = view.quota.data.take() {
-                            data.restrict_to(next);
-                            view.quota.bind(data, cx);
-                            cx.notify();
-                        }
+                        view.quota.restrict_to(next, cx);
                     })
                     .is_err()
                 {
@@ -120,6 +126,7 @@ impl Workbench {
             previous.cancel();
         }
         let request = Arc::new(Cancel::default());
+        state.reveal = None;
         state.pending = Some(request.clone());
         state.manual = manual;
         for control in state.disclosures.iter_mut().flatten() {
@@ -134,8 +141,17 @@ impl Workbench {
                 FetchContext::production(resolve_home_dir(), paths.subscription_cache_path());
             reader.quota(context, manual, &cancel)
         });
+        let profile = self.paths.clone();
         cx.spawn(async move |this, cx| {
-            let result = read.await;
+            let mut result = read.await;
+            // The worker may have finished before this UI task was scheduled.
+            // Take a new grant snapshot before the first bind, off the UI thread.
+            if let Ok(data) = &mut result {
+                let current = cx
+                    .background_spawn(async move { QuotaAccess::load(&profile) })
+                    .await;
+                data.restrict_to(current);
+            }
             let _ = this.update(cx, |view, cx| {
                 let state = &mut view.quota;
                 if !state
@@ -159,6 +175,44 @@ impl Workbench {
         })
         .detach();
         cx.notify();
+    }
+
+    fn toggle_quota_email(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.quota;
+        let Some(Some(control)) = state.disclosures.get_mut(index) else {
+            return;
+        };
+        window.focus(&control.focus, cx);
+        if control.visible {
+            control.visible = false;
+            cx.notify();
+            return;
+        }
+        if state.pending.is_some() || state.reveal.is_some() {
+            return;
+        }
+        // Rebinding or leaving drops this task, so index cannot identify
+        // a different account by the time we accept this check.
+        let paths = self.paths.clone();
+        state.reveal = Some(cx.spawn(async move |this, cx| {
+            let current = cx
+                .background_spawn(async move { QuotaAccess::load(&paths) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                let state = &mut view.quota;
+                state.reveal = None;
+                let Some(data) = state.data.as_ref() else {
+                    return;
+                };
+                if current != data.access {
+                    state.restrict_to(current, cx);
+                    view.watch_quota(current, cx);
+                } else if let Some(Some(control)) = state.disclosures.get_mut(index) {
+                    control.visible = true;
+                    cx.notify();
+                }
+            });
+        }));
     }
 
     pub(super) fn render_quota(
@@ -333,11 +387,7 @@ impl Workbench {
                 .aria_label(format!("{verb} · {name}"))
                 .aria_expanded(control.visible)
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(Some(control)) = this.quota.disclosures.get_mut(i) {
-                        window.focus(&control.focus, cx);
-                        control.visible = !control.visible;
-                        cx.notify();
-                    }
+                    this.toggle_quota_email(i, window, cx);
                 }));
             header = header.child(toggle);
         }
