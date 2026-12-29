@@ -106,6 +106,10 @@ pub(super) struct Picker {
 }
 
 impl Picker {
+    pub(super) fn composing(&self, cx: &Context<Workbench>) -> bool {
+        self.field.read(cx).composing()
+    }
+
     fn count(&self) -> usize {
         self.hits
             .as_ref()

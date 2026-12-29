@@ -309,10 +309,14 @@ impl Workbench {
     }
 
     pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match &self.editor {
-            Some(editor) if editor.picker.is_some() => self.close_picker(None, window, cx),
-            Some(_) => self.close_editor(window, cx),
-            None => cx.propagate(),
+        let Some(editor) = &self.editor else {
+            cx.propagate();
+            return;
+        };
+        match &editor.picker {
+            Some(picker) if picker.composing(cx) => cx.propagate(),
+            Some(_) => self.close_picker(None, window, cx),
+            None => self.close_editor(window, cx),
         }
     }
 
