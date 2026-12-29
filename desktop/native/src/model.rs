@@ -100,6 +100,7 @@ impl From<std::io::Error> for LoadError {
 
 #[derive(Debug, Default)]
 pub struct Options {
+    pub revision: String,
     pub sources: Vec<(String, String)>,
     pub models: Vec<(String, String)>,
     pub hosts: Vec<(String, String)>,
@@ -462,6 +463,7 @@ impl Reader {
                 .map(|(key, label)| option(key, label))
                 .collect();
             Ok(Options {
+                revision: read.revision.to_owned(),
                 sources,
                 models,
                 hosts,

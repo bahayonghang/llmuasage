@@ -27,6 +27,7 @@ impl Choice {
 
 #[derive(Default)]
 pub(super) struct Catalog {
+    pub(super) revision: String,
     sources: Arc<Vec<Choice>>,
     models: Arc<Vec<Choice>>,
     hosts: Arc<Vec<Choice>>,
@@ -51,11 +52,21 @@ impl From<Options> for Catalog {
             )
         };
         Self {
+            revision: options.revision,
             sources: index(options.sources),
             models: index(options.models),
             hosts: index(options.hosts),
             projects: index(options.projects),
         }
+    }
+}
+
+impl Dimension {
+    fn has_choices(self) -> bool {
+        matches!(
+            self,
+            Self::Source | Self::Model | Self::Host | Self::Project
+        )
     }
 }
 
@@ -281,8 +292,14 @@ impl Workbench {
             hits: None,
             cursor: None,
         });
-        editor.update_picker(cx);
-        cx.notify();
+        // The form may stay open across commits or a database restore.
+        // Join a pending prefetch or validate a completed one before reuse.
+        if dimension.has_choices() && editor.options.is_some() {
+            self.reload_options(cx);
+        } else {
+            editor.update_picker(cx);
+            cx.notify();
+        }
     }
 
     fn picker_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -366,15 +383,13 @@ impl Workbench {
     ) -> Div {
         let dimension = picker.dimension;
         let input = picker.field.read(cx).value.trim().to_owned();
-        let multiple = matches!(
-            dimension,
-            Dimension::Source | Dimension::Model | Dimension::Host | Dimension::Project
-        );
+        let multiple = dimension.has_choices();
         let count = picker.count();
         let status = match &editor.options {
             None => p.tr("正在读取可选值…", "Loading choices…").to_owned(),
             Some(Err(err)) => err.message(p).to_owned(),
             Some(Ok(_)) if count == 0 => p.tr("没有匹配项", "No matches").to_owned(),
+            _ if p.english && count == 1 => "1 match".to_owned(),
             _ if p.english => format!("{count} matches"),
             _ => format!("找到 {count} 项"),
         };

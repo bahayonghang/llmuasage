@@ -271,12 +271,18 @@ impl Workbench {
         editor.loading.cancel();
         let loading = Arc::new(Cancel::default());
         editor.loading = loading.clone();
-        editor.options = None;
+        let prior = editor.options.take().and_then(Result::ok);
         let paths = self.paths.clone();
         let reader = self.reader.clone();
         let task = loading.clone();
-        let read =
-            cx.background_spawn(async move { reader.options(&paths, &task).map(Catalog::from) });
+        let read = cx.background_spawn(async move {
+            if let Some(catalog) = prior
+                && reader.current_revision(&paths).as_ref().ok() == Some(&catalog.revision)
+            {
+                return Ok(catalog);
+            }
+            reader.options(&paths, &task).map(Catalog::from)
+        });
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |view, cx| {
