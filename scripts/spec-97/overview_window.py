@@ -1,0 +1,290 @@
+"""#104 Release correctness only. Private desktop, synthetic SQLite copies."""
+import argparse
+from contextlib import closing, contextmanager
+import json
+from pathlib import Path
+import sqlite3
+import sys
+from tempfile import TemporaryDirectory
+from time import perf_counter, sleep
+
+import win32con as wc
+import win32gui as gui
+
+from calibrate_frames import overview_ready, trend_ready
+from reading_window import ReadingWindow, visible
+from insights_window import reveal
+from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
+                          private_desktop, require, save)
+from workload import check_folders, isolate
+
+
+@contextmanager
+def opened(args, env, receipt, theme="dark"):
+    with launch(args.exe, env) as pid:
+        win = ReadingWindow(pid, env, args.out, receipt)
+        with win.observer():
+            win.layout(1280)
+            receipt["dpi"] = win.dpi
+            win.private_input(args.desktop, theme, "auto")
+            yield win
+            win.close()
+
+
+def labels(nodes):
+    return [node["name"] for node in nodes if not node["offscreen"]]
+
+
+def verify(nodes, expected, db):
+    names = labels(nodes)
+    ids = [n["id"] for n in nodes if n["id"]]
+    require(len(ids) == len(set(ids)), "Duplicate UIA controls")
+    require(names.count("Token 总量") == 1 and names.count("全部来源") == 1,
+            "Missing or ambiguous summary")
+    require(overview_ready(names, expected["all"], expected["channels"]),
+            "Totals or coverage disagree with #98")
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+        require(trend_ready(names, conn), "Trend or ranks disagree with SQLite")
+
+
+def check_targets(win, nodes, scale=100):
+    sheet, = [node for node in nodes if node["id"] == "reading-sheet"]
+    targets = [node for node in nodes if node["id"].startswith("overview-")
+               and node["role"] == "ControlType.Button"]
+    require(len(targets) == 10, "Expected plot, four sources and five models")
+    for node in targets:
+        minimum = 44 * max(1, scale / 100) * win.dpi / 96
+        require(min(node["height"], node["width"]) + 1 >= minimum, "Small trend or rank")
+        require(sheet["left"] <= node["left"] and node["right"] <= sheet["right"],
+                "Trend or rank exceeds width")
+
+
+def matrix(args, work, receipt):
+    env, db = fixture(args.db, work)
+    expected = json.loads((args.db.parents[1] / "manifest.json").read_bytes())["expected"]["edge"]
+    for lang, theme in (("zh", "dark"), ("en", "light")):
+        zh = lang == "zh"
+        save(db.parent / "desktop.json", dict(theme=theme, locale=lang, filter={"timezone": "UTC"}))
+        with opened(args, env, receipt, theme) as win:
+            title = "Token 趋势" if zh else "Token trend"
+            rank = ("筛选来源" if zh else "Filter source") + " · codex"
+            clear = ("清除来源" if zh else "Clear source") + " · codex"
+            for width in (1280, 720):
+                win.layout(width)
+                nodes = win.see(f"{lang} overview {width}", title, "3,028", "3 / 96",
+                                "2,945", "34", rank, contains=["$0.375", "UTC"])
+                if zh:
+                    verify(nodes, expected, db)
+                win.capture(width, theme, "overview")
+                plot, = [n for n in nodes if n["id"] == "overview-trend"]
+                entry, = [n for n in nodes if n["id"] == "overview-source-0"]
+                check_targets(win, nodes)
+                require((entry["left"] >= plot["right"]) if width == 1280 else
+                        entry["y"] >= plot["y"] + plot["height"] / 2, "Trend and list overlap")
+            win.click(title, reveal(win, title))
+            win.key(wc.VK_HOME)
+            win.focus("keyboard trend", "overview-trend", title)
+            win.key(wc.VK_END)
+            final = win.see("read final interval", title, contains=["+00:00"])
+            visible(final, "overview-reading", "reading-sheet")
+            win.capture(720, theme, "trend")
+            win.key(wc.VK_TAB)
+            win.focus("rank focus", "overview-source-0", rank)
+            win.capture(720, theme, "rank")
+            win.key(wc.VK_RETURN)
+            win.see("apply source by keyboard", clear, absent=[rank])
+            win.key(wc.VK_SPACE)
+            win.see("clear source by keyboard", rank, "3,028", absent=[clear])
+            win.scroll(30)
+            win.layout(1280)
+            win.ctrl("R")
+            win.see("manual refresh", title, "3,028", "3 / 96", rank)
+
+
+def zoom(args, work, receipt):
+    env, db = fixture(args.db, work)
+    # Keep a filterable name wider than the compact client.
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("UPDATE usage_event SET model=? WHERE model='ties'", ("M" * 90 + "-end",))
+    for theme, size, scale, density in (("dark", 12, 80, "compact"),
+                                        ("light", 18, 150, "relaxed")):
+        save(db.parent / "desktop.json", dict(locale="en", theme=theme, text_size=size,
+             ui_scale=scale, density=density, filter={"timezone": "UTC"}))
+        with opened(args, env, receipt, theme) as win:
+            win.layout(720)
+            nodes = win.see(density, "Token trend", "3,028", contains=["-end"])
+            check_targets(win, nodes, scale)
+            win.capture(720, theme, density)
+            row, = [n for n in nodes if n["id"] == "overview-model-0"]
+            require(row["name"].endswith("-end"), "Truncated accessibility label")
+            listing = reveal(win, row["name"])
+            win.capture(720, theme, density + "-rank")
+            win.click(row["name"], listing)
+            win.see("apply long model", contains=["Clear model", "-end"])
+
+
+def startup(args, work, receipt):
+    env = isolate(work / "profile")
+    check_folders(env)
+    db = Path(env["LLMUSAGE_HOME"]) / "llmusage.db"
+    # This synthetic v0 file has no stored schema number. SQLite itself
+    # delays a migration transaction, then a different step fails once.
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.executescript("""
+            CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TRIGGER slow BEFORE INSERT ON meta
+                WHEN NEW.key='schema_version' AND NEW.value='1'
+            BEGIN
+                SELECT (WITH RECURSIVE slow(n) AS (
+                    VALUES(0) UNION ALL SELECT n+1 FROM slow WHERE n<110000000
+                ) SELECT sum(n) FROM slow);
+            END;
+            CREATE TRIGGER fail BEFORE INSERT ON meta
+                WHEN NEW.key='schema_version' AND NEW.value='2'
+            BEGIN SELECT raise(ABORT,'fixture'); END;
+        """)
+    with opened(args, env, receipt) as win:
+        waiting = "正在初始化数据库 · v1 · 已提交 v0 / v25"
+        empty = "还没有用量记录。同步后，选择“刷新”查看。"
+        win.see("first migration", waiting, absent=[empty])
+        start = perf_counter()
+        win.capture(1280, "dark", "waiting")
+        win.ctrl("R")
+        sleep(6.1)
+        win.see("migration survives 6 s and Ctrl+R", waiting, absent=[empty, "同步", "刷新"])
+        receipt["wait_lower_bound_s"] = perf_counter() - start
+        win.see("failure after step 1", "数据库准备失败 · 最后提交 v1 / v25", "刷新",
+                absent=[empty], timeout=90)
+        win.capture(1280, "dark", "failure")
+        with closing(sqlite3.connect(db)) as conn, conn:
+            require(conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+                    == ("1",), "Wrong committed step")
+            conn.execute("DROP TRIGGER fail")
+        win.click("刷新")
+        win.see("retry reports empty only after commit", empty)
+        with closing(sqlite3.connect(db)) as conn:
+            require(conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+                    == ("25",), "Incomplete migration")
+
+
+def refresh(args, work, receipt):
+    env, db = fixture(args.db, work)
+    save(db.parent / "desktop.json", dict(locale="zh", range_preset="rolling24h",
+                                         auto_refresh_ms=30000, filter={"timezone": "UTC"}))
+    with closing(sqlite3.connect(db)) as conn, conn:
+        # Place the edge events in a live window. The Rust race test separately
+        # fixes the clock and the exact half-open boundary.
+        conn.execute("""UPDATE usage_event SET event_at=strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 hour'),
+                     hour_start=strftime('%Y-%m-%dT%H:00:00Z','now','-1 hour')""")
+        conn.execute("""UPDATE usage_event
+                         SET event_at=strftime('%Y-%m-%dT%H:%M:%SZ',event_at,'-2 hours'),
+                             hour_start=strftime('%Y-%m-%dT%H:00:00Z',hour_start,'-2 hours')
+                       WHERE event_key='codex:exact'""")
+
+    def stamp(win, step, total, timeout=10, previous=None):
+        nodes = win.see(step, total, "Token 趋势", "同步空闲",
+                        contains=["截止 "], absent=[previous] if previous else [], timeout=timeout)
+        anchors = [s for s in labels(nodes) if s.startswith("截止 ")]
+        require(len(anchors) == 2 and anchors[0] == anchors[1], "Mismatched UTC cutoffs")
+        return anchors[0]
+
+    with opened(args, env, receipt) as win:
+        fixed = stamp(win, "rolling", "3,028")
+        win.click("用量记录")
+        win.see("records use same anchor", contains=[fixed, "展开记录"])
+        win.click("总览")
+        require(stamp(win, "return from records", "3,028") == fixed, "Navigation moved range")
+        win.ctrl(",")
+        win.see("settings", "常规")
+        win.key(wc.VK_ESCAPE)
+        require(stamp(win, "return from settings", "3,028") == fixed, "Settings moved range")
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("""UPDATE usage_event SET input_tokens=input_tokens+1,
+                         total_tokens=total_tokens+1 WHERE event_key='codex:exact'""")
+        require(stamp(win, "timer sees external commit", "3,029", 45) == fixed, "Timer moved range")
+        win.ctrl("R")
+        require(stamp(win, "manual refresh", "3,029", previous=fixed) != fixed, "Manual refresh kept range")
+        win.capture(1280, "dark", "rolling")
+        win.click("Token 趋势", reveal(win, "Token 趋势"))
+        win.key(wc.VK_HOME)
+        win.focus("first hour", "overview-trend", "1 / 3")
+        win.key(wc.VK_RIGHT)
+        win.see("missing hour", "2 / 3", "缺口 · 无记录")
+        win.capture(1280, "dark", "gap")
+        win.key(wc.VK_END)
+        win.see("last hour", "3 / 3", absent=["缺口 · 无记录"])
+        win.click("全部")
+        choices = win.see("all before rapid changes", "全部时间", "3,029", "Token 趋势")
+        # Queue three actual date controls without waiting for a dashboard read.
+        for option in ("滚动 24 小时", "今天", "滚动 24 小时"):
+            win.post_click(option, choices)
+        stamp(win, "rapid rolling today rolling", "3,029")
+
+
+def retry(args, work, receipt):
+    env, db = fixture(args.db, work)
+    save(db.parent / "desktop.json", dict(locale="zh", filter={"timezone": "UTC"}))
+    with opened(args, env, receipt) as win:
+        win.see("before external commit", "3,028", "Token 趋势", "3 / 96")
+        with closing(sqlite3.connect(db)) as conn, conn:
+            # A malformed model blocks the distribution but not the summary.
+            conn.execute("""UPDATE usage_event SET model=x'FF', total_tokens=total_tokens+1,
+                         input_tokens=input_tokens+1 WHERE event_key='codex:exact'""")
+        win.ctrl("R")
+        win.see("independent distribution failure", "3,029", "3 / 96", "重试趋势和排行",
+                absent=["3,028", "Token 趋势", "筛选来源 · codex"])
+        win.click("重试趋势和排行")
+        win.see("local retry keeps totals", "3,029", "重试趋势和排行", absent=["Token 趋势"])
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("UPDATE usage_event SET model='repaired' WHERE event_key='codex:exact'")
+        win.click("重试趋势和排行")
+        win.see("retry rejected after revision moved", "3,029", "重新读取总览",
+                contains=["显示上次结果"], absent=["Token 趋势"])
+        win.capture(1280, "dark", "expired")
+        win.click("重新读取总览")
+        win.focus("latest snapshot", "refresh", "3,029", "Token 趋势", "筛选模型 · repaired")
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("UPDATE usage_event SET total_tokens=-10000 WHERE event_key='codex:exact'")
+        win.ctrl("R")
+        win.see("stale summary and chart stay readable", "3,029", "Token 趋势",
+                "筛选模型 · repaired", contains=["显示上次结果"])
+        win.capture(1280, "dark", "previous")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("exe", "db", "out"):
+        parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--case", choices=("matrix", "startup", "retry", "refresh", "zoom"), required=True)
+    parser.add_argument("--desktop", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if not args.desktop:
+        status = private_desktop()
+        if status and (args.out / "receipt.json").is_file():
+            print(json.loads((args.out / "receipt.json").read_bytes()).get("error"))
+        return status
+    assert_private(args.desktop)
+    check_exe(args.exe)
+    require(USER.SetThreadDpiAwarenessContext(-4), "DPI awareness")
+    args.out.mkdir(parents=True, exist_ok=False)
+    receipt = dict(passed=False, windows=sys.getwindowsversion().build, lane="private-desktop",
+                   launches=[], steps=[], images=[], exe_sha256=digest(args.exe), case=args.case)
+    try:
+        with TemporaryDirectory() as work:
+            anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
+            try:
+                run = {"matrix": matrix, "startup": startup, "retry": retry, "refresh": refresh, "zoom": zoom}
+                run[args.case](args, Path(work), receipt)
+            finally:
+                gui.DestroyWindow(anchor)
+        receipt["passed"] = True
+    except Exception as error:
+        receipt["error"] = str(error)
+        raise
+    finally:
+        save(args.out / "receipt.json", receipt)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
