@@ -364,7 +364,7 @@ impl Workbench {
                                 sky,
                             )
                             .on_click(cx.listener(move |view, _, _, cx| {
-                                view.choose_section(section, page - 1, cx)
+                                view.turn_status_page(page - 1, cx)
                             })),
                     )
                 })
@@ -373,7 +373,7 @@ impl Workbench {
                         self.actions
                             .button(cx, "status-next", tr("下一页", "Next"), 43, false, sky)
                             .on_click(cx.listener(move |view, _, _, cx| {
-                                view.choose_section(section, page + 1, cx)
+                                view.turn_status_page(page + 1, cx)
                             })),
                     )
                 }),

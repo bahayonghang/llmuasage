@@ -28,7 +28,7 @@ pub(super) struct State {
     scope: Option<(Scope, DateTime<Utc>)>,
     section: Section,
     page: usize,
-    // Keep the paging revision even while the old rows are detached.
+    // Pin the ordering across page turns, including a return to page zero.
     page_revision: Option<String>,
     expanded: Option<usize>,
     generation: u64,
@@ -73,11 +73,13 @@ impl State {
         self.generation += 1;
     }
 
-    fn select(&mut self, section: Section, page: usize) {
-        if self.section != section || page == 0 {
-            self.page_revision = None;
-        }
+    fn open_section(&mut self, section: Section) {
         self.section = section;
+        self.page_revision = None;
+        self.select_page(0);
+    }
+
+    fn select_page(&mut self, page: usize) {
         self.page = page;
         self.expanded = None;
         self.report = None;
@@ -325,7 +327,7 @@ impl Workbench {
             scope != &self.scope
                 || (*cutoff != self.cutoff && !matches!(scope.preset.as_str(), "all" | "custom"))
         }) {
-            state.select(state.section, 0);
+            state.open_section(state.section);
             state.scope = Some((self.scope.clone(), self.cutoff));
         } else if manual {
             state.error = None;
@@ -352,19 +354,26 @@ impl Workbench {
                 }
                 state.pending = None;
                 match result {
-                    Ok(report) if page == 0 || state.page_revision == report.revision => {
+                    Ok(report)
+                        if state.page_revision.is_none()
+                            || state.page_revision == report.revision =>
+                    {
                         if state.revision() != report.revision {
                             state.expanded = None;
                         }
                         state.page = report.page;
                         state.error = None;
-                        state.page_revision.clone_from(&report.revision);
+                        // After a successful return, ordinary first-page
+                        // refreshes can read the latest data again.
+                        if report.page == 0 {
+                            state.page_revision = None;
+                        }
                         state.report = Some(report);
                     }
                     Ok(_) | Err(LoadError::Changed) => {
                         // A new sort order invalidates every offset, even if
                         // the reader clamped the requested page after a delete.
-                        state.select(section, 0);
+                        state.open_section(section);
                         state.error = Some(LoadError::Changed);
                     }
                     Err(error) => state.error = Some(error),
@@ -376,8 +385,12 @@ impl Workbench {
         cx.notify();
     }
 
-    fn choose_section(&mut self, section: Section, page: usize, cx: &mut Context<Self>) {
-        self.status.select(section, page);
+    fn turn_status_page(&mut self, page: usize, cx: &mut Context<Self>) {
+        let Some(revision) = self.status.revision() else {
+            return;
+        };
+        self.status.page_revision = Some(revision);
+        self.status.select_page(page);
         self.load_status(false, cx);
     }
 
@@ -394,7 +407,7 @@ impl Workbench {
             }
             _ => return false,
         };
-        self.choose_section(self.status.section, page, cx);
+        self.turn_status_page(page, cx);
         true
     }
 
@@ -450,7 +463,8 @@ impl Workbench {
                         .track_focus(&focus)
                         .on_click(cx.listener(move |view, _, window, cx| {
                             window.focus(&focus, cx);
-                            view.choose_section(section, 0, cx);
+                            view.status.open_section(section);
+                            view.load_status(false, cx);
                         }))
                 }),
             );
