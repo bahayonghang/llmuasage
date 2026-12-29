@@ -80,3 +80,53 @@ fn status_health_checks_the_selected_parsers_on_the_bounded_connection() -> Resu
     assert_eq!(Store::open_connection_count(), 0);
     Ok(())
 }
+
+#[test]
+fn status_models_keep_homogeneous_bucket_prices_but_costs_use_event_coverage() -> Result<()> {
+    use crate::query::PricingGroup;
+    let fixture = Fixture::new()?;
+    for (model, pricing_status, cost) in [
+        ("synthetic-unknown", "unpriced", 0.0),
+        ("synthetic-static", "unpriced", 0.0),
+        ("synthetic-free", "snapshot", 0.0),
+        ("synthetic-reported", "source_reported", 0.125),
+    ] {
+        fixture.seed_event(SeedEvent {
+            model,
+            event_key: model,
+            pricing_status,
+            cost_with_cache_usd: cost,
+            ..Default::default()
+        })?;
+    }
+    // Like #98 main and stress, only the bucket has a computed static price.
+    fixture.store().open_connection()?.execute(
+        "UPDATE usage_bucket_30m SET pricing_status='static', cost_with_cache_usd=0.5
+         WHERE model='synthetic-static'",
+        [],
+    )?;
+    let db = Dashboard::open(fixture.store())?;
+    let filter = QueryFilter::default();
+    let old = db.model_breakdown(&filter)?;
+    let models = db.pricing_page(&filter, PricingGroup::Model, 0, 6)?;
+    let costs = db.pricing_page(&filter, PricingGroup::SourceModel, 0, 6)?;
+    assert_eq!((models.total, costs.total), (4, 4));
+    for ((model, cost), expected) in models.rows.iter().zip(&costs.rows).zip(&old) {
+        assert_eq!(model.model, expected.model);
+        assert_eq!(model.pricing, expected.pricing_status);
+        let known = expected.pricing_status != "unpriced";
+        assert_eq!(model.priced, i64::from(known));
+        assert_eq!(
+            model.cost_usd,
+            known.then_some(expected.cost_with_cache_usd)
+        );
+        assert_eq!(cost.model, model.model);
+        if expected.model == "synthetic-static" {
+            assert_eq!((cost.priced, cost.cost_usd), (0, None));
+            assert_eq!(model.cost_usd, Some(0.5));
+        } else {
+            assert_eq!((cost.priced, cost.cost_usd), (model.priced, model.cost_usd));
+        }
+    }
+    Ok(())
+}
