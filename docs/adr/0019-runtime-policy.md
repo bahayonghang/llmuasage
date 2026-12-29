@@ -43,6 +43,8 @@ Only retain a digest of the label, destination and command under `retired_ssh_de
 
 Resolve removal by identity before waiting for the worker permit. Recheck that identity in the fenced transaction, including for public registry removal. An explicit usage purge clears only that host's events, cursors, source accounting certificates and OMP split state in the retirement transaction. A failed policy publication rolls back the SQL changes.
 
+Retirement also records the insertion time in `retired_ssh_added_at.<host_id>`, even for an empty registration. A low-level `HostStore::upsert` that replaces an empty destination or restores a retired one assigns a fresh insertion time and resets contact, error and watermark. It consumes the retirement metadata in the same transaction. Read back the stored registration before using its identity. An update to the same active destination preserves its original insertion time.
+
 Interactive readers can use `SharedPolicy::try_load` to report a busy policy without waiting for a writer. A save stays cancellable while waiting for the policy lock. After acquisition, recheck the test inputs, validity and operation deadline within the fenced insert. Hold the policy lock through SQL commit. Enable, disable and remove operations report contention immediately.
 
 ## Access and compatibility

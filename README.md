@@ -119,7 +119,7 @@ llmusage export html --out .\llmusage-report
 
 Report commands are read-only SQLite queries; run `llmusage sync` when the database is stale.
 
-In Windows **Settings → SSH**, test a destination, then save it to enable imports. `llmusage remote list` shows the shared selection. Both `sync` and `remote sync` skip disabled hosts. `remote sync --host devbox` opts in for one run. Removing a registration keeps its usage history.
+In Windows **Settings → SSH**, test a destination, then save it to enable imports. `llmusage remote list` shows the shared selection. Both `sync` and `remote sync` skip disabled hosts. `remote sync --host devbox` opts in for one run. Removing a registration keeps its usage history. Registering it again starts with a new identity and an empty watermark. Choose another label to keep a different destination’s data separate.
 
 ## Reports
 

@@ -116,7 +116,7 @@ llmusage export html --out .\llmusage-report
 
 报表命令只是只读 SQLite 查询；如果数据库过旧，先运行 `llmusage sync`。
 
-在 Windows **设置 → SSH** 中测试目标，保存后即可启用导入。用 `llmusage remote list` 核对跨端共享的选择。`sync` 和 `remote sync` 都跳过停用的主机，`remote sync --host devbox` 可仅在本次联系指定主机。移除登记后仍保留历史用量。
+在 Windows **设置 → SSH** 中测试目标，保存后即可启用导入。用 `llmusage remote list` 核对跨端共享的选择。`sync` 和 `remote sync` 都跳过停用的主机，`remote sync --host devbox` 可仅在本次联系指定主机。移除登记后仍保留历史用量。重新登记会生成新身份，水位从空开始。若要换目标，请用新标识隔离旧历史。
 
 ## 报表
 
