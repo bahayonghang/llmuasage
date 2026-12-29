@@ -80,7 +80,7 @@ def check_sync_presents(folder, pid, last, before):
     require(chain is not None, "missing sync presents")
 
 
-def check_obstruction(folder, entry, receipt):
+def check_foreground_timeout(folder, entry, receipt):
     from compare import original_protocol
     from frame_probe.composition import BASELINES
 
@@ -109,10 +109,18 @@ def check_obstruction(folder, entry, receipt):
         and isinstance(launches, list) and len(launches) == 1 and isinstance(launches[0], dict)
         and all(type(launches[0].get(k)) is int and launches[0][k] > 0 for k in ("pid", "hwnd"))
         and isinstance(check, dict) and type(check.get("ns")) is int and check["ns"] > 0
-        and check.get("unobscured") is False
-        and all(check.get(k) is True for k in ("owner_active", "active", "focus")),
+        and check.get("unobscured") is False,
         failure,
     )
+    # The driver overwrites this check at each poll. Only the final poll
+    # distinguishes an inactive idle window from a focused but obscured one.
+    state = ("owner_active", "active", "focus")
+    inactive = mode == "idle" and all(check.get(k) is False for k in state)
+    if inactive:
+        seconds = entry.get("seconds")
+        require(type(seconds) in (int, float) and 3 <= seconds < float("inf"), failure)
+    else:
+        require(all(check.get(k) is True for k in state), failure)
     allowed = {"receipt.json", "sandbox"}
     if mode == "sync":
         require(receipt.get("instrumented") is True and receipt.get("exe_sha256") in BASELINES - {release},
@@ -129,14 +137,16 @@ def check_obstruction(folder, entry, receipt):
                          evidence_file(folder.parent, folder.name + ".log").read_bytes().strip()),
         failure,
     )
+    return {"foreground_at_timeout": "inactive"} if inactive else {}
 
 
 def refusal(folder, entry, receipt):
     error = entry["error"]
+    context = {}
     if receipt is None:
         require(error == "desktop busy" and not entry["ok"], "unexplained missing receipt")
     elif error == "foreground unavailable":
-        check_obstruction(folder, entry, receipt)
+        context = check_foreground_timeout(folder, entry, receipt)
     elif not entry["ok"]:
         require(not receipt["semantic_path_complete"] and receipt["detail"] == error
                 and error in {"input resumed or foreground unavailable",
@@ -147,7 +157,7 @@ def refusal(folder, entry, receipt):
         require(not error and rejected and all(reason == "display outside observed foreground"
                 for _, reason in rejected), "unresolved measurement failure " + entry["folder"])
         error = rejected[0][1]
-    return dict(attempt_id=entry["attempt_id"], reason=error, receipt=entry.get("receipt_sha256"))
+    return dict(attempt_id=entry["attempt_id"], reason=error, receipt=entry.get("receipt_sha256"), **context)
 
 
 def launch_scenarios(receipt, side):

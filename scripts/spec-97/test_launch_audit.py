@@ -165,6 +165,36 @@ class LaunchAuditTest(unittest.TestCase):
                  receipt=digest(self.folder / "receipt.json"))
         ])
 
+    def test_inactive_idle_window_at_guard_timeout_is_a_distinct_zero_sample_refusal(self):
+        inactive = dict(ns=12, unobscured=False, owner_active=False, active=False, focus=False)
+        report = self.obscured_launch(ledger=dict(seconds=4.52), foreground_check=inactive)
+        self.assertEqual((report["attempted"], report["accepted"]), (1, 0))
+        self.assertEqual(report["excluded"], [
+            dict(attempt_id=self.folder.name, reason="foreground unavailable",
+                 receipt=digest(self.folder / "receipt.json"), foreground_at_timeout="inactive")
+        ])
+
+    def test_inactive_idle_requires_complete_consistent_state_before_any_observation(self):
+        inactive = dict(ns=12, unobscured=False, owner_active=False, active=False, focus=False)
+        for key in ("unobscured", "owner_active", "active", "focus"):
+            for value in (None, 0, True):
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    self.obscured_launch(ledger=dict(seconds=4.52),
+                                         foreground_check={**inactive, key: value})
+        for changes in (
+            dict(ledger={}), dict(ledger=dict(seconds=2.99)), dict(ledger=dict(seconds=float("inf"))),
+            dict(ledger=dict(seconds=4.52, side="candidate")), dict(instrumented=True),
+            dict(ledger=dict(seconds=4.52, steps=1)), dict(actions=[{"id": "cold.overview"}]),
+            dict(idle={}), dict(visibility={}), dict(error="RuntimeError"), dict(detail="wrong total"),
+            dict(trace=[["frames.py", 827], ["frames.py", 686], ["first_window.py", 142]]),
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                defaults = dict(ledger=dict(seconds=4.52), foreground_check=inactive)
+                self.obscured_launch(**{**defaults, **changes})
+        self.prepare_sync_obstruction()
+        with self.assertRaises(ValueError):
+            self.obscured_launch(sync=True, ledger=dict(seconds=4.52), foreground_check=inactive)
+
     def test_idle_refusal_requires_the_original_guard_timeout_and_foreground_state(self):
         check = dict(ns=12, unobscured=False, owner_active=True, active=True, focus=True)
         for changes in (
