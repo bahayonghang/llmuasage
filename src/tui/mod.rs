@@ -345,8 +345,15 @@ fn event_loop(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, store: &Sto
                 state.open_sync_status();
             }
             Action::ToggleUsageEmails => {
-                if state.active_panel == Panel::Trends && state.quota_report.is_some() {
-                    state.toggle_usage_emails();
+                if state.active_panel == Panel::Trends
+                    && state.quota_report.is_some()
+                    && let Some(view) = &quota_presentation
+                {
+                    if state.hide_usage_emails {
+                        quota.reveal(view);
+                    } else {
+                        state.toggle_usage_emails();
+                    }
                 }
             }
             Action::ToggleAutoRefresh => state.toggle_auto_refresh(),
@@ -463,27 +470,22 @@ fn apply_quota_updates(
             "无法读取共享设置。请先还原有效配置。",
         )
         .to_owned(),
-        Some(access) => {
-            let disabled = access
-                .providers()
-                .filter_map(|(name, enabled)| (!enabled).then_some(name))
-                .collect::<Vec<_>>();
-            if disabled.is_empty() {
-                update.view.refresh_hint().unwrap_or(message)
-            } else {
-                format!(
-                    "{} · {}",
-                    crate::common::i18n::text("Disabled", "已停用"),
-                    disabled.join(", ")
-                )
-            }
+        Some(access) if !access.providers().any(|(_, enabled)| enabled) => {
+            crate::common::i18n::text("All disabled", "全部停用").to_owned()
         }
-        None => message,
+        Some(_) if report.outputs.is_empty() && report.diagnostics.is_empty() => {
+            update.view.refresh_hint().unwrap_or(message)
+        }
+        _ => message,
     };
+    let reveal = update.show_emails && !report.outputs.is_empty();
     *presentation = Some(update.view);
     state.quota_report = Some(report);
     update_scroll_total(state, Panel::Trends);
     state.set_status(&message);
+    if reveal {
+        state.toggle_usage_emails();
+    }
     true
 }
 
@@ -997,6 +999,11 @@ mod tests {
 
     #[tokio::test]
     async fn quota_tui_masks_on_leave_and_rechecks_policy_while_visible() -> Result<()> {
+        replay_quota_revocation(false).await?;
+        replay_quota_revocation(true).await
+    }
+
+    async fn replay_quota_revocation(reveal_after_save: bool) -> Result<()> {
         use crate::runtime::policy::{PolicyChange, SharedPolicy};
         let root = tempfile::tempdir()?;
         let paths = crate::AppPaths::with_root(root.path().to_owned())?;
@@ -1040,17 +1047,23 @@ mod tests {
                 "selected provider must show its own source and update time"
             );
             assert!(state.hide_usage_emails);
-            state.toggle_usage_emails();
-            terminal.draw(|frame| draw::draw(frame, &state))?;
-            assert!(buffer_text(&terminal).contains("private@"));
+            controller.reveal(presentation.as_ref().unwrap());
+            let text = next_quota_frame(&mut controller, &mut state, &mut presentation).await?;
+            assert!(text.contains("private@"));
             if leave {
                 state.active_panel = Panel::Overview;
                 maybe_fetch_quota(&mut controller, &store, &mut state, false);
             } else {
+                if reveal_after_save {
+                    state.toggle_usage_emails();
+                }
                 SharedPolicy::load(&paths)?.save(
                     &["claude", "kimi", "grok", "codex"]
                         .map(|key| PolicyChange::QuotaEnabled(key.into(), false)),
                 )?;
+                if reveal_after_save {
+                    controller.reveal(presentation.as_ref().unwrap());
+                }
                 let text = next_quota_frame(&mut controller, &mut state, &mut presentation).await?;
                 assert!(text.contains("All disabled") || text.contains("全部停用"));
                 assert!(!text.contains("private@"));

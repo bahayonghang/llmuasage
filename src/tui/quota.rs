@@ -9,10 +9,16 @@ use crate::subscription::{
 };
 use crate::util::resolve_home_dir;
 
+enum GrantCheck {
+    Present,
+    Reveal(QuotaAccess),
+}
+
 pub(super) struct QuotaController {
     runtime: tokio::runtime::Handle,
-    tx: mpsc::Sender<(u64, QuotaUpdate)>,
-    rx: mpsc::Receiver<(u64, QuotaUpdate)>,
+    tx: mpsc::Sender<(u64, Option<QuotaUpdate>)>,
+    rx: mpsc::Receiver<(u64, Option<QuotaUpdate>)>,
+    checks: Option<mpsc::Sender<GrantCheck>>,
     active_cancel: Option<CancellationToken>,
     fetching: bool,
     request: u64,
@@ -33,6 +39,7 @@ impl QuotaController {
             })?,
             tx,
             rx,
+            checks: None,
             active_cancel: None,
             fetching: false,
             request: 0,
@@ -61,6 +68,8 @@ impl QuotaController {
         self.fetching = true;
         let request = self.request;
         let tx = self.tx.clone();
+        let (checks, mut requests) = mpsc::channel(1);
+        self.checks = Some(checks);
         self.runtime.spawn(async move {
             let mut result = tokio::select! {
                 // A cancelled check can be ready at the same time as a cache
@@ -69,13 +78,32 @@ impl QuotaController {
                 _ = cancel.cancelled() => return,
                 result = fetch_all_cancellable(&ctx, bypass_cache, None, || cancel.is_cancelled()) => result,
             };
+            // Queue readiness only. The UI may have been delayed after
+            // loading a snapshot. Wait for its acknowledgement before the
+            // final grant check and keep file I/O on this worker.
+            tokio::select! {
+                _ = cancel.cancelled() => return,
+                sent = tx.send((request, None)) => if sent.is_err() { return },
+            }
             let mut initial = true;
             loop {
+                let reveal = tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => return,
+                    check = requests.recv() => match check {
+                        Some(GrantCheck::Present) => None,
+                        Some(GrantCheck::Reveal(access)) => Some(access),
+                        None => return,
+                    },
+                    _ = tokio::time::sleep(Duration::from_millis(180)), if !initial => None,
+                };
                 let current = QuotaAccess::read(&ctx);
-                if initial || current != result.access {
+                if initial || current != result.access || reveal.is_some() {
+                    let show_emails = reveal == Some(current) && result.access == current;
                     initial = false;
                     result.restrict_to(current);
                     let update = QuotaUpdate {
+                        show_emails,
                         report: result.outcome.report.clone(),
                         view: QuotaView {
                             hints: result.presentation.clone(),
@@ -91,15 +119,9 @@ impl QuotaController {
                         },
                     };
                     tokio::select! {
-                        _=cancel.cancelled()=>return,
-                        sent=tx.send((request,update))=>if sent.is_err(){return;},
+                        _ = cancel.cancelled() => return,
+                        sent = tx.send((request, Some(update))) => if sent.is_err() { return },
                     }
-                }
-                // Observe only the policy while this panel is open. Re-enabling
-                // a provider never initiates a network request on its own.
-                tokio::select! {
-                    _=cancel.cancelled()=>return,
-                    _=tokio::time::sleep(Duration::from_millis(180))=>{},
                 }
             }
         });
@@ -110,15 +132,29 @@ impl QuotaController {
         // may revoke a reading that the terminal has not displayed yet.
         let mut latest = None;
         while let Ok((request, update)) = self.rx.try_recv() {
-            if request == self.request {
+            if request != self.request {
+                continue;
+            }
+            if let Some(update) = update {
                 self.fetching = false;
                 latest = Some(update);
+            } else if let Some(checks) = &self.checks {
+                let _ = checks.try_send(GrantCheck::Present);
             }
         }
         latest
     }
 
+    pub(super) fn reveal(&self, view: &QuotaView) {
+        if !self.fetching
+            && let (Some(tx), Some(access)) = (&self.checks, view.access)
+        {
+            let _ = tx.try_send(GrantCheck::Reveal(access));
+        }
+    }
+
     pub(super) fn cancel_active(&mut self) {
+        self.checks = None;
         self.request = self.request.wrapping_add(1);
         if let Some(cancel) = self.active_cancel.take() {
             cancel.cancel();
@@ -142,6 +178,7 @@ impl Drop for QuotaController {
 }
 
 pub(super) struct QuotaUpdate {
+    pub show_emails: bool,
     pub report: UsageFetchReport,
     pub view: QuotaView,
 }
@@ -426,8 +463,7 @@ mod tests {
         )?;
         let mut controller = QuotaController::new()?;
         controller.fetch_if_needed(isolated_context(&paths));
-        // Hold the terminal tick until both the cached result and its revocation
-        // have arrived. Only the frame that a reader would see is asserted.
+        // Revoke after enqueue. The next tick must be safe even before the watcher runs.
         tokio::time::timeout(Duration::from_secs(2), async {
             while controller.rx.is_empty() {
                 tokio::task::yield_now().await;
@@ -436,16 +472,25 @@ mod tests {
                 &["claude", "kimi", "grok", "codex"]
                     .map(|key| PolicyChange::QuotaEnabled(key.into(), false)),
             )?;
-            while controller.rx.len() < 2 {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
             Ok::<_, anyhow::Error>(())
         })
         .await??;
         let mut state = AppState::new();
         state.active_panel = Panel::Trends;
         let mut view = None;
-        apply_quota_updates(&mut controller, &mut state, &mut view);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while controller.is_fetching() {
+                apply_quota_updates(&mut controller, &mut state, &mut view);
+                assert!(
+                    state
+                        .quota_report
+                        .as_ref()
+                        .is_none_or(|r| r.outputs.is_empty())
+                );
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
         let mut terminal = Terminal::new(TestBackend::new(158, 44))?;
         terminal.draw(|frame| {
             with_presentation(state.quota_report.as_ref(), view.as_ref(), || {
@@ -536,13 +581,14 @@ mod tests {
             .tx
             .try_send((
                 old_request,
-                QuotaUpdate {
+                Some(QuotaUpdate {
+                    show_emails: false,
                     report: report.clone(),
                     view: QuotaView {
                         hints: presentation.clone(),
                         ..Default::default()
                     },
-                },
+                }),
             ))
             .unwrap_or_else(|_| panic!("queue old result"));
         controller.cancel_active();
@@ -553,13 +599,14 @@ mod tests {
             .tx
             .try_send((
                 controller.request,
-                QuotaUpdate {
+                Some(QuotaUpdate {
+                    show_emails: false,
                     report: report.clone(),
                     view: QuotaView {
                         hints: presentation,
                         ..Default::default()
                     },
-                },
+                }),
             ))
             .unwrap_or_else(|_| panic!("queue current result"));
         let accepted = controller.try_recv().unwrap();
@@ -571,13 +618,14 @@ mod tests {
             .tx
             .try_send((
                 controller.request,
-                QuotaUpdate {
+                Some(QuotaUpdate {
+                    show_emails: false,
                     report,
                     view: QuotaView {
                         hints: presentation,
                         ..Default::default()
                     },
-                },
+                }),
             ))
             .unwrap_or_else(|_| panic!("queue cancelled result"));
         controller.cancel_active();
