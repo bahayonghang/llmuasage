@@ -45,6 +45,8 @@ Resolve removal by identity before waiting for the worker permit. Recheck that i
 
 Retirement also records the insertion time in `retired_ssh_added_at.<host_id>`, even for an empty registration. A low-level `HostStore::upsert` that replaces an empty destination or restores a retired one assigns a fresh insertion time and resets contact, error and watermark. It consumes the retirement metadata in the same transaction. Read back the stored registration before using its identity. An update to the same active destination preserves its original insertion time.
 
+Public `RemoteImporter::import` requires a persistent writer for the same database. It holds the worker permit across the stream, verifies the registration and reads its current watermark inside a short transaction before opening the transport. A removed or replaced host and an expired permit stop the import before any request. The existing 48-hour overlap still applies.
+
 Interactive readers can use `SharedPolicy::try_load` to report a busy policy without waiting for a writer. A save stays cancellable while waiting for the policy lock. After acquisition, recheck the test inputs, validity and operation deadline within the fenced insert. Hold the policy lock through SQL commit. Enable, disable and remove operations report contention immediately.
 
 ## Access and compatibility

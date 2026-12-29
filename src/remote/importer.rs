@@ -36,15 +36,20 @@ pub(crate) struct ImportWithFacts {
 }
 
 impl RemoteImporter {
+    /// Import only the requested SSH registration. A caller's snapshot may
+    /// predate another sync, so resume from the current stored watermark.
     pub fn import(
         host: &Host,
         store: &Store,
         writer: &mut SyncRunWriter,
         source: &dyn ShardSource,
     ) -> Result<ImportOutcome> {
-        Self::import_with_facts(host, store, writer, source)
-            .map(|result| result.outcome)
-            .map_err(|failure| failure.error)
+        writer.with_import_store(store, |store, writer| {
+            let current = store.hosts().current_ssh(host)?;
+            Self::import_with_facts(&current, store, writer, source)
+                .map(|result| result.outcome)
+                .map_err(|failure| failure.error)
+        })
     }
 
     pub(crate) fn import_with_facts(

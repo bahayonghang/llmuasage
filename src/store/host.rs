@@ -191,6 +191,13 @@ impl<'a> HostStore<'a> {
         })
     }
 
+    /// Validate the worker generation and read the current watermark before
+    /// opening the transport. Never keep a SQL transaction open over SSH.
+    pub(crate) fn current_ssh(&self, selected: &Host) -> Result<Host> {
+        self.store
+            .write_transaction(|tx| require_registration(&Self::list_in(tx)?, selected).cloned())
+    }
+
     /// Deletes an SSH host row. Usage rows for that host are left in place.
     pub fn remove(&self, host_id: &str) -> Result<()> {
         let Some(host) = self.list()?.into_iter().find(|h| h.host_id == host_id) else {
@@ -215,11 +222,7 @@ impl<'a> HostStore<'a> {
         let writer = policy.try_host_writer()?;
         self.store.write_transaction(|tx| {
             let hosts = Self::list_in(tx)?;
-            if !hosts.iter().any(|h| host_identity(h) == host_identity(selected)) {
-                return Err(LlmusageError::ConfigInvalid {
-                    detail: "Host registration changed. Check the label and retry. / 主机登记已变更，请核对标识后重试。".into(),
-                });
-            }
+            require_registration(&hosts, selected)?;
             if delete_usage {
                 for source in crate::domain::source_descriptor::registered_source_descriptors() {
                     super::schema::reset_for_source_tx(tx, source.kind, host_id)?;
@@ -236,7 +239,9 @@ impl<'a> HostStore<'a> {
             super::schema::write_meta_value(tx, &retired_time_key(host_id), &selected.added_at)?;
             tx.execute("DELETE FROM meta WHERE key = ?1", [success_key(host_id)])?;
             tx.execute("DELETE FROM host WHERE host_id = ?1", [host_id])?;
-            writer.publish_host(&hosts, selected, None).map_err(policy_error)?;
+            writer
+                .publish_host(&hosts, selected, None)
+                .map_err(policy_error)?;
             Ok(())
         })
     }
@@ -282,6 +287,21 @@ impl<'a> HostStore<'a> {
         })?;
         Ok(())
     }
+}
+
+fn require_registration<'a>(hosts: &'a [Host], selected: &Host) -> Result<&'a Host> {
+    let identity = host_identity(selected);
+    hosts
+        .iter()
+        .find(|host| {
+            host.host_id == selected.host_id
+                && host.host_id != LOCAL_HOST_ID
+                && host.transport == "ssh"
+                && host_identity(host) == identity
+        })
+        .ok_or_else(|| LlmusageError::ConfigInvalid {
+            detail: "Host registration changed. Check the label and retry. / 主机登记已变更，请核对标识后重试。".into(),
+        })
 }
 
 fn has_history(conn: &rusqlite::Connection, host_id: &str) -> Result<bool> {

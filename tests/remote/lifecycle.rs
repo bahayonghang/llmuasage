@@ -1182,3 +1182,95 @@ fn public_upsert_never_revives_a_replaced_or_retired_registration() -> Result<()
     }
     Ok(())
 }
+
+#[test]
+fn public_import_rechecks_the_registration_and_reads_its_current_watermark() -> Result<()> {
+    use llmusage::remote::{RemoteImporter, ShardSession, ShardSource};
+    use std::sync::Mutex;
+
+    struct Probe<'a> {
+        store: &'a Store,
+        opened: Mutex<Vec<(String, Option<String>, bool)>>,
+        stream: MemoryShardSource,
+    }
+    impl ShardSource for Probe<'_> {
+        fn open(
+            &self,
+            host: &Host,
+            since: Option<&str>,
+        ) -> llmusage::error::Result<Box<dyn ShardSession>> {
+            self.opened.lock().unwrap().push((
+                host.added_at.clone(),
+                since.map(str::to_owned),
+                self.store.current_worker_lock()?.is_some(),
+            ));
+            self.stream.open(host, since)
+        }
+    }
+
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    let hosts = store.hosts();
+    let original = ssh_host("lab", "lab");
+    hosts.upsert(&original)?;
+    let probe = Probe {
+        store: &store,
+        opened: Mutex::default(),
+        stream: MemoryShardSource {
+            stdout: shard_stream("lab", "codex:lab:1")?,
+            stderr: String::new(),
+            status: 0,
+        },
+    };
+    hosts.remove("lab")?;
+    let mut writer = store.begin_sync_run()?;
+    let removed = RemoteImporter::import(&original, &store, &mut writer, &probe);
+    assert!(
+        probe.opened.lock().unwrap().is_empty(),
+        "contacted removed host"
+    );
+    assert!(removed.is_err());
+    hosts.upsert(&original)?;
+    let current = hosts.get_by_label("lab")?.unwrap();
+    let replaced = RemoteImporter::import(&original, &store, &mut writer, &probe);
+    assert!(
+        probe.opened.lock().unwrap().is_empty(),
+        "contacted stale identity"
+    );
+    assert!(replaced.is_err());
+    assert_eq!(hosts.get_by_label("lab")?.as_ref(), Some(&current));
+    assert_eq!(store.host_source_event_count("lab", SourceKind::Codex)?, 0);
+
+    hosts.set_watermark("lab", Some("2026-08-20T00:00:00Z"))?;
+    store.mark_current_token_accounting_for_host("lab", SourceKind::Codex)?;
+    let lock = store
+        .acquire_worker_lock_with(std::time::Duration::ZERO, llmusage::store::HolderKind::Cli)?;
+    let expired = lock.fenced_store();
+    let mut stale_writer = expired.begin_sync_run()?;
+    drop(lock);
+    assert!(RemoteImporter::import(&current, &expired, &mut stale_writer, &probe).is_err());
+    assert!(
+        probe.opened.lock().unwrap().is_empty(),
+        "used expired permit"
+    );
+    let outcome = RemoteImporter::import(&current, &store, &mut writer, &probe)?;
+    writer.finish_sync_run()?;
+    assert_eq!(outcome.shards_committed, 1);
+    assert_eq!(
+        probe.opened.into_inner().unwrap(),
+        [(current.added_at, Some("2026-08-18T00:00:00Z".into()), true)]
+    );
+    assert!(store.current_worker_lock()?.is_none());
+    assert_eq!(store.host_source_event_count("lab", SourceKind::Codex)?, 1);
+    assert_eq!(
+        hosts
+            .get_by_label("lab")?
+            .unwrap()
+            .import_watermark
+            .as_deref(),
+        Some("2026-08-20T01:00:00Z")
+    );
+    Ok(())
+}

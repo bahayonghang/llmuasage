@@ -284,6 +284,31 @@ impl Store {
 }
 
 impl SyncRunWriter {
+    /// Standalone callers normally take a permit per shard. A remote import
+    /// needs one permit from the registration check through the trailer.
+    pub(crate) fn with_import_store<T>(
+        &mut self,
+        store: &Store,
+        import: impl FnOnce(&Store, &mut Self) -> Result<T>,
+    ) -> Result<T> {
+        if self.store.paths.db_path != store.paths.db_path || self.collect_sink.is_some() {
+            return Err(LlmusageError::ConfigInvalid {
+                detail: "Remote imports require a writer for the same database.".into(),
+            });
+        }
+        if let Some(permit) = &self.permit {
+            if !std::sync::Arc::ptr_eq(&permit.lost, &store.write_permit()?.lost) {
+                return Err(LlmusageError::LockLost);
+            }
+            return import(store, self);
+        }
+        let operation = store.write_operation(HolderKind::Library)?;
+        self.permit = Some(operation.store.write_permit()?.clone());
+        let result = import(&operation.store, self);
+        self.permit = None;
+        result
+    }
+
     fn reset_file_events_batch_tx(
         tx: &Transaction<'_>,
         source: SourceKind,
