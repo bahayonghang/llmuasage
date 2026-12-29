@@ -85,7 +85,7 @@ pub use overview::{
 };
 pub use snapshot::{
     DashboardCoreSnapshot, DashboardInteractiveSnapshot, DashboardSnapshot, DashboardUsageSnapshot,
-    HomeOverviewSnapshot,
+    HomeOverviewSnapshot, RecordFirstRead,
 };
 pub use tools::{ToolBreakdown, ToolsPayload};
 

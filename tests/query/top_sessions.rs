@@ -515,3 +515,243 @@ fn top_sessions_keeps_complete_serialized_row_and_identity_fallbacks() -> Result
     assert!(ids.contains(&"opencode:event:fallback".to_string()));
     Ok(())
 }
+
+#[test]
+fn ranked_duration_keeps_exact_totals_cost_coverage_and_order_after_writes() -> Result<()> {
+    let (_temp, store) = fixture()?;
+    let writer = store.open_connection()?;
+    writer.execute_batch(
+        "INSERT INTO usage_event(event_key,source,model,session_id,event_at,hour_start,
+         input_tokens,cache_creation_tokens,cache_read_tokens,output_tokens,
+         reasoning_output_tokens,total_tokens,created_at,session_label,project_label,
+         pricing_status,cost_with_cache_usd) VALUES
+         ('b','codex','m','beta','2026-01-01T00:00:00Z','',0,0,0,1,1,1,'','','','unpriced',7),
+         ('c','codex','m','beta','2026-01-01T00:20:00Z','',0,0,0,1,1,1,'','','','unpriced',7),
+         ('a1','codex','m','alpha','2026-01-01T00:20:00Z','',0,0,0,2,1,2,'','Z','','source_reported',-1e18),
+         ('a2','codex','m','alpha','2026-01-01T00:00:00Z','',0,0,0,3,2,9007199254740993,'','','Z','static',1e18),
+         ('a3','codex','m','alpha','2026-01-01T01:10:00+01:00','',0,0,0,5,3,5,'','A','A','snapshot',0.125),
+         ('a4','codex','m','alpha','2026-01-01T00:10:00Z','',0,0,0,7,3,7,'','','','source_reported',0)",
+    )?;
+    let db = Dashboard::open(&store)?;
+    let query = TopSessionsQuery {
+        sort: TopSessionsSort::Duration,
+        limit: 1,
+        ..Default::default()
+    };
+    let rows = db.ranked_sessions(&query)?;
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.session_id, "codex:alpha");
+    assert_eq!(row.session_label.as_deref(), Some("A"));
+    assert_eq!(row.project_label.as_deref(), Some("A"));
+    assert_eq!(
+        (row.total_tokens, row.output_tokens),
+        (9_007_199_254_741_007, 17)
+    );
+    assert_eq!((row.active_minutes, row.span_minutes), (20, 20));
+    assert_eq!((row.priced_records, row.cost_usd), (Some(4), 0.125));
+
+    writer.execute(
+        "UPDATE usage_event SET event_at='2026-01-01T00:21:00Z' WHERE event_key='c'",
+        [],
+    )?;
+    let rows = db.ranked_sessions(&query)?;
+    assert_eq!(rows[0].session_id, "codex:beta");
+    assert_eq!((rows[0].priced_records, rows[0].cost_usd), (Some(0), 0.0));
+
+    // The scan still validates a session falling outside the returned top row.
+    writer.execute(
+        "UPDATE usage_event SET total_tokens=9223372036854775807 WHERE event_key='a2'",
+        [],
+    )?;
+    assert!(matches!(
+        db.ranked_sessions(&query),
+        Err(llmusage::LlmusageError::Db(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn ranked_duration_keeps_non_epoch_instants_as_adjacency_breaks() -> Result<()> {
+    let (_temp, store) = fixture()?;
+    for time in [
+        "2016-12-31T23:50:00Z",
+        "2016-12-31T23:59:60Z",
+        "2017-01-01T00:10:00Z",
+    ] {
+        insert_edge_event(
+            &store,
+            time,
+            "codex",
+            "m",
+            time,
+            Some("clock"),
+            None,
+            None,
+            None,
+            None,
+            "local",
+            1,
+            0,
+            0,
+            0.0,
+        )?;
+    }
+    let rows = Dashboard::open(&store)?.ranked_sessions(&TopSessionsQuery {
+        sort: TopSessionsSort::Duration,
+        ..Default::default()
+    })?;
+    // SQLite unixepoch cannot represent second 60. Both adjacent gaps are absent.
+    assert_eq!((rows[0].active_minutes, rows[0].span_minutes), (0, 20));
+    assert_eq!(rows[0].event_count, 3);
+    Ok(())
+}
+
+#[test]
+fn duration_matches_session_report_and_terminal_projection() -> Result<()> {
+    use llmusage::{query::reports::load_session_report, tui::report_table::render_session_table};
+
+    let (_temp, store) = fixture()?;
+    seed(&store)?;
+    let ranked = Dashboard::open(&store)?.ranked_sessions(&TopSessionsQuery {
+        sort: TopSessionsSort::Duration,
+        ..Default::default()
+    })?;
+    let report = load_session_report(&store.open_connection()?, &Default::default(), None)?;
+    assert_eq!(ranked.len(), 3);
+    assert_eq!(report.sessions.len(), 3);
+    let text = render_session_table(&report.sessions, Some(&report.totals), false);
+    for row in ranked {
+        let session = report
+            .sessions
+            .iter()
+            .find(|s| s.session_id == row.session_id)
+            .unwrap();
+        assert_eq!(row.active_minutes, session.active_minutes);
+        assert_eq!(row.span_minutes, session.span_minutes);
+        assert_eq!(row.total_tokens, session.totals.total_tokens);
+    }
+    // Session labels may be shortened at the current terminal width. Numeric
+    // cells stay intact, with active/span omitted in the compact projection.
+    assert_eq!(text.matches("$1.00").count(), 2, "{text}");
+    assert!(text.contains("$6.00"), "{text}");
+    if text.contains("Active/Span") {
+        assert_eq!(text.matches("10m/10m").count(), 2, "{text}");
+        assert!(text.contains("30m/30m"), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn ranked_duration_keeps_sqlite_time_boundaries_and_binary_label_order() -> Result<()> {
+    let (_temp, store) = fixture()?;
+    let long = "长标签".repeat(100);
+    let early = format!("{long}A");
+    let late = format!("{long}Ω");
+    for (id, time, label) in [
+        ("clock\u{3000}", "2026-01-01T00:00:00Z", &late),
+        ("\u{2003}clock", "2026-01-01T01:00:00+01:00", &early),
+        ("clock", "2026-01-01T00:10:00Z", &late),
+        ("clock", "2025-12-31T19:10:00-05:00", &early),
+        ("midnight", "2026-01-01T23:55:00Z", &early),
+        ("midnight", "2026-01-01T24:00:00Z", &late),
+        ("midnight", "2026-01-02T00:05:00Z", &early),
+        ("short", "短Z", &early),
+    ] {
+        insert_edge_event(
+            &store,
+            time,
+            "codex",
+            "m",
+            time,
+            Some(id),
+            None,
+            Some(label),
+            None,
+            Some(label),
+            "local",
+            1,
+            0,
+            0,
+            0.0,
+        )?;
+    }
+    let query = TopSessionsQuery {
+        sort: TopSessionsSort::Duration,
+        ..Default::default()
+    };
+    let dashboard = Dashboard::open(&store)?;
+    let rows = dashboard.ranked_sessions(&query)?;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].session_id, "codex:clock");
+    assert_eq!(rows[0].event_count, 4);
+    assert_eq!(rows[0].first_event_at, "2026-01-01T00:00:00Z");
+    assert_eq!(rows[0].last_event_at, "2026-01-01T00:10:00Z");
+    assert_eq!(rows[0].session_label.as_ref(), Some(&early));
+    assert_eq!(rows[0].project_label.as_ref(), Some(&early));
+    // SQLite accepts 24:00:00. The interval on either side still contributes.
+    assert_eq!(rows[1].active_minutes, 10);
+    // The old substr(MIN(instant || event_at), 31) may be empty, but not NULL.
+    assert_eq!(rows[2].first_event_at, "");
+    assert_eq!(rows[2].last_event_at, "");
+    store.open_connection()?.execute(
+        "UPDATE usage_event SET event_at='invalid' WHERE session_id='short'",
+        [],
+    )?;
+    assert!(matches!(
+        dashboard.ranked_sessions(&query),
+        Err(llmusage::LlmusageError::Db(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn ranked_duration_rechecks_unicode_identity_on_every_snapshot() -> Result<()> {
+    let (_temp, store) = fixture()?;
+    let writer = store.open_connection()?;
+    writer.execute_batch(
+        "INSERT INTO usage_event(event_key,source,model,session_id,event_at,hour_start,
+         input_tokens,cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,
+         total_tokens,created_at,source_path_hash,pricing_status,cost_with_cache_usd) VALUES
+         ('a','codex','m',' clock ','2026-01-01T00:00:00Z','',0,0,0,0,0,1,'',NULL,'static',1e18),
+         ('b','codex','m','clock','2025-12-31T19:20:00-05:00','',0,0,0,0,0,2,'',NULL,'snapshot',-1e18),
+         ('c','codex','m','   ','2026-01-01T00:10:00Z','',0,0,0,0,0,3,'','clock','source_reported',0.125),
+         ('d','codex','m','other','2026-01-01T00:40:00Z','',0,0,0,0,0,4,'',NULL,'static',0)",
+    )?;
+    let db = Dashboard::open(&store)?;
+    let ranked = || {
+        db.ranked_sessions(&TopSessionsQuery {
+            sort: TopSessionsSort::Duration,
+            ..Default::default()
+        })
+    };
+    let before = ranked()?;
+    assert_eq!(before.len(), 2);
+    assert_eq!(before[0].session_id, "codex:clock");
+    assert_eq!(before[0].active_minutes, 20);
+    assert_eq!((before[0].total_tokens, before[0].cost_usd), (6, 0.125));
+    // The same dashboard must reconsider compatibility after external writes.
+    // A tab and full-width spaces change the v24 key, including a fallback.
+    writer.execute(
+        "UPDATE usage_event SET session_id=?1 WHERE event_key='c'",
+        ["\u{3000}"],
+    )?;
+    writer.execute(
+        "UPDATE usage_event SET session_id=?1 WHERE event_key='d'",
+        ["\tclock\u{3000}"],
+    )?;
+    let merged = ranked()?;
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].session_id, "codex:clock");
+    assert_eq!(merged[0].event_count, 4);
+    assert_eq!((merged[0].total_tokens, merged[0].active_minutes), (10, 40));
+    writer.execute_batch(
+        "UPDATE usage_event SET session_id=NULL WHERE event_key='c';
+         UPDATE usage_event SET session_id='other' WHERE event_key='d'",
+    )?;
+    assert_eq!(
+        serde_json::to_string(&ranked()?)?,
+        serde_json::to_string(&before)?
+    );
+    Ok(())
+}

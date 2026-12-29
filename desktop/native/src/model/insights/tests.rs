@@ -336,3 +336,70 @@ fn rolling_partial_hours_keep_all_dimensions_and_the_web_price_basis() -> anyhow
     }
     Ok(())
 }
+
+#[test]
+fn overview_rejects_the_right_revision_for_the_wrong_scope_or_anchor() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_event(SeedEvent {
+        event_at: "2026-11-01T09:30:00Z",
+        model: "one",
+        ..Default::default()
+    })?;
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let paths = fixture.paths();
+    let scope = Scope {
+        preset: "rolling24h".into(),
+        timezone: "UTC".into(),
+        ..Default::default()
+    };
+    let anchor = cutoff();
+    let summary = reader.summary(paths, &scope, anchor, &cancel).unwrap();
+    assert_eq!(summary.tokens, 1);
+    // The range, filtered model and shifted hour have identical totals here.
+    for (selection, at) in [
+        (
+            Scope {
+                model: "one".into(),
+                ..scope.clone()
+            },
+            anchor,
+        ),
+        (scope.clone(), anchor + chrono::Duration::hours(1)),
+    ] {
+        assert_eq!(
+            reader
+                .insights(paths, selection, at, summary.clone(), &cancel)
+                .unwrap_err(),
+            LoadError::Changed
+        );
+    }
+    let valid = reader
+        .insights(paths, scope, anchor, summary, &cancel)
+        .unwrap();
+    assert_eq!(valid.bands[0].reading.unwrap().total, 1);
+    Ok(())
+}
+
+#[test]
+fn overview_retry_never_bootstraps_a_missing_store() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_event(SeedEvent {
+        event_at: "2026-11-01T09:30:00Z",
+        ..Default::default()
+    })?;
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let summary = reader
+        .summary(fixture.paths(), &day(), cutoff(), &cancel)
+        .unwrap();
+    assert_eq!(summary.events, 1);
+    // A profile junction may now point at a directory with no database.
+    // An old chart retry cannot authorize a second writer in that directory.
+    let empty = tempfile::tempdir()?;
+    let moved = AppPaths::with_root(empty.path().to_path_buf())?;
+    let result = reader.insights(&moved, day(), cutoff(), summary, &cancel);
+    assert!(!moved.db_path.exists(), "retry created a new database");
+    assert_eq!(result.unwrap_err(), LoadError::Changed);
+    Ok(())
+}

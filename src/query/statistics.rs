@@ -4,7 +4,7 @@ use super::{Dashboard, QueryFilter, top_sessions::report_session_identity_sql};
 use crate::{
     domain::source_descriptor::registered_source_descriptors, error::Result, store::Store,
 };
-use rusqlite::{OptionalExtension, params_from_iter};
+use rusqlite::{OptionalExtension, params_from_iter, types::Value};
 use serde::{Deserialize, Serialize};
 
 pub(super) const PRICED: &str = "pricing_status IN ('static', 'snapshot', 'source_reported')";
@@ -80,13 +80,74 @@ impl Dashboard {
         self.with_read_snapshot(|| self.read_statistics_summary(filter, drill))
     }
 
+    /// When all events belong to one source, its index cannot prune a model
+    /// lookup. Read model matches from the compact index in this same snapshot.
+    /// Bound the extra work for dense matches and keep range scans unchanged.
+    fn summary_input(
+        &self,
+        filter: &QueryFilter,
+        drill: &super::RecordScope,
+        scope: super::filter::SqlFilter,
+    ) -> Result<(String, Vec<Value>)> {
+        const MAX_LOOKUPS: usize = 256;
+        let predicate = scope.where_sql();
+        if let Some(source) = filter.source
+            && filter
+                .model
+                .as_deref()
+                .is_some_and(|m| !m.trim().is_empty())
+            && filter.since.is_none()
+            && filter.until.is_none()
+            && self.window.rolling_bounds().is_none()
+            && filter.project_hash.is_none()
+            && filter.host_id.is_none()
+            && drill.is_empty()
+            && self.conn.query_row(
+                "SELECT (SELECT MIN(source) FROM usage_event) IS ?1
+                    AND (SELECT MAX(source) FROM usage_event) IS ?1",
+                [source.as_str()],
+                |row| row.get::<_, bool>(0),
+            )?
+        {
+            let sql = format!(
+                "SELECT rowid FROM usage_event INDEXED BY idx_usage_event_home_compact_cover
+                 {predicate} LIMIT {}",
+                MAX_LOOKUPS + 1
+            );
+            let ids = self
+                .conn
+                .prepare_cached(&sql)?
+                .query_map(params_from_iter(scope.params()), |row| {
+                    row.get::<_, i64>(0).map(Value::Integer)
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            if ids.is_empty() {
+                return Ok(("usage_event WHERE 0".into(), ids));
+            }
+            if ids.len() <= MAX_LOOKUPS {
+                // Preserve the source/path index's order for SQLite SUM, even
+                // with different path hashes and tied event timestamps.
+                let slots = std::iter::repeat_n("?", ids.len())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let input = format!(
+                    "(SELECT * FROM usage_event WHERE rowid IN ({slots})
+                      ORDER BY source_path_hash, rowid) AS usage_event"
+                );
+                return Ok((input, ids));
+            }
+        }
+        Ok((format!("usage_event {predicate}"), scope.into_params()))
+    }
+
     fn read_statistics_summary(
         &self,
         filter: &QueryFilter,
         drill: &super::RecordScope,
     ) -> Result<StatisticsSummary> {
         let window = self.window.bind(filter);
-        let scope = drill.event_filter(&window, None);
+        let (input, input_params) =
+            self.summary_input(filter, drill, drill.event_filter(&window, None))?;
         let day = window.local_date_expr("event_at");
         let identity = report_session_identity_sql("");
         // One marker probe in the same snapshot can rule out the correlated
@@ -97,13 +158,9 @@ impl Dashboard {
             [], |row| row.get(0))?;
         let (prefix, from, reasoning) = if certified {
             (format!("WITH scoped AS (SELECT usage_event.*, {SEPARATE_REASONING} AS separate_reasoning
-                FROM usage_event {})", scope.where_sql()), "scoped".to_owned(), "separate_reasoning")
+                FROM {input})"), "scoped".to_owned(), "separate_reasoning")
         } else {
-            (
-                String::new(),
-                format!("usage_event {}", scope.where_sql()),
-                "0",
-            )
+            (String::new(), input, "0")
         };
         let gap = format!(
             "total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - {reasoning}"
@@ -119,7 +176,7 @@ impl Dashboard {
             FROM {from}");
         let mut summary =
             self.conn
-                .query_row(&sql, params_from_iter(scope.params().iter()), |row| {
+                .query_row(&sql, params_from_iter(input_params.iter()), |row| {
                     let input_tokens: i64 = row.get(1)?;
                     let cache_read_tokens: i64 = row.get(2)?;
                     let cache_creation_tokens: i64 = row.get(3)?;
@@ -300,7 +357,7 @@ struct Totals {
 }
 
 // Preserve SQLite SUM's integer overflow error across partial groups.
-fn add_integer(total: &mut i64, value: i64) -> rusqlite::Result<()> {
+pub(super) fn add_integer(total: &mut i64, value: i64) -> rusqlite::Result<()> {
     *total = total.checked_add(value).ok_or_else(|| {
         rusqlite::Error::SqliteFailure(
             rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),

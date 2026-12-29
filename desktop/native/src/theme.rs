@@ -117,6 +117,21 @@ impl Sky {
         }
     }
 
+    /// The overview key and plot share all three shapes, even in colour.
+    pub(crate) fn overview_marks(self) -> [ChartMark; 3] {
+        [
+            ChartMark::solid(self.ink),
+            ChartMark {
+                ink: self.input_mark().ink,
+                pattern: Pattern::Stripes,
+            },
+            ChartMark {
+                ink: self.output_mark().ink,
+                pattern: Pattern::Checks,
+            },
+        ]
+    }
+
     pub(crate) fn focus_outline<S: Styled>(self, style: S) -> S {
         let style = style.border_color(rgb(self.focus));
         if !self.high_contrast {

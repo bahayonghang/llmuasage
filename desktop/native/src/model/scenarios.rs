@@ -2,7 +2,7 @@ use std::{sync::mpsc, thread};
 
 use super::*;
 use llmusage::{Fixture, SeedEvent};
-use rusqlite::ffi;
+use rusqlite::{Connection, ffi};
 
 fn cutoff() -> DateTime<Utc> {
     "2026-05-08T01:00:00Z".parse().unwrap()
@@ -202,7 +202,13 @@ fn summary_reuse_expires_without_sliding_and_rejects_late_publication() -> anyho
 
     let at = |n| cutoff() + chrono::Duration::seconds(n);
     for n in 0..=32 {
-        cache.publish(generation, &scope, at(n), &summary);
+        cache.publish(
+            generation,
+            &Summary {
+                cutoff: at(n),
+                ..summary.clone()
+            },
+        );
     }
     let now = Instant::now();
     let mut retained = |n| {
@@ -218,7 +224,7 @@ fn summary_reuse_expires_without_sliding_and_rejects_late_publication() -> anyho
 
     reader.invalidate_summaries();
     let mut cache = reader.state.summaries.lock().unwrap();
-    cache.publish(generation, &scope, cutoff(), &summary);
+    cache.publish(generation, &summary);
     for instant in [cutoff(), at(32)] {
         assert!(matches!(
             cache.lookup(revision, &scope, instant, &summary.timezone, Instant::now()),

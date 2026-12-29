@@ -30,8 +30,11 @@ pub(crate) enum ResolvedZone {
 /// UTC timestamps already carry the reporting calendar fields. Other offsets
 /// must still be normalized before extracting the date or hour.
 pub(super) fn utc_calendar_expr(column: &str, fast: String, fallback: String) -> String {
+    // This fixed-width UTC spelling satisfies all three checks below.
+    // Keep the original predicate for fractions, offsets and legacy text.
     format!(
-        "CASE WHEN length({column})>=20 AND substr({column},11,1) IN ('T',' ')
+        "CASE WHEN {column} GLOB '????-??-??[T ]??:??:??Z' THEN {fast}
+        WHEN length({column})>=20 AND substr({column},11,1) IN ('T',' ')
         AND (substr({column},-1)='Z' OR substr({column},-6)='+00:00')
         THEN {fast} ELSE {fallback} END"
     )
@@ -455,6 +458,35 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn utc_calendar_keeps_legacy_spelling_and_offset_rules() {
+        let conn = conn_with_functions();
+        let zone = ResolvedZone::Fixed(FixedOffset::east_opt(0).unwrap());
+        let sql = format!(
+            "SELECT {}, {}",
+            zone.local_date_expr("?1"),
+            zone.local_month_expr("?1")
+        );
+        for (raw, expected) in [
+            ("2026-02-01T00:00:00Z", Some("2026-02-01")),
+            ("2026-02-01 00:00:00Z", Some("2026-02-01")),
+            ("2026-02-01T00:00:00+00:00", Some("2026-02-01")),
+            ("2026-01-31T23:59:59.999999999Z", Some("2026-01-31")),
+            ("2026-02-01T00:01:02.12+01:00", Some("2026-01-31")),
+            ("2026-01-31T23:59:59-01:00", Some("2026-02-01")),
+            ("2026-02-01X00:00:00Z", None),
+            ("2026-02-01T00:00:00?", None),
+            ("malformed long stringZ", None),
+            ("badZ", None),
+        ] {
+            let (date, month): (Option<String>, Option<String>) = conn
+                .query_row(&sql, [raw], |row| Ok((row.get(0)?, row.get(1)?)))
+                .unwrap();
+            assert_eq!(date.as_deref(), expected, "{raw}");
+            assert_eq!(month.as_deref(), expected.map(|d| &d[..7]), "{raw}");
         }
     }
 

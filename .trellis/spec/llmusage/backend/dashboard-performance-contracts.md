@@ -100,6 +100,16 @@ TimeWindow::query_filter(&QueryFilter)
   trends if ready, requesting missing sections through the bounded loader. CSV explicitly requests the original ranking projection. Modern on-screen ranking requests priced-record coverage and excludes amounts lacking a pricing basis.
   In the local Web dashboard the browser downloads the CSV. In Windows each of the three statistics pages opens the native Save As dialog. Its CSV writer uses the on-demand export projection even when the visible ranking has been sorted or paged. Preserve one UTF-8 BOM, CRLF separators, formula neutralization and the legacy column order. Public CSV uses the public aggregates. Static export uses snapshot fields.
 - Windows statistics navigation validates completed reads against the database identifier, usage-event revision, database-file identity and SQLite data version. The runtime reads schema, revision and worker lock on one retained read-only connection. Reopening that connection changes the validation token because SQLite data versions are connection-local. An active-page cache miss may run alongside validation. Re-read its result if the revision changes and discard it if navigation supersedes the read. Keep at most 32 successful projections for 10 seconds plus the displayed recent-session page. The key includes the command, resolved range/cutoff, filters and query options. Explicit refresh, automatic refresh and completed sync invalidate these reads. Cursor movement and raw-event expansion still contact Rust. A cached recent-session page can reappear only after validation of the matching scope and cursor.
+- `Dashboard::recent_sessions` binds first and next cursors to the resolved
+  selection, time zone, physical file, SQLite schema cookie, v25 database ID
+  and usage-event revision. The open connection must still refer to the
+  configured file, including after a directory junction changes. Compare the
+  cookie within the same read snapshot as the revision. SQLite online restore
+  increments the destination cookie even when restoring an equal-revision
+  fork in place. Reject stale cursors and reopen a redirected reader before
+  restarting. Do not compare `data_version` across connections or change
+  durable source offsets to invalidate a page. See the
+  `recent_sessions_reject_cursors_` cases in `tests/query/statistics.rs`.
 - Live response caching keeps normalized request keys for 10 seconds, is
   capped at 32 entries, and aborts in-flight requests during invalidation.
 - Server-side dashboard work remains on `spawn_blocking`, holds one of four
@@ -760,9 +770,14 @@ Dashboard::hour_of_week(&QueryFilter) -> HourOfWeekPayload
   then sum the values from 1 through 30. Duration ranking must compute every filtered candidate
   before truncation; a span-ranked `3 * limit` preselection is not exact.
 - The modern duration ranking reads one filtered `usage_event` projection.
-  SQLite orders each session's instants, sums adjacent gaps, then returns the
-  requested top groups. Token/cost rankings group and limit in SQLite and read
-  timestamps for the selected identities in one bounded enrichment query.
+  SQLite sorts by Unicode-trimmed report identity and UTC nanosecond instant.
+  The v24 identity can supply a row's key only when its trim is equivalent.
+  Preserve scan order for equal instants, including different offset spellings.
+  Rust consumes this stream once, sums whole-minute gaps, checks integer sums
+  even outside the limit and accumulates priced costs in order with compensation.
+  It retains the current session and at most 50 winners. Token/cost rankings
+  group and limit in SQLite and read timestamps for selected identities in one
+  bounded enrichment query.
 - The legacy projection retains the `session_identity_sql` fallback chain,
   SQLite cost sums and its original duration projection. Its serialized rows
   must match the pre-v24 legacy oracle byte for byte.
@@ -829,6 +844,12 @@ Dashboard::hour_of_week(&QueryFilter) -> HourOfWeekPayload
 - Node tests cover generation/filter-signature stale rejection, sorting reload,
   old snapshots, the six localized CSV metrics, BOM, quoting, and formula
   injection protection.
+- Trace `Dashboard::ranked_sessions` in
+  `modern_duration_reads_one_filtered_event_projection_and_ranks_whole_minute_gaps`.
+  Both ordinary IDs and a last group ending in U+3000 must use exactly one
+  event projection. Check identity merges, nanoseconds, compensation and
+  overflow in `tests/query/top_sessions.rs`. See
+  [the #103 measurements and restore checks](../../../../docs/reports/spec-97/103.md).
 - Tests also cover a single modern duration event projection, grouped and limited token/cost ranking, pre-v24 serialized oracle
   parity, bounded-heap/full-sort equivalence, v24 fresh/v23/drift/already-exists/
   rollback paths, and exact unbounded/bounded query plans.

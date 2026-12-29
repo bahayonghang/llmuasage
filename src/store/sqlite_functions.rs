@@ -1,7 +1,7 @@
-//! DST-aware SQLite scalar functions for local date/hour grouping.
+//! SQLite scalar functions for dashboard time and identity expressions.
 //!
 //! Query SQL builders emit these function names. Every connection that may run
-//! a `Local`-timezone query must register them.
+//! a `Local`-timezone or session duration query must register them.
 
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc};
 use chrono_tz::Tz;
@@ -18,15 +18,31 @@ pub(crate) const FN_LOCAL_WEEK: &str = "llmusage_local_week";
 /// SQL function name for DST-aware local `YYYY-MM-DD HH:00` extraction.
 pub(crate) const FN_LOCAL_HOUR: &str = "llmusage_local_hour";
 
-/// Registers the DST-aware date/month functions on a connection.
+/// Registers dashboard scalar functions on a connection.
 ///
-/// Must be called on every connection that may run a `Local`-timezone query.
+/// Required for local time and modern duration ranking on each read connection.
 /// The functions are deterministic for a given (timestamp, zone) pair, so
 /// SQLite is free to cache and index-optimize them.
 pub(crate) fn register_functions(conn: &Connection) -> Result<()> {
     register_one(conn, FN_LOCAL_DATE, format_local_date)?;
     register_one(conn, FN_LOCAL_MONTH, format_local_month)?;
     register_one(conn, FN_LOCAL_WEEK, format_local_week)?;
+    // The v24 session expression trims only ASCII spaces. Other spellings
+    // must go through the full SQL report identity and its fallback chain.
+    conn.create_scalar_function(
+        "llmusage_session_index_matches",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            use rusqlite::types::ValueRef;
+            Ok(match ctx.get_raw(0) {
+                ValueRef::Null => true,
+                ValueRef::Text(bytes) => std::str::from_utf8(bytes)
+                    .is_ok_and(|id| !id.contains('\0') && id.trim() == id.trim_matches(' ')),
+                _ => false,
+            })
+        },
+    )?;
     // UTC rows can encode the same instant with Z, +00:00 and different
     // decimal precisions. SQLite's built-in fractional date functions round
     // to milliseconds, so parse digits on the two boundary seconds only.
