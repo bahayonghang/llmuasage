@@ -284,8 +284,10 @@ def english(args, env, db, receipt):
         win.shot("draft", 720, "light")
         win.click("Model · Any")
         win.enter("GPT-5")
-        win.focus("English search", "edit-value", "1 match")
-        win.shot("match", 720, "light")
+        nodes = win.focus("English search", "edit-value", "1 match", "gpt-5")
+        # The populated picker has no secondary text. Sample the field, its
+        # focus ring and the heading against each local background instead.
+        win.capture_zoom("match", 720, nodes)
         win.ctrl("L")
         win.focus("relocalized", "edit-value", "找到 1 项", "使用此值")
         win.key(wc.VK_ESCAPE)
