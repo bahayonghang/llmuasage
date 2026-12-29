@@ -4,7 +4,8 @@ use crate::{
     runtime::policy::{DEFAULT_QUOTA_TTL_SECONDS, PROVIDERS, SharedPolicy},
 };
 
-pub(super) const LABELS: [&str; 4] = ["Claude", "Kimi", "Grok Build", "Codex"];
+/// Provider display names in the order of the runtime policy IDs.
+pub const LABELS: [&str; 4] = ["Claude", "Kimi", "Grok Build", "Codex"];
 
 /// Credential-free permission snapshot shared by the two quota views.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

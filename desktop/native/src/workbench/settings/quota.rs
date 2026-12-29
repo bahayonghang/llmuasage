@@ -6,9 +6,9 @@ use crate::workbench::{
 };
 use gpui::{Context, Div, Role, SharedString, Toggled, Window, div, prelude::*, px, rgb, text};
 use llmusage::runtime::policy::{DEFAULT_QUOTA_TTL_SECONDS, PROVIDERS, PolicyChange, SharedPolicy};
+use llmusage::subscription::PROVIDER_NAMES as NAMES;
 use std::sync::Arc;
 
-const NAMES: [&str; 4] = ["Claude", "Kimi", "Grok Build", "Codex"];
 const TTL: [u32; 6] = [60, 300, 600, 1800, 3600, 86400];
 
 fn duration(seconds: u32, p: Preferences) -> String {
@@ -59,6 +59,14 @@ impl Workbench {
         };
         let state = &mut pane.quota;
         if state.pending.is_some() {
+            return;
+        }
+        if let Some(PolicyChange::QuotaTtl(seconds)) = &change
+            && state
+                .policy
+                .as_ref()
+                .is_some_and(|p| p.quota_ttl_seconds() == *seconds)
+        {
             return;
         }
         let token = Arc::new(());

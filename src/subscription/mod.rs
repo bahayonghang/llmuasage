@@ -2,7 +2,7 @@
 
 mod access;
 mod cache;
-pub use access::QuotaAccess;
+pub use access::{LABELS as PROVIDER_NAMES, QuotaAccess};
 
 mod claude;
 mod codex;

@@ -69,6 +69,16 @@ def exercise(args, env, db, receipt):
         verify_tree(win, "disable via keyboard", "Claude · 已停用")
         win.key(wc.VK_RETURN)
         verify_tree(win, "enable with enter", "Claude · 已启用")
+        win.choose_id("quota-reload")
+        verify_tree(win, "reloaded unchanged policy", "缓存有效期 · 5 分钟",
+                    absent=["正在处理…", "已保存。桌面和 TUI 共用此设置。"])
+        original = policy.read_bytes()
+        for button in ("quota-ttl-300", "quota-reset"):
+            win.choose_id(button)
+            sleep(.25)
+            verify_tree(win, "unchanged " + button, "缓存有效期 · 5 分钟",
+                        absent=["正在处理…", "已保存。桌面和 TUI 共用此设置。"])
+            require(policy.read_bytes() == original, "Unchanged TTL wrote a policy")
         win.choose_id("quota-ttl-600")
         verify_tree(win, "longer ttl", "缓存有效期 · 10 分钟")
         updated = json.loads(policy.read_bytes())
