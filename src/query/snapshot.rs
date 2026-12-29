@@ -133,6 +133,70 @@ pub struct DashboardInteractiveSnapshot {
     pub diagnostics: DiagnosticsPayload,
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static BEFORE_RECORD_OPEN: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
+}
+
+/// A single dashboard connection paired with its original observer. Existing
+/// selections, cursors and details must continue using their original revision.
+pub struct RecordFirstRead<'a> {
+    dashboard: Dashboard,
+    observer: &'a crate::store::UsageRevisionObserver,
+    pin: crate::store::DatabaseFence,
+}
+
+impl RecordFirstRead<'_> {
+    /// Cancel the query on this connection only.
+    pub fn interrupt_handle(&self) -> rusqlite::InterruptHandle {
+        self.dashboard.interrupt_handle()
+    }
+
+    /// Exact totals, rows and their token from one committed SQLite snapshot.
+    /// If a write raced the first read or the database changed, discard this
+    /// attempt and obtain a new reader with the original deadline.
+    pub fn read(
+        self,
+        filter: &QueryFilter,
+        scope: &RecordScope,
+        page_size: u32,
+    ) -> Result<Option<(StatisticsSummary, LogsPage, String)>> {
+        let reader = &self.dashboard;
+        let result = reader.with_read_snapshot(|| {
+            // BEGIN DEFERRED only pins a snapshot on its first read. Check
+            // the exact revision across that operation, not the later scan.
+            if crate::store::read_usage_revision(&reader.conn)? != self.pin.logical
+                || self
+                    .observer
+                    .follow_fence(&reader.store, &self.pin)?
+                    .is_none_or(|now| now.revision != self.pin.revision)
+            {
+                return Ok(None);
+            }
+            let summary = reader.record_summary(filter, scope)?;
+            #[cfg(test)]
+            reader.fire_snapshot_section_hooks()?;
+            let logs = reader.record_logs(
+                &LogsQuery {
+                    filter: filter.clone(),
+                    page_size,
+                    ..LogsQuery::default()
+                },
+                scope,
+            )?;
+            Ok(Some((summary, logs, self.pin.revision.clone())))
+        })?;
+        if self
+            .observer
+            .follow_fence(&reader.store, &self.pin)?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        Ok(result)
+    }
+}
+
 impl Dashboard {
     /// Loads the ccr-ui home overview payload from the same dashboard connection.
     pub fn home_overview(&self, filter: &QueryFilter) -> Result<HomeOverviewPayload> {
@@ -176,6 +240,45 @@ impl Dashboard {
     /// Pages or reads detail under an exact, reversible records drill.
     pub fn record_logs(&self, query: &LogsQuery, scope: &RecordScope) -> Result<LogsPage> {
         logs::load(self, query, scope)
+    }
+
+    /// Prepare one independent first page during a concurrent import.
+    /// A replaced path or a different observer generation returns `None`.
+    pub fn open_record_first<'a>(
+        store: &Store,
+        observer: &'a crate::store::UsageRevisionObserver,
+        timeout: std::time::Duration,
+        window: StatisticsWindow,
+    ) -> Result<Option<RecordFirstRead<'a>>> {
+        if store.emit_only() {
+            return Err(crate::LlmusageError::NotInitialized);
+        }
+        let opening = observer.database_fence(store)?;
+        #[cfg(test)]
+        if let Some(barrier) = BEFORE_RECORD_OPEN.take() {
+            barrier();
+        }
+        // The configured path may have been repointed since the first check.
+        // Never create a replacement database or change its journal mode.
+        let conn = Connection::open_with_flags(
+            &store.paths.db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        conn.busy_timeout(timeout)?;
+        crate::store::sqlite_functions::register_functions(&conn)?;
+        let dashboard = Self {
+            store: store.clone(),
+            conn,
+            window,
+        };
+        let Some(pin) = observer.follow_fence(store, &opening)? else {
+            return Ok(None);
+        };
+        Ok(Some(RecordFirstRead {
+            dashboard,
+            observer,
+            pin,
+        }))
     }
 
     /// Loads a stable, server-ranked Top Sessions list.

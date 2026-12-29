@@ -57,6 +57,10 @@ The Windows app stores the local family name in `font_family`, body size in `tex
 
 A failed save applies only to the current session. Restore write access and select **Retry saving** in Settings. A damaged file stays read-only. Keep a backup, repair `desktop.json`, then select **Read again**. Only a valid file restores saving. The current report scope and unsaved filter draft remain in place.
 
+**Filters** (`Ctrl+F`) shows the applied report scope and a separate draft. **Today** follows the report time zone, so it can be shorter or longer than 24 hours when daylight saving changes. **Last 24 h** covers exactly 24 hours ending at the report cutoff. **Custom** takes inclusive `YYYY-MM-DD` dates. Enter `local`, `UTC` or an IANA name such as `America/New_York`.
+
+In search, press `Ctrl+A`, then `Backspace` to restore the full list. Press `↓` to enter the list, then `Home` or `End` to reach the first or last match. Press `Enter` to choose it. Use the ID to distinguish projects with the same name. History remains available for disabled sources and removed hosts. **Clear filters** resets the draft. **Apply** changes the report. Filtering leaves statistics refresh settings unchanged and never starts a sync.
+
 For removal, use Windows **Installed apps** or `uninstall.exe` in the program directory. The uninstaller targets the program, its shortcuts and registration, not the runtime root. `llmusage uninstall` cleans up legacy CLI integrations. **Do not use `--purge`** to remove or replace the desktop app: it deletes the runtime root.
 
 Open the [desktop dashboard](../dashboard/#desktop-app) to view usage or start a sync. The update command below applies to the CLI only.

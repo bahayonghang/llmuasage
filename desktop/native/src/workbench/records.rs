@@ -199,6 +199,7 @@ impl Workbench {
     }
 
     fn browse(&mut self, step: Step, cx: &mut Context<Self>) {
+        let syncing = self.syncing();
         let state = &mut self.records;
         let request = match step {
             Step::First => {
@@ -234,7 +235,14 @@ impl Workbench {
         let paths = self.paths.clone();
         let cancel = token.clone();
         let read = if let Some(request) = request {
-            cx.background_spawn(async move { reader.records(&paths, request, &cancel).map(Some) })
+            cx.background_spawn(async move {
+                if syncing {
+                    reader.import_records(&paths, request, &cancel)
+                } else {
+                    reader.records(&paths, request, &cancel)
+                }
+                .map(Some)
+            })
         } else {
             let selection = state.page.as_ref().unwrap().position.selection.clone();
             cx.background_spawn(async move {

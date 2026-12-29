@@ -49,15 +49,62 @@ pub(crate) enum Phase {
         inserted: usize,
         stored: usize,
     },
+    Partial {
+        seen: usize,
+        inserted: usize,
+        stored: usize,
+        affected: usize,
+    },
+    Skipped,
+    Protected,
+    SourceFailed,
     Cancelled,
     Failed(LoadError),
 }
 
 impl Phase {
+    pub(crate) fn finish(
+        summary: &llmusage::parsers::SyncSummaryEvent,
+        counts: llmusage::sync::JobSourceCounts,
+    ) -> Self {
+        let seen = summary.total_seen;
+        let inserted = summary.total_inserted;
+        let stored = summary.stored_events;
+        let affected = counts.unavailable + counts.warnings;
+        if seen == 0 && counts.available == 0 {
+            if counts.unavailable > counts.protected {
+                Self::SourceFailed
+            } else if counts.protected > 0 {
+                Self::Protected
+            } else {
+                Self::Skipped
+            }
+        } else if affected > 0 {
+            Self::Partial {
+                seen,
+                inserted,
+                stored,
+                affected,
+            }
+        } else {
+            Self::Completed {
+                seen,
+                inserted,
+                stored,
+            }
+        }
+    }
+
     pub(crate) fn terminal(&self) -> bool {
         matches!(
             self,
-            Self::Completed { .. } | Self::Cancelled | Self::Failed(_)
+            Self::Completed { .. }
+                | Self::Partial { .. }
+                | Self::Skipped
+                | Self::Protected
+                | Self::SourceFailed
+                | Self::Cancelled
+                | Self::Failed(_)
         )
     }
 }
@@ -88,10 +135,19 @@ struct Active {
 // The application retains a clone beyond the GPUI event loop. Window teardown
 // only signals cancellation. Joining here, *after* the loop, lets blocking
 // parsers finish and the registry retire its own fenced lease before exit.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct SyncLife {
     registry: JobRegistry,
     worker: Arc<Mutex<Option<Active>>>,
+}
+
+impl Default for SyncLife {
+    fn default() -> Self {
+        Self {
+            registry: JobRegistry::with_source_outcomes(),
+            worker: Default::default(),
+        }
+    }
 }
 
 impl SyncLife {
@@ -241,11 +297,7 @@ fn run(
                 },
                 JobEvent::RemoteHostStarted { .. } => Phase::Remote,
                 JobEvent::Finished { summary } => {
-                    completion = Some(Phase::Completed {
-                        seen: summary.total_seen,
-                        inserted: summary.total_inserted,
-                        stored: summary.stored_events,
-                    });
+                    completion = Some(summary);
                     continue;
                 }
                 _ => continue,
@@ -255,7 +307,12 @@ fn run(
             }
         }
         match registry.snapshot(id).map(|s| s.status) {
-            Some(JobStatus::Completed) => completion.ok_or(LoadError::Failed),
+            Some(JobStatus::Completed) => Ok(Phase::finish(
+                &completion.ok_or(LoadError::Failed)?,
+                registry
+                    .completed_source_counts(id)
+                    .ok_or(LoadError::Failed)?,
+            )),
             Some(JobStatus::Cancelled) => Ok(Phase::Cancelled),
             Some(JobStatus::Failed) if store.current_worker_lock()?.is_some() => {
                 Err(LoadError::Locked)

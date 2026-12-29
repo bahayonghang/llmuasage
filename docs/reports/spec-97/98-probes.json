@@ -1,0 +1,177 @@
+{
+  "baseline": "22f0ef8dcc6e771af838dcc1ff44a2c94aa38ae9",
+  "diagnostic_build": {
+    "sha256": "c66c675c5952374f9d7d081b889ff211bf787734e1982195a1132291e4cfaf3c",
+    "locks": {
+      "Cargo.lock": "658532755609dcc9544df3442d200c617e8d827397e03cecf15057bc8d6d9911",
+      "desktop\\native\\Cargo.lock": "623bf7aa9637aa6cda3373243b3946af3b81895249a91b209ed30dafa28315af"
+    },
+    "inputs": "8ad6a06779e5f3374e016aedacfca3fc1fc13f59a2793f97a04da281d29973c6",
+    "build_log": "1593656835b2a72ca9a4d237518ce76039523f93cba4f7436cc52e7a124098dd",
+    "revision": "22f0ef8dcc6e771af838dcc1ff44a2c94aa38ae9"
+  },
+  "diagnostic_dir": "probes/b03",
+  "scripts_commit": "57cd6f9a226f2624297ee0f900df54e8e3b00d9e",
+  "performance_gate": "incomplete",
+  "exception": {
+    "only": "baseline.stress.sync.browse",
+    "timeouts": 12,
+    "valid": 0,
+    "candidate_min_valid": 20,
+    "candidate_absolute_only": true,
+    "record": "98-sync.md"
+  },
+  "attempts": [
+    {
+      "profile": "edge",
+      "scenario": "idle",
+      "lane": "foreground",
+      "semantic_path_complete": false,
+      "detail": "foreground unavailable",
+      "exe_sha256": "f21021b89eac6559194d1f1ac75efc13a65114fc0c4cdd6d4a3de09e21a65944",
+      "driver_sha256": "736ebf7aa8e702f22c614bc9d37684b87e0d873ac8ef01cc7ac7ab83f4331438",
+      "dir": "frames/idle-real-e1",
+      "receipt_sha256": "71181bf3e06fcfd1507570dd6944f7013bd497ee53c2524a26f7af336732e3d8",
+      "actions": 0
+    },
+    {
+      "profile": "edge",
+      "scenario": "idle",
+      "lane": "foreground",
+      "semantic_path_complete": false,
+      "detail": "input resumed or foreground unavailable",
+      "exe_sha256": "f21021b89eac6559194d1f1ac75efc13a65114fc0c4cdd6d4a3de09e21a65944",
+      "driver_sha256": "736ebf7aa8e702f22c614bc9d37684b87e0d873ac8ef01cc7ac7ab83f4331438",
+      "dir": "frames/idle-real-e2",
+      "receipt_sha256": "218466d1ef4cf36a91ffee6ad3217c688617a78a42d802e80563f9697f63f9ab",
+      "actions": 1
+    },
+    {
+      "profile": "edge",
+      "scenario": "idle",
+      "lane": "foreground",
+      "semantic_path_complete": false,
+      "detail": "foreground unavailable",
+      "exe_sha256": "f21021b89eac6559194d1f1ac75efc13a65114fc0c4cdd6d4a3de09e21a65944",
+      "driver_sha256": "736ebf7aa8e702f22c614bc9d37684b87e0d873ac8ef01cc7ac7ab83f4331438",
+      "dir": "frames/idle-real-e3",
+      "receipt_sha256": "5daa9faf1fe06a8d6b2609e9fc0b59b41860b66c48a4f9199b92cb9eac32e795",
+      "actions": 0
+    },
+    {
+      "profile": "edge",
+      "scenario": "idle",
+      "lane": "foreground",
+      "semantic_path_complete": false,
+      "detail": "input resumed or foreground unavailable",
+      "exe_sha256": "f21021b89eac6559194d1f1ac75efc13a65114fc0c4cdd6d4a3de09e21a65944",
+      "driver_sha256": "736ebf7aa8e702f22c614bc9d37684b87e0d873ac8ef01cc7ac7ab83f4331438",
+      "dir": "frames/idle-real-e4",
+      "receipt_sha256": "bb9dbe07fe569b2ff93dc4b2e688d8df4d7df43d45e5fa2bd0e860281d3cb23a",
+      "actions": 1
+    },
+    {
+      "profile": "main",
+      "scenario": "idle",
+      "lane": "foreground",
+      "semantic_path_complete": false,
+      "detail": "foreground unavailable",
+      "exe_sha256": "f21021b89eac6559194d1f1ac75efc13a65114fc0c4cdd6d4a3de09e21a65944",
+      "driver_sha256": "736ebf7aa8e702f22c614bc9d37684b87e0d873ac8ef01cc7ac7ab83f4331438",
+      "dir": "frames/idle-real-m1",
+      "receipt_sha256": "46dc137cf579cd1b318de8c0b0a4bb39388d091d65e42597d29cc8d144f85a50",
+      "actions": 0
+    },
+    {
+      "profile": "main",
+      "scenario": "idle",
+      "lane": "foreground",
+      "semantic_path_complete": false,
+      "detail": "input resumed or foreground unavailable",
+      "exe_sha256": "f21021b89eac6559194d1f1ac75efc13a65114fc0c4cdd6d4a3de09e21a65944",
+      "driver_sha256": "736ebf7aa8e702f22c614bc9d37684b87e0d873ac8ef01cc7ac7ab83f4331438",
+      "dir": "frames/idle-real-m2",
+      "receipt_sha256": "92ad8fdf37c288069e4116bcfe8ae8f329eadb9a679458c93677af793124ddb4",
+      "actions": 1
+    },
+    {
+      "profile": "stress",
+      "scenario": "idle",
+      "lane": "foreground",
+      "semantic_path_complete": false,
+      "detail": "input resumed or foreground unavailable",
+      "exe_sha256": "f21021b89eac6559194d1f1ac75efc13a65114fc0c4cdd6d4a3de09e21a65944",
+      "driver_sha256": "736ebf7aa8e702f22c614bc9d37684b87e0d873ac8ef01cc7ac7ab83f4331438",
+      "dir": "frames/idle-real-s1",
+      "receipt_sha256": "e53876e4db75ed7a15a501249af1373c8344f416f0175c19ba7b3ae93681240f",
+      "actions": 1
+    },
+    {
+      "profile": "wide",
+      "scenario": "idle",
+      "lane": "foreground",
+      "semantic_path_complete": true,
+      "exe_sha256": "f21021b89eac6559194d1f1ac75efc13a65114fc0c4cdd6d4a3de09e21a65944",
+      "driver_sha256": "736ebf7aa8e702f22c614bc9d37684b87e0d873ac8ef01cc7ac7ab83f4331438",
+      "dir": "frames/idle-real-w1",
+      "receipt_sha256": "f3677a1f2d599dd44d89d5a591b016b0a2cd9f80c5c6de329a37aab87177c457",
+      "actions": 1,
+      "idle": {
+        "idle_s": 60.0,
+        "cpu_ms": 2000.0,
+        "extra_presents": 0,
+        "recorder_control": true,
+        "peak_bytes": 82718720,
+        "stable_median": 82683904.0,
+        "dxgi_sha256": "acac3cf55fa8fb4d6e05d58083da8dbded1db07c6f20e5590acc0b1403836d96"
+      }
+    },
+    {
+      "profile": "edge",
+      "scenario": "overview",
+      "lane": "foreground",
+      "semantic_path_complete": true,
+      "exe_sha256": "c66c675c5952374f9d7d081b889ff211bf787734e1982195a1132291e4cfaf3c",
+      "driver_sha256": "62104f2a21ff637ed2aced367ae2d76b10a067f47fd62161422b2bc66caaaf36",
+      "trace_sha256": "7d2d39f55f2f96225c2b79626ba2a8fe9b5d1b98959c46df4df3512fae0ce738",
+      "dir": "frames/instrument-e1",
+      "receipt_sha256": "053aba4e9656fbc8f24c23f8f87254b3792871bcf8e71501cea395d12968c770",
+      "actions": 2,
+      "events": 58,
+      "assigned_presents": 4,
+      "distinct_refresh_ids": 2,
+      "accepted_display_samples": 0
+    },
+    {
+      "profile": "main",
+      "scenario": "explore",
+      "lane": "foreground",
+      "semantic_path_complete": true,
+      "exe_sha256": "c66c675c5952374f9d7d081b889ff211bf787734e1982195a1132291e4cfaf3c",
+      "driver_sha256": "62104f2a21ff637ed2aced367ae2d76b10a067f47fd62161422b2bc66caaaf36",
+      "trace_sha256": "e66c4411a4cb578d40db411feafb385b623492797daffca2235c817411a31669",
+      "dir": "frames/instrument-main-explore1",
+      "receipt_sha256": "11d5694449e777d06cfe1cdea62dfa33ece6101d2623e85a8935194de80adb7f",
+      "actions": 41,
+      "events": 1991,
+      "assigned_presents": 263,
+      "distinct_refresh_ids": 150,
+      "accepted_display_samples": 0
+    },
+    {
+      "profile": "stress",
+      "scenario": "explore",
+      "lane": "foreground",
+      "semantic_path_complete": false,
+      "detail": "foreground unavailable",
+      "exe_sha256": "c66c675c5952374f9d7d081b889ff211bf787734e1982195a1132291e4cfaf3c",
+      "driver_sha256": "62104f2a21ff637ed2aced367ae2d76b10a067f47fd62161422b2bc66caaaf36",
+      "dir": "frames/instrument-stress1",
+      "receipt_sha256": "5be313718c00e18df1fb9dc5aa3973547060270f0d316b295fddaf43a68b5d11",
+      "actions": 0
+    }
+  ],
+  "not_launched": [
+    "instrument-fresh1: no uninterrupted foreground reservation"
+  ]
+}

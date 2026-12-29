@@ -4,8 +4,8 @@ use std::cell::OnceCell;
 
 use chrono::{DateTime, Utc};
 use gpui::{
-    AnyElement, Context, Div, FocusHandle, FontWeight, Role, ScrollHandle, Window, div, prelude::*,
-    px, rgb, text,
+    AnyElement, Context, Div, FocusHandle, Role, ScrollHandle, Window, div, prelude::*, px, rgb,
+    text,
 };
 
 pub(crate) use crate::model::status::SyncLife;
@@ -23,12 +23,14 @@ use super::{Chrome, Load, Page, Workbench, icon::Icon};
 
 pub(super) struct State {
     sync: SyncLife,
-    phase: Phase,
+    task: CurrentTask,
     toolbar_focus: OnceCell<FocusHandle>,
-    center_focus: OnceCell<FocusHandle>,
     scope: Option<(Scope, DateTime<Utc>)>,
     section: Section,
     page: usize,
+    // Pin the ordering across page turns, including a return to page zero.
+    page_revision: Option<String>,
+    expanded: Option<usize>,
     generation: u64,
     pending: Option<Cancel>,
     report: Option<Report>,
@@ -37,6 +39,11 @@ pub(super) struct State {
 }
 
 impl State {
+    fn needs_restart(&self) -> bool {
+        self.error == Some(LoadError::Changed)
+            && !matches!(self.section, Section::Sync | Section::Diagnostics)
+    }
+
     pub(super) fn revision(&self) -> Option<String> {
         self.report.as_ref()?.revision.clone()
     }
@@ -44,12 +51,13 @@ impl State {
     pub(super) fn new(sync: SyncLife) -> Self {
         Self {
             sync,
-            phase: Phase::Idle,
+            task: CurrentTask::default(),
             toolbar_focus: OnceCell::new(),
-            center_focus: OnceCell::new(),
             scope: None,
             section: Section::Sync,
             page: 0,
+            page_revision: None,
+            expanded: None,
             generation: 0,
             pending: None,
             report: None,
@@ -65,9 +73,15 @@ impl State {
         self.generation += 1;
     }
 
-    fn select(&mut self, section: Section, page: usize) {
+    fn open_section(&mut self, section: Section) {
         self.section = section;
+        self.page_revision = None;
+        self.select_page(0);
+    }
+
+    fn select_page(&mut self, page: usize) {
         self.page = page;
+        self.expanded = None;
         self.report = None;
         self.error = None;
         self.scroll.set_offset(Default::default());
@@ -80,6 +94,33 @@ impl Drop for State {
     }
 }
 
+// A status read has its own generation and can be discarded on navigation.
+// The window owns exactly one task projection, independent of those reads.
+#[derive(Default)]
+struct CurrentTask {
+    generation: u64,
+    phase: Phase,
+}
+
+impl CurrentTask {
+    fn begin(&mut self) -> u64 {
+        self.generation += 1;
+        self.phase = Phase::Starting;
+        self.generation
+    }
+
+    fn publish(&mut self, generation: u64, phase: Phase) -> bool {
+        if generation != self.generation
+            || !self.phase.active()
+            || (self.phase == Phase::Cancelling && !phase.terminal())
+        {
+            return false;
+        }
+        self.phase = phase;
+        true
+    }
+}
+
 impl Phase {
     fn progress(&self, p: Preferences) -> (&'static str, Icon) {
         match self {
@@ -87,7 +128,12 @@ impl Phase {
             Phase::Waiting(_) => (p.tr("等待同步", "Sync waiting"), Icon::Waiting),
             Phase::Cancelling => (p.tr("正在取消同步", "Sync stopping"), Icon::Stopping),
             Phase::Completed { .. } => (p.tr("同步完成", "Sync complete"), Icon::Done),
-            Phase::Failed(_) => (p.tr("同步出错", "Sync error"), Icon::Warning),
+            Phase::Partial { .. } => (p.tr("部分成功", "Partial success"), Icon::Status),
+            Phase::Skipped => (p.tr("已跳过同步", "Sync skipped"), Icon::Next),
+            Phase::Protected => (p.tr("已保护旧账", "History protected"), Icon::Next),
+            Phase::SourceFailed | Phase::Failed(_) => {
+                (p.tr("同步出错", "Sync error"), Icon::Warning)
+            }
             Phase::Cancelled => (p.tr("同步已取消", "Sync cancelled"), Icon::Close),
             _ => (p.tr("正在同步", "Sync running"), Icon::Sync),
         }
@@ -110,6 +156,10 @@ impl Phase {
             Self::Remote => tr("正在导入远程主机…", "Importing remote usage…").into(),
             Self::Cancelling => tr("正在取消，等待已启动的读取结束…", "Cancelling · Waiting for readers to stop…").into(),
             Self::Completed { seen, inserted, stored } => format!("{} · {} {seen} · {} {inserted} · {} {stored}", tr("同步完成", "Sync complete"), tr("发现", "Seen"), tr("新增", "Added"), tr("已存", "Stored")),
+            Self::Partial { seen, inserted, stored, affected } => format!("{} · {} {seen} · {} {inserted} · {} {stored} · {affected} {}", tr("部分成功", "Partial success"), tr("发现", "Seen"), tr("新增", "Added"), tr("已存", "Stored"), tr("个来源需要检查", "sources need attention")),
+            Self::Skipped => tr("已跳过同步。未找到可用输入，请检查来源设置和文件位置。", "Sync skipped. No inputs found. Check source settings and file locations.").into(),
+            Self::Protected => tr("已跳过旧口径来源并保留历史。修复前请核对文件诊断。", "Legacy sources skipped. History kept. Check file diagnostics before repair.").into(),
+            Self::SourceFailed => tr("来源读取失败。请检查来源文件和读取权限后重试。", "Could not read source data. Check the files and read permissions, then retry.").into(),
             Self::Cancelled => tr("同步已取消，已提交记录保留。", "Sync cancelled. Committed records were kept.").into(),
             Self::Failed(LoadError::Failed) => tr("同步失败。请检查来源状态、诊断和目录权限后重试。", "Sync failed. Check source status, diagnostics and folder permissions before retrying.").into(),
             Self::Failed(error) => format!("{} · {}", tr("同步失败", "Sync failed"), error.message(p)),
@@ -119,7 +169,7 @@ impl Phase {
 
 impl Workbench {
     pub(super) fn syncing(&self) -> bool {
-        self.status.phase.active()
+        self.status.task.phase.active()
     }
 
     pub(super) fn stop_sync(&mut self) {
@@ -129,7 +179,7 @@ impl Workbench {
     // Project the same phase that drives the status center, including
     // updates received after the user leaves that page. Never start a job here.
     pub(super) fn progress(&self) -> (&'static str, Icon) {
-        self.status.phase.progress(self.prefs)
+        self.status.task.phase.progress(self.prefs)
     }
 
     pub(super) fn sync_button(
@@ -138,7 +188,7 @@ impl Workbench {
         folded: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
-        self.import_button(false, folded, chrome, cx)
+        self.import_button(folded, chrome, cx)
     }
 
     pub(super) fn sync_focused(&self, window: &Window) -> bool {
@@ -149,73 +199,68 @@ impl Workbench {
     }
 
     pub(super) fn sync_label(&self) -> &'static str {
-        self.import_label(false)
-    }
-
-    fn import_label(&self, center: bool) -> &'static str {
         let p = self.prefs;
-        match self.status.phase {
+        match self.status.task.phase {
             Phase::Cancelling => p.tr("取消中", "Stopping"),
-            _ if self.syncing() && center => p.tr("取消同步", "Cancel sync"),
             _ if self.syncing() => p.tr("取消", "Cancel"),
-            _ if center => p.tr("立即同步", "Sync now"),
-            Phase::Failed(_) => p.tr("重试同步", "Retry sync"),
+            Phase::Partial { .. } | Phase::SourceFailed | Phase::Failed(_) => {
+                p.tr("重试同步", "Retry sync")
+            }
             Phase::Cancelled => p.tr("继续同步", "Resume"),
             Phase::Completed { .. } => p.tr("再次同步", "Sync again"),
             _ => p.tr("同步", "Sync"),
         }
     }
 
-    fn import_button(
-        &self,
-        center: bool,
-        folded: bool,
-        chrome: Chrome,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let sky = chrome.sky;
+    fn import_button(&self, folded: bool, chrome: Chrome, cx: &Context<Self>) -> AnyElement {
         let cancel = self.syncing();
-        let label = self.import_label(center);
-        let (id, order, focus) = if center {
-            ("sync-center-action", 40, &self.status.center_focus)
-        } else {
-            (
-                "toolbar-sync",
-                super::Slot::Sync.order(),
-                &self.status.toolbar_focus,
-            )
-        };
+        let label = self.sync_label();
+        let id = "toolbar-sync";
+        let order = super::Slot::Sync.order();
+        let focus = &self.status.toolbar_focus;
         // Reuse the same focus handle as the action changes from Start to
         // Cancel. Only the initiating click focuses it, never a worker update.
         let focus = focus
             .get_or_init(|| cx.focus_handle().tab_index(order).tab_stop(true))
             .clone();
-        chrome
-            .button(
+        let stopping = self.status.task.phase == Phase::Cancelling;
+        let button = if stopping {
+            chrome
+                .button_frame(id, label, Icon::Stopping, folded)
+                .cursor_not_allowed()
+                .text_color(rgb(chrome.secondary))
+        } else {
+            chrome.button(
                 id,
                 label,
                 if cancel { Icon::Close } else { Icon::Sync },
                 folded,
             )
-            .track_focus(&focus)
-            .when(!center && !folded, |row| row.justify_start().px(px(12.)))
-            .when(folded, |button| {
-                button.on_hover(cx.listener(|view, hovered, _, cx| {
-                    view.set_hint(super::Slot::Sync, *hovered, cx)
-                }))
-            })
-            .when(center, |button| {
-                button.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
-            })
+        }
+        .track_focus(&focus)
+        .when(!folded, |row| row.justify_start().px(px(12.)))
+        .when(folded, |button| {
+            button.on_hover(
+                cx.listener(|view, hovered, _, cx| view.set_hint(super::Slot::Sync, *hovered, cx)),
+            )
+        });
+        if stopping {
+            return super::controls::Unavailable(button, true).into_any_element();
+        }
+        button
             .on_click(cx.listener(move |view, _, window, cx| {
                 window.focus(&focus, cx);
-                if cancel != view.status.phase.active() || view.status.phase == Phase::Cancelling {
+                if cancel != view.status.task.phase.active()
+                    || view.status.task.phase == Phase::Cancelling
+                {
                     return;
                 }
                 if cancel {
-                    view.status.phase = Phase::Cancelling;
-                    view.status.sync.cancel();
-                    cx.notify();
+                    let task = &mut view.status.task;
+                    if task.publish(task.generation, Phase::Cancelling) {
+                        view.status.sync.cancel();
+                        cx.notify();
+                    }
                 } else {
                     view.start_import(cx);
                 }
@@ -224,6 +269,7 @@ impl Workbench {
     }
 
     fn start_import(&mut self, cx: &mut Context<Self>) {
+        let task_id = self.status.task.begin();
         let options = import_options(&self.scope);
         let result = self
             .status
@@ -232,13 +278,12 @@ impl Workbench {
         let events = match result {
             Ok(events) => events,
             Err(error) => {
-                self.status.phase = Phase::Failed(error);
+                self.status.task.publish(task_id, Phase::Failed(error));
                 self.show_page(Load::Sync, cx);
                 cx.notify();
                 return;
             }
         };
-        self.status.phase = Phase::Starting;
         cx.notify();
         cx.spawn(async move |this, cx| {
             loop {
@@ -249,11 +294,9 @@ impl Workbench {
                 let terminal = phase.terminal();
                 if this
                     .update(cx, |view, cx| {
-                        let current = &mut view.status.phase;
-                        if !terminal && *current == Phase::Cancelling {
+                        if !view.status.task.publish(task_id, phase) {
                             return;
                         }
-                        *current = phase;
                         if terminal {
                             view.show_page(Load::Sync, cx);
                         }
@@ -272,6 +315,7 @@ impl Workbench {
     pub(super) fn leave_status(&mut self) {
         self.status.invalidate();
         self.status.report = None;
+        self.status.expanded = None;
         self.status.error = None;
         // Navigation cancels reads only. Import belongs to the whole window.
     }
@@ -279,15 +323,17 @@ impl Workbench {
     pub(super) fn load_status(&mut self, manual: bool, cx: &mut Context<Self>) {
         let state = &mut self.status;
         state.invalidate();
-        if state
-            .scope
-            .as_ref()
-            .is_none_or(|(scope, cutoff)| scope != &self.scope || *cutoff != self.cutoff)
-        {
-            state.select(state.section, 0);
+        if state.scope.as_ref().is_none_or(|(scope, cutoff)| {
+            scope != &self.scope
+                || (*cutoff != self.cutoff && !matches!(scope.preset.as_str(), "all" | "custom"))
+        }) {
+            state.open_section(state.section);
             state.scope = Some((self.scope.clone(), self.cutoff));
         } else if manual {
             state.error = None;
+        } else if state.needs_restart() {
+            // Keep the explicit restart visible across automatic refreshes.
+            return;
         }
         let (generation, section, page) = (state.generation, state.section, state.page);
         let cancel = Cancel::default();
@@ -308,10 +354,27 @@ impl Workbench {
                 }
                 state.pending = None;
                 match result {
-                    Ok(report) => {
+                    Ok(report)
+                        if state.page_revision.is_none()
+                            || state.page_revision == report.revision =>
+                    {
+                        if state.revision() != report.revision {
+                            state.expanded = None;
+                        }
                         state.page = report.page;
                         state.error = None;
+                        // After a successful return, ordinary first-page
+                        // refreshes can read the latest data again.
+                        if report.page == 0 {
+                            state.page_revision = None;
+                        }
                         state.report = Some(report);
+                    }
+                    Ok(_) | Err(LoadError::Changed) => {
+                        // A new sort order invalidates every offset, even if
+                        // the reader clamped the requested page after a delete.
+                        state.open_section(section);
+                        state.error = Some(LoadError::Changed);
                     }
                     Err(error) => state.error = Some(error),
                 }
@@ -322,9 +385,37 @@ impl Workbench {
         cx.notify();
     }
 
-    fn choose_section(&mut self, section: Section, page: usize, cx: &mut Context<Self>) {
-        self.status.select(section, page);
+    fn status_data_focus(&self, cx: &Context<Self>) -> FocusHandle {
+        self.actions.focus("status-data", 39, cx)
+    }
+
+    fn turn_status_page(&mut self, page: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(revision) = self.status.revision() else {
+            return;
+        };
+        // The page buttons disappear while reading. Keep keyboard actions
+        // on the details region, which remains mounted through the transition.
+        window.focus(&self.status_data_focus(cx), cx);
+        self.status.page_revision = Some(revision);
+        self.status.select_page(page);
         self.load_status(false, cx);
+    }
+
+    fn page_status(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(report) = self.status.report.as_ref() else {
+            return false;
+        };
+        let page = match key {
+            "pageup" if report.page > 0 => report.page - 1,
+            "pagedown"
+                if report.page + 1 < report.count.div_ceil(crate::model::status::PAGE_SIZE) =>
+            {
+                report.page + 1
+            }
+            _ => return false,
+        };
+        self.turn_status_page(page, window, cx);
+        true
     }
 
     pub(super) fn render_status(
@@ -346,58 +437,63 @@ impl Workbench {
             .gap(px(4.))
             .children(
                 [
-                    (Section::Sync, p.tr("同步中心", "Sync center")),
-                    (Section::Diagnostics, p.tr("诊断", "Diagnostics")),
-                    (Section::Trends, p.tr("趋势", "Trends")),
-                    (Section::Models, p.tr("模型", "Models")),
-                    (Section::Sources, p.tr("来源", "Sources")),
-                    (Section::Hosts, p.tr("主机", "Hosts")),
-                    (Section::Projects, p.tr("项目", "Projects")),
-                    (Section::Costs, p.tr("费用明细", "Cost details")),
+                    (
+                        "status-sync",
+                        Section::Sync,
+                        p.tr("同步中心", "Sync center"),
+                    ),
+                    (
+                        "status-diagnostics",
+                        Section::Diagnostics,
+                        p.tr("诊断", "Diagnostics"),
+                    ),
+                    ("status-trends", Section::Trends, p.tr("趋势", "Trends")),
+                    ("status-models", Section::Models, p.tr("模型", "Models")),
+                    ("status-sources", Section::Sources, p.tr("来源", "Sources")),
+                    ("status-hosts", Section::Hosts, p.tr("主机", "Hosts")),
+                    (
+                        "status-projects",
+                        Section::Projects,
+                        p.tr("项目", "Projects"),
+                    ),
+                    (
+                        "status-costs",
+                        Section::Costs,
+                        p.tr("费用明细", "Cost details"),
+                    ),
                 ]
                 .into_iter()
                 .enumerate()
-                .map(|(i, (section, name))| {
-                    self.actions
-                        .button(
-                            cx,
-                            ("status-section", i),
-                            name,
-                            30 + i as isize,
-                            state.section == section,
-                            sky,
-                        )
-                        .role(Role::Tab)
-                        .aria_selected(state.section == section)
-                        .on_click(
-                            cx.listener(move |view, _, _, cx| view.choose_section(section, 0, cx)),
-                        )
+                .map(|(i, (id, section, name))| {
+                    let focus = self.actions.focus(id, 30 + i as isize, cx);
+                    sky.selection(id, name, Role::Tab, state.section == section, false)
+                        .track_focus(&focus)
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            window.focus(&focus, cx);
+                            view.status.open_section(section);
+                            view.load_status(false, cx);
+                        }))
                 }),
             );
         let mut content = div().flex().flex_col().gap(px(16.)).pb(px(24.));
-        if state.section == Section::Sync || !matches!(state.phase, Phase::Idle) {
-            let label = state.phase.label(p);
-            let mut line = div()
+        let progress = (state.section == Section::Sync || self.syncing()).then(|| {
+            let label = state.task.phase.label(p);
+            div()
                 .flex()
+                .flex_wrap()
                 .items_center()
-                .justify_between()
                 .gap(px(12.))
+                .child(sky.section(p.tr("当前任务", "Current task")))
                 .child(
                     div()
                         .id("sync-progress")
+                        .accessibility_id("sync-progress")
                         .role(Role::Status)
                         .aria_label(label.clone())
-                        .flex_1()
                         .min_w_0()
-                        .text_size(crate::theme::type_size(16.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(text!(label)),
-                );
-            if state.section == Section::Sync {
-                line = line.child(self.import_button(true, false, sky.chrome(false), cx));
-            }
-            content = content.child(line);
-        }
+                        .child(label),
+                )
+        });
         if state.section == Section::Sync {
             content = content.child(self.import_scope(sky));
         }
@@ -411,6 +507,17 @@ impl Workbench {
                 p.tr("正在读取…", "Loading…")
             }));
         } else if let Some(error) = state.error {
+            let (message, retry) = if state.needs_restart() {
+                (
+                    p.tr(
+                        "数据已更改，请从第一页重新查看明细。",
+                        "Data changed. Reload the first page to review the updated results.",
+                    ),
+                    p.tr("重新加载第一页", "Reload first page"),
+                )
+            } else {
+                (error.message(p), p.tr("重试", "Retry"))
+            };
             content = content.child(
                 div()
                     .flex()
@@ -420,15 +527,18 @@ impl Workbench {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(text!(error.message(p)))
+                            .child(super::live_status("status-error", message))
                             .when(state.report.is_some(), |el| {
                                 el.child(text!(p.tr("显示上次结果。", "Showing stale results.")))
                             }),
                     )
                     .child(
                         self.actions
-                            .button(cx, "status-retry", p.tr("重试", "Retry"), 41, false, sky)
-                            .on_click(cx.listener(|view, _, _, cx| view.load_status(true, cx))),
+                            .button(cx, "status-retry", retry, 41, false, sky)
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                window.focus(&view.status_data_focus(cx), cx);
+                                view.load_status(true, cx);
+                            })),
                     ),
             );
         }
@@ -443,10 +553,12 @@ impl Workbench {
             .flex_col()
             .gap(px(12.))
             .child(nav)
+            .children(progress)
             .child(
                 div()
                     .id("status-data")
-                    .track_focus(&self.actions.focus("status-data", 39, cx))
+                    .accessibility_id("status-data")
+                    .track_focus(&self.status_data_focus(cx))
                     .role(Role::Region)
                     .aria_label(p.tr("状态明细", "Status details"))
                     .flex_1()
@@ -456,21 +568,27 @@ impl Workbench {
                     .border_2()
                     .border_color(gpui::transparent_black())
                     .focus(move |s| s.border_color(rgb(sky.focus)))
-                    .on_key_down(move |event, window, cx| {
-                        let mut offset = scroll.offset();
-                        match event.keystroke.key.as_str() {
-                            "up" => offset.y += px(48.),
-                            "down" => offset.y -= px(48.),
-                            "pageup" => offset.y += px(192.),
-                            "pagedown" => offset.y -= px(192.),
-                            "home" => offset.y = px(0.),
-                            "end" => offset.y = -scroll.max_offset().y,
-                            _ => return,
-                        }
-                        scroll.set_offset(offset);
-                        window.refresh();
-                        cx.stop_propagation();
-                    })
+                    .on_key_down(cx.listener(
+                        move |view, event: &gpui::KeyDownEvent, window, cx| {
+                            if view.page_status(&event.keystroke.key, window, cx) {
+                                cx.stop_propagation();
+                                return;
+                            }
+                            let mut offset = scroll.offset();
+                            match event.keystroke.key.as_str() {
+                                "up" => offset.y += px(48.),
+                                "down" => offset.y -= px(48.),
+                                "pageup" => offset.y += px(192.),
+                                "pagedown" => offset.y -= px(192.),
+                                "home" => offset.y = px(0.),
+                                "end" => offset.y = -scroll.max_offset().y,
+                                _ => return,
+                            }
+                            scroll.set_offset(offset);
+                            window.refresh();
+                            cx.stop_propagation();
+                        },
+                    ))
                     .child(content),
             )
             .into_any_element()
@@ -479,8 +597,8 @@ impl Workbench {
     fn import_scope(&self, sky: Sky) -> Div {
         let p = self.prefs;
         div().text_color(rgb(sky.secondary)).child(text!(p.tr(
-            "同步采用此运行目录的共享设置，不受报表筛选影响。旧口径来源会跳过，历史保留。",
-            "Sync uses this profile’s shared settings. Report filters do not affect imports. Legacy sources are skipped and history is kept.",
+            "同步采用此运行目录的共享设置，不受报表筛选影响。",
+            "Sync uses this profile’s shared settings. Report filters do not affect imports.",
         )))
     }
 }
@@ -488,6 +606,101 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn task_projection_shares_safe_progress_and_rejects_late_messages() {
+        use llmusage::parsers::{SourceSyncStats, SyncSummaryEvent};
+        use llmusage::sync::{JobSourceCounts, SyncSummary};
+
+        let mut task = CurrentTask::default();
+        let p = Preferences::default();
+        let old = task.begin();
+        assert!(task.publish(old, Phase::Waiting(None)));
+        assert_eq!(task.phase.progress(p).0, "等待同步");
+        assert!(task.publish(old, Phase::Acquired));
+        assert!(task.publish(old, Phase::Cancelling));
+        assert!(!task.publish(old, Phase::Acquired));
+        assert_eq!(task.phase.progress(p).0, "正在取消同步");
+        assert!(task.publish(old, Phase::Cancelled));
+        assert!(!task.publish(old, Phase::Acquired));
+
+        let next = task.begin();
+        assert!(!task.publish(old, Phase::Failed(LoadError::Timeout)));
+        let summary = SyncSummary {
+            sources: vec![
+                SourceSyncStats::default(),
+                SourceSyncStats {
+                    source: llmusage::SourceKind::Claude,
+                    last_error: Some("sensitive-synthetic".into()),
+                    ..Default::default()
+                },
+            ],
+            total_seen: 9,
+            total_inserted: 7,
+            stored_events: 11,
+        };
+        let counts = JobSourceCounts::from(&summary);
+        let summary = SyncSummaryEvent {
+            sources: 2,
+            total_seen: 9,
+            total_inserted: 7,
+            stored_events: 11,
+        };
+        assert!(task.publish(next, Phase::finish(&summary, counts)));
+        assert_eq!(task.phase.progress(p).0, "部分成功");
+        assert!(task.phase.label(p).contains("新增 7"));
+        assert!(!task.phase.label(p).contains("sensitive"));
+        let last = task.begin();
+        let empty = SyncSummaryEvent {
+            sources: 0,
+            total_seen: 0,
+            total_inserted: 0,
+            stored_events: 11,
+        };
+        assert!(task.publish(last, Phase::finish(&empty, JobSourceCounts::default())));
+        assert_eq!(task.phase.progress(p).0, "已跳过同步");
+        assert!(!task.phase.active());
+    }
+
+    #[test]
+    fn missing_input_failed_open_and_clean_empty_have_distinct_outcomes() {
+        use llmusage::parsers::{SourceSyncStats, SyncSummaryEvent};
+        use llmusage::sync::{JobSourceCounts, SyncSummary};
+
+        let finish = |absent, error: Option<&str>| {
+            let summary = SyncSummary {
+                sources: vec![SourceSyncStats {
+                    source: llmusage::SourceKind::Opencode,
+                    absent,
+                    last_error: error.map(str::to_owned),
+                    ..Default::default()
+                }],
+                total_seen: 0,
+                total_inserted: 0,
+                stored_events: 0,
+            };
+            Phase::finish(
+                &SyncSummaryEvent {
+                    sources: 1,
+                    total_seen: 0,
+                    total_inserted: 0,
+                    stored_events: 0,
+                },
+                JobSourceCounts::from(&summary),
+            )
+        };
+        let p = Preferences::default();
+        let missing = finish(true, Some("sensitive-missing-path"));
+        assert_eq!(missing.progress(p).0, "已跳过同步");
+        let empty = finish(false, None);
+        assert_eq!(empty.progress(p).0, "同步完成");
+        assert!(empty.label(p).contains("新增 0"));
+        let failed = finish(false, Some("sensitive-unreadable-path"));
+        assert_eq!(failed.progress(p).0, "同步出错");
+        assert!(failed.label(p).contains("读取"));
+        assert!(!failed.label(p).contains("sensitive"));
+        assert!(failed.terminal());
+    }
 
     #[test]
     fn compact_sync_status_has_distinct_icons_even_without_a_caption() {

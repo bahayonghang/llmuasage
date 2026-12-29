@@ -1,0 +1,584 @@
+{
+  "revision": "22f0ef8dcc6e771af838dcc1ff44a2c94aa38ae9",
+  "baseline": "98.json",
+  "baseline_commit": "51a65aa91d2ad63f7e714fefc271ef4fa91f4ce5",
+  "baseline_sha256_lf": "f66d4064876e4346d733efb5cf78e4a2c918b5dbc5a7d9ed136cad8ebc0106f7",
+  "driver_commit": "79532a5ff461acafcfdbe118e141d99b208c7ceb",
+  "calibration_commit": "4047a9c140f1197bf524c08544ebf65e9b56f098",
+  "comparator_commit": "4ad76511c3969864d1d3db2ad502e5b2988ed63d",
+  "scripts_sha256_lf": {
+    "scripts/spec-97/frames.py": "95dec407b32b4c8e2cf863af14c8cde95361ee96d871e2769b02c2d5ee2f0711",
+    "scripts/spec-97/test_frames.py": "2d6f52442c80685772851cbe465a5370bfadc4bcb7a70391a682f60eab18c837",
+    "scripts/spec-97/calibrate_frames.py": "3d5ebf03e534902f47d8956537da0d4eedd5d3999096b8290409ee20881e6772",
+    "scripts/spec-97/test_calibrate_frames.py": "45eb116fd5e1c033ecb16a1d3e0dcaaaeff5dbb8a9e423e84644b1b0d05f10b3",
+    "scripts/spec-97/compare.py": "ff03b16cd6f5069ca6f1ce9f97aaca3780b61e08990c56303b9de12e6fa3af37",
+    "scripts/spec-97/window_evidence.py": "47efd896be2edaf03702373ecd230830642d57f3605011e65aa0d9cbeac74d50",
+    "scripts/spec-97/test_compare.py": "c681b3f2400812eb7d431f8a4beb79dc2e3672460641a3e1d28e5a413a0844a5",
+    "scripts/spec-97/README.md": "c3771859c0d28271da3aa69d79666f9992be69c2ecbca480fd3d36fec3f9e980",
+    "scripts/spec-97/freeze.py": "849be743bd0d99dca112b8d204329d8971bf40998054400612cc1529192d56bd",
+    "scripts/spec-97/frames_dxgi/build.cmd": "dd2846dfb5b418518a67266db5de3491adabd84af1058c77bf950400a6c11252",
+    "scripts/spec-97/frames_dxgi/etw.hpp": "2b39f4d9c224aafddc76619735f7e2e6405f2a4198075760f815c20983d2698c",
+    "scripts/spec-97/frames_dxgi/present.cpp": "aa4e87a4c0aab6462b0852dd2f5802892a7b663df4e34fbd1cfbc34c12c69ac9",
+    "scripts/spec-97/frames_dxgi/README.md": "4eb1b27d3f45f8520b61693afbb2a5a896dd6af3e71c327d53e074553ce68aea",
+    "scripts/spec-97/frames_dxgi/synth.cpp": "42c9a9a8cc684dfa205baa0521c145529b8c6fc17ed07d1216cc4da4caa6504d",
+    "scripts/spec-97/frames_dxgi/verify.py": "806c1e162fdc1f271c545046ae8989adc00ac17aacffb4526c703b9eec5206c3"
+  },
+  "status": "open",
+  "timing_eligible": false,
+  "blockers": [
+    "No eligible foreground display samples",
+    "No linked query, layout, paint and display events or recorder overhead measurement",
+    "No valid foreground idle, process-tree memory or CPU samples",
+    "stress sync.browse failed during active import on all five attempts"
+  ],
+  "valid_foreground_samples": {
+    "edge": {
+      "cold.overview": 0,
+      "overview.trend": 0,
+      "filter.open": 0,
+      "filter.type": 0,
+      "filter.clear": 0,
+      "records.next": 0,
+      "records.prev": 0,
+      "sessions.duration": 0,
+      "status.costs": 0,
+      "range.burst": 0,
+      "sync.browse": 0,
+      "sync.finish": 0,
+      "behavior.activity": 0,
+      "usage.explorer": 0,
+      "quota.offline": 0,
+      "idle": 0
+    },
+    "main": {
+      "cold.overview": 0,
+      "overview.trend": 0,
+      "filter.open": 0,
+      "filter.type": 0,
+      "filter.clear": 0,
+      "records.next": 0,
+      "records.prev": 0,
+      "sessions.duration": 0,
+      "status.costs": 0,
+      "range.burst": 0,
+      "sync.browse": 0,
+      "sync.finish": 0,
+      "behavior.activity": 0,
+      "usage.explorer": 0,
+      "quota.offline": 0,
+      "idle": 0
+    },
+    "stress": {
+      "cold.overview": 0,
+      "overview.trend": 0,
+      "filter.open": 0,
+      "filter.type": 0,
+      "filter.clear": 0,
+      "records.next": 0,
+      "records.prev": 0,
+      "sessions.duration": 0,
+      "status.costs": 0,
+      "range.burst": 0,
+      "sync.browse": 0,
+      "sync.finish": 0,
+      "behavior.activity": 0,
+      "usage.explorer": 0,
+      "quota.offline": 0,
+      "idle": 0
+    },
+    "wide": {
+      "cold.overview": 0,
+      "overview.trend": 0,
+      "filter.open": 0,
+      "filter.type": 0,
+      "filter.clear": 0,
+      "records.next": 0,
+      "records.prev": 0,
+      "sessions.duration": 0,
+      "status.costs": 0,
+      "range.burst": 0,
+      "sync.browse": 0,
+      "sync.finish": 0,
+      "behavior.activity": 0,
+      "usage.explorer": 0,
+      "quota.offline": 0,
+      "idle": 0
+    },
+    "fresh": {
+      "startup.migrate": 0
+    }
+  },
+  "candidate_only": [
+    "settings.open"
+  ],
+  "semantic_replay": {
+    "lane": "private-desktop",
+    "windows_build": 26300,
+    "dpi": 120,
+    "client_px": [
+      1600,
+      1000
+    ],
+    "driver_sha256": "3eff01354f6bf7bcfe4f6b311931534e188468c36008e15212243df6d453a2f5",
+    "exe_sha256": "f21021b89eac6559194d1f1ac75efc13a65114fc0c4cdd6d4a3de09e21a65944",
+    "clock": "QPC",
+    "scope": "UIA observations only. Trend covers selected UTC month, bounds, count, peak and rankings. Sync verifies event and token totals only.",
+    "fresh": {
+      "folder": "fresh-drill",
+      "empty_overview": true
+    },
+    "profiles": {
+      "edge": {
+        "folder": "edge-drill",
+        "observed_actions": 41,
+        "same_replay_start": true,
+        "uia_checks": {
+          "cold.overview": true,
+          "range.prepare": true,
+          "range.burst": true,
+          "overview.trend": true,
+          "filter.open": true,
+          "filter.type": true,
+          "filter.clear": true,
+          "records.prev": true,
+          "records.next": true,
+          "sessions.duration": true,
+          "status.costs": true,
+          "behavior.activity": true,
+          "usage.explorer": true,
+          "quota.offline": true
+        },
+        "identities": {
+          "identical_label_groups": [],
+          "uia_first_page_verified": 10,
+          "rust_canonical_ids_verified": 10
+        },
+        "sync": {
+          "folder": "edge-sync-drill",
+          "browse": "observed",
+          "during_sync_expected": {
+            "events": 96,
+            "tokens": 3028,
+            "until": "2026-11-14"
+          },
+          "terminal_history_reload": "not_needed",
+          "all_time_after": {
+            "events": 32864,
+            "tokens": 429012,
+            "pricing_coverage_display": "3 / 32,864"
+          },
+          "sha256": {
+            "sync.all.uia.json": "2c3c06293d6f0a9921b1a0b4f1138a44d4387595cf82287390fda04992b1eaa8",
+            "sync.browse.uia.json": "761e5fdd3f13966476eefd4c53281bb30b8af56209be189d300df6c17c351402",
+            "sync.finish.uia.json": "a1fa745ab61e61709250043e7212c4121795fa0d746662784af7352629e2cf5d",
+            "sync.initial.uia.json": "2d560d4efd8dffee8ab73c9fecab6e096183f8e4840a8396ba598ee19698d616",
+            "sync.readback.uia.json": "591575bb268c29c76912851984c61ea81f824af2976c3b595f5592ec3b574308",
+            "sync.start.uia.json": "3cf40203389c20f7891199175093edf4ae1b9a5e13aa76c3ae2638e01634ae98"
+          }
+        }
+      },
+      "main": {
+        "folder": "main-drill",
+        "observed_actions": 41,
+        "same_replay_start": true,
+        "uia_checks": {
+          "cold.overview": true,
+          "range.prepare": true,
+          "range.burst": true,
+          "overview.trend": true,
+          "filter.open": true,
+          "filter.type": true,
+          "filter.clear": true,
+          "records.prev": true,
+          "records.next": true,
+          "sessions.duration": true,
+          "status.costs": true,
+          "behavior.activity": true,
+          "usage.explorer": true,
+          "quota.offline": true
+        },
+        "identities": {
+          "identical_label_groups": [
+            [
+              2,
+              6
+            ]
+          ],
+          "uia_first_page_verified": 10,
+          "rust_canonical_ids_verified": 10
+        },
+        "sync": {
+          "folder": "main-sync-drill",
+          "browse": "observed",
+          "during_sync_expected": {
+            "events": 15744,
+            "tokens": 360864,
+            "until": "2026-11-14"
+          },
+          "terminal_history_reload": "not_needed",
+          "all_time_after": {
+            "events": 55808,
+            "tokens": 954224,
+            "pricing_coverage_display": "55,808 / 55,808"
+          },
+          "sha256": {
+            "sync.all.uia.json": "07905969dd972345d23e83477aab546c9592f0fc9bbfd99c913c228ee29c7e72",
+            "sync.browse.uia.json": "0a77bf88a4ad0259cc58229c624d48bd3b815e146b8ee5b22b49212f5ba8b95b",
+            "sync.finish.uia.json": "05bbdcff8356c773e45a08496053929bfec58c076a936e16117e3784eccd7e9c",
+            "sync.initial.uia.json": "2f7c0077db533101d955ccff9f8a8d6638fd34b98e3b33e95f077b4a3db6b3e9",
+            "sync.readback.uia.json": "837f8884db2e5827658dce732991c3ec2b768de5283a973f6e0d53419cc0d632",
+            "sync.start.uia.json": "fec46f541da4ad2a81de791c25dba0141c42f4a47fbb5e5f742fb39392ddd943"
+          }
+        }
+      },
+      "stress": {
+        "folder": "stress-drill",
+        "observed_actions": 41,
+        "same_replay_start": true,
+        "uia_checks": {
+          "cold.overview": true,
+          "range.prepare": true,
+          "range.burst": true,
+          "overview.trend": true,
+          "filter.open": true,
+          "filter.type": true,
+          "filter.clear": true,
+          "records.prev": true,
+          "records.next": true,
+          "sessions.duration": true,
+          "status.costs": true,
+          "behavior.activity": true,
+          "usage.explorer": true,
+          "quota.offline": true
+        },
+        "identities": {
+          "identical_label_groups": [
+            [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10
+            ]
+          ],
+          "uia_first_page_verified": 10,
+          "rust_canonical_ids_verified": 10
+        },
+        "sync": {
+          "folder": "stress-sync-drill",
+          "browse": "timeout",
+          "during_sync_expected": {
+            "events": 157440,
+            "tokens": 3608640,
+            "until": "2026-11-14"
+          },
+          "terminal_history_reload": "verified",
+          "all_time_after": {
+            "events": 263168,
+            "tokens": 5708384,
+            "pricing_coverage_display": "263,168 / 263,168"
+          },
+          "sha256": {
+            "sync.all.uia.json": "992a671da9c8664acc8b62e81075721f5f43a40f49aaefeee1940cdd123505ae",
+            "sync.browse.uia.json": "220f1bf7d0a7794cb6c388731022c81d554b6a22a839ef14f6c8d9ed1d809b48",
+            "sync.finish.uia.json": "389b40c1b8194bcdd0097802dec504a8786a2bff509dacba480f12e1917d6e6d",
+            "sync.initial.uia.json": "6113b7e6d94dcb482381f34ad507858b4f19988dcb1fc5137eed87d15dac5718",
+            "sync.readback.uia.json": "da4ca8087d8124e57c4480d98959639df719c0ddabddb27a158cd7f08816820d",
+            "sync.recovery.uia.json": "9d0a91807b1f842184564c689b2276b5dda9fd327d5850e1515ec75c0bb6e916",
+            "sync.start.uia.json": "d70e02a7347c28d9dbc07b34431bf64110fcf4286ea5da2a8db8ed815009b1ca"
+          }
+        }
+      },
+      "wide": {
+        "folder": "wide-drill",
+        "observed_actions": 41,
+        "same_replay_start": true,
+        "uia_checks": {
+          "cold.overview": true,
+          "range.prepare": true,
+          "range.burst": true,
+          "overview.trend": true,
+          "filter.open": true,
+          "filter.type": true,
+          "filter.clear": true,
+          "records.prev": true,
+          "records.next": true,
+          "sessions.duration": true,
+          "status.costs": true,
+          "behavior.activity": true,
+          "usage.explorer": true,
+          "quota.offline": true
+        },
+        "identities": {
+          "identical_label_groups": [],
+          "uia_first_page_verified": 10,
+          "rust_canonical_ids_verified": 10
+        },
+        "sync": {
+          "folder": "wide-sync-drill",
+          "browse": "observed",
+          "during_sync_expected": {
+            "events": 15744,
+            "tokens": 275520,
+            "until": "2026-11-14"
+          },
+          "terminal_history_reload": "not_needed",
+          "all_time_after": {
+            "events": 55808,
+            "tokens": 9007199255570152,
+            "pricing_coverage_display": "41,408 / 55,808"
+          },
+          "sha256": {
+            "sync.all.uia.json": "c311fac15bc7d6cefc6872e11d08c5deb9e1cc61521aebf7adeee104489198ff",
+            "sync.browse.uia.json": "bab56a377c527385ca87ee15f4f88fa68ca3f3e266eb4e3cf1718b5513fbbde3",
+            "sync.finish.uia.json": "9ade6f631642ed75f305a85d3efbf29cd9cc15abd887cf2ee53a484eb5f55aa0",
+            "sync.initial.uia.json": "b8ee80b28393dccc0850a680e10e00155c6353202e57f827b65bba7e188f8e5d",
+            "sync.readback.uia.json": "2ae79d34d061b0b84414feeac5925141d4f89750ea4af948f5de4da70d7f06e3",
+            "sync.start.uia.json": "f1303cb19b5c586abd1e4937967a93f4274403aab6774ff3227892494ef80141"
+          }
+        }
+      }
+    }
+  },
+  "stress_browse_timeouts": {
+    "stress-sync-1": {
+      "reloads": 0,
+      "terminal_recovery_observed": false,
+      "final_totals_observed": false
+    },
+    "stress-sync-2": {
+      "reloads": 4,
+      "terminal_recovery_observed": false,
+      "final_totals_observed": false
+    },
+    "stress-sync-3": {
+      "reloads": 4,
+      "terminal_recovery_observed": true,
+      "final_totals_observed": true
+    },
+    "stress-sync-final": {
+      "reloads": 4,
+      "terminal_recovery_observed": true,
+      "final_totals_observed": true
+    },
+    "stress-sync-drill": {
+      "reloads": 4,
+      "terminal_recovery_observed": true,
+      "final_totals_observed": true
+    }
+  },
+  "post_sync_read_only": {
+    "nonpricing_fields": 22,
+    "transitions_schema": [
+      "before",
+      "after",
+      "matched",
+      "unchanged_except_pricing",
+      "pricing_unchanged",
+      "after_cost_usd"
+    ],
+    "profiles": {
+      "edge": {
+        "cache_body_equals_fixture": {},
+        "old_rows": 96,
+        "old_rows_kept_except_pricing": 96,
+        "old_rows_changed_pricing": 0,
+        "transitions": [
+          [
+            "snapshot",
+            "snapshot",
+            1,
+            1,
+            1,
+            0.0
+          ],
+          [
+            "source_reported",
+            "source_reported",
+            1,
+            1,
+            1,
+            0.25
+          ],
+          [
+            "static",
+            "static",
+            1,
+            1,
+            1,
+            0.125
+          ],
+          [
+            "unpriced",
+            "unpriced",
+            93,
+            93,
+            93,
+            0.0
+          ]
+        ]
+      },
+      "main": {
+        "cache_body_equals_fixture": {
+          "litellm": true,
+          "models-dev": true
+        },
+        "old_rows": 23040,
+        "old_rows_kept_except_pricing": 23040,
+        "old_rows_changed_pricing": 23040,
+        "transitions": [
+          [
+            "unpriced",
+            "snapshot",
+            23040,
+            23040,
+            0,
+            2.491524
+          ]
+        ]
+      },
+      "stress": {
+        "cache_body_equals_fixture": {
+          "litellm": true,
+          "models-dev": true
+        },
+        "old_rows": 230400,
+        "old_rows_kept_except_pricing": 230400,
+        "old_rows_changed_pricing": 230400,
+        "transitions": [
+          [
+            "unpriced",
+            "snapshot",
+            230400,
+            230400,
+            0,
+            24.91524
+          ]
+        ]
+      },
+      "wide": {
+        "cache_body_equals_fixture": {
+          "litellm": true,
+          "models-dev": true
+        },
+        "old_rows": 23040,
+        "old_rows_kept_except_pricing": 23040,
+        "old_rows_changed_pricing": 2880,
+        "transitions": [
+          [
+            "snapshot",
+            "unpriced",
+            2880,
+            2880,
+            0,
+            0.0
+          ],
+          [
+            "source_reported",
+            "source_reported",
+            8640,
+            8640,
+            8640,
+            1080.0
+          ],
+          [
+            "unpriced",
+            "unpriced",
+            11520,
+            11520,
+            11520,
+            0.0
+          ]
+        ]
+      }
+    }
+  },
+  "invalid_attempts": {
+    "idle_gate": {
+      "seconds": 240,
+      "unlocked": 240,
+      "maximum_idle_ms": 76672,
+      "eligible": false
+    },
+    "foreground": "foreground unavailable",
+    "launcher": {
+      "mode": "idle",
+      "unlocked_peak_ms": 60281,
+      "error": "RuntimeError: input resumed or foreground unavailable"
+    },
+    "private_desktop_idle": {
+      "folder": "edge-idle-1",
+      "control_hresult": "0x087A0001",
+      "valid": false,
+      "diagnostic_only": {
+        "idle_s": 60.0,
+        "peak_bytes": 77680640,
+        "cpu_ms": 1390.625,
+        "private_bytes": 77664256.0
+      }
+    },
+    "pilot": {
+      "edge-1": "records.next timeout",
+      "edge-2": "superseded sorting",
+      "main-1": "insufficient assertions",
+      "stress-1": "usage.explorer observed loading during stricter readback"
+    }
+  },
+  "synthetic_only": {
+    "present/proof-stop.json": 12,
+    "present/proof-eof.json": 12
+  },
+  "raw_sha256": {
+    "98/drill-reconciliation.py": "dae80dd7442554523bc30df669799d361a2afcf054a781a65cc5e760383534be",
+    "98/drill-reconciliation.json": "70da863b1477eb01d8071168d29071b33d849f210ac7f10d5e3d3075ced10d51",
+    "98/frames-collected.json": "1f035f50372ce7250b8d8c97d12b169ebb1b9fd4ab5f7d5125bcba836ab23e91",
+    "98/check-drill-v3.json": "ed09a66e62b097924a5c49a9a3fb5f803e17148011243090aab632ca92020cc2",
+    "98/check-stress-incomplete.json": "9415d932574bba21cb990ef3739f4a627662afbff198c5bc53885dc06b6b7ebd",
+    "frames/fresh-drill/startup.migrate.uia.json": "76723bcc742de5302b601031619acc83f35c1d45169486c28dbd2165c4797d8e",
+    "frames/edge-idle-1/dxgi.json": "e74995ce0df6be24edec100ca31c5ea184fcb4d394695b0aad5e5918c1484b24",
+    "frames/proxy-3/launcher.json": "13c5c365f69e3b9e525d19aee2095a8b81d4da4eba15c37283bc36bc7c072f11",
+    "present/proof-stop.json": "54f27aa9e8643084bfdfb22517b61db02cf063aea825fee4d99128a73a738879",
+    "present/proof-eof.json": "4313c0829ba70b26d1106faeaf80607d053066accf65900b72be9104b0eeeb0f",
+    "frames/edge-1/receipt.json": "a5dcfb9a068360c8507840b2c6c5d5f3b9b65384d26790e7924669a5d68fee8a",
+    "frames/edge-2/receipt.json": "b512dfd8e01b29084ea07e12e1cc7d946a528728b049cc956285d82d5326b046",
+    "frames/edge-3/receipt.json": "bca268180752e9a9e4ad2793af504adb8a38ee61c7703cbd86a7e81b3db5c9f7",
+    "frames/edge-drill/receipt.json": "587b11fd75b9bcb4d0e4c26ae65958a01db8a1ae8145c3d6cc16acf48f6fc1f1",
+    "frames/edge-final/receipt.json": "a8c91af25a2a2d89967121b7cc9bbaf70f8cfb7d0c324127580197a1a649a75b",
+    "frames/edge-idle-1/receipt.json": "6d34b13507b5f52bf9a94dacd16b261d7214a41fd34f1d1fdfea518bd94f2166",
+    "frames/edge-sync-1/receipt.json": "4fa803b2827b420aba1d2435346485355ca500b1a42026e2f0369180d494b650",
+    "frames/edge-sync-drill/receipt.json": "c6d67bce70639d7308b5a17aff1593804151165bd8920efc05b387a008f21708",
+    "frames/edge-sync-final/receipt.json": "f3d88b8cc61d5346547665e293ceaf6d0230b29cab6b20ae9765bf96321919c1",
+    "frames/fg-edge-2/receipt.json": "778f10dd9fcf41e36d9422827690db116f0613dff5fe438fa8fa246441935862",
+    "frames/fresh-1/receipt.json": "e290a87f50b9621018a0471e01b2afde9d191eb4b2b9b200f8c4693037081947",
+    "frames/fresh-drill/receipt.json": "af1b32dc9a4c988c0183edc9ab5b4c7aaff789235e0a56a01fe69ba45b7c8568",
+    "frames/fresh-final/receipt.json": "34f3e2884b99cf2ecda6d74390f539643269c8056588aaa19178d3da4d0d5979",
+    "frames/main-1/receipt.json": "aba76c4054991de4c15621b381fe719061bd7d1060eb97237405f1bcacf15a4f",
+    "frames/main-2/receipt.json": "00c13870a6834b095193c9f54f46e4ce22fbf77022e400f281db3c67745843dd",
+    "frames/main-drill/receipt.json": "3a8486602ff2a8cceb0e8ad571ede7eec74f23452d5dfc55f70c21b8ac1c9955",
+    "frames/main-final/receipt.json": "d4c2392a91479657e81215b0f6679020a41cf293880c38ac0c2ec339bd6627e5",
+    "frames/main-sync-1/receipt.json": "fa525bd499995acc6f84db4dd0b1583d469fab98707ef49958ad5150f290f1e6",
+    "frames/main-sync-drill/receipt.json": "b8b89c3f2cd294855d125952858343e7cbf8074e737134f6d20dc01a19daa1e5",
+    "frames/main-sync-final/receipt.json": "bb53eddd79ae28ef42716766533c14b7fb7e89c1d2d091337704edd0c272541c",
+    "frames/stress-1/receipt.json": "6aab295db48ea6e7f10cb995d539b10c6aaf9493bbf8266f930f042201068da2",
+    "frames/stress-2/receipt.json": "b054427b1e0f9b23d2eb7ab332e84ab0a1e3195534b0b59025ed507a0fa37d7f",
+    "frames/stress-drill/receipt.json": "e329afe73ba3d59b46fa4c3f048804242bb69ee41effff67215f15beb686481f",
+    "frames/stress-final/receipt.json": "bac159aab071d18ecaadc18f424defeb942e6c35f1d3c2a062ced0eeb5b0b7d2",
+    "frames/stress-sync-1/receipt.json": "0c4b227bf67df00c914674c0c483ecb5fc7019c8c1fd7a63d8baa81fe80ad490",
+    "frames/stress-sync-2/receipt.json": "04165825af4c6868afcd603a9d5c4c8604c7cd64182f8d69c8785131fc8499e1",
+    "frames/stress-sync-3/receipt.json": "99092eb8deac37af390865ee3af0147a4920abc11b1beedd534bea711fa995e4",
+    "frames/stress-sync-drill/receipt.json": "864e2e91fb674ecafd7616a688f7d2ed94602b48bcfacf638e20f737750abb04",
+    "frames/stress-sync-final/receipt.json": "22a3a50692226b9d304e3780d06d1e98aa169943447944f77e00ccc4e187b3b3",
+    "frames/wide-1/receipt.json": "3247de97d8ed72b0b2d225fe10a15252cbc6412969ee6dd2bedaff68615797d6",
+    "frames/wide-drill/receipt.json": "5f1b2867b5a772f1fe863b9531290b243718fecb2e4667ab549f81515351d5d9",
+    "frames/wide-final/receipt.json": "d7608d210829d5c86e0a81bbe1a4380618bc9a60c261425b3dda1fc107126769",
+    "frames/wide-sync-1/receipt.json": "6581148713610768b4126c1521faade490f79a763695857bf3f65ec736ad3c61",
+    "frames/wide-sync-drill/receipt.json": "c14a9dd4c587e90860585d2271a9478e487c36792873b9c7dd66560f840fc8ac",
+    "frames/wide-sync-final/receipt.json": "026790a2be053ea0672865bcf2c6f60465bbe2e3240925d0d1493933b47106d1",
+    "frames/idle-1.json": "d986ab5742112ce4f5a0e69247408d719292bfc578120922f45032226a3bc25e"
+  }
+}

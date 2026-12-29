@@ -17,8 +17,8 @@ pub use engine::{
 };
 pub use executor::SyncExecutor;
 pub use job_registry::{
-    JobEvent, JobId, JobRegistry, JobSnapshot, JobStartError, JobStartRejected, JobStatus,
-    SyncOptions,
+    JobEvent, JobId, JobRegistry, JobSnapshot, JobSourceCounts, JobStartError, JobStartRejected,
+    JobStatus, SyncOptions,
 };
 pub use pricing_refresh::enable_live_pricing_refresh;
 pub use types::{
