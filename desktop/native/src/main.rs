@@ -107,7 +107,10 @@ fn start() -> anyhow::Result<()> {
     gpui_platform::application().run(move |cx| {
         workbench::bind_keys(cx);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
-        let opened = cx.open_window(options(cx), move |window, cx| {
+        let options = options(cx);
+        let initial_size = platform::initial_size::InitialSize::prepare(&options);
+        let opened = cx.open_window(options, move |window, cx| {
+            drop(initial_size);
             if instance.attach(window).is_err() {
                 startup_error();
                 cx.quit();

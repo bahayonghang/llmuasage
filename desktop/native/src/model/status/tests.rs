@@ -1,5 +1,6 @@
 use std::{fs, path::Path, process::Command, sync::Arc, time::Duration};
 
+use anyhow::Context;
 use llmusage::{AppPaths, Dashboard, HolderKind, SourceKind, Store};
 
 use super::*;
@@ -30,6 +31,18 @@ fn ordinary_sync_ignores_every_report_preset_and_source() {
 // process environment (other GPUI tests can run concurrently).
 #[test]
 fn import_cancel_close_and_resume() -> anyhow::Result<()> {
+    isolated_import("import_cancel_close_and_resume", exercise_import)
+}
+
+#[test]
+fn missing_input_failed_open_and_mixed_import() -> anyhow::Result<()> {
+    isolated_import(
+        "missing_input_failed_open_and_mixed_import",
+        exercise_outcomes,
+    )
+}
+
+fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> anyhow::Result<()> {
     const CHILD: &str = "LLMUSAGE_NATIVE_SYNC_FIXTURE";
     if std::env::var_os(CHILD).is_some() {
         let root = std::env::current_dir()?;
@@ -49,18 +62,19 @@ fn import_cancel_close_and_resume() -> anyhow::Result<()> {
             );
         }
         anyhow::ensure!(std::env::var("LLMUSAGE_PRICING_REFRESH")? == "off");
-        sync_refuses_a_newer_database_before_taking_a_write_lease()?;
-        exercise_import(&root)?;
+        exercise(&root)?;
         fs::write(root.join("verified"), b"done")?;
         return Ok(());
     }
     let sandbox = tempfile::tempdir()?;
     let home = sandbox.path();
     fs::write(home.join("synthetic-only"), b"test")?;
-    let mut child = Command::new(std::env::current_exe()?);
+    let exe = std::env::current_exe()?;
+    assert!(exe.is_file(), "missing test executable {}", exe.display());
+    let mut child = Command::new(&exe);
     child.current_dir(home).env_clear().args([
         "--exact",
-        "model::status::tests::import_cancel_close_and_resume",
+        &format!("model::status::tests::{name}"),
         "--nocapture",
     ]);
     for key in ["SYSTEMROOT", "WINDIR", "SYSTEMDRIVE"] {
@@ -84,12 +98,96 @@ fn import_cancel_close_and_resume() -> anyhow::Result<()> {
     let result = child
         .env(CHILD, "1")
         .env("LLMUSAGE_PRICING_REFRESH", "off")
-        .status()?;
+        .status()
+        .with_context(|| format!("starting status fixture {name} with {}", exe.display()))?;
     anyhow::ensure!(result.success() && home.join("verified").is_file());
     Ok(())
 }
 
+fn exercise_outcomes(root: &Path) -> anyhow::Result<()> {
+    use llmusage::runtime::policy::{PolicyChange, SharedPolicy, SourceLocation};
+
+    let fixture = llmusage::Fixture::new()?;
+    let paths = Arc::new(fixture.paths().clone());
+    let store = fixture.store();
+    let life = SyncLife::default();
+    let reader = Reader::default();
+    let input = root.join("synthetic-opencode.db");
+    SharedPolicy::load(&paths)?.save(&[
+        PolicyChange::Enabled([SourceKind::Opencode].into()),
+        PolicyChange::Location(
+            SourceKind::Opencode,
+            Some(SourceLocation::File(input.clone())),
+        ),
+    ])?;
+    let run = || {
+        let events = life
+            .start(&reader, paths.clone(), import_options(&Scope::default()))
+            .unwrap();
+        receive(&events, Phase::terminal)
+    };
+    assert_eq!(run(), Phase::Skipped);
+    fs::write(&input, b"sensitive-synthetic invalid sqlite")?;
+    let failed = run();
+
+    // Only Claude can contribute new events. Both old ledgers must be skipped
+    // even though the OpenCode path still contains an unreadable database.
+    let legacy = [SourceKind::Codex, SourceKind::Opencode];
+    for (source, tokens) in legacy.into_iter().zip([11, 17]) {
+        fixture.seed_event(llmusage::SeedEvent {
+            source: source.as_str(),
+            event_key: source.as_str(),
+            input_tokens: tokens,
+            total_tokens: tokens,
+            ..Default::default()
+        })?;
+        store.clear_token_accounting_version(source)?;
+        assert!(store.has_legacy_token_accounting(source)?);
+    }
+    SharedPolicy::load(&paths)?.save(&[PolicyChange::Enabled(legacy.into())])?;
+    let protected = run();
+    let project = root.join(".claude/projects/synthetic");
+    fs::create_dir_all(&project)?;
+    let line = serde_json::json!({
+        "timestamp": "2026-04-22T02:00:00Z",
+        "message": {"model": "claude-sonnet-4", "usage": {
+            "input_tokens": 10, "output_tokens": 3, "total_tokens": 13
+        }}
+    });
+    fs::write(project.join("session.jsonl"), format!("{line}\n"))?;
+    SharedPolicy::load(&paths)?.save(&[PolicyChange::Enabled(
+        [SourceKind::Claude, SourceKind::Codex, SourceKind::Opencode].into(),
+    )])?;
+    let partial = run();
+    life.shutdown()?;
+    assert_eq!(
+        partial,
+        Phase::Partial {
+            seen: 1,
+            inserted: 1,
+            stored: 3,
+            affected: 2
+        }
+    );
+    let rows = Dashboard::open(store)?.source_breakdown(&Default::default())?;
+    let totals: Vec<_> = rows
+        .iter()
+        .map(|r| (r.source.as_str(), r.event_count, r.total_tokens))
+        .collect();
+    assert_eq!(
+        totals,
+        [("opencode", 1, 17), ("claude", 1, 13), ("codex", 1, 11)]
+    );
+    for source in legacy {
+        assert!(store.has_legacy_token_accounting(source)?);
+    }
+    assert_eq!(failed, Phase::SourceFailed);
+    assert_eq!(protected, Phase::Protected);
+    Ok(())
+}
+
 fn exercise_import(root: &Path) -> anyhow::Result<()> {
+    sync_refuses_a_newer_database_before_taking_a_write_lease()?;
     let paths = Arc::new(AppPaths::discover()?);
     let store = Store::new(&paths)?;
     store.bootstrap()?;
@@ -211,10 +309,12 @@ fn exercise_import(root: &Path) -> anyhow::Result<()> {
     };
     assert!(legacy(&scope).is_empty());
     assert_eq!(legacy(&Scope::default()), vec!["codex"]);
-    assert!(matches!(
+    // Protected history was skipped. Reporting "complete" would imply the
+    // unavailable source had been scanned successfully.
+    assert_eq!(
         receive(&start(&restarted), Phase::terminal),
-        Phase::Completed { inserted: 0, .. }
-    ));
+        Phase::Protected
+    );
     assert_eq!(totals()?, (96, 1248));
     assert!(store.has_legacy_token_accounting(SourceKind::Codex)?);
     restarted.shutdown()?;

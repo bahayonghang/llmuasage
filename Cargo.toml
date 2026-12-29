@@ -75,6 +75,7 @@ num-traits = "0.2.19"
 ratatui = "0.30.2"
 # Keep the same public Connection/Error types for consumers pinned to 0.40.
 rusqlite = { version = ">=0.40.2, <0.45", features = ["bundled", "chrono", "trace", "functions"] }
+same-file = "1.0.6"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 base64 = "0.23.1"
@@ -109,8 +110,8 @@ zstd = "0.14.6"
 windows-sys = { version = "0.101.0", features = ["Win32_Storage_FileSystem", "Win32_System_Console"] }
 
 [dev-dependencies]
-# Unit tests use the fallible, mutable trace_v2 API. This constraint stays local.
-rusqlite = { version = "0.44.0", features = ["trace"] }
+# Tests use trace_v2 and online restore. Keep both constraints local.
+rusqlite = { version = "0.44.0", features = ["trace", "backup"] }
 tempfile = "3.27.0"
 proptest = "1.12.0"
 proc-macro2 = { version = "1.0.112", features = ["span-locations"] }

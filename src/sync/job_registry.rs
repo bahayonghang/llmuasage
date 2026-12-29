@@ -105,8 +105,45 @@ pub struct JobSnapshot {
     pub finished_at: Option<String>,
 }
 
+/// Local parser counts from a completed job. Absent optional inputs and
+/// parserless records do not imply a failure. No diagnostic text is retained.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct JobSourceCounts {
+    /// Parsers with an available input and no source error.
+    pub available: usize,
+    /// Sources reporting an error or skipped to protect history.
+    pub unavailable: usize,
+    /// Subset of unavailable sources explicitly skipped to protect history.
+    /// Populated by [`JobRegistry::with_source_outcomes`] from engine notices.
+    pub protected: usize,
+    /// Available parsers that reported malformed or oversized input.
+    pub warnings: usize,
+}
+
+impl From<&SyncSummary> for JobSourceCounts {
+    fn from(summary: &SyncSummary) -> Self {
+        let mut counts = Self::default();
+        for stats in &summary.sources {
+            if stats.absent
+                || !crate::registry::source_descriptor(stats.source)
+                    .is_some_and(|source| source.capabilities.parser)
+            {
+                continue;
+            }
+            if stats.last_error.is_some() {
+                counts.unavailable += 1;
+            } else {
+                counts.available += 1;
+                counts.warnings += usize::from(stats.parse_issues.total() > 0);
+            }
+        }
+        counts
+    }
+}
+
 #[derive(Debug)]
 struct JobState {
+    source_counts: Option<JobSourceCounts>,
     snapshot: JobSnapshot,
     cancel: CancellationToken,
 }
@@ -139,10 +176,18 @@ impl fmt::Debug for JobRegistry {
 
 impl JobRegistry {
     pub(crate) fn with_presentation_observer(observer: JobPresentationObserver) -> Self {
-        let mut registry = Self::new(Arc::new(crate::sync::default::DefaultSyncExecutor));
-        registry.executor = JobExecutor::PresentationDefault;
+        let mut registry = Self::with_source_outcomes();
         registry.observer = Some(observer);
         registry
+    }
+
+    /// Runs the default engine with typed source notices for local status displays.
+    /// The public event stream and serialized snapshots stay unchanged.
+    pub fn with_source_outcomes() -> Self {
+        Self {
+            executor: JobExecutor::PresentationDefault,
+            ..Self::default()
+        }
     }
 
     /// Creates a `JobRegistry` with a caller-provided executor.
@@ -279,6 +324,7 @@ impl JobRegistry {
         let now = crate::util::now_utc();
         let cancel = CancellationToken::new();
         let state = JobState {
+            source_counts: None,
             snapshot: JobSnapshot {
                 job_id: job_id.clone(),
                 status: JobStatus::Running,
@@ -323,6 +369,7 @@ impl JobRegistry {
         let now = crate::util::now_utc();
         let message = rejected.to_string();
         let state = JobState {
+            source_counts: None,
             snapshot: JobSnapshot {
                 job_id: job_id.clone(),
                 status: JobStatus::Failed,
@@ -345,6 +392,18 @@ impl JobRegistry {
         self.inner
             .get(id)
             .and_then(|entry| entry.lock().ok().map(|state| state.snapshot.clone()))
+    }
+
+    /// Reads the final parser outcomes without extending the serialized
+    /// snapshot. Early SourceFinished events lack the engine's history checks.
+    pub fn completed_source_counts(&self, id: &str) -> Option<JobSourceCounts> {
+        let entry = self.inner.get(id)?;
+        let state = entry.lock().ok()?;
+        if state.snapshot.status == JobStatus::Completed {
+            state.source_counts
+        } else {
+            None
+        }
     }
 
     /// Requests cancellation for a registered job.
@@ -408,7 +467,10 @@ struct JobContext {
 enum JobRunOutcome {
     CancelledBeforeStart,
     Cancelled(SyncSummary),
-    Completed(SyncSummary),
+    Completed {
+        summary: SyncSummary,
+        protected: usize,
+    },
     Failed(anyhow::Error),
 }
 
@@ -501,7 +563,17 @@ async fn run_job(
                         Ok(_) if cancel.is_cancelled() => JobRunOutcome::CancelledBeforeStart,
                         Ok(_) => match run_log.record_run_start(command_name) {
                             Ok(run_id) => {
+                                // Exactly one LegacySkipped per protected source. Both
+                                // skips and failures carry last_error, not a typed reason.
+                                let protected = std::sync::atomic::AtomicUsize::new(0);
                                 let notice = |notice| {
+                                    if matches!(
+                                        notice,
+                                        super::notices::RunNotice::LegacySkipped { .. }
+                                    ) {
+                                        protected
+                                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    }
                                     if let Some(observer) = &ctx.observer {
                                         observer(&job_id, JobPresentation::Notice(&notice));
                                     }
@@ -542,7 +614,10 @@ async fn run_job(
                                         "success",
                                         Some(summary.summary_text()),
                                         None,
-                                        JobRunOutcome::Completed(summary),
+                                        JobRunOutcome::Completed {
+                                            summary,
+                                            protected: protected.into_inner(),
+                                        },
                                     ),
                                     Err(err) => {
                                         let message = format!("{err:#}");
@@ -628,7 +703,13 @@ async fn finish_job(
                 None,
             );
         }
-        JobRunOutcome::Completed(summary) => {
+        JobRunOutcome::Completed { summary, protected } => {
+            if let Ok(mut state) = state.lock() {
+                state.source_counts = Some(JobSourceCounts {
+                    protected,
+                    ..JobSourceCounts::from(&summary)
+                });
+            }
             let event = SyncEvent::Finished {
                 summary: SyncSummaryEvent {
                     sources: summary.sources.len(),
@@ -1571,6 +1652,7 @@ mod tests {
             let job_id = format!("test-job-{i}");
             let now = crate::util::now_utc();
             let state = JobState {
+                source_counts: None,
                 snapshot: JobSnapshot {
                     job_id: job_id.clone(),
                     status: JobStatus::Failed,

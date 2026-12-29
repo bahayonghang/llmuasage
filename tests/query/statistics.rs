@@ -527,3 +527,395 @@ fn record_series_match_top_five_and_priced_remainders_for_each_metric() -> Resul
     }
     Ok(())
 }
+
+fn seed_recent_sessions(writer: &rusqlite::Connection) -> Result<()> {
+    writer.execute_batch(
+        "INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,
+            cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,
+            total_tokens,session_id,created_at) VALUES
+            ('a','codex','A','2026-11-01T12:00:00Z','',0,0,0,0,0,1,'a',''),
+            ('b','codex','A','2026-11-01T11:00:00Z','',0,0,0,0,0,2,'b','')",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn recent_sessions_reject_cursors_after_restoring_a_fork_at_the_same_revision() -> Result<()> {
+    use llmusage::{LlmusageError, query::RecordScope};
+
+    let temp = tempfile::tempdir()?;
+    let paths = AppPaths::with_root(temp.path().to_owned())?;
+    let store = Store::new(&paths)?;
+    store.bootstrap()?;
+    let backup = temp.path().join("restored.db");
+    {
+        let writer = store.open_connection()?;
+        seed_recent_sessions(&writer)?;
+        writer.execute("VACUUM INTO ?1", [backup.to_str().unwrap()])?;
+        writer.execute(
+            "UPDATE usage_event SET total_tokens=3 WHERE event_key='b'",
+            [],
+        )?;
+    }
+    let page = |cursor: Option<&str>| {
+        Dashboard::open(&store)?.recent_sessions(
+            &QueryFilter::default(),
+            &RecordScope::default(),
+            1,
+            cursor,
+        )
+    };
+    let first = page(None)?;
+    let next = first.next_cursor.as_deref().unwrap();
+    assert_eq!(page(Some(next))?.rows[0].total_tokens, 3);
+
+    // Both branches have one additional commit, hence identical v25 nonce and revision.
+    std::fs::rename(&paths.db_path, temp.path().join("original.db"))?;
+    std::fs::rename(backup, &paths.db_path)?;
+    store.open_connection()?.execute(
+        "UPDATE usage_event SET total_tokens=4 WHERE event_key='b'",
+        [],
+    )?;
+    for old in [first.first_cursor.as_deref().unwrap(), next] {
+        assert!(matches!(
+            page(Some(old)),
+            Err(LlmusageError::StaleSessionCursor)
+        ));
+    }
+    let restarted = page(None)?;
+    assert_eq!(
+        page(restarted.next_cursor.as_deref())?.rows[0].total_tokens,
+        4
+    );
+    Ok(())
+}
+
+// Sibling databases with the same SQLite schema cookie, v25 nonce and revision,
+// but a different first session. Copy only after closing the last WAL handle.
+fn session_forks(root: &std::path::Path) -> Result<(Store, Store)> {
+    let original = Store::new(&AppPaths::with_root(root.join("original"))?)?;
+    let restored = Store::new(&AppPaths::with_root(root.join("restored"))?)?;
+    original.bootstrap()?;
+    {
+        let writer = original.open_connection()?;
+        seed_recent_sessions(&writer)?;
+    }
+    std::fs::create_dir_all(&restored.paths.root_dir)?;
+    std::fs::copy(&original.paths.db_path, &restored.paths.db_path)?;
+    original.open_connection()?.execute(
+        "UPDATE usage_event SET total_tokens=3 WHERE event_key='b'",
+        [],
+    )?;
+    restored.open_connection()?.execute(
+        "UPDATE usage_event SET event_at='2026-11-01T13:00:00Z' WHERE event_key='b'",
+        [],
+    )?;
+    Ok((original, restored))
+}
+
+fn recent_page(
+    db: &Dashboard,
+    cursor: Option<&str>,
+) -> llmusage::Result<llmusage::query::RecentSessionPage> {
+    db.recent_sessions(&QueryFilter::default(), &Default::default(), 1, cursor)
+}
+
+fn assert_restored(db: &Dashboard, previous: &llmusage::query::RecentSessionPage) -> Result<()> {
+    let restarted = recent_page(db, None)?;
+    assert_eq!(restarted.rows[0].session_id, "codex:b");
+    assert_eq!(
+        recent_page(db, restarted.next_cursor.as_deref())?.rows[0].session_id,
+        "codex:a"
+    );
+    for old in [&previous.first_cursor, &previous.next_cursor] {
+        assert!(matches!(
+            recent_page(db, Some(old.as_deref().unwrap())),
+            Err(llmusage::LlmusageError::StaleSessionCursor)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn recent_sessions_reject_cursors_after_file_replacement_with_same_schema_cookie() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let (original, restored) = session_forks(temp.path())?;
+    let first = recent_page(&Dashboard::open(&original)?, None)?;
+    assert_eq!(
+        recent_page(&Dashboard::open(&original)?, first.next_cursor.as_deref())?.rows[0]
+            .total_tokens,
+        3
+    );
+    std::fs::rename(&original.paths.db_path, temp.path().join("original.db"))?;
+    std::fs::rename(&restored.paths.db_path, &original.paths.db_path)?;
+    assert_restored(&Dashboard::open(&original)?, &first)
+}
+
+#[test]
+fn recent_sessions_reject_cursors_after_online_restore_into_the_same_file() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let (original, restored) = session_forks(temp.path())?;
+    let db = Dashboard::open(&original)?;
+    let first = recent_page(&db, None)?;
+    assert_eq!(first.rows[0].session_id, "codex:a");
+    let mut writer = original.open_connection()?;
+    writer.execute_batch(
+        "INSERT INTO meta(key,value) VALUES ('unrelated','fixture'); PRAGMA wal_checkpoint(TRUNCATE);",
+    )?;
+    assert_eq!(
+        recent_page(&Dashboard::open(&original)?, first.next_cursor.as_deref())?.rows[0]
+            .total_tokens,
+        3
+    );
+    writer.restore(
+        "main",
+        &restored.paths.db_path,
+        None::<fn(rusqlite::backup::Progress)>,
+    )?;
+    assert_restored(&db, &first)?;
+    drop(db);
+    drop(writer);
+    assert_restored(&Dashboard::open(&original)?, &first)
+}
+
+#[test]
+fn recent_sessions_reject_cursors_across_a_redirected_directory() -> Result<()> {
+    use llmusage::LlmusageError::StaleSessionCursor;
+
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let (original, _) = session_forks(root)?;
+    let alias = root.join("active");
+    let point_to = |name: &str| -> Result<()> {
+        #[cfg(windows)]
+        {
+            use anyhow::Context;
+            let cmd = std::path::PathBuf::from(
+                std::env::var_os("SYSTEMROOT").context("missing Windows directory")?,
+            )
+            .join("System32")
+            .join("cmd.exe");
+            assert!(cmd.is_file(), "missing {}", cmd.display());
+            let status = std::process::Command::new(&cmd)
+                .current_dir(root)
+                .args(["/d", "/c", "mklink", "/J", "active", name])
+                .output()
+                .with_context(|| {
+                    format!("launching {} to create fixture junction", cmd.display())
+                })?;
+            anyhow::ensure!(
+                status.status.success(),
+                "fixture junction to {name} failed: {status:?}"
+            );
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join(name), &alias)?;
+        Ok(())
+    };
+    point_to("original")?;
+    let mut paths = original.paths.clone();
+    paths.db_path = alias.join(paths.db_path.file_name().unwrap());
+    let store = Store::new(&paths)?;
+    let old = Dashboard::open(&store)?;
+    let bounded = Dashboard::open_with_busy_timeout(&store, std::time::Duration::from_millis(50))?;
+    let first = recent_page(&old, None)?;
+    assert_eq!(first.rows[0].session_id, "codex:a");
+    std::fs::rename(&alias, root.join("previous"))?;
+    point_to("restored")?;
+    let new = Dashboard::open(&store)?;
+    assert_restored(&new, &first)?;
+    let second = recent_page(&new, None)?;
+    for db in [&old, &bounded] {
+        let forward = recent_page(db, second.next_cursor.as_deref());
+        let reverse = recent_page(db, second.first_cursor.as_deref());
+        let restart = recent_page(db, None);
+        assert!(
+            matches!(forward, Err(StaleSessionCursor))
+                && matches!(reverse, Err(StaleSessionCursor))
+                && matches!(restart, Err(StaleSessionCursor)),
+            "redirected reader: {forward:?} {reverse:?} {restart:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn another_process_commits_session_changes_and_source_cursors_together() -> Result<()> {
+    use anyhow::Context;
+    use llmusage::{
+        LlmusageError, SourceKind, TopSessionsQuery, TopSessionsSort, query::RecordScope,
+        store::UsageRevisionObserver,
+    };
+
+    let temp = tempfile::tempdir()?;
+    let paths = AppPaths::with_root(temp.path().join("runtime"))?;
+    let store = Store::new(&paths)?;
+    store.bootstrap()?;
+    let observer = UsageRevisionObserver::default();
+    let db = Dashboard::open(&store)?;
+    let page =
+        |cursor| db.recent_sessions(&QueryFilter::default(), &RecordScope::default(), 1, cursor);
+    let query = TopSessionsQuery {
+        sort: TopSessionsSort::Duration,
+        ..Default::default()
+    };
+    let empty = page(None)?.first_cursor.unwrap();
+    let before = observer.observe(&store)?;
+    assert!(db.ranked_sessions(&query)?.is_empty());
+
+    let source = temp.path().join("kimi");
+    let file = source.join("sessions/workspace/example/agents/main/wire.jsonl");
+    std::fs::create_dir_all(file.parent().unwrap())?;
+    std::fs::write(
+        &file,
+        r#"{"type":"usage.record","model":"kimi-code/k3","usageScope":"turn","usage":{"inputOther":10,"output":3},"time":1794700800000}
+{"type":"usage.record","model":"kimi-code/k3","usageScope":"turn","usage":{"inputOther":20,"output":3},"time":1794701400000}
+"#,
+    )?;
+    let mut cmd = crate::test_process::llmusage_command();
+    cmd.env_clear().current_dir(temp.path());
+    for key in ["SYSTEMROOT", "WINDIR", "COMSPEC", "PATH"] {
+        if let Some(value) = std::env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
+    for key in [
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "TEMP",
+        "TMP",
+    ] {
+        cmd.env(key, temp.path());
+    }
+    let binary = std::path::PathBuf::from(cmd.get_program());
+    let status = cmd
+        .env("LLMUSAGE_HOME", &paths.root_dir)
+        .env("KIMI_CODE_HOME", &source)
+        .env("LLMUSAGE_PRICING_REFRESH", "off")
+        .args(["sync", "--source", "kimi_code"])
+        .output()
+        .with_context(|| format!("launching {} sync --source kimi_code", binary.display()))?;
+    assert!(status.status.success(), "{status:?}");
+    assert_ne!(before, observer.observe(&store)?);
+    assert!(matches!(
+        page(Some(&empty)),
+        Err(LlmusageError::StaleSessionCursor)
+    ));
+    let files = store
+        .cursors()
+        .load_file_cursors(SourceKind::KimiCode, "local")?;
+    assert_eq!(files.len(), 1);
+    assert_eq!(
+        files.values().next().unwrap().offset,
+        file.metadata()?.len()
+    );
+    let rows = db.ranked_sessions(&query)?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (
+            rows[0].event_count,
+            rows[0].total_tokens,
+            rows[0].active_minutes
+        ),
+        (2, 36, 10)
+    );
+
+    let current = page(None)?.first_cursor.unwrap();
+    let writer = store.open_connection()?;
+    writer.execute_batch("BEGIN; UPDATE usage_event SET total_tokens=1;")?;
+    assert_eq!(page(Some(&current))?.rows[0].total_tokens, 36);
+    writer.execute_batch("ROLLBACK")?;
+    assert_eq!(page(Some(&current))?.rows[0].total_tokens, 36);
+    writer.execute("UPDATE usage_event SET total_tokens=1", [])?;
+    assert!(matches!(
+        page(Some(&current)),
+        Err(LlmusageError::StaleSessionCursor)
+    ));
+    assert_eq!(db.ranked_sessions(&query)?[0].total_tokens, 2);
+    let latest = page(None)?.first_cursor.unwrap();
+    writer.execute("DELETE FROM usage_event", [])?;
+    assert!(matches!(
+        page(Some(&latest)),
+        Err(LlmusageError::StaleSessionCursor)
+    ));
+    assert!(db.ranked_sessions(&query)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn exact_source_and_model_summary_keeps_whole_events_and_sqlite_sum_order() -> Result<()> {
+    use llmusage::models::SourceKind;
+
+    let temp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+    store.bootstrap()?;
+    let writer = store.open_connection()?;
+    writer.execute_batch(
+        "INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,
+          cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,
+          total_tokens,session_id,created_at,pricing_status,cost_with_cache_usd) VALUES
+         ('z','codex','A','2026-01-02T00:20:00Z','',0,0,0,0,0,9007199254740993,'a','','snapshot',1e18),
+         ('a','codex','A','2026-01-01T22:00:00-02:00','',0,0,0,0,0,1,'a','','static',0.125),
+         ('c','codex','A','2026-01-02T00:00:00Z','',0,0,0,0,0,1,'b','','source_reported',-1e18),
+         ('d','codex','A','2026-01-02T00:00:00Z','',0,0,0,0,0,1,'b','','unpriced',10),
+         ('e','codex','a','2026-01-02T00:00:00Z','',0,0,0,0,0,1,'other','','static',9)",
+    )?;
+    let query = QueryFilter {
+        source: Some(SourceKind::Codex),
+        model: Some("A".into()),
+        timezone: llmusage::query::ReportTimezone::Utc,
+        ..Default::default()
+    };
+    let db = Dashboard::open(&store)?;
+    let check = || -> Result<()> {
+        let row = db.statistics_summary(&query)?;
+        assert_eq!(row.total_tokens, 9_007_199_254_740_996);
+        assert_eq!(
+            (row.event_count, row.session_count, row.active_days),
+            (4, 2, 1)
+        );
+        assert_eq!((row.priced_records, row.source_reported_records), (3, 1));
+        assert_eq!(row.cost_usd, Some(0.125));
+        Ok(())
+    };
+    check()?;
+    let missing = QueryFilter {
+        model: Some("missing".into()),
+        ..query.clone()
+    };
+    let empty = db.statistics_summary(&missing)?;
+    assert_eq!((empty.event_count, empty.cost_usd), (0, None));
+    // A second source's accounting marker can be present before it has events.
+    writer.execute(
+        "INSERT OR REPLACE INTO meta(key, value) VALUES ('token_accounting_version.antigravity','3')",
+        [],
+    )?;
+    check()?;
+    writer.execute_batch(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<257)
+         INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,
+            cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,
+            total_tokens,session_id,created_at)
+         SELECT 'dense-'||i,'codex','dense','2026-01-02T00:20:00Z','',0,0,0,0,0,i,'dense','' FROM n"
+    )?;
+    let dense = db.statistics_summary(&QueryFilter {
+        model: Some("dense".into()),
+        ..query.clone()
+    })?;
+    assert_eq!((dense.event_count, dense.total_tokens), (257, 33_153));
+    writer.execute(
+        "UPDATE usage_event SET source_path_hash='p' WHERE event_key='c'",
+        [],
+    )?;
+    check()?;
+    writer.execute(
+        "UPDATE usage_event SET source='claude', model='A' WHERE event_key='e'",
+        [],
+    )?;
+    check()?;
+    Ok(())
+}

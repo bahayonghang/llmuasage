@@ -112,6 +112,88 @@ fn first(scope: Scope) -> Request {
 }
 
 #[test]
+fn import_pin_race_uses_a_fresh_interrupt_under_the_original_deadline() -> anyhow::Result<()> {
+    use std::sync::Mutex;
+
+    for (writes, cancel_retry) in [(1, false), (1, true), (2, false)] {
+        let (_home, paths) = edge()?;
+        let reader = Reader::default();
+        let cancel = Cancel::default();
+        let stop = cancel.clone();
+        let attempts = Arc::new(Mutex::new(Vec::new()));
+        let seen = attempts.clone();
+        let probe = move |store: &llmusage::Store, task: &super::super::Task| {
+            let mut trace = seen.lock().unwrap();
+            trace.push(task.retry_state());
+            if trace.len() <= writes {
+                // A different connection commits after the initial observation,
+                // before the first page pins its WAL snapshot.
+                let db = store.open_connection().unwrap();
+                assert_eq!(db.execute(
+                    "UPDATE usage_event SET total_tokens=total_tokens+1 WHERE event_key='codex:boundary:3'",
+                    [],
+                ).unwrap(), 1);
+            } else if cancel_retry {
+                stop.cancel();
+            }
+        };
+        assert!(reader.state.before_pin.set(Box::new(probe)).is_ok());
+        let result = reader.import_records(&paths, first(Scope::default()), &cancel);
+        let trace = attempts.lock().unwrap();
+        assert_eq!(trace.len(), 2);
+        assert_eq!(trace[0].0, trace[1].0, "retry reset the read deadline");
+        assert!(
+            !trace[0].1 && !trace[1].1,
+            "reused interrupt {trace:?}, error {:?}",
+            result.as_ref().err()
+        );
+        if cancel_retry {
+            assert!(matches!(result, Err(LoadError::Cancelled)));
+        } else if writes == 2 {
+            assert!(matches!(result, Err(LoadError::Changed)));
+        } else {
+            let page = result.unwrap();
+            assert_eq!(page.rows.len(), PAGE_SIZE as usize);
+            assert!(page.next().is_some());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn both_first_pages_keep_the_filter_and_ignore_uncommitted_rows() -> anyhow::Result<()> {
+    let (_home, paths) = edge()?;
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let request = || {
+        first(Scope {
+            model: "bounds".into(),
+            source: "codex".into(),
+            project_hash: "north".into(),
+            host_id: "local".into(),
+            ..Scope::default()
+        })
+    };
+    reader.records(&paths, request(), &cancel).unwrap();
+    let db = llmusage::Store::new(&paths)?.open_connection()?;
+    db.execute_batch("BEGIN IMMEDIATE; DELETE FROM usage_event WHERE model='bounds'")?;
+    let blocked = Reader::default().import_records(&paths, request(), &cancel);
+    assert!(matches!(blocked, Err(LoadError::Locked)));
+    for page in [
+        reader.records(&paths, request(), &cancel).unwrap(),
+        reader.import_records(&paths, request(), &cancel).unwrap(),
+    ] {
+        let totals = &page.position.selection.totals;
+        assert_eq!((totals.event_count, totals.total_tokens), (4, 15));
+        assert_eq!(page.rows.len(), 4);
+        assert_eq!(page.rows[0].event_key, "codex:boundary:3");
+        assert!(page.next().is_none());
+    }
+    db.execute_batch("ROLLBACK")?;
+    Ok(())
+}
+
+#[test]
 fn five_pages_replace_rows_in_stable_order_and_reconcile_to_the_full_selection()
 -> anyhow::Result<()> {
     let (_home, paths) = edge()?;
@@ -453,6 +535,19 @@ fn history_and_archive_reject_a_moved_revision_until_restart() -> anyhow::Result
     let newest = reader
         .records(&paths, first(Scope::default()), &cancel)
         .unwrap();
+    let importing = reader
+        .import_records(&paths, first(Scope::default()), &cancel)
+        .unwrap();
+    assert_eq!(importing.rows.len(), 20);
+    assert_eq!(
+        importing.position.selection.totals.total_tokens,
+        newest.position.selection.totals.total_tokens
+    );
+    let active = importing.next().unwrap();
+    let next = reader
+        .import_records(&paths, Request::At(active.clone()), &cancel)
+        .unwrap();
+    assert_eq!(next.rows[0].event_key, "codex:tied:38:00");
     let historical = newest.next().unwrap();
     let second = reader
         .records(&paths, Request::At(historical.clone()), &cancel)
@@ -480,6 +575,10 @@ fn history_and_archive_reject_a_moved_revision_until_restart() -> anyhow::Result
         reader.check_records(&paths, historical.selection.clone(), &cancel),
         Err(LoadError::Changed)
     );
+    assert!(matches!(
+        reader.import_records(&paths, Request::At(active), &cancel),
+        Err(LoadError::Changed)
+    ));
     for at in [newest.position, historical, second.next().unwrap()] {
         assert!(matches!(
             reader.records(&paths, Request::At(at), &cancel),

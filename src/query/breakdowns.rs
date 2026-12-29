@@ -291,10 +291,19 @@ impl Dashboard {
 
     /// Lists selectable sources in the same order as the source breakdown.
     pub fn source_options(&self, filter: &QueryFilter) -> Result<Vec<String>> {
+        self.ranked_names(filter, "source")
+    }
+
+    /// Distinct model names in report order without computing price or source details.
+    pub fn model_options(&self, filter: &QueryFilter) -> Result<Vec<String>> {
+        self.ranked_names(filter, "model")
+    }
+
+    fn ranked_names(&self, filter: &QueryFilter, column: &'static str) -> Result<Vec<String>> {
         let scope = self.window.bind(filter).bucket_filter(None);
         let sql = format!(
-            "SELECT source FROM {} {} GROUP BY source
-            ORDER BY SUM(total_tokens) DESC, source ASC",
+            "SELECT {column} FROM {} {} GROUP BY {column}
+             ORDER BY SUM(total_tokens) DESC, {column} ASC",
             scope.bucket_rows(),
             scope.where_sql()
         );
@@ -302,6 +311,46 @@ impl Dashboard {
             .conn
             .prepare(&sql)?
             .query_map(params_from_iter(scope.params()), |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Host IDs and labels in report order, including history after removal.
+    pub fn host_options(&self, filter: &QueryFilter) -> Result<Vec<(String, String)>> {
+        let scope = self.window.bind(filter).bucket_filter(Some("b"));
+        let sql = format!(
+            "SELECT b.host_id, COALESCE(NULLIF(h.label, ''), b.host_id) AS label
+             FROM {} b LEFT JOIN host h ON h.host_id = b.host_id
+             {} GROUP BY b.host_id
+             ORDER BY SUM(b.total_tokens) DESC, label ASC, b.host_id ASC",
+            scope.bucket_rows(),
+            scope.where_sql()
+        );
+        Ok(self
+            .conn
+            .prepare(&sql)?
+            .query_map(params_from_iter(scope.params()), |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Project hashes and labels in report order. A shared label never merges keys.
+    pub fn project_options(&self, filter: &QueryFilter) -> Result<Vec<(String, String)>> {
+        let mut scope = self.window.bind(filter).bucket_filter(None);
+        scope.push_raw("project_hash <> ''");
+        let sql = format!(
+            "SELECT project_hash, COALESCE(MAX(project_label), 'unknown-project')
+             FROM {} {} GROUP BY project_hash
+             ORDER BY SUM(total_tokens) DESC, MAX(project_label) ASC",
+            scope.bucket_rows(),
+            scope.where_sql()
+        );
+        Ok(self
+            .conn
+            .prepare(&sql)?
+            .query_map(params_from_iter(scope.params()), |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
             .collect::<rusqlite::Result<_>>()?)
     }
 

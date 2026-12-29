@@ -4,16 +4,14 @@ use std::{cmp::Ordering, collections::HashMap};
 use std::collections::BinaryHeap;
 
 use chrono::{DateTime, FixedOffset};
-use rusqlite::{
-    functions::{Aggregate, Context, FunctionFlags},
-    params_from_iter,
-    types::Value,
-};
+use rusqlite::{params_from_iter, types::Value};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 
 use super::{Dashboard, QueryFilter};
+
+mod duration;
 
 const DEFAULT_LIMIT: u32 = 10;
 const MAX_LIMIT: u32 = 50;
@@ -114,6 +112,9 @@ pub(crate) fn load(
     include_pricing: bool,
 ) -> Result<Vec<TopSessionRow>> {
     let limit = normalize_limit(query.limit);
+    if include_pricing && query.sort == TopSessionsSort::Duration {
+        return dashboard.with_read_snapshot(|| duration::load(dashboard, query, limit as usize));
+    }
     // Keep the original machine projection and v24 expression index readable for existing consumers.
     let identity = if include_pricing {
         report_session_identity_sql("e")
@@ -122,21 +123,11 @@ pub(crate) fn load(
     };
     let (sql, filter) = grouped_sql(query, dashboard.window, include_pricing, &identity);
     let mut params = filter.params().to_vec();
-    let ranked_duration = include_pricing && query.sort == TopSessionsSort::Duration;
-    if ranked_duration {
-        // This aggregate belongs to the query, not Store's connection bootstrap.
-        dashboard.conn.create_aggregate_function(
-            "llmusage_active_minutes",
-            2,
-            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DIRECTONLY,
-            ActiveMinutes,
-        )?;
-    }
-    if ranked_duration || query.sort != TopSessionsSort::Duration {
+    if query.sort != TopSessionsSort::Duration {
         params.push(Value::Integer(i64::from(limit)));
     }
     let mut stmt = dashboard.conn.prepare(&sql)?;
-    let mut candidates = stmt
+    let candidates = stmt
         .query_map(params_from_iter(params.iter()), |row| {
             Ok(TopSessionRow {
                 session_id: row.get(0)?,
@@ -156,12 +147,6 @@ pub(crate) fn load(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
-    if ranked_duration {
-        for row in &mut candidates {
-            row.span_minutes = session_time_span(&[&row.first_event_at, &row.last_event_at]).0;
-        }
-        return Ok(candidates);
-    }
     let session_ids = (query.sort != TopSessionsSort::Duration).then(|| {
         candidates
             .iter()
@@ -225,7 +210,7 @@ fn grouped_sql(
     };
     let input = format!("{from}{}", filter.where_sql());
     if include_pricing && query.sort == TopSessionsSort::Duration {
-        return (ranked_duration_sql(identity, &input), filter);
+        return (duration::projection(identity, &input), filter);
     }
     let reasoning = if include_pricing {
         super::statistics::SEPARATE_REASONING
@@ -262,58 +247,6 @@ fn grouped_metrics(reasoning: &str, priced: bool) -> (String, String) {
         COALESCE(SUM(e.cost_with_cache_usd){cost_filter}, 0.0) AS cost_usd, COUNT(*)"
     );
     (metrics, coverage)
-}
-
-fn ranked_duration_sql(identity: &str, input: &str) -> String {
-    let instant = super::filter::utc_instant_sql("e.event_at");
-    let reasoning = super::statistics::SEPARATE_REASONING;
-    let (metrics, coverage) = grouped_metrics("e.separate_reasoning", true);
-    // Stream one ordered projection into GROUP BY. Preserve the old window's
-    // accumulation order for SUM(cost) without copying whole rows through LAG.
-    // The 30-byte UTC key leaves the original spelling available for min/max.
-    format!("/* top_sessions_grouped */ WITH ordered AS (
-        SELECT {identity} AS session_key, e.event_at, {instant} AS instant,
-            e.session_label, e.project_label, e.source, e.total_tokens, e.output_tokens,
-            {reasoning} AS separate_reasoning, e.cost_with_cache_usd, e.pricing_status
-        FROM {input} ORDER BY session_key, instant
-    ) SELECT session_key, {metrics}, substr(MIN(instant || event_at),31), substr(MAX(instant || event_at),31),
-        {coverage}, llmusage_active_minutes(
-            unixepoch(substr(instant,1,19)), CAST(substr(instant,21,9) AS INTEGER) ORDER BY instant
-        ) AS active_minutes
-      FROM ordered e GROUP BY session_key ORDER BY active_minutes DESC, session_key ASC LIMIT ?")
-}
-
-struct ActiveMinutes;
-
-#[derive(Default)]
-struct Activity {
-    previous: Option<(i64, i64)>,
-    minutes: i64,
-}
-
-impl Aggregate<Activity, i64> for ActiveMinutes {
-    fn init(&self, _: &mut Context<'_>) -> rusqlite::Result<Activity> {
-        Ok(Activity::default())
-    }
-
-    fn step(&self, ctx: &mut Context<'_>, activity: &mut Activity) -> rusqlite::Result<()> {
-        let current = ctx.get::<Option<i64>>(0)?.zip(ctx.get::<Option<i64>>(1)?);
-        if let (Some((seconds, nanos)), Some((prev_seconds, prev_nanos))) =
-            (current, activity.previous)
-        {
-            // Borrow before truncating. A gap one nanosecond short of 31
-            // minutes contributes 30; exactly 31 contributes nothing.
-            let elapsed = seconds - prev_seconds - i64::from(nanos < prev_nanos);
-            activity.minutes += active_gap(elapsed / 60);
-        }
-        // A NULL instant breaks adjacency, just as LAG did.
-        activity.previous = current;
-        Ok(())
-    }
-
-    fn finalize(&self, _: &mut Context<'_>, activity: Option<Activity>) -> rusqlite::Result<i64> {
-        Ok(activity.map_or(0, |activity| activity.minutes))
-    }
 }
 
 fn active_gap(minutes: i64) -> i64 {
@@ -1092,14 +1025,25 @@ mod tests {
                 }
             }),
         );
-        let rows = dashboard.ranked_sessions(&TopSessionsQuery {
+        let query = TopSessionsQuery {
             sort: TopSessionsSort::Duration,
             limit: 1,
             ..Default::default()
-        })?;
+        };
+        let rows = dashboard.ranked_sessions(&query)?;
         assert_eq!(READS.load(Ordering::Relaxed), 1);
         assert_eq!(rows[0].session_id, "codex:active");
         assert_eq!((rows[0].active_minutes, rows[0].span_minutes), (31, 62));
+
+        // A mismatch in the very last v24 group must not restart the projection.
+        store.open_connection()?.execute(
+            "UPDATE usage_event SET session_id = 'idle' || char(12288) WHERE event_key = 'e'",
+            [],
+        )?;
+        READS.store(0, Ordering::Relaxed);
+        let changed = dashboard.ranked_sessions(&TopSessionsQuery { limit: 2, ..query })?;
+        assert_eq!(changed[1].session_id, "codex:idle");
+        assert_eq!(READS.load(Ordering::Relaxed), 1);
         Ok(())
     }
 

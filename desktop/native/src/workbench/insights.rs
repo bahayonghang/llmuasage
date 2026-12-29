@@ -1,14 +1,16 @@
 mod trend;
+mod update;
+pub(super) use update::Update;
 
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, Div, FocusHandle, FontWeight, Role, ScrollAnchor, ScrollHandle,
-    Subscription, Window, div, prelude::*, px, rgb, text,
+    AnyElement, Context, Div, FocusHandle, Role, ScrollAnchor, ScrollHandle, Subscription, Window,
+    div, prelude::*, px, rgb, text,
 };
 use llmusage::{SourceKind, query::StatisticsRank};
 
-use super::Workbench;
+use super::{Control, Workbench};
 use crate::{
     model::{Cancel, LoadError, insights::Insights},
     overview,
@@ -22,6 +24,7 @@ use crate::{
 pub(super) struct State {
     pending: Option<Arc<Cancel>>,
     data: Option<Result<Insights, LoadError>>,
+    resume: bool,
     cursor: usize,
     scroll: ScrollHandle,
     controls: Option<Box<[Target; 11]>>,
@@ -30,9 +33,28 @@ pub(super) struct State {
 
 impl Drop for State {
     fn drop(&mut self) {
-        if let Some(cancel) = &self.pending {
+        self.stop();
+    }
+}
+
+impl State {
+    pub(super) fn stop(&mut self) {
+        if let Some(cancel) = self.pending.take() {
             cancel.cancel();
         }
+    }
+
+    pub(super) fn pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(super) fn complete(&self) -> bool {
+        matches!(self.data, Some(Ok(_)))
+    }
+
+    pub(super) fn reset_distribution(&mut self) {
+        self.stop();
+        self.data = None;
     }
 }
 
@@ -41,6 +63,7 @@ impl Drop for State {
 struct Target {
     focus: FocusHandle,
     anchor: ScrollAnchor,
+    name_scroll: ScrollHandle,
     _reveal: Subscription,
 }
 
@@ -57,7 +80,10 @@ impl Target {
             .tab_stop(true);
         let anchor = ScrollAnchor::for_handle(scroll.clone());
         let reveal = anchor.clone();
+        let name_scroll = ScrollHandle::new();
+        let reset = name_scroll.clone();
         let subscription = cx.on_focus(&focus, window, move |_, window, cx| {
+            reset.set_offset(Default::default());
             if window.last_input_was_keyboard() {
                 reveal.scroll_to(window, cx);
                 window.on_next_frame(|window, _| window.refresh());
@@ -66,6 +92,7 @@ impl Target {
         Self {
             focus,
             anchor,
+            name_scroll,
             _reveal: subscription,
         }
     }
@@ -98,20 +125,33 @@ impl Dimension {
 impl Workbench {
     pub(super) fn leave_insights(&mut self) {
         self.insights.restore = None;
-        if let Some(cancel) = self.insights.pending.take() {
-            cancel.cancel();
-        }
-        self.insights.data = None;
+        self.insights.resume = false;
+        self.insights.reset_distribution();
+    }
+
+    pub(super) fn suspend_overview(&mut self) {
+        // Settings retains visible readings, never outstanding consumers.
+        self.insights.resume = self.pending.take().is_some() || self.insights.pending();
+        self.generation += 1;
+        self.insights.stop();
+    }
+
+    pub(super) fn resume_overview(&mut self) -> bool {
+        std::mem::take(&mut self.insights.resume)
     }
 
     pub(super) fn load_insights(&mut self, manual: bool, cx: &mut Context<Self>) {
         if manual {
+            if self.pending.is_some() || self.stale.is_some() {
+                return;
+            }
+            self.timer = None;
             self.leave_insights();
         }
         let Some(Ok(summary)) = &self.summary else {
             return;
         };
-        if summary.events == 0 {
+        if summary.events == 0 || summary.revision.is_none() {
             return;
         }
         let reader = self.reader.clone();
@@ -141,7 +181,11 @@ impl Workbench {
                 if let Ok(data) = &result {
                     state.cursor = state.cursor.min(data.bands.len() - 1);
                 }
+                if matches!(result, Err(LoadError::Changed)) {
+                    view.stale = Some(LoadError::Changed);
+                }
                 state.data = Some(result);
+                view.schedule(cx);
                 cx.notify();
             });
         })
@@ -159,10 +203,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.prefs;
-        let stack = compact || window.viewport_size().width < px(1060.);
+        let stack =
+            compact || window.viewport_size().width < sky.metrics.text(1060.).max(px(1060.));
         let summary = overview::render(
             self.summary.as_ref(),
-            &self.scope,
             p,
             sky,
             stack,
@@ -170,8 +214,8 @@ impl Workbench {
         )
         .track_scroll(&self.insights.scroll);
         let content = div()
-            .mt(px(20.))
-            .pt(px(16.))
+            .mt(sky.metrics.gap(20.))
+            .pt(sky.metrics.gap(16.))
             .border_t_1()
             .border_color(rgb(sky.divider));
         let section =
@@ -193,41 +237,7 @@ impl Workbench {
                     )))
                 }
                 None => return summary.into_any_element(),
-                Some(Err(error)) => {
-                    let changed = *error == LoadError::Changed;
-                    let retry = if changed {
-                        p.tr("重新读取总览", "Reload overview")
-                    } else {
-                        p.tr("重试趋势和排行", "Retry trend and rankings")
-                    };
-                    let reason = format!(
-                        "{} · {}",
-                        p.tr("趋势和排行不可用", "Trend and rankings unavailable"),
-                        error.message(p)
-                    );
-                    content
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(12.))
-                        .items_center()
-                        .child(
-                            div()
-                                .id("trend-error")
-                                .role(Role::Status)
-                                .aria_label(reason.clone())
-                                .child(text!(reason)),
-                        )
-                        .child(self.actions.button(cx,"retry-insights", retry, 40, false, sky).on_click(
-                            cx.listener(move |view, _, _, cx| {
-                                if changed {
-                                    // A distribution cannot be appended to a different snapshot.
-                                    view.load(cx);
-                                } else {
-                                    view.load_insights(true, cx);
-                                }
-                            }),
-                        ))
-                }
+                Some(Err(error)) => self.retry_prompt(content, *error, sky, cx),
                 Some(Ok(data)) => {
                     let targets = self.insights.controls.get_or_insert_with(|| {
                         Box::new(std::array::from_fn(|index| {
@@ -249,18 +259,23 @@ impl Workbench {
                             .map_or(0, |i| start + i);
                         window.focus(&targets[next].focus, cx);
                     }
-                    let plot = trend::chart(data, self.insights.cursor, &targets[0], p, sky, cx);
+                    let anchor = self.summary.as_ref()
+                        .and_then(|s| overview::rolling_anchor(s.as_ref().ok()?, p));
+                    let plot = trend::chart(data, self.insights.cursor, &targets[0], p, sky, cx)
+                        .when_some(anchor, |chart, label| {
+                            chart.child(div().text_color(rgb(sky.secondary)).child(text!(label)))
+                        });
                     let rankings = div()
                         .flex()
                         .flex_col()
-                        .gap(px(16.))
+                        .gap(sky.metrics.gap(16.))
                         .min_w_0()
                         .when(!stack, |col| col.w(gpui::relative(0.4)))
-                        .child(self.ranking(Dimension::Source, &data.sources, sky, cx))
-                        .child(self.ranking(Dimension::Model, &data.models, sky, cx));
+                        .child(self.ranking(Dimension::Source, &data.sources, sky, window, cx))
+                        .child(self.ranking(Dimension::Model, &data.models, sky, window, cx));
                     content
                         .flex()
-                        .gap(px(24.))
+                        .gap(sky.metrics.gap(24.))
                         .when(stack, |row| row.flex_col())
                         .child(div().min_w_0().when(!stack, |col| col.flex_1()).child(plot))
                         .child(rankings)
@@ -269,11 +284,54 @@ impl Workbench {
         summary.child(section).into_any_element()
     }
 
+    fn retry_prompt(&self, content: Div, error: LoadError, sky: Sky, cx: &Context<Self>) -> Div {
+        let p = self.prefs;
+        let changed = error == LoadError::Changed || self.stale.is_some();
+        let retry = if changed {
+            p.tr("重新读取总览", "Reload overview")
+        } else {
+            p.tr("重试趋势和排行", "Retry trend and rankings")
+        };
+        let reason = format!(
+            "{} · {}",
+            p.tr("趋势和排行不可用", "Trend and rankings unavailable"),
+            error.message(p)
+        );
+        let button = self
+            .actions
+            .button(cx, "retry-insights", retry, 40, false, sky)
+            .accessibility_id("retry-insights")
+            .on_click(cx.listener(move |view, _, window, cx| {
+                // The retry button leaves the tree before the next key.
+                window.focus(&view.focus[Control::Refresh as usize], cx);
+                if changed {
+                    // A distribution cannot be appended to a different snapshot.
+                    view.load(cx);
+                } else {
+                    view.load_insights(true, cx);
+                }
+            }));
+        content
+            .flex()
+            .flex_wrap()
+            .gap(sky.metrics.gap(12.))
+            .items_center()
+            .child(
+                div()
+                    .id("trend-error")
+                    .role(Role::Status)
+                    .aria_label(reason.clone())
+                    .child(text!(reason)),
+            )
+            .child(button)
+    }
+
     fn ranking(
         &self,
         dimension: Dimension,
         rows: &[StatisticsRank],
         sky: Sky,
+        window: &Window,
         cx: &Context<Self>,
     ) -> gpui::Stateful<Div> {
         let p = self.prefs;
@@ -296,13 +354,8 @@ impl Workbench {
             div()
                 .flex()
                 .justify_between()
-                .px(px(8.))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(crate::theme::type_size(16.))
-                        .child(text!(title)),
-                )
+                .px(sky.metrics.gap(8.))
+                .child(sky.section(title))
                 .child(div().text_color(rgb(sky.secondary)).child("Token")),
         );
         for (index, row) in rows.iter().enumerate() {
@@ -314,45 +367,61 @@ impl Workbench {
                 .id(("rank", index))
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(sky.metrics.gap(8.))
                 .min_h(sky.metrics.target())
-                .px(px(8.));
-            let Some(name) = row.name.as_ref().filter(|name| {
-                !name.is_empty()
-                    && name.trim() == *name
-                    && (matches!(dimension, Dimension::Model)
-                        || SourceKind::parse_id(name).is_some())
-            }) else {
-                // Historical identifiers outside today's source registry and the
-                // synthetic remainder cannot be applied as an exact Scope.
-                let label = match row.name.as_deref() {
-                    None => other,
-                    Some("") => p.tr("未命名", "Unnamed"),
-                    Some(name) => name,
+                .px(sky.metrics.gap(8.));
+            let Some(name) = row.name.as_ref().filter(|name| !name.is_empty()) else {
+                // The synthetic remainder has no sixth focus slot.
+                let label = if row.name.is_none() {
+                    other
+                } else {
+                    p.tr("未命名", "Unnamed")
                 };
                 list = list.child(
                     line.text_color(rgb(sky.secondary))
-                        .child(div().flex_1().min_w_0().child(text!(label.to_owned())))
+                        .child(div().flex_1().min_w_0().child(text!(label)))
                         .child(value),
                 );
                 continue;
             };
-            let active = current == name;
-            let label = format!("{} · {name}", dimension.label(active, p));
             let target = &controls[start + index];
-            let key = name.clone();
-            list = list.child(
-                line.track_focus(&target.focus)
-                    .anchor_scroll(Some(target.anchor.clone()))
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .aria_value(format!(
-                        "{} Token",
-                        grouped(row.metrics.total_tokens as u64)
-                    ))
-                    .border_2()
-                    .border_color(gpui::transparent_black())
-                    .rounded(px(8.))
+            let scroll = target.name_scroll.clone();
+            let id = match dimension {
+                Dimension::Source => format!("overview-source-{index}"),
+                Dimension::Model => format!("overview-model-{index}"),
+            };
+            let line = line
+                .accessibility_id(id)
+                .track_focus(&target.focus)
+                .anchor_scroll(Some(target.anchor.clone()))
+                .aria_keyshortcuts("ArrowLeft ArrowRight Home End")
+                .aria_description(p.tr(
+                    "左右方向键滚动名称，Home 和 End 查看首尾",
+                    "Use Left and Right to scroll the name, Home and End for either end",
+                ))
+                .aria_value(format!(
+                    "{} Token",
+                    grouped(row.metrics.total_tokens as u64)
+                ))
+                .border_2()
+                .border_color(gpui::transparent_black())
+                .rounded(px(8.))
+                .focus(move |s| sky.focus_outline(s))
+                .on_key_down(cx.listener(move |_, event: &gpui::KeyDownEvent, _, cx| {
+                    if super::controls::scroll_identifier(&scroll, &event.keystroke.key) {
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }));
+            // Historical IDs remain readable even though applying them would
+            // fail validation or silently trim a different filter value.
+            let selectable = name.trim() == name
+                && (matches!(dimension, Dimension::Model) || SourceKind::parse_id(name).is_some());
+            let line = if selectable {
+                let active = current == name;
+                let key = name.clone();
+                line.role(Role::Button)
+                    .aria_label(format!("{} · {name}", dimension.label(active, p)))
                     .cursor_pointer()
                     .when(active, |row| {
                         row.bg(rgb(sky.input_wash))
@@ -361,7 +430,6 @@ impl Workbench {
                     })
                     .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
                     .active(move |s| s.bg(rgb(sky.rail)).text_color(rgb(sky.ink)))
-                    .focus(move |s| sky.focus_outline(s))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         let mut scope = view.scope.clone();
                         let selected = dimension.key(&mut scope);
@@ -374,9 +442,31 @@ impl Workbench {
                         view.apply(scope, cx);
                         view.insights.restore = Some((dimension, key.clone(), start + index));
                     }))
-                    .child(div().flex_1().min_w_0().child(text!(name.clone())))
-                    .child(value),
-            );
+            } else {
+                line.role(Role::Group)
+                    .aria_label(format!(
+                        "{} · {name}",
+                        p.tr("历史标识，只读", "Historical ID, read only")
+                    ))
+                    .text_color(rgb(sky.secondary))
+            };
+            let label = div().flex_1().min_w_0();
+            let label = if target.focus.is_focused(window) {
+                label
+                    .id("rank-name")
+                    .track_scroll(&target.name_scroll)
+                    .overflow_x_scroll()
+                    .whitespace_nowrap()
+                    .flex()
+                    .child(div().flex_shrink_0().child(text!(name.clone())))
+                    .into_any_element()
+            } else {
+                label
+                    .truncate()
+                    .child(text!(name.clone()))
+                    .into_any_element()
+            };
+            list = list.child(line.child(label).child(value));
         }
         // 按维度隔离标题和所有行；第六行“其余”没有对应的焦点槽位。
         list.id(("ranking", dimension as usize))
