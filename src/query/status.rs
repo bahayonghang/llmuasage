@@ -13,7 +13,7 @@ pub enum PricingGroup {
     SourceModel,
 }
 
-/// Event-level coverage and token components of one ordered group.
+/// Pricing coverage and token components of one ordered group.
 #[derive(Debug)]
 pub struct PricingRow {
     /// Absent only for the combined model view.
@@ -42,8 +42,8 @@ pub struct PricingPage {
 
 impl Dashboard {
     /// Zero-based, clamped to the last page. Page sizes are bounded to 1..=100.
-    /// Event rows are essential here. A mixed bucket no longer encodes how
-    /// many records were unpriced, even when its known cost is exactly zero.
+    /// As in the full reports, homogeneous model lines use bucket prices.
+    /// Cost lines and mixed models need exact event coverage, including zero.
     pub fn pricing_page(
         &self,
         filter: &QueryFilter,
@@ -51,35 +51,63 @@ impl Dashboard {
         page: usize,
         page_size: usize,
     ) -> Result<PricingPage> {
-        let scope = self.window.bind(filter).event_filter(None);
-        let source = match group {
-            PricingGroup::SourceModel => "source",
-            PricingGroup::Model => "NULL",
+        let scope = self.window.bind(filter);
+        let buckets = scope.bucket_filter(None);
+        let mut events = scope.event_filter(None);
+        let (source, selection) = match group {
+            PricingGroup::SourceModel => (
+                "source",
+                "(source, model) IN (SELECT origin, model FROM requested)",
+            ),
+            PricingGroup::Model => ("NULL", "model IN (SELECT model FROM requested)"),
         };
+        events.push_raw(selection);
         let size = page_size.clamp(1, 100);
         let page = page.min(i64::MAX as usize);
+        // Rank before fetching coverage, then batch only the visible groups.
+        // The single-row outer loop avoids touching usage_event on a model
+        // page that has no mixed rows, even without an index on model.
         let sql = format!(
-            "WITH grouped AS (
-                SELECT {source} AS origin, model, SUM(total_tokens) AS tokens,
-                       SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens),
-                       SUM(cache_creation_tokens), SUM(reasoning_output_tokens), COUNT(*),
+            "WITH grouped(origin, model, tokens, input, output, hits, writes, reasoning,
+                          events, pricing, usd) AS (
+                SELECT {source}, model, SUM(total_tokens), SUM(input_tokens), SUM(output_tokens),
+                       SUM(cache_read_tokens), SUM(cache_creation_tokens),
+                       SUM(reasoning_output_tokens), SUM(event_count),
                        CASE WHEN MIN(pricing_status) = MAX(pricing_status)
                             THEN MAX(pricing_status) ELSE 'mixed' END,
-                       COUNT(*) FILTER (WHERE {PRICED}),
-                       SUM(cost_with_cache_usd) FILTER (WHERE {PRICED})
-                FROM usage_event {}
-                GROUP BY origin, model
+                       SUM(cost_with_cache_usd)
+                FROM {} {}
+                GROUP BY {source}, model
             ), ranked AS (
                 SELECT grouped.*, COUNT(*) OVER () AS n,
                        ROW_NUMBER() OVER (ORDER BY tokens DESC, origin, model) - 1 AS pos
                 FROM grouped
+            ), visible AS MATERIALIZED (
+                SELECT * FROM ranked WHERE pos / {size} = MIN({page}, (n - 1) / {size})
+            ), requested AS (
+                SELECT origin, model FROM visible WHERE origin IS NOT NULL OR pricing = 'mixed'
+            ), coverage AS (
+                SELECT {source} AS origin, model, COUNT(*) FILTER (WHERE {PRICED}) AS priced,
+                       SUM(cost_with_cache_usd) FILTER (WHERE {PRICED}) AS usd
+                FROM (SELECT 1 FROM requested LIMIT 1) CROSS JOIN usage_event {}
+                GROUP BY {source}, model
             )
-            SELECT * FROM ranked
-            WHERE pos / {size} = MIN({page}, (n - 1) / {size}) ORDER BY pos",
-            scope.where_sql(),
+            SELECT v.origin, v.model, v.tokens, v.input, v.output, v.hits, v.writes,
+                   v.reasoning, v.events, v.pricing,
+                   CASE WHEN v.origin IS NOT NULL OR v.pricing = 'mixed' THEN COALESCE(c.priced, 0)
+                        WHEN v.pricing = 'unpriced' THEN 0 ELSE v.events END,
+                   CASE WHEN v.origin IS NOT NULL OR v.pricing = 'mixed' THEN c.usd
+                        WHEN v.pricing != 'unpriced' THEN v.usd END,
+                   v.n
+            FROM visible v LEFT JOIN coverage c ON c.origin IS v.origin AND c.model = v.model
+            ORDER BY v.pos",
+            buckets.bucket_rows(),
+            buckets.where_sql(),
+            events.where_sql(),
         );
         let mut stmt = self.conn.prepare(&sql)?;
-        let mut rows = stmt.query(params_from_iter(scope.params()))?;
+        let params = buckets.params().iter().chain(events.params());
+        let mut rows = stmt.query(params_from_iter(params))?;
         let mut result = PricingPage::default();
         while let Some(row) = rows.next()? {
             let count: i64 = row.get(12)?;
