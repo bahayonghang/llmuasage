@@ -96,8 +96,10 @@ pub(super) struct QuotaController {
     rx: mpsc::Receiver<(u64, Option<QuotaUpdate>)>,
     wake: Option<Wake>,
     checks: Option<mpsc::Sender<GrantCheck>>,
+    next_check: Option<GrantCheck>,
     active_cancel: Option<CancellationToken>,
     fetching: bool,
+    revealing: bool,
     request: u64,
 }
 
@@ -118,8 +120,10 @@ impl QuotaController {
             rx,
             wake: None,
             checks: None,
+            next_check: None,
             active_cancel: None,
             fetching: false,
+            revealing: false,
             request: 0,
         })
     }
@@ -212,6 +216,8 @@ impl QuotaController {
             if let Some(update) = update {
                 if update.accept.try_send(()).is_ok() {
                     self.fetching = false;
+                    self.revealing = false;
+                    self.next_check = None;
                     latest = Some(update);
                     continue;
                 }
@@ -225,23 +231,33 @@ impl QuotaController {
                     check = GrantCheck::Reveal(access);
                 }
             }
-            if let Some(checks) = &self.checks {
-                let _ = checks.try_send(check);
-            }
+            self.next_check = Some(check);
         }
         latest
     }
 
-    pub(super) fn reveal(&self, view: &QuotaView) {
+    // 等终端输出结束再请后台复核，避免慢帧耗尽下一次交接的 8 毫秒窗口。
+    pub(super) fn after_frame(&mut self) {
+        if let (Some(check), Some(checks)) = (self.next_check.take(), &self.checks) {
+            let _ = checks.try_send(check);
+        }
+    }
+
+    pub(super) fn reveal(&mut self, view: &QuotaView) {
+        // 通道腾空不代表显示已完成。只允许一个显示请求，直到接收结果或离页。
         if !self.fetching
-            && let (Some(tx), Some(access)) = (&self.checks, view.access)
+            && !self.revealing
+            && let Some(access) = view.access
         {
-            let _ = tx.try_send(GrantCheck::Reveal(access));
+            self.next_check = Some(GrantCheck::Reveal(access));
+            self.revealing = true;
         }
     }
 
     pub(super) fn cancel_active(&mut self) {
         self.checks = None;
+        self.next_check = None;
+        self.revealing = false;
         self.request = self.request.wrapping_add(1);
         if let Some(cancel) = self.active_cancel.take() {
             cancel.cancel();
@@ -433,6 +449,7 @@ impl crate::testing::Fixture {
                         if let Some(result) = controller.try_recv() {
                             break result.report;
                         }
+                        controller.after_frame();
                         tokio::time::sleep(Duration::from_millis(5)).await;
                     }
                 })
@@ -598,11 +615,13 @@ mod tests {
             notified().await;
             if !matches!(pending, Pending::Readiness) {
                 apply_quota_updates(&mut controller, &mut state, &mut view);
+                controller.after_frame();
                 notified().await;
             }
             if matches!(pending, Pending::Disclosure) {
                 while controller.is_fetching() {
                     apply_quota_updates(&mut controller, &mut state, &mut view);
+                    controller.after_frame();
                     if controller.is_fetching() {
                         notified().await;
                     }
@@ -610,6 +629,7 @@ mod tests {
                 assert!(state.hide_usage_emails);
                 assert_eq!(state.quota_report.as_ref().unwrap().outputs.len(), 1);
                 controller.reveal(view.as_ref().unwrap());
+                controller.after_frame();
                 notified().await;
             }
         })
@@ -643,6 +663,7 @@ mod tests {
                         draw::draw(frame, &state)
                     });
                 })?;
+                controller.after_frame();
                 let text: String = terminal
                     .backend()
                     .buffer()
@@ -700,6 +721,7 @@ mod tests {
         controller.force_fetch(isolated_context(&paths));
         tokio::time::timeout(Duration::from_secs(2), async {
             while controller.try_recv().is_none() {
+                controller.after_frame();
                 tokio::task::yield_now().await;
             }
         })
@@ -732,6 +754,7 @@ mod tests {
         controller.force_fetch(ctx);
         tokio::time::timeout(Duration::from_secs(2), async {
             while controller.try_recv().is_none() {
+                controller.after_frame();
                 tokio::task::yield_now().await;
             }
         })
