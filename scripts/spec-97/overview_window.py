@@ -153,15 +153,53 @@ def startup(args, work, receipt):
         sleep(6.1)
         win.see("migration survives 6 s and Ctrl+R", waiting, absent=[empty, "同步", "刷新"])
         receipt["wait_lower_bound_s"] = perf_counter() - start
-        win.see("failure after step 1", "数据库准备失败 · 最后提交 v1 / v25", "刷新",
-                absent=[empty], timeout=90)
+        failed = "数据库准备失败 · 最后提交 v1 / v25"
+        retry = "重试数据库准备"
+        win.see("failure after step 1", failed, retry, absent=[empty], timeout=90)
+        win.focus("retry command owns keyboard focus", "retry-setup", failed)
         win.capture(1280, "dark", "failure")
         with closing(sqlite3.connect(db)) as conn, conn:
             require(conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
                     == ("1",), "Wrong committed step")
             conn.execute("DROP TRIGGER fail")
-        win.click("刷新")
-        win.see("retry reports empty only after commit", empty)
+        win.ctrl("F")
+        sleep(.6)
+        nodes = win.see("filters cannot start setup", failed, timeout=2)
+        with closing(sqlite3.connect(db)) as conn:
+            require(conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+                    == ("1",), "Filters started a hidden migration")
+        require("用量记录" not in labels(nodes) and "同步" not in labels(nodes),
+                "Navigation or sync available during failed setup")
+        win.ctrl(",")
+        win.see("settings cannot hide the retry", failed, retry, absent=["常规"])
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.executescript("""
+                CREATE TRIGGER slow_retry BEFORE INSERT ON meta
+                    WHEN NEW.key='schema_version' AND NEW.value='2'
+                BEGIN
+                    SELECT (WITH RECURSIVE slow(n) AS (
+                        VALUES(0) UNION ALL SELECT n+1 FROM slow WHERE n<20000000
+                    ) SELECT sum(n) FROM slow);
+                END;
+                CREATE TRIGGER fail_again AFTER INSERT ON meta
+                    WHEN NEW.key='schema_version' AND NEW.value='2'
+                BEGIN SELECT raise(ABORT,'retry'); END;
+            """)
+        win.ctrl("R")
+        resuming = "正在升级数据库 · v2 · 已提交 v1 / v25"
+        win.see("keyboard retry starts at v2", resuming, absent=[empty, retry, "同步"])
+        win.ctrl("R")
+        win.ctrl("F")
+        win.see("second failure retains committed version", failed, retry, absent=[empty])
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("DROP TRIGGER fail_again")
+        win.click(retry)
+        win.see("pointer retry starts at v2", resuming, absent=[empty, retry, "同步"])
+        win.see("retry reports empty only after commit", empty, "用量记录", absent=[failed])
+        win.click("用量记录")
+        win.see("navigation restored", "筛选", "刷新", absent=[failed, retry])
+        win.ctrl("F")
+        win.see("filters restored", "应用", "取消", absent=[failed, retry])
         with closing(sqlite3.connect(db)) as conn:
             require(conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
                     == ("25",), "Incomplete migration")

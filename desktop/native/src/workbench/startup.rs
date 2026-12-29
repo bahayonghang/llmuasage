@@ -2,31 +2,18 @@
 //! or impatient Ctrl+R must never replace a writer that is still running.
 use gpui::{Context, Div, div, prelude::*, px, rgb};
 
-use super::{Preferences, Sky, Workbench, live_status};
+use super::{Control, LoadError, Preferences, Sky, Workbench, filters, live_status};
 use crate::model::startup::Progress;
 
 pub(super) enum Startup {
     Waiting(Option<Progress>),
-    Failed(Option<Progress>),
+    Failed(Option<Progress>, LoadError),
     Ready,
 }
 
 impl Startup {
     pub(super) fn waiting(&self) -> bool {
         matches!(self, Self::Waiting(_))
-    }
-
-    pub(super) fn failure(&self, p: Preferences) -> Option<String> {
-        let Self::Failed(Some(step)) = self else {
-            return None;
-        };
-        Some(format!(
-            "{} · {} v{} / v{}",
-            p.tr("数据库准备失败", "Database setup failed"),
-            p.tr("最后提交", "Last committed"),
-            step.committed,
-            step.target,
-        ))
     }
 
     pub(super) fn panel(&self, p: Preferences, sky: Sky) -> Option<Div> {
@@ -79,6 +66,61 @@ impl Startup {
 }
 
 impl Workbench {
+    // A failed setup still owns the window. No ordinary page command may
+    // re-enter migration with its shorter read budget and no progress sink.
+    pub(super) fn setup_failure(&self, sky: Sky, cx: &Context<Self>) -> Option<Div> {
+        let Startup::Failed(step, error) = &self.startup else {
+            return None;
+        };
+        let p = self.prefs;
+        let failure = p.tr("数据库准备失败", "Database setup failed");
+        let status = match step {
+            None => failure.to_owned(),
+            Some(step) => format!(
+                "{failure} · {} v{} / v{}",
+                p.tr("最后提交", "Last committed"),
+                step.committed,
+                step.target,
+            ),
+        };
+        let retry = filters::action(
+            "retry-setup",
+            p.tr("重试数据库准备", "Retry database setup"),
+            1,
+            false,
+            sky,
+        )
+        .track_focus(&self.focus[Control::Refresh as usize])
+        .accessibility_id("retry-setup")
+        .aria_keyshortcuts("Control+R")
+        .aria_description("Control+R")
+        .on_click(cx.listener(|view, _, window, cx| {
+            view.activate(Control::Refresh, window, cx);
+        }));
+        Some(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(sky.metrics.gap(12.))
+                .m(px(12.))
+                .p(sky.metrics.gap(20.))
+                .bg(rgb(sky.sheet))
+                .rounded(px(12.))
+                .child(live_status("database-startup", status))
+                .child(div().text_color(rgb(sky.secondary)).child(error.message(p)))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(sky.metrics.gap(12.))
+                        .child(retry)
+                        .child(div().text_color(rgb(sky.secondary)).child("Ctrl+R")),
+                ),
+        )
+    }
+
     pub(super) fn prepare_profile(&mut self, cx: &mut Context<Self>) {
         if self.startup.waiting() {
             return;
@@ -114,8 +156,7 @@ impl Workbench {
             let result = read.await;
             let _ = this.update(cx, |view, cx| {
                 if let Err(error) = result {
-                    view.startup = Startup::Failed(last);
-                    view.summary = Some(Err(error));
+                    view.startup = Startup::Failed(last, error);
                     cx.notify();
                 } else {
                     view.startup = Startup::Ready;

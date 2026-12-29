@@ -307,10 +307,6 @@ impl Workbench {
     }
 
     fn load_summary(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.startup, startup::Startup::Ready) {
-            self.prepare_profile(cx);
-            return;
-        }
         if self.summary.is_none() {
             self.leave_insights();
         } else {
@@ -406,7 +402,11 @@ impl Workbench {
     }
 
     fn activate(&mut self, control: Control, window: &mut Window, cx: &mut Context<Self>) {
-        if self.startup.waiting() {
+        if !matches!(self.startup, startup::Startup::Ready) {
+            if control == Control::Refresh && matches!(self.startup, startup::Startup::Failed(..)) {
+                window.focus(&self.focus[Control::Refresh as usize], cx);
+                self.prepare_profile(cx);
+            }
             return;
         }
         match control {
@@ -550,6 +550,12 @@ impl Render for Workbench {
         if let Some(panel) = self.startup.panel(prefs, sky) {
             return root.child(panel);
         }
+        if let Some(failure) = self.setup_failure(sky, cx) {
+            if window.focused(cx).is_none() || self.tabs[0].is_focused(window) {
+                window.focus(&self.focus[Control::Refresh as usize], cx);
+            }
+            return root.child(failure);
+        }
         if self.settings.is_some() {
             return root.child(self.settings_panel(chrome, appearance, window, cx));
         }
@@ -649,9 +655,7 @@ impl Render for Workbench {
                         })
                         .child(panel);
                 }
-                let notice = if let Some(message) = self.startup.failure(prefs) {
-                    Some(message)
-                } else if self.pending.as_ref().is_some_and(|pending| pending.slow) {
+                let notice = if self.pending.as_ref().is_some_and(|pending| pending.slow) {
                     Some(
                         prefs
                             .tr(

@@ -1,6 +1,5 @@
 use std::{
     collections::VecDeque,
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -122,7 +121,7 @@ type BeforePin = Box<dyn Fn(&Store, &Task) + Send + Sync>;
 struct State {
     #[cfg(test)]
     before_pin: std::sync::OnceLock<BeforePin>,
-    initialized: Mutex<Option<PathBuf>>,
+    preparation: Mutex<startup::Preparation>,
     observer: UsageRevisionObserver,
     summaries: Mutex<SummaryCache>,
 }

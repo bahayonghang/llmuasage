@@ -6,13 +6,21 @@ use llmusage::{
     store::{MigrationProgressEvent, read_schema_version},
 };
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Progress {
     pub committed: u32,
     pub applying: Option<u32>,
     pub target: u32,
+}
+
+#[derive(Default)]
+pub(super) enum Preparation {
+    #[default]
+    Cold,
+    Ready(PathBuf),
+    Failed(LoadError),
 }
 
 impl Reader {
@@ -23,26 +31,40 @@ impl Reader {
         paths: &AppPaths,
         report: impl FnMut(Progress),
     ) -> Result<(), LoadError> {
-        let mut store = Store::new(paths)?;
-        self.state
-            .prepare_with_events(&mut store, || Ok(()), report)
+        let mut preparation = self
+            .state
+            .preparation
+            .lock()
+            .map_err(|_| LoadError::Failed)?;
+        let result = Store::new(paths)
+            .map_err(LoadError::from)
+            .and_then(|mut store| preparation.run(&mut store, || Ok(()), report));
+        if let Err(error) = result {
+            *preparation = Preparation::Failed(error);
+        }
+        result
     }
 }
 
 impl State {
     pub(super) fn prepare(&self, store: &mut Store, task: &Task) -> Result<(), LoadError> {
-        self.prepare_with_events(store, || task.check(), |_| {})
+        let mut preparation = self.preparation.lock().map_err(|_| LoadError::Failed)?;
+        if let Preparation::Failed(error) = *preparation {
+            return Err(error);
+        }
+        preparation.run(store, || task.check(), |_| {})
     }
+}
 
-    fn prepare_with_events(
-        &self,
+impl Preparation {
+    fn run(
+        &mut self,
         store: &mut Store,
         check: impl Fn() -> Result<(), LoadError>,
         mut report: impl FnMut(Progress),
     ) -> Result<(), LoadError> {
         // Serialize first contact only. Once initialized, reads must not take
         // the writer lease or invalidate the cache by updating worker_lock.
-        let mut initialized = self.initialized.lock().map_err(|_| LoadError::Failed)?;
         check()?;
         let mut progress = Progress {
             committed: 0,
@@ -63,7 +85,9 @@ impl State {
             if version > progress.target {
                 return Err(LoadError::TooNew);
             }
-            if version == progress.target && initialized.as_ref() == Some(&store.paths.db_path) {
+            if version == progress.target
+                && matches!(self, Self::Ready(path) if *path == store.paths.db_path)
+            {
                 return Ok(());
             }
 
@@ -95,7 +119,7 @@ impl State {
                 }
                 report(progress);
             }))?;
-        *initialized = Some(store.paths.db_path.canonicalize()?);
+        *self = Self::Ready(store.paths.db_path.canonicalize()?);
         Ok(())
     }
 }
@@ -160,6 +184,13 @@ mod tests {
         assert_eq!((last.applying, last.committed), (Some(2), 1));
         assert_eq!(llmusage::store::read_schema_version(&db)?, 1);
         db.execute_batch("DROP TRIGGER stop_upgrade")?;
+        // Even once the cause is fixed, opening Filters cannot perform a
+        // second migration on a short page budget. Only startup may retry.
+        assert_eq!(
+            reader.options(&paths, &Cancel::default()).unwrap_err(),
+            LoadError::Failed
+        );
+        assert_eq!(llmusage::store::read_schema_version(&db)?, 1);
         let mut retry = Vec::new();
         reader.startup(&paths, |step| retry.push(step)).unwrap();
         assert_eq!(retry.first().unwrap().committed, 1);
@@ -168,6 +199,7 @@ mod tests {
             llmusage::store::read_schema_version(&db)?,
             latest_schema_version()
         );
+        reader.options(&paths, &Cancel::default()).unwrap();
         let store = Store::new(&paths)?;
         let lock = store.acquire_worker_lock_with(Duration::ZERO, llmusage::HolderKind::Library)?;
         let other = Reader::default();

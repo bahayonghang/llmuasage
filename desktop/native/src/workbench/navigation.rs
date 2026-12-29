@@ -142,6 +142,9 @@ impl Workbench {
 
     pub(super) fn show_page(&mut self, cause: Load, cx: &mut Context<Self>) {
         self.timer = None;
+        if !matches!(self.startup, super::startup::Startup::Ready) {
+            return;
+        }
         if self.settings.is_some() {
             self.expired |= cause == Load::Sync && self.page != Page::Quota;
             return;
