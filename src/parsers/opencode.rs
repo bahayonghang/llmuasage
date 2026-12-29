@@ -183,6 +183,7 @@ async fn sync_opencode(
         },
     );
 
+    writer.verify_local_input(SourceKind::Opencode)?;
     if !present {
         cursor.sqlite_status = "missing-db".to_string();
         cursor.updated_at = now_utc();
@@ -256,6 +257,7 @@ async fn sync_opencode(
         if cancel.is_cancelled() {
             break;
         }
+        writer.verify_local_input(SourceKind::Opencode)?;
         let rows = load_opencode_page(&connection, schema, page_last_time, &page_last_id)?;
         if rows.is_empty() {
             break;
@@ -354,6 +356,7 @@ async fn sync_opencode(
     {
         let mut page_rowid = cursor.last_part_rowid;
         while page_rowid < upper_rowid && !cancel.is_cancelled() {
+            writer.verify_local_input(SourceKind::Opencode)?;
             let rows = load_opencode_tool_part_page(
                 &connection,
                 page_rowid,

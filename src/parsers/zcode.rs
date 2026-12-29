@@ -133,6 +133,7 @@ async fn sync_zcode(
         },
     );
 
+    writer.verify_local_input(SourceKind::Zcode)?;
     if !present {
         cursor.sqlite_status = "missing-db".to_string();
         cursor.updated_at = now_utc();
@@ -212,6 +213,7 @@ async fn sync_zcode(
         if cancel.is_cancelled() {
             break;
         }
+        writer.verify_local_input(SourceKind::Zcode)?;
         let rows = load_zcode_page(
             &connection,
             page_last_completed,

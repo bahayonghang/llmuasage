@@ -1,10 +1,16 @@
 use super::*;
 use llmusage::{AppPaths, JobRegistry, sync::SyncPreview};
 
+fn isolated_profile() -> Result<(Fixture, AppPaths)> {
+    let fixture = Fixture::new()?;
+    let paths = AppPaths::with_root(fixture.home.join("profile"))?;
+    fs::create_dir_all(&paths.root_dir)?;
+    Ok((fixture, paths))
+}
+
 #[tokio::test]
 async fn no_targets_and_modified_preview_never_enter_the_worker() -> Result<()> {
-    let home = TempDir::new()?;
-    let paths = AppPaths::with_root(home.path().to_owned())?;
+    let (_fixture, paths) = isolated_profile()?;
     let file = paths.root_dir.join("sync-policy.json");
     fs::write(
         &file,
@@ -30,8 +36,7 @@ async fn no_targets_and_modified_preview_never_enter_the_worker() -> Result<()> 
 
 #[tokio::test]
 async fn remote_only_requires_the_confirmed_identity() -> Result<()> {
-    let home = TempDir::new()?;
-    let paths = AppPaths::with_root(home.path().to_owned())?;
+    let (_fixture, paths) = isolated_profile()?;
     let file = paths.root_dir.join("sync-policy.json");
     fs::write(file, r#"{"version":1,"sources":{"enabled":[]}}"#)?;
     let store = Store::new(&paths)?;
@@ -65,8 +70,7 @@ async fn a_late_cancel_receipt_cannot_change_the_next_confirmed_job() -> Result<
     use llmusage::JobStatus;
     use tokio::time::{sleep, timeout};
 
-    let home = TempDir::new()?;
-    let paths = AppPaths::with_root(home.path().to_owned())?;
+    let (_fixture, paths) = isolated_profile()?;
     let file = paths.root_dir.join("sync-policy.json");
     fs::write(&file, include_bytes!("../fixtures/policy/subset.json"))?;
     let store = Store::new(&paths)?;
@@ -108,12 +112,10 @@ async fn a_late_cancel_receipt_cannot_change_the_next_confirmed_job() -> Result<
 
 #[tokio::test]
 async fn changed_root_with_the_same_display_count_requires_new_confirmation() -> Result<()> {
-    let home = TempDir::new()?;
-    let paths = AppPaths::with_root(home.path().join("profile"))?;
-    fs::create_dir_all(&paths.root_dir)?;
+    let (fixture, paths) = isolated_profile()?;
     let file = paths.root_dir.join("sync-policy.json");
     let select = |name: &str| -> Result<()> {
-        let folder = home.path().join(name);
+        let folder = fixture.home.join(name);
         fs::create_dir_all(&folder)?;
         let policy = serde_json::json!({
             "version": 1,
@@ -141,10 +143,10 @@ async fn changed_root_with_the_same_display_count_requires_new_confirmation() ->
 
 #[tokio::test]
 async fn opencode_channel_selection_cannot_change_between_preview_and_start() -> Result<()> {
-    let home = TempDir::new()?;
-    let paths = AppPaths::with_root(home.path().join("profile"))?;
-    fs::create_dir_all(&paths.root_dir)?;
-    let folder = home.path().join("data");
+    let (fixture, paths) = isolated_profile()?;
+    // Fixture 已隔离并保存两个 OpenCode 覆盖项；此处必须使用策略指定的目录。
+    unsafe { std::env::remove_var("OPENCODE_HOME") };
+    let folder = fixture.home.join("data");
     fs::create_dir_all(&folder)?;
     let policy = serde_json::json!({
       "version":1,"sources":{"enabled":["opencode"],"paths":{"opencode":{"folders":[folder]}}}
@@ -189,8 +191,7 @@ fn while_policy_locked<T>(paths: &AppPaths, attempt: impl FnOnce() -> T) -> Resu
 fn busy_sync_settings_cannot_queue_a_late_write() -> Result<()> {
     use llmusage::runtime::policy::{PolicyChange, SharedPolicy};
 
-    let home = TempDir::new()?;
-    let paths = AppPaths::with_root(home.path().to_owned())?;
+    let (_fixture, paths) = isolated_profile()?;
     let file = paths.root_dir.join("sync-policy.json");
     let initial = include_bytes!("../fixtures/policy/subset.json");
     fs::write(&file, initial)?;
@@ -212,8 +213,7 @@ fn busy_sync_settings_cannot_queue_a_late_write() -> Result<()> {
 
 #[tokio::test]
 async fn contended_policy_lock_cannot_hold_an_unregistered_job() -> Result<()> {
-    let home = TempDir::new()?;
-    let paths = AppPaths::with_root(home.path().to_owned())?;
+    let (_fixture, paths) = isolated_profile()?;
     fs::write(
         paths.root_dir.join("sync-policy.json"),
         include_bytes!("../fixtures/policy/subset.json"),

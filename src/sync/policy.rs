@@ -39,6 +39,8 @@ impl Discovery {
         policy: &SharedPolicy,
         options: &super::SyncRunOptions,
     ) -> anyhow::Result<Self> {
+        // 等锁时联接可能改指另一来源。先报告预览失效，再按原始目录检查冲突。
+        super::preview::verify_inputs(policy)?;
         let mut paths = policy.effective_locations();
         // Preserve the historical three-root reconciliation for legacy
         // profiles and explicit repair. A configured subset authorizes only
@@ -63,7 +65,9 @@ impl Discovery {
         {
             crate::runtime::policy::validate_discovery(&paths, selected)?;
         }
-        super::preview::pin_inputs(policy, &mut paths)?;
+        if let Some(channel) = super::preview::approved_opencode() {
+            paths.insert(SourceKind::Opencode, channel);
+        }
         Ok(Self { paths, allowed })
     }
 

@@ -136,6 +136,27 @@ pub(super) fn pricing_permitted() -> bool {
         .unwrap_or(true)
 }
 
+pub(super) fn verify_hosts(hosts: &[crate::store::Host]) -> Result<()> {
+    APPROVED
+        .try_with(|scope| {
+            if let Some(approved) = scope {
+                // 登记表的标签唯一，按标签核对身份，不依赖查询顺序。
+                ensure!(
+                    approved.hosts.len() == hosts.len()
+                        && hosts.iter().all(|host| {
+                            approved
+                                .hosts
+                                .get(&host.label)
+                                .is_some_and(|identity| *identity == host_identity(host))
+                        }),
+                    LlmusageError::StaleSyncPreview
+                );
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
+}
+
 pub(super) fn verify_inputs(policy: &SharedPolicy) -> Result<()> {
     APPROVED
         .try_with(|scope| {
@@ -172,24 +193,19 @@ pub(super) fn bind_writer(writer: &mut crate::store::SyncRunWriter) {
     }));
 }
 
-pub(super) fn pin_inputs(
-    policy: &SharedPolicy,
-    paths: &mut BTreeMap<SourceKind, SourceLocation>,
-) -> Result<()> {
-    verify_inputs(policy)?;
+/// 目录冲突检查完成后，固定已确认的通道，避免新出现的 opencode.db 覆盖 nightly。
+pub(super) fn approved_opencode() -> Option<SourceLocation> {
     APPROVED
         .try_with(|scope| {
-            if let Some(approved) = scope {
-                // Only the approved channel is in scope. In particular a new
-                // opencode.db must not override an already selected nightly DB.
-                if let Some((path, target)) =
-                    approved.local.iter().find_map(|p| p.selected_db.as_ref())
-                {
-                    let path = target.as_ref().unwrap_or(path).clone();
-                    paths.insert(SourceKind::Opencode, SourceLocation::File(path));
-                }
-            }
-            Ok(())
+            let (path, target) = scope
+                .as_ref()?
+                .local
+                .iter()
+                .find_map(|input| input.selected_db.as_ref())?;
+            Some(SourceLocation::File(
+                target.as_ref().unwrap_or(path).clone(),
+            ))
         })
-        .unwrap_or(Ok(()))
+        .ok()
+        .flatten()
 }

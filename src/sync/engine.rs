@@ -285,6 +285,8 @@ async fn run_with_discovery(
         .into_iter()
         .filter(|host| policy.host_enabled(host))
         .collect::<Vec<_>>();
+    // 等锁期间被移除或替换的主机不能当作同步成功，也不能沿用旧确认。
+    super::preview::verify_hosts(&remote_hosts)?;
     let no_targets = !options.rebuild
         && options.source.is_none()
         && policy.enabled_sources().is_empty()
@@ -1379,6 +1381,101 @@ mod presentation_tests {
     }
 
     #[cfg(windows)]
+    mod test_env {
+        include!("../../tests/support/env.rs");
+    }
+
+    #[cfg(windows)]
+    fn isolated_preview_env(home: &std::path::Path) -> test_env::ScopedEnv {
+        // 即使来源未启用，目录冲突检查也会解析其默认根。
+        let overrides = [
+            "CODEX_HOME",
+            "OPENCODE_HOME",
+            "OPENCODE_DB",
+            "PI_AGENT_DIR",
+            "GEMINI_CLI_HOME",
+            "GROK_HOME",
+            "KIMI_CODE_HOME",
+            "DSH_HOME",
+            "ZCODE_HOME",
+        ];
+        let mut keys = vec![
+            "HOME",
+            "USERPROFILE",
+            "LLMUSAGE_HOME",
+            "LLMUSAGE_CINDY_SESSION_DIRS",
+            "LLMUSAGE_PRICING_REFRESH",
+        ];
+        keys.extend(overrides);
+        let env = test_env::ScopedEnv::capture(&keys);
+        unsafe {
+            for key in overrides {
+                std::env::remove_var(key);
+            }
+            std::env::set_var("HOME", home);
+            std::env::set_var("USERPROFILE", home);
+            std::env::set_var("LLMUSAGE_HOME", home.join("profile"));
+            std::env::set_var("LLMUSAGE_CINDY_SESSION_DIRS", home.join("cindy"));
+            std::env::set_var("LLMUSAGE_PRICING_REFRESH", "off");
+        }
+        env
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn confirmed_directory_colliding_with_enabled_root_while_waiting_invalidates_preview()
+    -> anyhow::Result<()> {
+        use crate::sync::SyncPreview;
+        use crate::testing::fixture_junction;
+        use crate::{JobRegistry, JobStatus};
+        use std::fs;
+
+        let home = tempfile::tempdir()?;
+        let _env = isolated_preview_env(home.path());
+        let app = AppContext::with_cli_home(Some(home.path().join("profile")))?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        let (alias, replacement) =
+            seed_batch_inputs(home.path(), SourceKind::Claude, &app.paths.root_dir)?;
+        let sessions = home.path().join("codex").join("sessions");
+        fs::create_dir(&sessions)?;
+        let jobs = JobRegistry::default();
+        let preview = SyncPreview::load(&store)?;
+        let lock = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Library)?;
+        let (id, mut events) = preview.start(&jobs, &store)?;
+        loop {
+            let event = events.recv().await.expect("job must reach worker wait");
+            if matches!(event, SyncEvent::LockWaiting { .. }) {
+                break;
+            }
+        }
+        fs::remove_dir(&alias)?;
+        fixture_junction(&alias, &sessions)?;
+        drop(lock);
+        while let Some(event) = events.recv().await {
+            assert!(!matches!(event, SyncEvent::SourceStarted { .. }));
+        }
+        let failed = jobs.snapshot(&id).unwrap();
+        assert_eq!(failed.status, JobStatus::Failed);
+        assert!(jobs.preview_invalidated(&id), "{:?}", failed.error);
+        assert!(SyncPreview::load(&store).is_err());
+        fs::remove_dir(&alias)?;
+        fixture_junction(&alias, &replacement)?;
+        let (retry, mut events) = SyncPreview::load(&store)?.start(&jobs, &store)?;
+        while events.recv().await.is_some() {}
+        assert_eq!(jobs.snapshot(&retry).unwrap().status, JobStatus::Completed);
+        fs::remove_dir(alias)?;
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn confirmed_directory_replaced_before_next_codex_batch_is_rejected_before_read()
+    -> anyhow::Result<()> {
+        check_replaced_directory(SwitchAt::CodexBatchLocked).await
+    }
+
+    #[cfg(windows)]
     #[tokio::test]
     async fn confirmed_directory_replaced_between_batches_keeps_only_approved_usage()
     -> anyhow::Result<()> {
@@ -1399,12 +1496,24 @@ mod presentation_tests {
         EarlierParser,
         FirstBatch,
         FirstBatchLocked,
+        CodexBatchLocked,
     }
 
     #[cfg(windows)]
     impl SwitchAt {
         fn after_first_batch(self) -> bool {
-            matches!(self, Self::FirstBatch | Self::FirstBatchLocked)
+            matches!(
+                self,
+                Self::FirstBatch | Self::FirstBatchLocked | Self::CodexBatchLocked
+            )
+        }
+
+        fn source(self) -> SourceKind {
+            if self == Self::CodexBatchLocked {
+                SourceKind::Codex
+            } else {
+                SourceKind::Claude
+            }
         }
     }
 
@@ -1419,6 +1528,60 @@ mod presentation_tests {
     async fn confirmed_directory_replaced_during_an_earlier_parser_needs_new_consent()
     -> anyhow::Result<()> {
         check_replaced_directory(SwitchAt::EarlierParser).await
+    }
+
+    #[cfg(windows)]
+    fn seed_batch_inputs(
+        home: &std::path::Path,
+        source: SourceKind,
+        profile: &std::path::Path,
+    ) -> anyhow::Result<(std::path::PathBuf, std::path::PathBuf)> {
+        use crate::testing::fixture_junction;
+        use std::fs;
+
+        let approved = home.join("approved");
+        let replacement = home.join("replacement");
+        let codex = home.join("codex");
+        let claude = home.join("claude");
+        fs::create_dir(&codex)?;
+        let alias = if source == SourceKind::Codex {
+            codex.join("sessions")
+        } else {
+            claude.clone()
+        };
+        for (root, project, tokens) in [
+            (&approved, "a", 10),
+            (&approved, "b", 20),
+            (&replacement, "b", 100),
+        ] {
+            let dir = root.join(project);
+            fs::create_dir_all(&dir)?;
+            let usage = serde_json::json!({
+                "input_tokens":tokens, "output_tokens":3, "total_tokens":tokens+3
+            });
+            let record = if source == SourceKind::Codex {
+                serde_json::json!({
+                    "timestamp":"2026-04-22T02:00:00Z",
+                    "payload":{"type":"token_count","info":{"last_token_usage":usage}}
+                })
+            } else {
+                serde_json::json!({
+                    "uuid": project, "timestamp":"2026-04-22T02:00:00Z",
+                    "message":{"model":"claude-sonnet-4","usage":usage}
+                })
+            };
+            fs::write(dir.join("rollout-session.jsonl"), format!("{record}\n"))?;
+        }
+        fixture_junction(&alias, &approved)?;
+        fs::write(
+            profile.join("sync-policy.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "version":1, "sync":{"parallelism":1}, "sources":{"enabled":["codex","claude"],"paths":{
+                    "codex":{"folders":[codex]}, "claude":{"folders":[claude]}
+                }}
+            }))?,
+        )?;
+        Ok((alias, replacement))
     }
 
     #[cfg(windows)]
@@ -1458,8 +1621,9 @@ mod presentation_tests {
                     // the thread-local observer where the writer actually runs.
                     let _hook = self.switch.after_first_batch().then(|| {
                         let replace = self.replace.clone();
+                        let source = self.switch.source();
                         crate::store::set_after_commit_shard_hook(move |_, shard| {
-                            if shard.source == SourceKind::Claude {
+                            if shard.source == source {
                                 replace();
                             }
                         })
@@ -1498,47 +1662,23 @@ mod presentation_tests {
         }
 
         let home = tempfile::tempdir()?;
+        let _env = isolated_preview_env(home.path());
         let app = AppContext::with_cli_home(Some(home.path().join("profile")))?;
         let store = Store::new(&app.paths)?;
         store.bootstrap()?;
-        let approved = home.path().join("approved");
-        let replacement = home.path().join("replacement");
-        let alias = home.path().join("input");
-        for (root, project, tokens) in [
-            (&approved, "a", 10),
-            (&approved, "b", 20),
-            (&replacement, "b", 100),
-        ] {
-            let dir = root.join(project);
-            fs::create_dir_all(&dir)?;
-            let record = serde_json::json!({
-                "uuid": project, "timestamp":"2026-04-22T02:00:00Z",
-                "message":{"model":"claude-sonnet-4","usage":{
-                    "input_tokens":tokens, "output_tokens":3, "total_tokens":tokens+3
-                }}
-            });
-            fs::write(dir.join("session.jsonl"), format!("{record}\n"))?;
-        }
-        fixture_junction(&alias, &approved)?;
-        fs::write(
-            app.paths.root_dir.join("sync-policy.json"),
-            serde_json::to_vec(&serde_json::json!({
-                "version":1, "sync":{"parallelism":1}, "sources":{"enabled":["codex","claude"],"paths":{
-                    "codex":{"folders":[home.path().join("empty")]},
-                    "claude":{"folders":[alias]}
-                }}
-            }))?,
-        )?;
-        // A read of the replacement file would fail with a sharing violation
-        // before the writer could reject that shard. The job must report a
-        // changed preview instead, and never attempt that read.
-        let exclusive = if switch == SwitchAt::FirstBatchLocked {
+        let (alias, replacement) =
+            seed_batch_inputs(home.path(), switch.source(), &app.paths.root_dir)?;
+        // 若读取替换后的文件，共享冲突会先于写入守卫报错，任务就不会标记预览失效。
+        let exclusive = if matches!(
+            switch,
+            SwitchAt::FirstBatchLocked | SwitchAt::CodexBatchLocked
+        ) {
             use std::os::windows::fs::OpenOptionsExt;
             Some(
                 fs::OpenOptions::new()
                     .read(true)
                     .share_mode(0)
-                    .open(replacement.join("b/session.jsonl"))?,
+                    .open(replacement.join("b/rollout-session.jsonl"))?,
             )
         } else {
             None
@@ -1564,10 +1704,11 @@ mod presentation_tests {
         drop(exclusive);
         let cursors = store
             .cursors()
-            .load_file_cursors(SourceKind::Claude, "local")?;
+            .load_file_cursors(switch.source(), "local")?;
         assert_eq!(cursors.len() as i64, kept);
         if kept == 1 {
-            assert!(cursors.contains_key(alias.join("a").join("session.jsonl").to_str().unwrap()));
+            let original = alias.join("a").join("rollout-session.jsonl");
+            assert!(cursors.contains_key(original.to_str().unwrap()));
         }
         assert!(preview.start(&jobs, &store).is_err());
 

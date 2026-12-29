@@ -183,6 +183,7 @@ async fn sync_kimi_code(
         if cancel.is_cancelled() {
             break;
         }
+        writer.verify_local_input(SourceKind::KimiCode)?;
         let mut tasks = Vec::new();
         for plan in batch {
             let plan = plan.clone();

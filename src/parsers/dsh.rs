@@ -181,6 +181,7 @@ async fn sync_dsh(
         existing_by_path.insert(file_path.clone(), existing);
     }
 
+    writer.verify_local_input(SourceKind::DeepseekHarness)?;
     let headers = files
         .iter()
         .map(|path| (path.clone(), peek_session_header(path).unwrap_or_default()))
@@ -221,6 +222,7 @@ async fn sync_dsh(
         if cancel.is_cancelled() {
             break;
         }
+        writer.verify_local_input(SourceKind::DeepseekHarness)?;
         let mut tasks = Vec::new();
         for candidate in batch {
             let candidate = candidate.clone();

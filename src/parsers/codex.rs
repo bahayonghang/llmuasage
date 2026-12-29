@@ -327,6 +327,7 @@ async fn sync_codex(
         if cancel.is_cancelled() {
             break;
         }
+        writer.verify_local_input(SourceKind::Codex)?;
         let mut tasks = Vec::new();
         for plan in batch {
             let plan = plan.clone();

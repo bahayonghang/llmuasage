@@ -682,6 +682,7 @@ async fn sync_family_with_inputs(
                 source_issues,
             });
         }
+        writer.verify_local_input(file.root_source)?;
         // Discovery can precede this read by many databases. Capture this
         // member immediately before its transaction, not at inventory time.
         match snapshot(&file.path) {

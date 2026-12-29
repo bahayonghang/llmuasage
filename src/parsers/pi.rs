@@ -234,6 +234,7 @@ async fn sync_pi_format(
         if cancel.is_cancelled() {
             break;
         }
+        writer.verify_local_input(source)?;
         let mut tasks = Vec::new();
         for plan in batch {
             let plan = plan.clone();

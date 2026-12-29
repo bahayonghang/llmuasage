@@ -334,8 +334,8 @@ fn domain_error(error: &LlmusageError, language: Language) -> String {
             .into(),
         StaleSyncPreview => language
             .select(
-                "Sync paths changed. Review the inputs again.",
-                "同步路径已变更，请重新核对。",
+                "Sync inputs changed. Review the paths and hosts again.",
+                "同步范围已变更，请重新核对路径和主机。",
             )
             .into(),
         NotInitialized => language

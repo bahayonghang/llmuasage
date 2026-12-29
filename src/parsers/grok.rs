@@ -279,6 +279,7 @@ async fn sync_grok(
         if cancel.is_cancelled() {
             break;
         }
+        writer.verify_local_input(SourceKind::Grok)?;
         let mut tasks = Vec::new();
         for plan in batch {
             let mut plan = plan.clone();
