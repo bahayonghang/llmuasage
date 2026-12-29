@@ -413,6 +413,7 @@ fn run(
                 ))
             }
             Some(JobStatus::Cancelled) => Ok(Phase::Cancelled),
+            Some(JobStatus::Failed) if registry.preview_invalidated(id) => Err(LoadError::Changed),
             Some(JobStatus::Failed) if store.current_worker_lock()?.is_some() => {
                 Err(LoadError::Locked)
             }

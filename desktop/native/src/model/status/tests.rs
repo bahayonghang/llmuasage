@@ -126,6 +126,56 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
 }
 
 #[test]
+fn input_changed_while_waiting_requires_a_fresh_preview() -> anyhow::Result<()> {
+    isolated_import(
+        "input_changed_while_waiting_requires_a_fresh_preview",
+        |root| {
+            use llmusage::runtime::policy::{PolicyChange, SharedPolicy, SourceLocation};
+
+            let paths = Arc::new(AppPaths::discover()?);
+            let store = Store::new(&paths)?;
+            store.bootstrap()?;
+            let folder = root.join("late-input");
+            SharedPolicy::load(&paths)?.save(&[
+                PolicyChange::Enabled([SourceKind::Claude].into()),
+                PolicyChange::Location(
+                    SourceKind::Claude,
+                    Some(SourceLocation::Folders(vec![folder.clone()])),
+                ),
+            ])?;
+            let life = SyncLife::default();
+            let reader = Reader::default();
+            let start = || {
+                let preview = import_preview(&paths, &Scope::default()).unwrap();
+                life.start(&reader, paths.clone(), preview).unwrap()
+            };
+            let lock = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Cli)?;
+            let pending = start();
+            receive(&pending, |p| matches!(p, Phase::Waiting(_)));
+            fs::create_dir(&folder)?;
+            fs::write(
+                folder.join("session.jsonl"),
+                r#"{"timestamp":"2026-04-22T02:00:00Z","message":{"model":"claude-sonnet-4","usage":{"input_tokens":10,"output_tokens":3}}}
+"#,
+            )?;
+            drop(lock);
+            assert_eq!(
+                receive(&pending, Phase::terminal),
+                Phase::Failed(crate::model::LoadError::Changed)
+            );
+            let totals = || Dashboard::open(&store)?.statistics_summary(&Default::default());
+            assert_eq!(totals()?.event_count, 0);
+            assert!(matches!(
+                receive(&start(), Phase::terminal),
+                Phase::Completed(Receipt { inserted: 1, .. })
+            ));
+            assert_eq!(totals()?.total_tokens, 13);
+            life.shutdown()
+        },
+    )
+}
+
+#[test]
 fn remote_failure_partial_commit_and_retry() -> anyhow::Result<()> {
     isolated_import("remote_failure_partial_commit_and_retry", |root| {
         use llmusage::{

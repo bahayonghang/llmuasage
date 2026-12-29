@@ -142,6 +142,13 @@ impl Phase {
         }
     }
 
+    fn changed_notice(p: Preferences) -> &'static str {
+        p.tr(
+            "范围或权限已改变。已提交记录保留。请核对路径后重新确认。",
+            "Scope or permissions changed. Committed records were kept. Review the paths before starting.",
+        )
+    }
+
     fn active(&self) -> bool {
         !matches!(self, Self::Idle) && !self.terminal()
     }
@@ -190,6 +197,7 @@ impl Phase {
             Self::SourceFailed => tr("来源读取失败。请检查来源文件和读取权限后重试。", "Could not read source data. Check the files and read permissions, then retry.").into(),
             Self::RemoteFailed(expected) => format!("{} 0/{expected} · {}", tr("远端完成", "Hosts completed"), tr("远端同步失败。请检查主机诊断后重试。", "Remote sync failed. Check host diagnostics and retry.")),
             Self::Cancelled => tr("同步已取消，已提交记录保留。", "Sync cancelled. Committed records were kept.").into(),
+            Self::Failed(LoadError::Changed) => Self::changed_notice(p).into(),
             Self::Failed(LoadError::Failed) => tr("同步失败。请检查来源状态、诊断和目录权限后重试。", "Sync failed. Check source status, diagnostics and folder permissions before retrying.").into(),
             Self::Failed(error) => format!("{} · {}", tr("同步失败", "Sync failed"), error.message(p)),
         }
@@ -291,7 +299,7 @@ impl Workbench {
                         cx.notify();
                     }
                 } else {
-                    view.review_sync(focus.clone(), false, cx);
+                    view.review_sync(focus.clone(), cx);
                 }
             }))
             .into_any_element()
@@ -327,15 +335,21 @@ impl Workbench {
                 let terminal = phase.terminal();
                 if this
                     .update(cx, |view, cx| {
+                        let stopping = view.status.task.phase == Phase::Cancelling;
                         if !view.status.task.publish(task_id, phase) {
                             return;
                         }
-                        if view.status.task.phase == Phase::Failed(LoadError::Changed)
-                            && view.settings.is_none()
-                        {
-                            view.review_sync(invoker.clone(), true, cx);
-                        } else if terminal {
+                        if terminal {
+                            // A later batch can fail after earlier ones committed.
                             view.show_page(Load::Sync, cx);
+                            if view.status.task.phase == Phase::Failed(LoadError::Changed)
+                                && !stopping
+                                && view.settings.is_none()
+                                && view.editor.is_none()
+                                && !view.export.previewing()
+                            {
+                                view.review_sync(invoker.clone(), cx);
+                            }
                         }
                         cx.notify();
                     })

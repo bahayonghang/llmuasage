@@ -18,17 +18,11 @@ pub(super) struct Review {
     scroll: ScrollHandle,
     request: Arc<()>,
     preview: Option<Result<SyncPreview, LoadError>>,
-    changed: bool,
     opening: bool,
 }
 
 impl Workbench {
-    pub(super) fn review_sync(
-        &mut self,
-        invoker: FocusHandle,
-        changed: bool,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn review_sync(&mut self, invoker: FocusHandle, cx: &mut Context<Self>) {
         if self.syncing() || self.status.review.is_some() {
             return;
         }
@@ -43,7 +37,6 @@ impl Workbench {
             scroll: ScrollHandle::new(),
             request: request.clone(),
             preview: None,
-            changed,
             opening: true,
         });
         let paths = self.paths.clone();
@@ -117,14 +110,8 @@ impl Workbench {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&scroll);
-        if state.changed {
-            body = body.child(live_status(
-                "sync-changed",
-                p.tr(
-                    "范围或权限已改变。请核对后再次确认。",
-                    "Scope or permissions changed. Review before starting.",
-                ),
-            ));
+        if self.status.task.phase == super::Phase::Failed(LoadError::Changed) {
+            body = body.child(live_status("sync-changed", super::Phase::changed_notice(p)));
         }
         let label = |id: &'static str, text: String| {
             div()

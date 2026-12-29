@@ -185,11 +185,11 @@ def run(args, env, receipt, prefs):
                 "Wrong imported rows or changed non-target source at " + stage)
         receipt.setdefault("writes", []).append(dict(stage=stage, rows=rows))
 
-    def seed(name, day):
+    def seed(name, day, directory=folder):
         stamp = datetime.now(UTC) - timedelta(days=day)
         msg = dict(type="message", timestamp=stamp.isoformat(),
                    message=dict(role="assistant", model="gpt-5", usage=dict(input=10, output=5)))
-        (folder / f"{name}.jsonl").write_text(json.dumps(msg) + "\n", encoding="utf-8")
+        (directory / f"{name}.jsonl").write_text(json.dumps(msg) + "\n", encoding="utf-8")
 
     seed("within", 3)
     seed("outside", 11)
@@ -346,8 +346,30 @@ def run(args, env, receipt, prefs):
             release()
             win.see("pinned complete", "Sync again", timeout=25)
             verify("policy edited while waiting", 2)
+
+            # A previously missing input appears after admission. The worker
+            # must stop and show a new review before reading the new records.
+            late = folder.with_name("late-logs")
+            roots = dict(pi=dict(folders=[str(folder), str(late)]))
+            save(policy, {**old, "sources": {**old["sources"], "paths": roots}})
+            claim()
+            win.click("Sync again")
+            win.see("missing input", "Start sync", contains=["pi (paths 2)"])
+            win.click("Start sync")
+            win.see("waiting before input change", "Cancel", contains=["Sync waiting"])
+            late.mkdir()
+            seed("late", 3, late)
+            release()
+            win.see("input changed after admission", "Start sync",
+                    contains=["Scope or permissions changed", "Committed records were kept.",
+                              "pi (paths 2)"], timeout=20)
+            win.focus("changed review", "sync-back", "Start sync", "Review sync")
+            win.shot("input-changed", 1280, "light")
+            verify("new input requires consent", 2)
+            win.key(wc.VK_ESCAPE)
+            win.focus("return to retry", "toolbar-sync", "Retry sync")
         save(policy, {**old, "sources": {**old["sources"], "enabled": ["pi", "codex"]}})
-        win.click("Sync again")
+        win.click("Retry sync")
         win.see("confirm legacy", "Start sync", contains=["codex (paths 1)", "pi (paths 1)"])
         win.click("Start sync")
         win.see("legacy skipped", "Retry sync", contains=["Partial success"])
