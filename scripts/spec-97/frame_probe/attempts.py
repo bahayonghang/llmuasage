@@ -154,8 +154,14 @@ def refusal(folder, entry, receipt):
                 "unresolved launch failure " + entry["folder"])
     else:
         rejected = entry["rejected"]
-        require(not error and rejected and all(reason == "display outside observed foreground"
-                for _, reason in rejected), "unresolved measurement failure " + entry["folder"])
+        failure = "unresolved measurement failure " + entry["folder"]
+        require(isinstance(rejected, list) and rejected, failure)
+        scenarios = launch_scenarios(receipt, entry["side"])
+        for row in rejected:
+            require(isinstance(row, list) and len(row) == 2 and isinstance(row[0], str)
+                    and row[0] in scenarios and row[1] == "display outside observed foreground",
+                    failure)
+            scenarios.remove(row[0])
         error = rejected[0][1]
     return dict(attempt_id=entry["attempt_id"], reason=error, receipt=entry.get("receipt_sha256"), **context)
 
@@ -227,12 +233,19 @@ def audit(root, rows, driver):
                 continue
             require(entry["attempt_id"] == folder and (receipt is None
                     or receipt.get("driver_sha256") == driver), "wrong attempt or driver")
+            if entry["ok"]:
+                require(entry["ok"] is True and entry["error"] == "" and receipt
+                        and receipt.get("semantic_path_complete") is True
+                        and not receipt.get("error") and not receipt.get("detail"),
+                        "inconsistent successful launch " + folder)
+            else:
+                require(entry["ok"] is False and entry.get("rejected", []) == [],
+                        "measurement rejection on failed launch " + folder)
             if not entry["ok"] or entry.get("rejected"):
                 require(folder not in by_launch, "refused sample in export")
                 excluded.append(refusal(root / folder, entry, receipt))
                 continue
-            require(receipt and receipt["semantic_path_complete"] and not entry["error"]
-                    and entry["rejected"] == [] and folder in by_launch, "missing successful launch")
+            require(entry["rejected"] == [] and folder in by_launch, "missing successful launch")
             expected = receipt["profile"], entry["number"], entry["side"]
             for row in by_launch[folder]:
                 require((row["profile"], row["round"], row["side"]) == expected,
