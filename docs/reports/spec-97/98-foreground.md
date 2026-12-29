@@ -179,3 +179,41 @@ python -X utf8 -B -m frame_probe.emit "$E/98/fixtures" "$E/frames/new-main" --si
 python -B -X utf8 resume2/check_materialization.py
 python -B -X utf8 resume2/audit_local.py
 ```
+
+## 正式结果与复算
+
+第 22–51 批取得 260 次有效启动，64 个场景各 20 轮。[正式机读结果](./98-results.json) 逐场景列出窗口与直接 Rust 读取统计。固定原版的压力库同步中浏览保留 20 个终态回执对应的超时记录，另有 12 个早期诊断超时，未将恢复后的终态当成浏览成功。该场景候选须提供至少 20 个绝对样本。设置页没有原版对照，目前仅校验候选设置的离线读回和导出。#116 需接入候选采集入口和对应页面探针。
+
+### 逐次启动核对
+
+全部 series 账本包括 455 次尝试，其中 105 次校准，2 次早期系统弹窗遮挡，260 次正式采用，88 次正式拒收。另存的 5 次早期试采未进入上述账本。所有尝试均保留原始索引。拒收不删除、不覆盖、不补成零耗时。
+
+| 正式拒收 | 次数 | 判定 |
+| --- | ---: | --- |
+| 输入恢复或前台条件改变 | 52 | 放弃整个进程的观测 |
+| 显示不在已确认的前台区间 | 19 | 建库迁移 18 次，普通冷启动 1 次。先于可见性确认的快速首帧无法用于计时，首次迁移统计只代表可确认前台的启动 |
+| UIA 节点进程无法核对 | 11 | 拒收整次操作路径 |
+| 未进入符合条件的前台 | 6 | 4 次静止与 1 次同步在超时末次检查时有焦点且未确认无遮挡。另 1 次静止末次检查时未激活。均未发出业务动作。无法从末次检查推断完整焦点历史或根因 |
+
+以上入口失败仍记录超时。固定待测程序、回执、调用栈、观测产物和拒收原因必须相符。同步入口还核对 PresentMon 日志、目标进程及事件时间窗。不能把业务超时或已开始的观测归入入口失败。边界用例及修正见 `c77e8e1`、`33e3414`、`a8aa5b7`。
+
+### 复算步骤
+
+在含有本票脚本的检出内执行，仓外证据根为 `E`。输出使用未占用的文件名。校准档案、原始程序、探针、输入清单、尝试日志、逐步快照、时钟、应用事件与显示轨迹均须在位。比较器验证每次启动的完整路径、计数、时序、读数身份、同一设备及全部证据关联，单侧模式不授予候选验收。
+
+```sh
+E=../llmusage-spec-97-evidence
+python -B -X utf8 scripts/spec-97/check_baseline.py
+python -B -X utf8 scripts/spec-97/compare.py docs/reports/spec-97/98.json "$E/98/replay-full.json" --baseline-only --rust "$E/98/base/samples.jsonl" --windows "$E/frames/scenarios.jsonl" --stress-diagnosis "$E" --base-probe "$E/probes/b06"
+```
+
+第一轮完整复算见 `resume2/all-verified.json`，SHA-256 为 `2a206614abd6f4269cc8d6b506dbd64d0c966d760807d92d58ce1a16eaaaafe7`。另以 `resume2/result98.py` 从原始两组数据独立重算 335 项统计量，与比较器逐项吻合。
+
+- 窗口样本 `frames/scenarios.jsonl` 的 SHA-256 为 `c2cf2ab5fda3fde1a78f2328447e44b277db9cd3b9d0afd2a7d506bac0ca1bad`，对应 `resume2/matrix-1280.json` 与 `resume2/attempts-455.json`。第 51 批后无需再运行采集器即可复核。
+- 共核对 92 个已创建的同步输入目录，12 个来自早期准备方式，80 个来自纯文件准备方式。目录内的源文件与价格输入均符合封存清单。详见 `resume2/input-audit-92.json`，SHA-256 为 `3227d0c34c0a53d6a92c505ef5aee12524dde3140e1e4df00591ee9c2ed0a5f8`。
+
+### 归档反例复验
+
+- `54080c7` 修复重复运行同一个设置测试实例时覆盖测试方法的问题。`2671b8d` 拒绝将业务失败回执在账本中重新标注为显示时段外，并核对拒收场景与这次启动的关系。
+- `254ee91` 要求每个非同步步骤都成功观测并遵守执行顺序。移除准备动作的画面摘要并将动作改成未观测，即使仍有 UIA 快照也会失败。总览与完整趋势共享启动起点。已逐项核对 3,460 个正式非同步动作。
+- `check_baseline.py` 的 127 项测试全数通过，无跳过，见仓外 `resume2/baseline-final-b.log`。复核意见和处理记录见 `resume2/review98-summary.md`。
