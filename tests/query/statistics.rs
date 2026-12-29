@@ -528,6 +528,17 @@ fn record_series_match_top_five_and_priced_remainders_for_each_metric() -> Resul
     Ok(())
 }
 
+fn seed_recent_sessions(writer: &rusqlite::Connection) -> Result<()> {
+    writer.execute_batch(
+        "INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,
+            cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,
+            total_tokens,session_id,created_at) VALUES
+            ('a','codex','A','2026-11-01T12:00:00Z','',0,0,0,0,0,1,'a',''),
+            ('b','codex','A','2026-11-01T11:00:00Z','',0,0,0,0,0,2,'b','')",
+    )?;
+    Ok(())
+}
+
 #[test]
 fn recent_sessions_reject_cursors_after_restoring_a_fork_at_the_same_revision() -> Result<()> {
     use llmusage::{LlmusageError, query::RecordScope};
@@ -539,13 +550,7 @@ fn recent_sessions_reject_cursors_after_restoring_a_fork_at_the_same_revision() 
     let backup = temp.path().join("restored.db");
     {
         let writer = store.open_connection()?;
-        writer.execute_batch(
-            "INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,
-                cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,
-                total_tokens,session_id,created_at) VALUES
-                ('a','codex','A','2026-11-01T12:00:00Z','',0,0,0,0,0,1,'a',''),
-                ('b','codex','A','2026-11-01T11:00:00Z','',0,0,0,0,0,2,'b','')",
-        )?;
+        seed_recent_sessions(&writer)?;
         writer.execute("VACUUM INTO ?1", [backup.to_str().unwrap()])?;
         writer.execute(
             "UPDATE usage_event SET total_tokens=3 WHERE event_key='b'",
@@ -585,8 +590,158 @@ fn recent_sessions_reject_cursors_after_restoring_a_fork_at_the_same_revision() 
     Ok(())
 }
 
+// Sibling databases with the same SQLite schema cookie, v25 nonce and revision,
+// but a different first session. Copy only after closing the last WAL handle.
+fn session_forks(root: &std::path::Path) -> Result<(Store, Store)> {
+    let original = Store::new(&AppPaths::with_root(root.join("original"))?)?;
+    let restored = Store::new(&AppPaths::with_root(root.join("restored"))?)?;
+    original.bootstrap()?;
+    {
+        let writer = original.open_connection()?;
+        seed_recent_sessions(&writer)?;
+    }
+    std::fs::create_dir_all(&restored.paths.root_dir)?;
+    std::fs::copy(&original.paths.db_path, &restored.paths.db_path)?;
+    original.open_connection()?.execute(
+        "UPDATE usage_event SET total_tokens=3 WHERE event_key='b'",
+        [],
+    )?;
+    restored.open_connection()?.execute(
+        "UPDATE usage_event SET event_at='2026-11-01T13:00:00Z' WHERE event_key='b'",
+        [],
+    )?;
+    Ok((original, restored))
+}
+
+fn recent_page(
+    db: &Dashboard,
+    cursor: Option<&str>,
+) -> llmusage::Result<llmusage::query::RecentSessionPage> {
+    db.recent_sessions(&QueryFilter::default(), &Default::default(), 1, cursor)
+}
+
+fn assert_restored(db: &Dashboard, previous: &llmusage::query::RecentSessionPage) -> Result<()> {
+    let restarted = recent_page(db, None)?;
+    assert_eq!(restarted.rows[0].session_id, "codex:b");
+    assert_eq!(
+        recent_page(db, restarted.next_cursor.as_deref())?.rows[0].session_id,
+        "codex:a"
+    );
+    for old in [&previous.first_cursor, &previous.next_cursor] {
+        assert!(matches!(
+            recent_page(db, Some(old.as_deref().unwrap())),
+            Err(llmusage::LlmusageError::StaleSessionCursor)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn recent_sessions_reject_cursors_after_file_replacement_with_same_schema_cookie() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let (original, restored) = session_forks(temp.path())?;
+    let first = recent_page(&Dashboard::open(&original)?, None)?;
+    assert_eq!(
+        recent_page(&Dashboard::open(&original)?, first.next_cursor.as_deref())?.rows[0]
+            .total_tokens,
+        3
+    );
+    std::fs::rename(&original.paths.db_path, temp.path().join("original.db"))?;
+    std::fs::rename(&restored.paths.db_path, &original.paths.db_path)?;
+    assert_restored(&Dashboard::open(&original)?, &first)
+}
+
+#[test]
+fn recent_sessions_reject_cursors_after_online_restore_into_the_same_file() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let (original, restored) = session_forks(temp.path())?;
+    let db = Dashboard::open(&original)?;
+    let first = recent_page(&db, None)?;
+    assert_eq!(first.rows[0].session_id, "codex:a");
+    let mut writer = original.open_connection()?;
+    writer.execute_batch(
+        "INSERT INTO meta(key,value) VALUES ('unrelated','fixture'); PRAGMA wal_checkpoint(TRUNCATE);",
+    )?;
+    assert_eq!(
+        recent_page(&Dashboard::open(&original)?, first.next_cursor.as_deref())?.rows[0]
+            .total_tokens,
+        3
+    );
+    writer.restore(
+        "main",
+        &restored.paths.db_path,
+        None::<fn(rusqlite::backup::Progress)>,
+    )?;
+    assert_restored(&db, &first)?;
+    drop(db);
+    drop(writer);
+    assert_restored(&Dashboard::open(&original)?, &first)
+}
+
+#[test]
+fn recent_sessions_reject_cursors_across_a_redirected_directory() -> Result<()> {
+    use llmusage::LlmusageError::StaleSessionCursor;
+
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let (original, _) = session_forks(root)?;
+    let alias = root.join("active");
+    let point_to = |name: &str| -> Result<()> {
+        #[cfg(windows)]
+        {
+            use anyhow::Context;
+            let cmd = std::path::PathBuf::from(
+                std::env::var_os("SYSTEMROOT").context("missing Windows directory")?,
+            )
+            .join("System32")
+            .join("cmd.exe");
+            assert!(cmd.is_file(), "missing {}", cmd.display());
+            let status = std::process::Command::new(&cmd)
+                .current_dir(root)
+                .args(["/d", "/c", "mklink", "/J", "active", name])
+                .output()
+                .with_context(|| {
+                    format!("launching {} to create fixture junction", cmd.display())
+                })?;
+            anyhow::ensure!(
+                status.status.success(),
+                "fixture junction to {name} failed: {status:?}"
+            );
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join(name), &alias)?;
+        Ok(())
+    };
+    point_to("original")?;
+    let mut paths = original.paths.clone();
+    paths.db_path = alias.join(paths.db_path.file_name().unwrap());
+    let store = Store::new(&paths)?;
+    let old = Dashboard::open(&store)?;
+    let bounded = Dashboard::open_with_busy_timeout(&store, std::time::Duration::from_millis(50))?;
+    let first = recent_page(&old, None)?;
+    assert_eq!(first.rows[0].session_id, "codex:a");
+    std::fs::rename(&alias, root.join("previous"))?;
+    point_to("restored")?;
+    let new = Dashboard::open(&store)?;
+    assert_restored(&new, &first)?;
+    let second = recent_page(&new, None)?;
+    for db in [&old, &bounded] {
+        let forward = recent_page(db, second.next_cursor.as_deref());
+        let reverse = recent_page(db, second.first_cursor.as_deref());
+        let restart = recent_page(db, None);
+        assert!(
+            matches!(forward, Err(StaleSessionCursor))
+                && matches!(reverse, Err(StaleSessionCursor))
+                && matches!(restart, Err(StaleSessionCursor)),
+            "redirected reader: {forward:?} {reverse:?} {restart:?}"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn another_process_commits_session_changes_and_source_cursors_together() -> Result<()> {
+    use anyhow::Context;
     use llmusage::{
         LlmusageError, SourceKind, TopSessionsQuery, TopSessionsSort, query::RecordScope,
         store::UsageRevisionObserver,
@@ -636,13 +791,15 @@ fn another_process_commits_session_changes_and_source_cursors_together() -> Resu
     ] {
         cmd.env(key, temp.path());
     }
+    let binary = std::path::PathBuf::from(cmd.get_program());
     let status = cmd
         .env("LLMUSAGE_HOME", &paths.root_dir)
         .env("KIMI_CODE_HOME", &source)
         .env("LLMUSAGE_PRICING_REFRESH", "off")
         .args(["sync", "--source", "kimi_code"])
-        .output()?;
-    assert!(status.status.success());
+        .output()
+        .with_context(|| format!("launching {} sync --source kimi_code", binary.display()))?;
+    assert!(status.status.success(), "{status:?}");
     assert_ne!(before, observer.observe(&store)?);
     assert!(matches!(
         page(Some(&empty)),

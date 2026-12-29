@@ -5,28 +5,71 @@ use rusqlite::{Connection, OpenFlags};
 use super::Store;
 use crate::error::Result;
 
-/// A restored backup can have the same v25 database nonce and event counter as
-/// the original. Unlike a content fingerprint, this key survives WAL checkpoints
-/// and writes unrelated to the current page.
-#[cfg(unix)]
-pub(crate) fn database_file_key(path: &std::path::Path) -> std::io::Result<(u64, u64)> {
-    use std::os::unix::fs::MetadataExt;
+/// A redirected runtime can name a different copy of the same v25 database.
+/// Never issue a cursor for one file with the identity of the other.
+pub(crate) fn database_file_key(conn: &Connection, path: &std::path::Path) -> Result<(u64, u64)> {
+    use crate::error::LlmusageError::StaleSessionCursor;
+    use rusqlite::ffi;
 
-    let file = std::fs::metadata(path)?;
-    Ok((file.dev(), file.ino()))
+    #[cfg(unix)]
+    let (opened, current) = {
+        use std::os::unix::fs::MetadataExt;
+        // Opening and closing another descriptor can release SQLite's POSIX
+        // locks. Stat the VFS-resolved name and the configured alias first,
+        // then let SQLite verify that the resolved name still refers to main.
+        let key = |file: std::fs::Metadata| (file.dev(), file.ino());
+        let resolved = conn.path().ok_or(StaleSessionCursor)?;
+        (
+            key(std::fs::metadata(resolved)?),
+            key(std::fs::metadata(path)?),
+        )
+    };
+    #[cfg(windows)]
+    let (op, mut value) = (
+        ffi::SQLITE_FCNTL_WIN32_GET_HANDLE,
+        std::ptr::null_mut::<std::ffi::c_void>(),
+    );
+    #[cfg(unix)]
+    let (op, mut value) = (ffi::SQLITE_FCNTL_HAS_MOVED, 0_i32);
+    // SAFETY: the live connection owns main. SQLite writes a borrowed HANDLE
+    // on Windows or a C int on Unix into the corresponding stack variable.
+    let rc = unsafe {
+        ffi::sqlite3_file_control(
+            conn.handle(),
+            c"main".as_ptr(),
+            op,
+            std::ptr::from_mut(&mut value).cast(),
+        )
+    };
+    if rc != ffi::SQLITE_OK {
+        return Err(rusqlite::Error::SqliteFailure(ffi::Error::new(rc), None).into());
+    }
+    #[cfg(windows)]
+    let (opened, current) = {
+        use std::os::windows::io::AsRawHandle;
+
+        let file = std::fs::File::open(path)?;
+        (windows_key(value)?, windows_key(file.as_raw_handle())?)
+    };
+    #[cfg(unix)]
+    if value != 0 {
+        return Err(StaleSessionCursor);
+    }
+    if current != opened {
+        return Err(StaleSessionCursor);
+    }
+    Ok(opened)
 }
 
 #[cfg(windows)]
-pub(crate) fn database_file_key(path: &std::path::Path) -> std::io::Result<(u64, u64)> {
-    use std::os::windows::io::AsRawHandle;
+fn windows_key(handle: std::os::windows::io::RawHandle) -> std::io::Result<(u64, u64)> {
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
     };
 
-    let file = std::fs::File::open(path)?;
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    // SAFETY: the file owns the handle for the whole call, and info is writable.
-    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+    // SAFETY: SQLite or File owns the handle for the call, and info is writable.
+    if unsafe { GetFileInformationByHandle(handle, &mut info) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
     let index = u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow);
