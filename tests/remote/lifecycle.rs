@@ -672,7 +672,8 @@ fn removed_history_cannot_be_inherited_by_a_different_destination() -> Result<()
         .arg("--home")
         .arg(&app.paths.root_dir)
         .args(["remote", "remove", "lab"])
-        .output()?;
+        .output()
+        .context("spawn llmusage remote remove to retain usage history")?;
     assert!(output.status.success());
     assert_eq!(store.host_source_event_count("lab", SourceKind::Codex)?, 1);
     assert!(register_remote_host(&store, "lab", "other.invalid", "llmusage", &accepted()).is_err());
@@ -876,7 +877,8 @@ fn legacy_failure_is_not_a_verified_ssh_contact() -> Result<()> {
         .arg("--home")
         .arg(&paths.root_dir)
         .args(["remote", "list"])
-        .output()?;
+        .output()
+        .context("spawn llmusage remote list for a legacy contact")?;
     assert!(listing.status.success());
     assert!(!String::from_utf8_lossy(&listing.stdout).contains(old));
     store.hosts().record_contact("lab", None)?;
@@ -940,7 +942,8 @@ fn destructive_removal_rolls_back_history_on_policy_failure() -> Result<()> {
         .arg("--home")
         .arg(&app.paths.root_dir)
         .args(["remote", "remove", "lab", "--delete-usage", "--yes"])
-        .output()?;
+        .output()
+        .context("spawn llmusage remote remove with an oversized policy")?;
     assert!(!result.status.success());
     assert!(store.hosts().get_by_label("lab")?.is_some());
     assert_eq!(store.host_source_event_count("lab", SourceKind::Codex)?, 1);
@@ -967,7 +970,8 @@ fn destructive_removal_forgets_only_the_removed_hosts_certification() -> Result<
         .arg("--home")
         .arg(&app.paths.root_dir)
         .args(["remote", "remove", "lab", "--delete-usage", "--yes"])
-        .output()?;
+        .output()
+        .context("spawn llmusage remote remove to purge host accounting")?;
     assert!(result.status.success(), "{result:?}");
     for host in ["local", "lab", "other"] {
         assert_eq!(
@@ -1007,7 +1011,11 @@ fn cli_removal_does_not_follow_a_label_reassigned_while_waiting() -> Result<()> 
         if destructive {
             cmd.args(["--delete-usage", "--yes"]);
         }
-        let child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        let child = cmd
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .context("spawn llmusage remote remove while the worker is held")?;
         std::thread::sleep(std::time::Duration::from_millis(900));
         let writer = lock.fenced_store();
         let mut target = ssh_host("lab", "lab");
@@ -1019,7 +1027,9 @@ fn cli_removal_does_not_follow_a_label_reassigned_while_waiting() -> Result<()> 
             target.added_at = stored.added_at;
         }
         drop(lock);
-        let result = child.wait_with_output()?;
+        let result = child
+            .wait_with_output()
+            .context("wait for llmusage remote remove after replacing the host")?;
         assert!(!result.status.success(), "removed replacement: {result:?}");
         assert_eq!(store.hosts().get_by_label("lab")?, Some(target));
     }
