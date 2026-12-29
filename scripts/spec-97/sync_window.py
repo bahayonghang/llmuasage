@@ -350,7 +350,7 @@ def run(args, env, receipt, prefs):
         win.click("Sync again")
         win.see("confirm legacy", "Start sync", contains=["codex (paths 1)", "pi (paths 1)"])
         win.click("Start sync")
-        win.see("legacy skipped", "Sync again", contains=["Partial sync"])
+        win.see("legacy skipped", "Retry sync", contains=["Partial success"])
         win.shot("partial", 1280, "light")
         verify("legacy", 2)
         save(policy, old)
@@ -364,9 +364,10 @@ def run(args, env, receipt, prefs):
                     win.click("Use value")
                 win.click("Apply")
                 win.see("custom restored", contains=["2026-01-01", "no-report-hits"])
-            win.see("filtered report " + period, "Sync again")
+            action = "Retry sync" if index == 1 else "Sync again"
+            win.see("filtered report " + period, action)
             seed(f"scope-{index}", 3)
-            win.click("Sync again")
+            win.click(action)
             win.see("confirm from " + period, "Start sync",
                     contains=["Last 7 days", "Concurrency 2", "pi (paths 1)"])
             win.click("Start sync")
