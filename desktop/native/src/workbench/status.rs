@@ -28,6 +28,8 @@ pub(super) struct State {
     scope: Option<(Scope, DateTime<Utc>)>,
     section: Section,
     page: usize,
+    // Keep the paging revision even while the old rows are detached.
+    page_revision: Option<String>,
     expanded: Option<usize>,
     generation: u64,
     pending: Option<Cancel>,
@@ -37,6 +39,11 @@ pub(super) struct State {
 }
 
 impl State {
+    fn needs_restart(&self) -> bool {
+        self.error == Some(LoadError::Changed)
+            && !matches!(self.section, Section::Sync | Section::Diagnostics)
+    }
+
     pub(super) fn revision(&self) -> Option<String> {
         self.report.as_ref()?.revision.clone()
     }
@@ -49,6 +56,7 @@ impl State {
             scope: None,
             section: Section::Sync,
             page: 0,
+            page_revision: None,
             expanded: None,
             generation: 0,
             pending: None,
@@ -66,6 +74,9 @@ impl State {
     }
 
     fn select(&mut self, section: Section, page: usize) {
+        if self.section != section || page == 0 {
+            self.page_revision = None;
+        }
         self.section = section;
         self.page = page;
         self.expanded = None;
@@ -311,15 +322,17 @@ impl Workbench {
     pub(super) fn load_status(&mut self, manual: bool, cx: &mut Context<Self>) {
         let state = &mut self.status;
         state.invalidate();
-        if state
-            .scope
-            .as_ref()
-            .is_none_or(|(scope, cutoff)| scope != &self.scope || *cutoff != self.cutoff)
-        {
+        if state.scope.as_ref().is_none_or(|(scope, cutoff)| {
+            scope != &self.scope
+                || (*cutoff != self.cutoff && !matches!(scope.preset.as_str(), "all" | "custom"))
+        }) {
             state.select(state.section, 0);
             state.scope = Some((self.scope.clone(), self.cutoff));
         } else if manual {
             state.error = None;
+        } else if state.needs_restart() {
+            // Keep the explicit restart visible across automatic refreshes.
+            return;
         }
         let (generation, section, page) = (state.generation, state.section, state.page);
         let cancel = Cancel::default();
@@ -340,13 +353,20 @@ impl Workbench {
                 }
                 state.pending = None;
                 match result {
-                    Ok(report) => {
+                    Ok(report) if page == 0 || state.page_revision == report.revision => {
                         if state.revision() != report.revision {
                             state.expanded = None;
                         }
                         state.page = report.page;
                         state.error = None;
+                        state.page_revision.clone_from(&report.revision);
                         state.report = Some(report);
+                    }
+                    Ok(_) | Err(LoadError::Changed) => {
+                        // A new sort order invalidates every offset, even if
+                        // the reader clamped the requested page after a delete.
+                        state.select(section, 0);
+                        state.error = Some(LoadError::Changed);
                     }
                     Err(error) => state.error = Some(error),
                 }
@@ -467,6 +487,17 @@ impl Workbench {
                 p.tr("正在读取…", "Loading…")
             }));
         } else if let Some(error) = state.error {
+            let (message, retry) = if state.needs_restart() {
+                (
+                    p.tr(
+                        "数据已更改，请从第一页重新查看明细。",
+                        "Data changed. Reload the first page to review the updated results.",
+                    ),
+                    p.tr("重新加载第一页", "Reload first page"),
+                )
+            } else {
+                (error.message(p), p.tr("重试", "Retry"))
+            };
             content = content.child(
                 div()
                     .flex()
@@ -476,15 +507,18 @@ impl Workbench {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(text!(error.message(p)))
+                            .child(super::live_status("status-error", message))
                             .when(state.report.is_some(), |el| {
                                 el.child(text!(p.tr("显示上次结果。", "Showing stale results.")))
                             }),
                     )
                     .child(
                         self.actions
-                            .button(cx, "status-retry", p.tr("重试", "Retry"), 41, false, sky)
-                            .on_click(cx.listener(|view, _, _, cx| view.load_status(true, cx))),
+                            .button(cx, "status-retry", retry, 41, false, sky)
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                window.focus(&view.actions.focus("status-data", 39, cx), cx);
+                                view.load_status(true, cx);
+                            })),
                     ),
             );
         }
