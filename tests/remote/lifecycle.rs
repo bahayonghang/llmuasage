@@ -1028,6 +1028,13 @@ fn cli_removal_does_not_follow_a_label_reassigned_while_waiting() -> Result<()> 
         store.bootstrap()?;
         if present {
             store.hosts().upsert(&ssh_host("lab", "lab"))?;
+            let language = crate::test_process::llmusage_command()
+                .arg("--home")
+                .arg(&app.paths.root_dir)
+                .args(["lang", if destructive { "en" } else { "zh" }])
+                .output()
+                .context("spawn llmusage lang for the registration change diagnostic")?;
+            assert!(language.status.success());
         }
         let lock = store.acquire_worker_lock_with(
             std::time::Duration::ZERO,
@@ -1060,6 +1067,11 @@ fn cli_removal_does_not_follow_a_label_reassigned_while_waiting() -> Result<()> 
             .wait_with_output()
             .context("wait for llmusage remote remove after replacing the host")?;
         assert!(!result.status.success(), "removed replacement: {result:?}");
+        if present {
+            let message = String::from_utf8(result.stderr)?;
+            assert_eq!(message.contains("Host registration changed"), destructive);
+            assert_eq!(message.contains("主机登记已变更"), !destructive);
+        }
         assert_eq!(store.hosts().get_by_label("lab")?, Some(target));
     }
     Ok(())

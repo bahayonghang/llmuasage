@@ -191,8 +191,17 @@ impl<'a> HostStore<'a> {
     /// Validate the worker generation and read the current watermark before
     /// opening the transport. Never keep a SQL transaction open over SSH.
     pub(crate) fn current_ssh(&self, selected: &Host) -> Result<Host> {
-        self.store
-            .write_transaction(|tx| require_registration(&Self::list_in(tx)?, selected).cloned())
+        self.store.write_transaction(|tx| {
+            matching_registration(&Self::list_in(tx)?, selected)
+                .cloned()
+                .ok_or_else(Self::registration_changed)
+        })
+    }
+
+    pub(crate) fn registration_changed() -> LlmusageError {
+        LlmusageError::ConfigInvalid {
+            detail: "Host registration changed. Check the label and retry.".into(),
+        }
     }
 
     /// Deletes an SSH host row. Usage rows for that host are left in place.
@@ -204,15 +213,21 @@ impl<'a> HostStore<'a> {
         // worker finish publishing policy before we acquire its writer lock.
         let operation = self.store.write_operation(super::HolderKind::Library)?;
         let policy = SharedPolicy::try_load(&operation.store.paths).map_err(policy_error)?;
-        operation.store.hosts().retire_ssh(&host, &policy, false)
+        operation
+            .store
+            .hosts()
+            .retire_ssh(&host, &policy, false)?
+            .then_some(())
+            .ok_or_else(Self::registration_changed)
     }
 
+    /// A changed registration returns false without mutating either store.
     pub(crate) fn retire_ssh(
         &self,
         selected: &Host,
         policy: &SharedPolicy,
         delete_usage: bool,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let host_id = &selected.host_id;
         if host_id == LOCAL_HOST_ID || selected.transport != "ssh" {
             return Err(LlmusageError::ConfigInvalid {
@@ -222,7 +237,9 @@ impl<'a> HostStore<'a> {
         let writer = policy.try_host_writer()?;
         self.store.write_transaction(|tx| {
             let hosts = Self::list_in(tx)?;
-            require_registration(&hosts, selected)?;
+            if matching_registration(&hosts, selected).is_none() {
+                return Ok(false);
+            }
             if delete_usage {
                 for source in crate::domain::source_descriptor::registered_source_descriptors() {
                     super::schema::reset_for_source_tx(tx, source.kind, host_id)?;
@@ -242,7 +259,7 @@ impl<'a> HostStore<'a> {
             writer
                 .publish_host(&hosts, selected, None)
                 .map_err(policy_error)?;
-            Ok(())
+            Ok(true)
         })
     }
 
@@ -289,19 +306,14 @@ impl<'a> HostStore<'a> {
     }
 }
 
-fn require_registration<'a>(hosts: &'a [Host], selected: &Host) -> Result<&'a Host> {
+fn matching_registration<'a>(hosts: &'a [Host], selected: &Host) -> Option<&'a Host> {
     let identity = host_identity(selected);
-    hosts
-        .iter()
-        .find(|host| {
-            host.host_id == selected.host_id
-                && host.host_id != LOCAL_HOST_ID
-                && host.transport == "ssh"
-                && host_identity(host) == identity
-        })
-        .ok_or_else(|| LlmusageError::ConfigInvalid {
-            detail: "Host registration changed. Check the label and retry. / 主机登记已变更，请核对标识后重试。".into(),
-        })
+    hosts.iter().find(|host| {
+        host.host_id == selected.host_id
+            && host.host_id != LOCAL_HOST_ID
+            && host.transport == "ssh"
+            && host_identity(host) == identity
+    })
 }
 
 fn has_history(conn: &rusqlite::Connection, host_id: &str) -> Result<bool> {
@@ -376,7 +388,8 @@ fn validate_destination(conn: &rusqlite::Connection, host: &Host) -> Result<Regi
         ));
     }
     Err(LlmusageError::ConfigInvalid {
-        detail: "This label has retained history. Use a new label for a different destination. / 该标识存在保留的历史，更换目标请使用新标识。".into(),
+        detail: "This label has retained history. Use a new label for a different destination."
+            .into(),
     })
 }
 

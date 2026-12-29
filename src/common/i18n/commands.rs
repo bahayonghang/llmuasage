@@ -869,12 +869,51 @@ fn cleanup_failure_detail(
     }
 }
 
+fn ssh_hint(language: super::Language) -> &'static str {
+    language.select(
+        "Check SSH trust, authentication and the remote installation.",
+        "请检查 SSH 信任、认证与远端安装。",
+    )
+}
+
+fn probe_detail(detail: &str, language: super::Language) -> String {
+    if detail.is_empty() {
+        format!("{}{}", language.select(". ", "。"), ssh_hint(language))
+    } else {
+        format!(
+            "{}{detail}",
+            language.select("; Original detail: ", "；原始详情：")
+        )
+    }
+}
+
 fn registration_detail(
     fact: &crate::remote::register::RegistrationFact,
     language: super::Language,
 ) -> String {
     use crate::remote::{SHARD_PROTOCOL_VERSION, register::RegistrationFact::*};
     match fact {
+        InvalidLabel {} => language
+            .select("Invalid SSH label.", "主机标识无效。")
+            .into(),
+        InvalidTarget {} => language
+            .select(
+                "Use an SSH alias or user@host without a password.",
+                "请输入 SSH 别名或 user@host，不要包含密码。",
+            )
+            .into(),
+        RetainedHistory {} => language
+            .select(
+                "This label has retained history. Use a new label for a different destination.",
+                "该标识存在保留的历史，更换目标请使用新标识。",
+            )
+            .into(),
+        Changed {} => language
+            .select(
+                "Host registration changed. Check the label and retry.",
+                "主机登记已变更，请核对标识后重试。",
+            )
+            .into(),
         EmptyLabel {} => language
             .select(
                 "host label normalizes to an empty host_id",
@@ -906,22 +945,26 @@ fn registration_detail(
         EmptyCommand {} => language
             .select("remote command is empty", "远程命令为空")
             .into(),
-        Version { status, detail } => match language {
-            super::Language::English => format!(
-                "remote llmusage was not found or --version failed (exit {status}); Original detail: {detail}"
-            ),
-            super::Language::Chinese => format!(
-                "未找到远程 llmusage 或 --version 失败（退出码 {status}）；原始详情：{detail}"
-            ),
-        },
-        Handshake { status, detail } => match language {
-            super::Language::English => {
-                format!("remote handshake failed (exit {status}); Original detail: {detail}")
+        Version { status, detail } => {
+            let suffix = probe_detail(detail, language);
+            match language {
+                super::Language::English => format!(
+                    "remote llmusage was not found or --version failed (exit {status}){suffix}"
+                ),
+                super::Language::Chinese => {
+                    format!("未找到远程 llmusage 或 --version 失败（退出码 {status}）{suffix}")
+                }
             }
-            super::Language::Chinese => {
-                format!("远程握手失败（退出码 {status}）；原始详情：{detail}")
+        }
+        Handshake { status, detail } => {
+            let suffix = probe_detail(detail, language);
+            match language {
+                super::Language::English => {
+                    format!("remote handshake failed (exit {status}){suffix}")
+                }
+                super::Language::Chinese => format!("远程握手失败（退出码 {status}）{suffix}"),
             }
-        },
+        }
         Protocol { remote, schema } => match language {
             super::Language::English => format!(
                 "shard protocol mismatch: local={SHARD_PROTOCOL_VERSION} remote={remote} (remote schema_version={schema}); upgrade llmusage so both sides share shard_protocol {SHARD_PROTOCOL_VERSION}"

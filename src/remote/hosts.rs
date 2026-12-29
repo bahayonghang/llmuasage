@@ -213,8 +213,8 @@ impl ManagedHosts {
                         .publish_host(&store.hosts().list()?, &current, enabled)
                         .map_err(policy_error)
                 })?;
-            } else {
-                store.hosts().retire_ssh(&current, &self.policy, false)?;
+            } else if !store.hosts().retire_ssh(&current, &self.policy, false)? {
+                return Err(HostIssue::Changed);
             }
             Ok(())
         })

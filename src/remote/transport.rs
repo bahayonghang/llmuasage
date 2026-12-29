@@ -46,7 +46,7 @@ pub fn validate_ssh_target(ssh_target: &str) -> Result<()> {
         })
     {
         return Err(LlmusageError::ConfigInvalid {
-            detail: "Use an SSH alias or user@host without a password. / 请输入 SSH 别名或 user@host，不要包含密码。".into(),
+            detail: "Use an SSH alias or user@host without a password.".into(),
         });
     }
     Ok(())
@@ -76,6 +76,15 @@ pub struct CommandOutput {
     pub status: i32,
     pub stdout: String,
     pub stderr: String,
+}
+
+impl CommandOutput {
+    pub(super) fn stderr_suffix(&self) -> String {
+        match self.stderr.trim() {
+            "" => String::new(),
+            detail => format!(": {detail}"),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -194,14 +203,6 @@ impl RemoteCommandRunner for SshOperation {
     }
 }
 
-fn ssh_diagnostic(success: bool) -> String {
-    if success {
-        String::new()
-    } else {
-        "Check SSH trust, authentication and the remote installation. / 请检查 SSH 信任、认证与远端安装。".into()
-    }
-}
-
 fn run_command(args: &[String], operation: &SshOperation) -> Result<CommandOutput> {
     operation.check()?;
     let mut child = ssh_command(args).stdout(Stdio::piped()).spawn()?;
@@ -221,7 +222,7 @@ fn run_command(args: &[String], operation: &SshOperation) -> Result<CommandOutpu
                 return Ok(CommandOutput {
                     status: status.code().unwrap_or(1),
                     stdout: out.join().unwrap_or_default(),
-                    stderr: ssh_diagnostic(status.success()),
+                    stderr: String::new(),
                 });
             }
             _ => thread::sleep(Duration::from_millis(20)),
@@ -287,7 +288,7 @@ impl ShardSession for SshShardSession {
         Ok(CommandOutput {
             status: status.code().unwrap_or(1),
             stdout: String::new(),
-            stderr: ssh_diagnostic(status.success()),
+            stderr: String::new(),
         })
     }
 }

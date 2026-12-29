@@ -33,7 +33,7 @@ def prepare(base, cli, ssh, env):
     return env
 
 
-def invoke(env, *args, success=True):
+def invoke(env, *args, success=True, stderr=False):
     root = Path(env["SSH_FIXTURE"])
     output = subprocess.run([root / "llmusage.exe", "--home", env["LLMUSAGE_HOME"], *args],
                             env=env, cwd=root, stdin=subprocess.DEVNULL,
@@ -41,11 +41,38 @@ def invoke(env, *args, success=True):
     require((output.returncode == 0) == success, f"{args[0:2]} returned {output.returncode}")
     for term in (b"PRIVATE_STDERR", b"denied.invalid", b"/private/key"):
         require(term not in output.stderr + output.stdout, "SSH error exposes private diagnostics")
-    return output.stdout.decode("utf-8", "replace")
+    return (output.stderr if stderr else output.stdout).decode("utf-8", "replace")
 
 
 def calls(env):
     return (Path(env["SSH_FIXTURE"]) / "calls").read_text().splitlines()
+
+
+def diagnostics(root, env):
+    """Select one language at the CLI and keep stored failures language independent."""
+    (root / "mode").write_text("deny")
+    db = Path(env["LLMUSAGE_HOME"]) / "llmusage.db"
+    issues = []
+    saved = []
+    cases = [
+        (["add", " lab", "denied.invalid"], "Invalid SSH label", "主机标识无效"),
+        (["add", "bad", "bad target.invalid"], "SSH alias", "SSH 别名"),
+        (["add", "probe", "denied.invalid"], "Check SSH trust", "请检查 SSH 信任"),
+        (["sync", "--host", "lab"], "Check SSH trust", "请检查 SSH 信任"),
+    ]
+    for lang in ("zh", "en"):
+        invoke(env, "lang", lang)
+        for args, en, zh in cases:
+            message = invoke(env, "remote", *args, success=False, stderr=True)
+            expected, forbidden = (en, zh) if lang == "en" else (zh, en)
+            if expected not in message or forbidden in message:
+                issues.append((lang, args[0], en))
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as con:
+            saved.append(con.execute("select last_error from host where host_id='lab'").fetchone()[0])
+    if not saved[0] or saved[0] != saved[1] or not saved[0].isascii():
+        issues.append("last_error")
+    require(not issues, f"SSH diagnostics language mismatch {issues}")
+    print("localized SSH rejection and language-independent contact failure verified")
 
 
 def pricing_and_replay(root, env):
@@ -77,7 +104,11 @@ def pricing_and_replay(root, env):
                     "Imported cost is not computed locally")
         require(facts[0][1:] == facts[1][1:], "Host pricing mismatch")
         invoke(env, "remote", "remove", "lab")
-        invoke(env, "remote", "add", "lab", "new.invalid", success=False)
+        for lang in ("zh", "en"):
+            invoke(env, "lang", lang)
+            message = invoke(env, "remote", "add", "lab", "new.invalid", success=False, stderr=True)
+            require(("retained history" in message) == (lang == "en")
+                    and ("保留的历史" in message) == (lang == "zh"), "History diagnostic language")
         require(rows() == facts, "History changed on removal")
         invoke(env, "remote", "add", "lab", "hidden@target.invalid")
         invoke(env, "remote", "sync", "--host", "lab")
@@ -213,6 +244,7 @@ def trial(args):
                 require(all(term not in log.read_bytes() for term in
                             [b"PRIVATE_STDERR", b"hidden@", b"/private/key"]), "Private log details")
         print("SSH diagnostics redacted")
+        diagnostics(root, env)
 
         # Removing a disabled registration must not carry its choice or watermark
         # into the next opt-in. A restored, previously enabled map is stale too.

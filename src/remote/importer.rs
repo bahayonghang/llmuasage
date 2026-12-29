@@ -167,15 +167,18 @@ impl RemoteImporter {
         }
         let exit = session.finish()?;
         if !saw_header {
+            let status = (exit.status != 0 && exit.stderr.trim().is_empty()).then_some(exit.status);
+            let suffix =
+                status.map_or_else(|| exit.stderr_suffix(), |code| format!(" (exit {code})"));
             return Err(ImportFailure::config(
                 format!(
-                    "remote shard stream from host {} had no header record: {}",
-                    host.host_id,
-                    exit.stderr.trim()
+                    "remote shard stream from host {} had no header record{suffix}",
+                    host.host_id
                 ),
                 Fact::NoHeader {
                     host: host.host_id.clone(),
                     stderr: exit.stderr.trim().to_string(),
+                    status,
                 },
             ));
         }
@@ -184,7 +187,7 @@ impl RemoteImporter {
                 format!(
                     "remote shard stream from host {} ended without a trailer; imported events were kept but the host watermark was not advanced{}",
                     host.host_id,
-                    format_stderr_suffix(&exit.stderr)
+                    exit.stderr_suffix()
                 ),
                 Fact::NoTrailer {
                     host: host.host_id.clone(),
@@ -470,15 +473,6 @@ fn unlisted_shard_source_error(host_id: &str, source: SourceKind) -> ImportFailu
             source,
         },
     )
-}
-
-fn format_stderr_suffix(stderr: &str) -> String {
-    let trimmed = stderr.trim();
-    if trimmed.is_empty() {
-        String::new()
-    } else {
-        format!(": {trimmed}")
-    }
 }
 
 #[cfg(test)]

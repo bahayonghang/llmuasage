@@ -16,6 +16,8 @@ pub(crate) enum DiagnosticFacts {
     NoHeader {
         host: String,
         stderr: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<i32>,
     },
     NoTrailer {
         host: String,

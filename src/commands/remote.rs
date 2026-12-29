@@ -154,7 +154,14 @@ fn remove(app: &AppContext, label: &str, delete_usage: bool, yes: bool) -> Resul
     let heartbeat = lock.start_default_heartbeat();
     super::cli_errors::pricing_result(fenced.bootstrap_with_pricing_facts())?;
     let policy = crate::runtime::policy::SharedPolicy::try_load(&app.paths)?;
-    fenced.hosts().retire_ssh(&host, &policy, delete_usage)?;
+    if !fenced.hosts().retire_ssh(&host, &policy, delete_usage)? {
+        return Err(registration_error(
+            crate::remote::register::RegistrationFailure {
+                error: crate::store::HostStore::registration_changed(),
+                fact: Some(crate::remote::register::RegistrationFact::Changed {}),
+            },
+        ));
+    }
     drop(heartbeat);
     drop(lock);
     if delete_usage {

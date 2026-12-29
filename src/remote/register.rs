@@ -12,6 +12,10 @@ use super::transport::{
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum RegistrationFact {
+    InvalidLabel {},
+    InvalidTarget {},
+    RetainedHistory {},
+    Changed {},
     EmptyLabel {},
     SourceCollision { host: String, source: String },
     Duplicate { host: String },
@@ -147,7 +151,17 @@ pub(crate) fn register_remote_host_with_facts(
     let policy = crate::runtime::policy::SharedPolicy::try_load(&store.paths)
         .map_err(super::hosts::policy_error)?;
     let host = draft(&store.hosts().list()?, label, ssh_target, command)?;
-    store.hosts().check_history(&host)?;
+    // The draft already excludes local and duplicate IDs. The remaining
+    // configuration refusal here is a retained destination mismatch.
+    store
+        .hosts()
+        .check_history(&host)
+        .map_err(|error| match error {
+            LlmusageError::ConfigInvalid { .. } => {
+                RegistrationFailure::known(error, RegistrationFact::RetainedHistory {})
+            }
+            other => other.into(),
+        })?;
     handshake(&host, runner)?;
     commit(store, &policy, &host, None)?;
     Ok(host)
@@ -197,10 +211,12 @@ pub(super) fn draft(
 ) -> std::result::Result<Host, RegistrationFailure> {
     let host_id = normalize_host_id(label);
     if label.trim() != label || label.len() > 128 || label.chars().any(char::is_control) {
-        return Err(LlmusageError::ConfigInvalid {
-            detail: "Invalid SSH label. / 主机标识无效。".into(),
-        }
-        .into());
+        return Err(RegistrationFailure::known(
+            LlmusageError::ConfigInvalid {
+                detail: "Invalid SSH label.".into(),
+            },
+            RegistrationFact::InvalidLabel {},
+        ));
     }
     validate_new_host_id_with_facts(registrations, &host_id)?;
     validate_ssh_target(ssh_target).map_err(|error| {
@@ -212,7 +228,7 @@ pub(super) fn draft(
                 },
             )
         } else {
-            error.into()
+            RegistrationFailure::known(error, RegistrationFact::InvalidTarget {})
         }
     })?;
     let command = if command.trim().is_empty() {
@@ -260,9 +276,9 @@ pub(super) fn handshake(
         return Err(RegistrationFailure::known(
             LlmusageError::ConfigInvalid {
                 detail: format!(
-                    "remote llmusage was not found or --version failed (exit {}): {}",
+                    "remote llmusage was not found or --version failed (exit {}){}",
                     version.status,
-                    version.stderr.trim()
+                    version.stderr_suffix()
                 ),
             },
             RegistrationFact::Version {
@@ -283,9 +299,9 @@ pub(super) fn handshake(
         return Err(RegistrationFailure::known(
             LlmusageError::ConfigInvalid {
                 detail: format!(
-                    "remote handshake failed (exit {}): {}",
+                    "remote handshake failed (exit {}){}",
                     handshake_out.status,
-                    handshake_out.stderr.trim()
+                    handshake_out.stderr_suffix()
                 ),
             },
             RegistrationFact::Handshake {
