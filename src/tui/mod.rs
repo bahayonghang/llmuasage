@@ -141,6 +141,10 @@ fn event_loop(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, store: &Sto
 
     loop {
         if redraw.take() {
+            // Input and resize can cause a draw before the next timer tick.
+            if state.active_panel == Panel::Trends {
+                apply_quota_updates(&mut quota, &mut state, &mut quota_presentation);
+            }
             terminal.draw(|frame| {
                 quota::with_presentation(
                     state.quota_report.as_ref(),
@@ -465,7 +469,7 @@ fn apply_quota_updates(
                 .filter_map(|(name, enabled)| (!enabled).then_some(name))
                 .collect::<Vec<_>>();
             if disabled.is_empty() {
-                message
+                update.view.refresh_hint().unwrap_or(message)
             } else {
                 format!(
                     "{} · {}",
@@ -971,10 +975,29 @@ mod tests {
             .collect()
     }
 
+    async fn next_quota_frame(
+        controller: &mut QuotaController,
+        state: &mut AppState,
+        presentation: &mut Option<quota::QuotaView>,
+    ) -> Result<String> {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !apply_quota_updates(controller, state, presentation) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await?;
+        let mut terminal = Terminal::new(TestBackend::new(158, 44))?;
+        terminal.draw(|frame| {
+            quota::with_presentation(state.quota_report.as_ref(), presentation.as_ref(), || {
+                draw::draw(frame, state)
+            });
+        })?;
+        Ok(buffer_text(&terminal))
+    }
+
     #[tokio::test]
     async fn quota_tui_masks_on_leave_and_rechecks_policy_while_visible() -> Result<()> {
         use crate::runtime::policy::{PolicyChange, SharedPolicy};
-        use crate::subscription::FetchContext;
         let root = tempfile::tempdir()?;
         let paths = crate::AppPaths::with_root(root.path().to_owned())?;
         std::fs::create_dir_all(&paths.cache_dir)?;
@@ -988,17 +1011,7 @@ mod tests {
                 "diagnostics":[{"provider":"Claude","message":"private@example.invalid"}]}
             }))?,
         )?;
-        let mut context = FetchContext::production(root.path().join("empty"), cache);
-        let api = &mut context.endpoints;
-        for url in [
-            &mut api.claude_usage,
-            &mut api.kimi_usage,
-            &mut api.grok_task_usage,
-            &mut api.grok_subscriptions,
-            &mut api.codex_usage,
-        ] {
-            *url = "http://127.0.0.1:1".into();
-        }
+        let context = quota::isolated_context(&paths);
         let mut state = AppState::new();
         let mut controller = QuotaController::new()?;
         let mut presentation = None;
@@ -1038,22 +1051,18 @@ mod tests {
                     &["claude", "kimi", "grok", "codex"]
                         .map(|key| PolicyChange::QuotaEnabled(key.into(), false)),
                 )?;
-                tokio::time::timeout(Duration::from_secs(2), async {
-                    while !apply_quota_updates(&mut controller, &mut state, &mut presentation) {
-                        tokio::time::sleep(Duration::from_millis(20)).await;
-                    }
-                })
-                .await?;
-                terminal.draw(|frame| {
-                    quota::with_presentation(
-                        state.quota_report.as_ref(),
-                        presentation.as_ref(),
-                        || draw::draw(frame, &state),
-                    );
-                })?;
-                let text = buffer_text(&terminal);
+                let text = next_quota_frame(&mut controller, &mut state, &mut presentation).await?;
                 assert!(text.contains("All disabled") || text.contains("全部停用"));
                 assert!(!text.contains("private@"));
+                SharedPolicy::load(&paths)?
+                    .save(&[PolicyChange::QuotaEnabled("codex".into(), true)])?;
+                let text = next_quota_frame(&mut controller, &mut state, &mut presentation).await?;
+                assert!(text.contains("Refresh to check") || text.contains("请刷新以查询"));
+                assert!(
+                    !text.contains("private@")
+                        && !text.contains("Cached")
+                        && !text.contains("缓存")
+                );
             }
             assert!(state.hide_usage_emails);
             assert!(

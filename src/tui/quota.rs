@@ -63,6 +63,9 @@ impl QuotaController {
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
             let mut result = tokio::select! {
+                // A cancelled check can be ready at the same time as a cache
+                // hit or a missing-login check. Never start either after exit.
+                biased;
                 _ = cancel.cancelled() => return,
                 result = fetch_all_with_presentation(&ctx, bypass_cache) => result,
             };
@@ -103,14 +106,16 @@ impl QuotaController {
     }
 
     pub(super) fn try_recv(&mut self) -> Option<QuotaUpdate> {
+        // The policy watcher publishes complete snapshots. A later snapshot
+        // may revoke a reading that the terminal has not displayed yet.
+        let mut latest = None;
         while let Ok((request, update)) = self.rx.try_recv() {
             if request == self.request {
                 self.fetching = false;
-
-                return Some(update);
+                latest = Some(update);
             }
         }
-        None
+        latest
     }
 
     pub(super) fn cancel_active(&mut self) {
@@ -148,9 +153,29 @@ pub(super) struct QuotaView {
     pub sources: Vec<(&'static str, u64, bool)>,
 }
 
+impl QuotaView {
+    pub(super) fn refresh_hint(&self) -> Option<String> {
+        let names = self
+            .access?
+            .providers()
+            .filter_map(|(name, enabled)| {
+                (enabled && !self.sources.iter().any(|(key, _, _)| *key == name)).then_some(name)
+            })
+            .collect::<Vec<_>>();
+        (!names.is_empty()).then(|| {
+            format!(
+                "{} · {}",
+                crate::common::i18n::text("Refresh to check (r)", "请刷新以查询（r）"),
+                names.join(", ")
+            )
+        })
+    }
+}
+
 #[derive(Default)]
 struct FramePresentation {
     access: Option<QuotaAccess>,
+    refresh_hint: Option<String>,
     sources: Vec<(&'static str, u64, bool)>,
     metrics: Vec<(usize, MetricHint)>,
     diagnostics: Vec<(usize, DiagnosticHint)>,
@@ -162,6 +187,10 @@ thread_local! {
 
 pub(super) fn access() -> Option<QuotaAccess> {
     PRESENTATION.with(|value| value.borrow().access)
+}
+
+pub(super) fn refresh_hint() -> Option<String> {
+    PRESENTATION.with(|value| value.borrow().refresh_hint.clone())
 }
 
 pub(super) fn source(provider: &str) -> Option<(u64, bool)> {
@@ -193,6 +222,7 @@ pub(super) fn with_presentation<T>(
     // Legacy reports still have provider timestamps even without metric hints.
     if let Some(view) = view {
         frame.access = view.access;
+        frame.refresh_hint = view.refresh_hint();
         frame.sources.clone_from(&view.sources);
     }
     if let (Some(report), Some(view)) = (report, view)
@@ -288,6 +318,25 @@ impl crate::testing::Fixture {
 }
 
 #[cfg(test)]
+pub(super) fn isolated_context(paths: &crate::AppPaths) -> FetchContext {
+    let mut context = FetchContext::production(
+        paths.root_dir.join("empty"),
+        paths.subscription_cache_path(),
+    );
+    let api = &mut context.endpoints;
+    for url in [
+        &mut api.claude_usage,
+        &mut api.kimi_usage,
+        &mut api.grok_task_usage,
+        &mut api.grok_subscriptions,
+        &mut api.codex_usage,
+    ] {
+        *url = "http://127.0.0.1:1".into();
+    }
+    context
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::subscription::{RemainingHint, UsageOutput, WindowHint};
@@ -355,6 +404,96 @@ mod tests {
             assert!(metric_hint(metric).is_some());
         });
         assert!(metric_hint(metric).is_none());
+    }
+
+    #[tokio::test]
+    async fn quota_first_frame_after_queued_revocation_omits_old_readings() -> anyhow::Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        use crate::tui::{app::AppState, app::Panel, apply_quota_updates, draw};
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let root = tempfile::tempdir()?;
+        let paths = crate::AppPaths::with_root(root.path().to_owned())?;
+        std::fs::create_dir_all(&paths.cache_dir)?;
+        let cache = paths.subscription_cache_path();
+        std::fs::write(
+            &cache,
+            serde_json::to_vec(&serde_json::json!({
+                "fetched_at": chrono::Utc::now().timestamp(),
+                "report": {"outputs": [{"provider": "Codex", "plan": "OldPlan", "metrics": []}],
+                           "diagnostics": []}
+            }))?,
+        )?;
+        let mut controller = QuotaController::new()?;
+        controller.fetch_if_needed(isolated_context(&paths));
+        // Hold the terminal tick until both the cached result and its revocation
+        // have arrived. Only the frame that a reader would see is asserted.
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while controller.rx.is_empty() {
+                tokio::task::yield_now().await;
+            }
+            SharedPolicy::load(&paths)?.save(
+                &["claude", "kimi", "grok", "codex"]
+                    .map(|key| PolicyChange::QuotaEnabled(key.into(), false)),
+            )?;
+            while controller.rx.len() < 2 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        let mut state = AppState::new();
+        state.active_panel = Panel::Trends;
+        let mut view = None;
+        apply_quota_updates(&mut controller, &mut state, &mut view);
+        let mut terminal = Terminal::new(TestBackend::new(158, 44))?;
+        terminal.draw(|frame| {
+            with_presentation(state.quota_report.as_ref(), view.as_ref(), || {
+                draw::draw(frame, &state)
+            });
+        })?;
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(text.contains("All disabled") || text.contains("全部停用"));
+        assert!(!text.contains("OldPlan"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn superseded_and_cancelled_quota_does_not_publish_a_check_started_after_exit()
+    -> anyhow::Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+
+        let root = tempfile::tempdir()?;
+        let paths = crate::AppPaths::with_root(root.path().to_owned())?;
+        SharedPolicy::load(&paths)?.save(
+            &["kimi", "grok", "codex"].map(|key| PolicyChange::QuotaEnabled(key.into(), false)),
+        )?;
+        let cache = paths.subscription_cache_path();
+        let ctx = isolated_context(&paths);
+        let mut controller = QuotaController::new()?;
+        // A single-thread runtime holds all checks until the panel has closed.
+        for _ in 0..32 {
+            controller.force_fetch(ctx.clone());
+        }
+        controller.cancel_active();
+        tokio::task::yield_now().await;
+        assert!(!cache.exists(), "A cancelled check replaced the cache");
+        assert!(controller.try_recv().is_none());
+        controller.force_fetch(ctx);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while controller.try_recv().is_none() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        assert!(cache.exists());
+        Ok(())
     }
 
     #[tokio::test]

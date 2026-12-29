@@ -113,6 +113,11 @@ fn render_empty(frame: &mut Frame, area: Rect, report: &UsageFetchReport) {
         };
         return render_message(frame, area, message);
     }
+    if report.diagnostics.is_empty()
+        && let Some(hint) = quota::refresh_hint()
+    {
+        return render_message(frame, area, &hint);
+    }
     let mut lines = vec![Line::from(Span::styled(q(Msg::Empty), theme::bold_style()))];
     if let Some(diagnostic) = report.diagnostics.first() {
         lines.push(Line::from(Span::styled(
