@@ -40,7 +40,15 @@ def snapshots(folder, receipt, digests, *, profile=None):
     require(all(p.name.removesuffix(".uia.json") in digests for p in folder.glob("*.uia.json")),
             "unsealed snapshot")
     result = {}
+    previous_start = previous_end = 0
     for step in steps:
+        start, observed = observed_action(receipt, step)
+        if step == "overview.trend":
+            # The overview and its trend both start at process creation.
+            require(start == previous_start and previous_end <= observed, "wrong trend timing")
+        else:
+            require(previous_end <= start, "overlapping replay action " + step)
+        previous_start, previous_end = start, observed
         data = evidence_file(folder, step + ".uia.json").read_bytes()
         require(sha256(data).hexdigest() == digests[step], "wrong snapshot digest " + step)
         nodes = json.loads(data)
@@ -96,9 +104,7 @@ def inspect(folder, receipt, profile, manifest, root, digests):
         markers = {k: markers[k] for k in OVERVIEW}
     else:
         ready, ranked = nodes["sessions.ready"], nodes["sessions.duration"]
-        _, observed = observed_action(receipt, "sessions.ready")
-        start, _ = observed_action(receipt, "sessions.duration")
-        require(observed <= start and sessions_settled(ready)
+        require(sessions_settled(ready)
                 and ranking_visible(ready, size) and ranking_visible(ranked, size),
                 "rank not visible across sort")
         require(checks["sessions.duration"]["ok"] and checks["range.prepare"]["ok"],

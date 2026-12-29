@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from fixtures import digest
-from frame_probe.snapshots import SnapshotAudit, inspect, snapshots
+from frame_probe.snapshots import EXPLORE, SnapshotAudit, inspect, snapshots
 from test_stress_browse import ARCHIVE
 
 
@@ -16,16 +16,22 @@ class SnapshotArchiveTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
 
-    def test_overview_requires_the_exact_order_and_no_unsealed_files(self):
-        names = ["cold.overview", "overview.trend"]
+    def write_snapshots(self, names):
         hashes = {}
         for name in names:
             path = self.folder / (name + ".uia.json")
             path.write_bytes(b'[{"name":"test","offscreen":false}]')
             hashes[name] = digest(path)
+        return hashes
+
+    def test_overview_requires_the_exact_order_and_no_unsealed_files(self):
+        names = ["cold.overview", "overview.trend"]
+        hashes = self.write_snapshots(names)
 
         def replay(steps, scenario="overview"):
-            receipt = dict(profile="edge", scenario=scenario, actions=[dict(id=s) for s in steps])
+            actions = [dict(id=step, observed=True, start_qpc_ns=1, uia_observed_qpc_ns=i)
+                       for i, step in enumerate(steps, 2)]
+            receipt = dict(profile="edge", scenario=scenario, actions=actions)
             return snapshots(self.folder, receipt, {s: hashes[s] for s in steps})
 
         self.assertEqual(list(replay(names)), names)
@@ -37,6 +43,27 @@ class SnapshotArchiveTest(unittest.TestCase):
         (self.folder / "range.prepare.uia.json").write_bytes(b"[]")
         with self.assertRaises(ValueError):
             replay(names)
+
+    def test_explore_requires_successful_observations_before_dependent_actions(self):
+        hashes = self.write_snapshots(EXPLORE)
+        actions = [dict(id=name, observed=True, start_qpc_ns=2 * i, uia_observed_qpc_ns=2 * i + 1)
+                   for i, name in enumerate(EXPLORE, 1)]
+        by_name = {a["id"]: a for a in actions}
+        by_name["overview.trend"]["start_qpc_ns"] = by_name["cold.overview"]["start_qpc_ns"]
+        burst = by_name["range.burst"]["start_qpc_ns"]
+        by_name["range.prepare"]["uia_observed_qpc_ns"] = burst
+        receipt = dict(profile="edge", scenario="explore", actions=actions)
+        self.assertIn("range.burst", snapshots(self.folder, receipt, hashes))
+        for step, changes in (
+            ("range.prepare", dict(observed=False)),
+            ("range.prepare", dict(uia_observed_qpc_ns=burst + 1)),
+            ("overview.trend", dict(start_qpc_ns=3)),
+            ("filter.close", dict(error="TimeoutError")),
+            ("sessions.member.10", dict(uia_observed_qpc_ns=None)),
+        ):
+            altered = [dict(a, **changes) if a["id"] == step else a for a in actions]
+            with self.subTest(step=step, changes=changes), self.assertRaises(ValueError):
+                snapshots(self.folder, dict(receipt, actions=altered), hashes)
 
     def test_explore_readback_cannot_rely_on_unsealed_files(self):
         source = ARCHIVE / "frames/series-22-1-003-edge-explore"

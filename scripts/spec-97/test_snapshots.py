@@ -15,7 +15,8 @@ class SnapshotTest(unittest.TestCase):
             path = Path(folder)
             name = "startup.migrate"
             data = path / (name + ".uia.json")
-            run = dict(actions=[dict(id=name)], launches=[dict(initial_client=[1600, 1000])])
+            action = dict(id=name, observed=True, start_qpc_ns=1, uia_observed_qpc_ns=2)
+            run = dict(actions=[action], launches=[dict(initial_client=[1600, 1000])])
             hashes = {name: "a" * 64}
 
             def check():
