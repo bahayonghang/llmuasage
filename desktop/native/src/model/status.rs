@@ -2,9 +2,8 @@ mod import;
 
 use chrono::{DateTime, Utc};
 use llmusage::{
-    AppPaths, SourceDiagnostics, SourceKind,
-    query::{SyncMetricsPayload, SyncSourcePayload},
-    sources::registered_source_descriptors,
+    AppPaths, SourceDiagnostics,
+    query::{PricingGroup, SyncMetricsPayload, SyncSourcePayload},
     store::{UsageRevisionObserver, WorkerLockMeta, latest_schema_version},
 };
 
@@ -191,16 +190,7 @@ impl Reader {
             match section {
                 Section::Sync => {
                     let center = db.sync_command_center(filter)?;
-                    let mut legacy = Vec::new();
-                    for source in registered_source_descriptors() {
-                        read.task.check()?;
-                        if source.capabilities.parser
-                            && filter.source.is_none_or(|id| id == source.kind)
-                            && read.store.has_legacy_token_accounting(source.kind)?
-                        {
-                            legacy.push(source.stable_id);
-                        }
-                    }
+                    let legacy = db.legacy_sources(filter.source)?;
                     report.holder = read
                         .state
                         .observer
@@ -250,33 +240,43 @@ impl Reader {
                         })
                         .collect();
                 }
-                Section::Models => {
-                    for r in report.visible(db.model_breakdown(filter)?, page) {
-                        let (priced, usd) = match r.pricing_status.as_str() {
-                            "unpriced" => (0, None),
-                            "mixed" => {
-                                read.task.check()?;
-                                let mut model = filter.clone();
-                                model.model = Some(r.model.clone());
-                                let summary = db.statistics_summary(&model)?;
-                                (summary.priced_records, summary.cost_usd)
-                            }
-                            _ => (r.event_count, Some(r.cost_with_cache_usd)),
+                Section::Models | Section::Costs => {
+                    let group = match section {
+                        Section::Costs => PricingGroup::SourceModel,
+                        _ => PricingGroup::Model,
+                    };
+                    let prices = db.pricing_page(filter, group, page, PAGE_SIZE)?;
+                    report.page = prices.page;
+                    report.count = prices.total;
+                    for r in prices.rows {
+                        let (name, detail) = if let Some(source) = r.source {
+                            (
+                                format!("{source} · {}", r.model),
+                                Detail::Cost {
+                                    priced: r.priced,
+                                    usd: r.cost_usd,
+                                },
+                            )
+                        } else {
+                            (
+                                r.model,
+                                Detail::Model {
+                                    input: r.input,
+                                    output: r.output,
+                                    cache_read: r.cache_read,
+                                    cache_write: r.cache_write,
+                                    reasoning: r.reasoning,
+                                    pricing: r.pricing,
+                                    priced: r.priced,
+                                    usd: r.cost_usd,
+                                },
+                            )
                         };
                         report.rows.push(Row {
-                            name: r.model,
+                            name,
                             tokens: r.total_tokens,
-                            events: Some(r.event_count),
-                            detail: Detail::Model {
-                                input: r.input_tokens,
-                                output: r.output_tokens,
-                                cache_read: r.cache_read_tokens,
-                                cache_write: r.cache_creation_tokens,
-                                reasoning: r.reasoning_output_tokens,
-                                pricing: r.pricing_status,
-                                priced,
-                                usd,
-                            },
+                            events: Some(r.events),
+                            detail,
                         });
                     }
                 }
@@ -318,27 +318,6 @@ impl Reader {
                             },
                         })
                         .collect();
-                }
-                Section::Costs => {
-                    // CostLine has no coverage field. Use the same exact scoped
-                    // summary as Overview so zero never implies free by default.
-                    for r in report.visible(db.cost_breakdown(filter)?, page) {
-                        read.task.check()?;
-                        let mut pair = filter.clone();
-                        pair.source =
-                            Some(SourceKind::parse_id(&r.source).ok_or(LoadError::Failed)?);
-                        pair.model = Some(r.model.clone());
-                        let price = db.statistics_summary(&pair)?;
-                        report.rows.push(Row {
-                            name: format!("{} · {}", r.source, r.model),
-                            tokens: r.total_tokens,
-                            events: Some(r.event_count),
-                            detail: Detail::Cost {
-                                priced: price.priced_records,
-                                usd: price.cost_usd,
-                            },
-                        });
-                    }
                 }
             }
             Ok(report)

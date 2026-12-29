@@ -59,10 +59,12 @@ mod session_analysis;
 pub use session_analysis::{SessionAnalysis, SessionDay, SessionGroup};
 mod snapshot;
 mod statistics;
+mod status;
 pub use statistics::{
     StatisticsDistribution, StatisticsMetric, StatisticsMetrics, StatisticsPeriod, StatisticsRank,
     StatisticsSplit, StatisticsSummary,
 };
+pub use status::{PricingGroup, PricingPage, PricingRow};
 mod tools;
 
 pub use activity::{ActivityBreakdown, ActivityPayload, BehaviorSupport};
