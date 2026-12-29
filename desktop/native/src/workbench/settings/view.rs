@@ -1,0 +1,583 @@
+use gpui::{
+    Context, Div, FontWeight, KeyDownEvent, Role, Stateful, Toggled, Window, div, prelude::*, px,
+    rgb, text,
+};
+
+use super::{
+    Category, Field, Pane, Preferences, Row, Save, Sky, Workbench, live_status, search_label,
+};
+use crate::workbench::controls::Reveal;
+use crate::{
+    platform::{Appearance, Fallback},
+    theme::Chrome,
+    workbench::icon::Icon,
+};
+
+fn material_status(p: Preferences, actual: Appearance) -> &'static str {
+    if actual.mica {
+        return p.tr("当前使用 Mica", "Mica is active");
+    }
+    if p.damaged {
+        return p.tr("实色 · 偏好只读", "Solid · Preferences are read-only");
+    }
+    match actual.fallback {
+        Fallback::HighContrast => p.tr("实色 · 已开启高对比度", "Solid · High contrast is on"),
+        Fallback::Disabled => p.tr(
+            "实色 · Windows 透明效果已关闭",
+            "Solid · Windows transparency is off",
+        ),
+        Fallback::Unsupported => p.tr(
+            "实色 · 此系统不支持 Mica",
+            "Solid · Mica is not supported on this system",
+        ),
+        Fallback::Solid => p.tr("当前使用实色", "Solid is selected"),
+        Fallback::Dwm => p.tr(
+            "实色 · Windows 未能应用 Mica",
+            "Solid · Windows could not apply Mica",
+        ),
+        Fallback::Unavailable => p.tr(
+            "实色 · 无法确认系统材质支持",
+            "Solid · System support could not be verified",
+        ),
+    }
+}
+
+fn hint(button: Stateful<Div>, label: &'static str, cx: &Context<Workbench>) -> Stateful<Div> {
+    button.on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+        if let Some(pane) = &mut view.settings {
+            if *hovered {
+                pane.hint = Some(label);
+            } else if pane.hint == Some(label) {
+                pane.hint = None;
+            }
+            cx.notify();
+        }
+    }))
+}
+
+impl Pane {
+    fn search_bar(&self, chrome: Chrome, p: Preferences, cx: &Context<Workbench>) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .gap(px(4.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                        let Some(pane) = &view.settings else { return };
+                        let field = pane.search.read(cx);
+                        if event.keystroke.key == "enter"
+                            && !field.composing()
+                            && pane.searching(cx)
+                            && let Some(row) = Row::ALL
+                                .into_iter()
+                                .find(|row| view.matches_setting(*row, &field.value))
+                        {
+                            view.reveal_setting(row, window, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(Field::view(&self.search, chrome.sky)),
+            )
+            .when(!self.search.read(cx).value.is_empty(), |bar| {
+                let clear = p.tr("清空搜索", "Clear search");
+                bar.child(
+                    hint(
+                        chrome.button("clear-search", clear, Icon::Close, true),
+                        clear,
+                        cx,
+                    )
+                    .track_focus(&self.clear_search)
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        if let Some(pane) = &mut view.settings {
+                            pane.clear(window, cx);
+                        }
+                        view.search_settings(window, cx);
+                    })),
+                )
+            })
+    }
+
+    fn rail(&self, chrome: Chrome, p: Preferences, narrow: bool, cx: &Context<Workbench>) -> Div {
+        let back = p.tr("返回", "Back");
+        let mut rail = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .w(chrome.sky.metrics.rail(narrow))
+            .px(chrome.sky.metrics.px(if narrow { 4. } else { 8. }))
+            .pt(px(4.))
+            .gap(px(8.))
+            .border_r_1()
+            .border_color(rgb(chrome.sky.divider))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        hint(
+                            chrome.button("settings-back", back, Icon::Back, true),
+                            back,
+                            cx,
+                        )
+                        .track_focus(&self.back)
+                        .aria_keyshortcuts("Alt+ArrowLeft Escape")
+                        .on_click(
+                            cx.listener(|view, _, window, cx| view.back_settings(window, cx)),
+                        ),
+                    )
+                    .when(!narrow, |header| {
+                        header.child(
+                            div()
+                                .bg(chrome.label)
+                                .rounded(px(4.))
+                                .px(px(8.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(crate::theme::type_size(16.))
+                                .child(text!(p.tr("设置", "Settings"))),
+                        )
+                    }),
+            );
+        if narrow {
+            let name = search_label(p);
+            rail = rail.child(
+                hint(
+                    chrome.button("search-settings", name, Icon::Search, true),
+                    name,
+                    cx,
+                )
+                .track_focus(&self.trigger)
+                .aria_keyshortcuts("Control+F")
+                .on_click(cx.listener(|view, _, window, cx| view.search_settings(window, cx))),
+            );
+        } else {
+            rail = rail.child(self.search_bar(chrome, p, cx));
+        }
+        let categories = Category::ALL.map(|category| {
+            let (id, icon) = category.identity();
+            let selected = !self.searching(cx) && self.category == category;
+            let label = category.label(p);
+            chrome
+                .selectable_button(id, label, icon, narrow, selected)
+                .when(narrow, |button| hint(button, label, cx))
+                .relative()
+                .w_full()
+                .role(Role::Tab)
+                .aria_selected(selected)
+                .track_focus(&self.categories[category as usize])
+                .when(!narrow, |el| el.justify_start().px(px(12.)))
+                .when(selected, |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .top(px(8.))
+                            .left(px(0.))
+                            .h(px(24.))
+                            .w(px(3.))
+                            .rounded(px(2.))
+                            .bg(rgb(chrome.sky.input)),
+                    )
+                })
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.select_category(category, window, cx)
+                }))
+        });
+        rail.child(
+            div()
+                .id("settings-categories")
+                .role(Role::TabList)
+                .aria_label(p.tr("设置分类", "Settings categories"))
+                .flex_1()
+                .min_h_0()
+                .pt(px(8.))
+                .overflow_y_scroll()
+                .children(categories),
+        )
+    }
+}
+
+impl Workbench {
+    fn preference_warning(&self, sky: Sky, cx: &Context<Self>) -> Div {
+        let p = self.prefs;
+        let (message, label) = if p.damaged {
+            (p.tr("偏好只读。请修复 desktop.json 后重新读取。更改仅本次生效。",
+                  "Read-only. Repair desktop.json and read it again. Changes apply to this session only."),
+             p.tr("重新读取", "Read again"))
+        } else {
+            (
+                p.tr(
+                    "保存失败，更改仅本次生效。请检查目录写入权限。",
+                    "Changes apply to this session only. Check folder permissions.",
+                ),
+                p.tr("重试保存", "Retry saving"),
+            )
+        };
+        div()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .gap(px(12.))
+            .p(px(12.))
+            .child(Icon::Warning.draw())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(live_status("preference-warning", message)),
+            )
+            .child(
+                super::super::filters::action("recover-preferences", label, 15, false, sky)
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        if let Some(pane) = &view.settings {
+                            // This action disappears on success. Preserve keyboard routing.
+                            window.focus(&pane.back, cx);
+                        }
+                        if view.prefs.damaged {
+                            let _ = view.save.try_send(Save::Reread);
+                        } else {
+                            view.save(Save::Preferences(view.prefs, Vec::new()));
+                        }
+                    })),
+            )
+    }
+
+    pub(in crate::workbench) fn settings_panel(
+        &self,
+        chrome: Chrome,
+        appearance: Appearance,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
+        let p = self.prefs;
+        let sky = chrome.sky;
+        let pane = self.settings.as_ref().unwrap();
+        let width = window.viewport_size().width;
+        let narrow = sky.metrics.narrow(width);
+        let stack = width - sky.metrics.rail(narrow) < sky.metrics.text(540.);
+        let searching = pane.searching(cx);
+        let query = &pane.search.read(cx).value;
+        let title = if searching {
+            p.tr("搜索结果", "Search results")
+        } else {
+            pane.category.label(p)
+        };
+        let scroll = if searching {
+            &pane.results
+        } else {
+            &pane.scroll[pane.category as usize]
+        };
+        let rows = Row::ALL
+            .into_iter()
+            .filter(|r| {
+                if searching {
+                    self.matches_setting(*r, query)
+                } else {
+                    r.category() == pane.category
+                }
+            })
+            .enumerate()
+            .map(|(index, row)| {
+                if self.reveal.targets(&pane.rows[row as usize]) {
+                    if !searching && pane.expanded == Some(row) {
+                        scroll.scroll_to_top_of_item(index);
+                    } else {
+                        scroll.scroll_to_item(index);
+                    }
+                }
+                self.setting_row(row, appearance, sky, stack, cx)
+            })
+            .collect::<Vec<_>>();
+        let list = div()
+            .id("settings-list")
+            .accessibility_id("settings-list")
+            .role(Role::Group)
+            .aria_label(p.tr("设置选项", "Settings options"))
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(scroll)
+            .when(rows.is_empty(), |el| {
+                el.child(live_status(
+                    "no-preferences",
+                    p.tr(
+                        "未找到匹配设置。请试试其他关键词。",
+                        "No matching settings. Try another term.",
+                    ),
+                ))
+            })
+            .children(rows);
+        let detail = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .max_w(sky.metrics.px(980.))
+            .gap(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .min_h(sky.metrics.target().max(px(48.)))
+                    .gap(px(12.))
+                    .justify_between()
+                    .when(
+                        stack
+                            && narrow
+                            && (pane.show_search
+                                || searching
+                                || pane.search.read(cx).focus.is_focused(window)),
+                        |el| el.flex_col().items_start(),
+                    )
+                    .child(chrome.heading(title))
+                    .when(
+                        !searching
+                            && pane.category == Category::Reading
+                            && !(narrow && pane.show_search),
+                        |el| {
+                            el.child(
+                                chrome
+                                    .button(
+                                        "reading-reset",
+                                        p.tr("恢复阅读默认值", "Reset reading"),
+                                        Icon::Refresh,
+                                        false,
+                                    )
+                                    .track_focus(&pane.reset)
+                                    .on_click(cx.listener(|view, _, window, cx| {
+                                        view.reset_reading(window, cx)
+                                    })),
+                            )
+                        },
+                    )
+                    .when(
+                        narrow
+                            && (pane.show_search
+                                || searching
+                                || pane.search.read(cx).focus.is_focused(window)),
+                        |el| {
+                            el.child(
+                                div()
+                                    .when(stack, |el| el.w_full())
+                                    .when(!stack, |el| el.flex_1())
+                                    .min_w_0()
+                                    .child(pane.search_bar(chrome, p, cx)),
+                            )
+                        },
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_h_0()
+                    .flex_1()
+                    .bg(rgb(sky.sheet))
+                    .rounded(px(12.))
+                    .p(px(16.))
+                    .when(p.damaged || self.save_failed, |el| {
+                        el.child(self.preference_warning(sky, cx))
+                    })
+                    .child(list),
+            );
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .pb(px(12.))
+            .pr(px(12.))
+            .gap(px(12.))
+            .child(pane.rail(chrome, p, narrow, cx))
+            .child(detail)
+    }
+
+    fn setting_row(
+        &self,
+        row: Row,
+        actual: Appearance,
+        sky: Sky,
+        stack: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let pane = self.settings.as_ref().unwrap();
+        let p = self.prefs;
+        let searching = pane.searching(cx);
+        let expanded = !searching && pane.expanded == Some(row);
+        let highlighted = pane.jump == Some(row) && pane.highlight.is_some();
+        let (choices, pages) = if !expanded {
+            (Vec::new(), 0)
+        } else if row == Row::Family {
+            self.font_options(pane, cx)
+        } else {
+            (row.choices(p), 0)
+        };
+        let (id, icon) = row.identity();
+        let title = row.title(p);
+        let description = row.description(p);
+        let summary = row.summary(p, self.auto_refresh_ms, &self.reading);
+        let value = if searching {
+            row.category().label(p).to_owned()
+        } else {
+            summary.clone()
+        };
+        let below = stack || matches!(row, Row::Family | Row::Sources);
+        let header = div()
+            .id(id)
+            .group("setting-row")
+            .accessibility_id(id)
+            .role(Role::Button)
+            // The Windows AccessKit adapter may leave AcceleratorKey and
+            // HelpText empty. Include visible shortcuts in the UIA name too.
+            .aria_label(match row.shortcut() {
+                Some((key, _)) => format!("{title} · {key} · {summary}"),
+                None => title.to_owned(),
+            })
+            .aria_expanded(expanded)
+            .aria_value(summary.clone())
+            .aria_description(format!(
+                "{description} {summary} {}",
+                row.shortcut().map_or("", |(label, _)| label)
+            ))
+            .track_focus(&pane.rows[row as usize])
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .p(sky.metrics.gap(12.))
+            .min_h(sky.metrics.px(64.).max(px(64.)))
+            .rounded(px(6.))
+            .cursor_pointer()
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+            .active(move |s| s.border_color(rgb(sky.focus)))
+            .focus(move |s| sky.focus_outline(s))
+            .on_click(cx.listener(move |view, _, window, cx| view.reveal_setting(row, window, cx)))
+            .child(icon.draw())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(12.))
+                            .flex_wrap()
+                            .items_center()
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                            .when_some(row.shortcut(), |el, (key, _)| el.child(key)),
+                    )
+                    .child(
+                        div()
+                            .text_color(rgb(sky.secondary))
+                            .group_hover("setting-row", move |style| {
+                                style.text_color(rgb(sky.input))
+                            })
+                            .child(description),
+                    )
+                    .when(below, |el| el.child(div().child(text!(value.clone()))))
+                    .when(row == Row::Family && !searching && !expanded, |el| {
+                        el.when_some(self.fallback_notice(), |el, message| {
+                            el.child(text!(message))
+                        })
+                    })
+                    .when(row == Row::Material && !searching, |el| {
+                        el.child(material_status(p, actual))
+                    }),
+            )
+            .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
+            .when(!below, |el| el.child(text!(value)))
+            .child(if expanded { Icon::Up } else { Icon::Down }.draw());
+        div()
+            .mb(sky.metrics.gap(12.))
+            .when(highlighted, |el| {
+                el.rounded(px(8.)).border_2().border_color(rgb(sky.focus))
+            })
+            .child(header)
+            .when(expanded, |el| {
+                if row == Row::Sources {
+                    return el.child(self.source_list(pane, sky, stack, cx));
+                }
+                let handles = (0..choices.len())
+                    .map(|i| {
+                        pane.actions
+                            .focus((id, i), row.order() + i as isize + 1, cx)
+                    })
+                    .collect::<Vec<_>>();
+                let focused = handles
+                    .iter()
+                    .position(|handle| self.reveal.targets(handle));
+                let options = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(sky.metrics.gap(8.))
+                    .py(px(8.))
+                    .border_t_1()
+                    .border_color(rgb(sky.divider))
+                    .children(choices.into_iter().enumerate().map(|(i, choice)| {
+                        let selected = choice == summary;
+                        let name = format!("{id}-{i}");
+                        div()
+                            .id((id, i))
+                            .accessibility_id(name)
+                            .role(Role::RadioButton)
+                            .aria_label(choice.clone())
+                            .aria_toggled(if selected {
+                                Toggled::True
+                            } else {
+                                Toggled::False
+                            })
+                            .track_focus(&handles[i])
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .flex_shrink_0()
+                            .max_w_full()
+                            .min_h(sky.metrics.target())
+                            .min_w(sky.metrics.target().max(px(64.)))
+                            .px(px(12.))
+                            .rounded(px(6.))
+                            .border_2()
+                            .border_color(gpui::transparent_black())
+                            .when(selected, |el| {
+                                el.bg(rgb(sky.input_wash))
+                                    .text_color(rgb(sky.input))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(Icon::Done.sized(sky.metrics.px(18.)))
+                                    .gap(px(4.))
+                            })
+                            .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+                            .active(move |s| s.border_color(rgb(sky.focus)))
+                            .focus(move |s| sky.focus_outline(s))
+                            .child(choice.clone())
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.choose(row, i, &choice, window, cx)
+                            }))
+                    }));
+                el.child(
+                    div()
+                        .px(px(12.))
+                        .pb(px(8.))
+                        .when(!stack, |el| el.pl(sky.metrics.target()))
+                        .when(row.category() == Category::Reading, |el| {
+                            el.child(self.reading_preview(sky))
+                        })
+                        .child(Reveal::child(
+                            options,
+                            focused,
+                            &pane.scroll[row.category() as usize],
+                        ))
+                        .when(row == Row::Family, |el| {
+                            el.child(self.font_pager(pages, sky, cx))
+                        }),
+                )
+            })
+    }
+}

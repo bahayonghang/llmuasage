@@ -343,7 +343,7 @@ fn event_loop(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, store: &Sto
             Action::ToggleUsageEmails => state.toggle_usage_emails(),
             Action::ToggleAutoRefresh => state.toggle_auto_refresh(),
             Action::StartSync => {
-                let message = sync.start_or_cancel(store, state.filter.source);
+                let message = sync.start_or_cancel(store);
                 state.sync_active = sync.is_active();
                 state.set_status(&message);
             }

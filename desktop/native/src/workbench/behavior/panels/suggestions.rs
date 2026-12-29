@@ -12,36 +12,32 @@ impl Table<'_> {
             ),
             self.sky,
         ));
-        let tools = self.state.tool_evidence();
-        let body = body.when(tools != Some(true), |body| {
-            body.child(note(
-                "tool-evidence",
-                p.tr(
-                    "工具证据不足，无法据此判断工具使用效率。",
-                    "There is not enough tool evidence to judge tool use.",
-                ),
-                self.sky,
-            ))
-        });
+        let tools = self.state.status(Section::Tools);
         // No detectors firing on turn-only sources does not imply a perfect
         // score or measured zero potential savings. Keep real turn findings.
-        let body = body.when(tools == Some(true) || !data.findings.is_empty(), |body| {
-            body.child(self.header(
-                p.tr("评分", "Score"),
-                p.tr("预计节省 Token", "Potential tokens saved"),
-                p.tr("预计节省费用", "Potential USD saved"),
-            ))
-            .child(self.row(
-                format!("{} · {} / 100", data.grade, data.score),
-                number(data.estimated_savings_tokens),
-                self.state.estimate(data.estimated_savings_usd, p),
-            ))
-        });
+        let body = body.when(
+            tools == Status::Observed || !data.findings.is_empty(),
+            |body| {
+                body.child(self.header(
+                    p.tr("评分", "Score"),
+                    p.tr("预计节省 Token", "Potential tokens saved"),
+                    p.tr("预计节省费用", "Potential USD saved"),
+                ))
+                .child(self.row(
+                    format!("{} · {} / 100", data.grade, data.score),
+                    number(data.estimated_savings_tokens),
+                    self.state.estimate(data.estimated_savings_usd, p),
+                ))
+            },
+        );
         if data.findings.is_empty() {
-            return body.child(text!(p.tr(
-                "已记录的行为未触发优化建议。",
-                "No suggestions were triggered by the recorded behavior."
-            )));
+            return body.child(text!(
+                id = "no-findings",
+                p.tr(
+                    "已记录的行为未触发优化建议。",
+                    "No suggestions were triggered by the recorded behavior."
+                )
+            ));
         }
         body.children(data.findings.iter().enumerate().map(|(i, finding)| {
             let (title, evidence, tip) = finding_copy(finding, p);
@@ -54,15 +50,15 @@ impl Table<'_> {
                 .id(("finding", i))
                 .flex()
                 .flex_col()
-                .gap(px(4.))
-                .pt(px(8.))
+                .gap(self.sky.metrics.gap(4.))
+                .pt(self.sky.metrics.gap(8.))
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(text!(format!("{title} · {severity}"))),
+                        .child(text!(id = "finding-title", format!("{title} · {severity}"))),
                 )
                 .child(self.name(i, evidence))
-                .child(text!(tip.to_owned()))
+                .child(text!(id = "recommendation", tip.to_owned()))
                 .child(note(
                     "savings",
                     format!(

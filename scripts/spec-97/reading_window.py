@@ -1,0 +1,475 @@
+"""Reading preferences. Only isolated private-desktop windows and disposable #98 copies."""
+import argparse
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from time import sleep
+
+from PIL import Image
+import win32con as wc
+import win32gui as gui
+
+from records_window import check_disclosure, check_layout, stress
+from settings_window import SettingsWindow
+from first_window import attribute
+from reading_contrast import ENLARGED, samples
+from status_window import pixels
+from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
+                          private_desktop, require, save, until)
+
+
+def visible(nodes, key, viewport):
+    ids = {node["id"]: node for node in nodes if node["id"]}
+    view, item = ids[viewport], ids[key]
+    require(item["left"] >= view["left"] and item["right"] <= view["right"]
+            and abs(item["y"] - view["y"]) + item["height"] / 2 <= view["height"] / 2 + 1,
+            f"{key} outside {viewport} at {item['x']},{item['y']}")
+
+
+def rank_bounds(nodes):
+    sheet = next(n for n in nodes if n["id"] == "reading-sheet")
+    ranks = [n for n in nodes if n["role"] == "ControlType.Button"
+             and n["name"].startswith("Model · ")]
+    require(ranks and all(sheet["left"] <= n["left"] and n["right"] <= sheet["right"]
+                          for n in ranks), "Rank extends outside the reading sheet")
+    long_rank, = [n for n in ranks if "model-end" in n["name"]]
+    return long_rank["id"]
+
+
+def stacked_columns(win):
+    """Check solid ink in the numeric line, independent of AccessKit row labels."""
+    shot = win.receipt["images"][-1]
+    nodes = win.receipt["steps"][-1]["uia"]
+    ids = {node["id"]: node for node in nodes if node["id"]}
+    pane, = [n for n in nodes if n["role"] == "ControlType.Pane"]
+    scale = win.dpi / 96
+    with Image.open(win.out / shot["file"]) as raw:
+        image = raw.convert("L")
+    edges = []
+    for key in ("records-header", "event-row-0", "event-row-1"):
+        node = ids[key]
+        # Header line two, or row line three. 24 logical px leading scaled
+        # by 18/14 (text), 150% (app) and the observed monitor DPI.
+        leading = 24 * 18 / 14 * 1.5
+        shift = leading / 2 if key == "records-header" else leading
+        y = round(node["y"] - pane["y"] + image.height / 2 + shift * scale)
+        start = round(node["left"] - pane["left"] + 80 * scale)
+        end = round(node["right"] - pane["left"] - 8 * scale)
+        boundary = end - round(104 * 18 / 14 * 1.5 * scale)
+        dy = round(12 * scale)
+        ink = [x for x in range(start, end)
+               if min(image.getpixel((x, i)) for i in range(y - dy, y + dy)) < 170]
+        pairs = [[x for x in ink if x < boundary], [x for x in ink if x >= boundary]]
+        require(all(pairs), "Missing stacked units on " + key)
+        edges.append([max(side) for side in pairs])
+    shot["stacked_edges_px"] = edges
+    for column in zip(*edges):
+        require(max(column) - min(column) <= 5 * scale, "Right edges disagree: " + str(edges))
+
+
+class ReadingWindow(SettingsWindow):
+    def tab_to(self, key, viewport):
+        for index in range(24):
+            self.key(wc.VK_TAB)
+            nodes = self.see(f"Tab to {key} #{index}")
+            focused = [n for n in nodes if n["focused"]]
+            if len(focused) == 1 and focused[0]["id"] == key:
+                visible(nodes, key, viewport)
+                return
+        raise RuntimeError(f"Could not tab to {key}")
+
+    def capture_overview(self, theme, backdrop, *, hovered=False, active=True):
+        # The #99 material sampler assumes the default scale and offsets.
+        # Record other sizes without labelling them material measurements.
+        require(not active and not hovered, "Expected the inactive startup frame")
+        self.capture(1280, theme, "startup-inactive")
+        self.receipt["images"][-1]["active"] = False
+
+    def capture_zoom(self, name, width, nodes):
+        self.check()
+        size = self.size()
+        require(size == self.pixels(width) and not self.interactive, "Wrong private sample")
+        with pixels(self) as read:
+            frame = Image.frombytes("RGB", size, read().tobytes(), "raw", "BGRX")
+        path = self.out / f"{name}-light-{width}x800.png"
+        require(not path.exists(), "Repeated zoom sample name")
+        frame.save(path)
+        readings = samples(frame, nodes, name)
+        self.receipt["images"].append(dict(file=path.name, sha256=digest(path),
+            client_px=size, foreground_clear=False, dwm_backdrop=attribute(self.hwnd, 38),
+            local_samples=readings, step_count=len(self.receipt["steps"])))
+
+    def shot(self, name, width, theme, *required):
+        nodes = self.see(name, *required)
+        if name in ENLARGED and theme == "light":
+            self.capture_zoom(name, width, nodes)
+        else:
+            self.capture(width, theme, name)
+        image = self.receipt["images"][-1]
+        ids = {n["id"]: n for n in nodes if n["id"]}
+        require(len(ids) == sum(bool(n["id"]) for n in nodes), "Duplicate automation ID")
+        for node in nodes:
+            if node["offscreen"] or node["id"].startswith("caption-") or node["role"] not in (
+                    "ControlType.Button", "ControlType.TabItem", "ControlType.Edit",
+                    "ControlType.RadioButton"):
+                continue
+            require(node["name"] and min(node["width"], node["height"]) * 96 / self.dpi >= 44,
+                    f"Small or unnamed control {node['id']}: {node['width']} × {node['height']}")
+        image["focus"] = [n["id"] or n["name"] for n in nodes if n["focused"]]
+        if "page" in ids:
+            image["title_height_px"] = ids["page"]["height"]
+        if "records-table" in ids:
+            table, header = ids["records-table"], ids["records-header"]
+            top = header["y"] + header["height"] / 2
+            bottom = min(table["y"] + table["height"] / 2,
+                         gui.ClientToScreen(self.hwnd, self.size())[1])
+            rows = [n for key, n in ids.items() if key.startswith("event-row-")]
+            image["complete_rows"] = sum(n["y"] - n["height"] / 2 >= top
+                                         and n["y"] + n["height"] / 2 <= bottom for n in rows)
+        return ids
+
+    def rank(self, name):
+        rank = rank_bounds(self.receipt["steps"][-1]["uia"])
+        self.tab_to(rank, "record-breakdown")
+        ids = self.shot(name, 720, "light")
+        visible(ids.values(), rank, "reading-sheet")
+        amount = rank + "-amount"
+        visible(ids.values(), amount, rank)
+        expected = "8" if name == "big-rank-tokens" else "<$0.00000001 · Priced 1/1"
+        require(ids[amount]["name"] == ids[rank]["value"] == expected,
+                "Rank value or automation text differs from the original measurement")
+
+    def locate(self, key):
+        for _ in range(16):
+            nodes = self.snapshot()
+            ids = {n["id"]: n for n in nodes if n["id"]}
+            node = ids[key]
+            viewport = ids.get("settings-list")
+            if not viewport or key in ("reading-reset", "reading", "settings-back"):
+                return node, nodes
+            offset = node["y"] - viewport["y"]
+            if abs(offset) + node["height"] / 2 <= viewport["height"] / 2 + 1:
+                return node, nodes
+            self.scroll(-1 if offset > 0 else 1, x=.58, y=.67)
+            sleep(.1)
+        raise RuntimeError("Could not scroll to " + key)
+
+    def choose_id(self, key):
+        node, nodes = self.locate(key)
+        self.click(node["name"], nodes)
+
+    def find(self, query, key, name):
+        self.ctrl("F")
+        self.focus("search box", "edit-value")
+        self.enter(query)
+        self.see("find " + query, name, "Search results")
+        self.key(wc.VK_RETURN)
+        self.focus("reveal " + key, key, name)
+
+
+@contextmanager
+def opened(args, env, receipt, theme):
+    with launch(args.exe, env) as pid:
+        win = ReadingWindow(pid, env, args.out, receipt)
+        win.query = win.query.replace("::ListItem) {", """::ListItem -or
+            $c.ControlType -eq [System.Windows.Automation.ControlType]::RadioButton) {""")
+        with win.observer():
+            win.layout(1280)
+            receipt["dpi"] = win.dpi
+            win.see("initial overview", "3,028")
+            win.private_input(args.desktop, theme, "auto")
+            yield win
+            win.close()
+
+
+def matrix(args, env, receipt, file):
+    for language, theme in [("en", "light"), ("zh", "dark"), ("en", "dark"), ("zh", "light")]:
+        en = language == "en"
+        save(file, dict(locale=language, theme=theme, filter={"timezone": "America/New_York"}))
+        with opened(args, env, receipt, theme) as win:
+            win.key(wc.VK_TAB)
+            win.focus("Tab to records", "nav-records", "3,028")
+            win.key(wc.VK_RETURN)
+            win.see("records", contains=["Expand record" if en else "展开记录"])
+            for width in (1280, 1600, 720):
+                check_layout(win, language, theme, width)
+            win.invoke("records-next")
+            win.focus("paging focus", "event-row-0", "Previous page" if en else "上一页")
+            win.click("Previous page" if en else "上一页")
+            win.focus("back to first", "event-row-0")
+            win.key(wc.VK_RETURN)
+            nodes = win.see("original values", contains=["model-end", "project-end"])
+            check_disclosure(nodes)
+            win.shot(language + "-detail", 720, theme)
+            win.key(wc.VK_ESCAPE)
+            win.focus("disclosure returned", "event-row-0")
+            win.ctrl(",")
+            win.focus("shortcut to settings", "settings-back")
+            for width in (720, 1280, 1600):
+                win.layout(width)
+                win.shot(language + "-settings", width, theme)
+            win.key(wc.VK_ESCAPE)
+            win.focus("records restored", "event-row-0")
+
+
+def saved_document(file):
+    try:
+        return json.loads(file.read_bytes())
+    except PermissionError:
+        # Windows may refuse a concurrent read during atomic replacement.
+        return {}
+
+
+def changed(file, receipt, **fields):
+    expected = receipt["reading"][-1] | fields
+    keys = expected.keys()
+
+    def persisted():
+        actual = saved_document(file)
+        return all(actual.get(key) == expected[key] for key in keys)
+
+    until("Reading values changed together or were not saved: " + str(fields), persisted)
+    receipt["reading"].append(expected)
+
+
+def geometry(win, nodes, scale):
+    dpi = win.dpi / 96
+    # The physical button and caption are measured by UIA, checked against
+    # logical design units and exercised by client-relative pointer messages.
+    for key in ("settings", "refresh", "filters", "export", "today", "all"):
+        node = nodes[key]
+        # GPUI 0.3 taffy pre-rounds the length and snaps the two edges
+        # independently. Keep the actual 44 logical px minimum unconditional.
+        target = max(44, 44 * scale) * dpi
+        measured = node["height"]
+        win.receipt.setdefault("geometry", []).append([key, target, measured])
+        require(measured >= 44 * dpi and abs(measured - target) <= 1.5,
+                f"{key} measures {measured} physical px for target {target}")
+    win.resize_edges()
+    for x, y, code in [(300, 16, wc.HTCAPTION), (605, 16, wc.HTMINBUTTON),
+                       (651, 16, wc.HTMAXBUTTON), (697, 16, wc.HTCLOSE)]:
+        win.hit(x, y, code)
+
+
+def journey(args, env, receipt, file):
+    values = dict(locale="en", theme="light", filter={"timezone": "America/New_York"},
+                  font_family="Unavailable Fixture", text_size=14, ui_scale=100, density="standard")
+    receipt["reading"] = [values]
+    save(file, values)
+    with opened(args, env, receipt, "light") as win:
+        win.ctrl(",")
+        win.see("reading category", "Reading", timeout=3)
+        win.click("Reading")
+        win.shot("reading", 1280, "light", "Font family", "Text size", "App scale", "Density")
+        win.see("missing face is temporary", contains=["Font unavailable", "Segoe UI"])
+        win.find("18 px", "text-size", "Text size")
+        win.choose_id("text-size-6")
+        changed(file, receipt, text_size=18)
+        win.shot("larger", 1280, "light")
+        win.find("宽松", "density", "Density")
+        win.choose_id("density-2")
+        changed(file, receipt, density="relaxed")
+        win.shot("roomy", 1280, "light")
+        win.find("150%", "ui-scale", "App scale")
+        win.choose_id("ui-scale-8")
+        changed(file, receipt, ui_scale=150)
+        win.shot("zoom", 1280, "light")
+
+    with opened(args, env, receipt, "light") as win:
+        win.layout(720)
+        nodes = win.shot("restart", 720, "light")
+        geometry(win, nodes, 1.5)
+        win.click("Usage records")
+        win.see("large type records", contains=["Expand record"])
+        nodes = win.shot("big-records", 720, "light")
+        visible(nodes.values(), "custom", "reading-sheet")
+        win.tab_to("custom", "reading-sheet")
+        win.shot("big-custom", 720, "light")
+        win.tab_to("trend-tab", "reading-sheet")
+        win.key(wc.VK_RETURN)
+        win.see("metric buttons", "Estimated cost")
+        win.tab_to("metric-5", "reading-sheet")
+        win.shot("big-trend", 720, "light")
+        win.rank("big-rank-tokens")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.tab_to("metric-5", "reading-sheet")
+        win.key(wc.VK_RETURN)
+        win.see("show cost", contains=["Estimated cost · By model"])
+        win.shot("big-cost", 720, "light")
+        win.rank("big-rank-cost")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.tab_to("events-tab", "reading-sheet")
+        win.key(wc.VK_RETURN)
+        win.see("reopened events", "Next page")
+        win.tab_to("records-next", "reading-sheet")
+        win.key(wc.VK_RETURN)
+        win.see("new cursor", "2 / 5")
+        nodes = win.focus("large paging", "event-row-0", "Previous page")
+        visible(nodes, "event-row-0", "reading-sheet")
+        win.shot("big-next", 720, "light")
+        visible(nodes, "records-prev", "reading-sheet")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.tab_to("records-prev", "reading-sheet")
+        win.invoke("records-prev")
+        win.see("original cursor", "1 / 5")
+        nodes = win.focus("large previous", "event-row-0")
+        visible(nodes, "event-row-0", "reading-sheet")
+        win.shot("big-rows", 720, "light")
+        stacked_columns(win)
+        win.key(wc.VK_RETURN)
+        nodes = win.see("large disclosure", contains=["project-end", "model-end"])
+        check_disclosure(nodes)
+        win.shot("big-details", 720, "light")
+        win.key(wc.VK_NEXT)
+        win.shot("big-details-scrolled", 720, "light")
+        win.key(wc.VK_ESCAPE)
+        win.focus("large disclosure closed", "event-row-0")
+        for index in range(1, 5):
+            win.tab_to(f"event-row-{index}", "reading-sheet")
+        win.shot("big-row-focus", 720, "light")
+        win.click("Settings")
+        win.focus("settings at 150%", "settings-back")
+        win.click("Reading")
+        win.shot("big-reading", 720, "light")
+        win.see("missing face after restart", contains=["Font unavailable", "Segoe UI"])
+        win.click("Search settings")
+        win.enter("Reading")
+        win.see("reading search", "Font family", "Density")
+        win.tab_to("density", "settings-list")
+        win.shot("big-result-focus", 720, "light")
+        win.key(wc.VK_ESCAPE)
+        win.click("Reading")
+        win.click("Font family")
+        for index in range(4):
+            win.tab_to(f"font-family-{index}", "settings-list")
+        win.tab_to("font-next", "settings-list")
+        win.shot("big-font-focus", 720, "light")
+        win.key(wc.VK_RETURN)
+        win.tab_to("font-previous", "settings-list")
+        win.key(wc.VK_RETURN)
+        win.ctrl("F")
+        win.enter("compact")
+        win.shot("big-search", 720, "light", "Search results", "Density")
+        win.key(wc.VK_RETURN)
+        win.focus("jump in narrow settings", "density")
+        win.key(wc.VK_TAB)
+        nodes = win.focus("keyboard to compact", "density-0")
+        visible(nodes, "density-0", "settings-list")
+        win.key(wc.VK_SPACE)
+        changed(file, receipt, density="compact")
+        win.shot("big-change", 720, "light")
+        win.invoke("reading-reset")
+        changed(file, receipt, text_size=14, ui_scale=100, density="standard", font_family="Segoe UI")
+        win.shot("reset", 720, "light")
+        win.key(wc.VK_ESCAPE)
+        win.key(wc.VK_ESCAPE)
+        win.key(wc.VK_ESCAPE)
+        win.focus("return to current report", "settings", "Usage records")
+        win.shot("restored", 720, "light")
+
+    with opened(args, env, receipt, "light") as win:
+        win.invoke("settings")
+        win.find("Arial", "font-family", "Font family")
+        win.see("listed local font", "Arial")
+        win.click("Arial")
+        changed(file, receipt, font_family="Arial")
+        win.shot("local-font", 1280, "light", "Arial")
+        win.find("12 px", "text-size", "Text size")
+        win.choose_id("text-size-0")
+        changed(file, receipt, text_size=12)
+        win.find("compact", "density", "Density")
+        win.choose_id("density-0")
+        changed(file, receipt, density="compact")
+        win.find("80%", "ui-scale", "App scale")
+        win.choose_id("ui-scale-0")
+        changed(file, receipt, ui_scale=80)
+        win.shot("small", 1280, "light")
+
+    with opened(args, env, receipt, "light") as win:
+        win.layout(720)
+        nodes = win.shot("small-restart", 720, "light")
+        geometry(win, nodes, .8)
+        win.click("Usage records")
+        win.see("small type records", contains=["Expand record"])
+        win.shot("small-records", 720, "light")
+        win.invoke("settings")
+        win.click("Reading")
+        win.shot("small-reading", 720, "light")
+        win.click("Reset reading")
+        changed(file, receipt, text_size=14, ui_scale=100, density="standard", font_family="Segoe UI")
+
+
+def recovery(args, env, receipt, file):
+    save(file, dict(locale="en", theme="light", font_family="Wingdings"))
+    original = file.read_bytes()
+    with opened(args, env, receipt, "light") as win:
+        win.ctrl(",")
+        win.click("Reading")
+        win.see("symbol font fallback", contains=["Font unavailable", "Segoe UI"])
+        win.shot("symbol", 1280, "light", "Wingdings")
+        require(original == file.read_bytes(), "A substitute font rewrote preferences")
+    for field, value in [("text_size", 19), ("ui_scale", "100"), ("density", True),
+                         ("font_family", 42)]:
+        save(file, {field: value, "locale": "en"})
+        damaged = file.read_bytes()
+        with opened(args, env, receipt, "dark") as win:
+            win.click("设置")
+            win.click("阅读")
+            win.click("恢复阅读默认值")
+            win.shot(field + "-protected", 1280, "dark", "重新读取")
+            require(file.read_bytes() == damaged, "Automatic normalization overwrote a broken file")
+            save(file, dict(locale="en", theme="light", text_size=18, ui_scale=100))
+            win.click("重新读取")
+            win.see("read valid replacement", "Reading", "Text size", absent=["重新读取"])
+            win.invoke("reading-reset")
+            until("Could not save after repair", lambda: saved_document(file).get("text_size") == 14)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("exe", "db", "out"):
+        parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--case", choices=("matrix", "journey", "recovery"), required=True)
+    parser.add_argument("--desktop", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if not args.desktop:
+        status = private_desktop()
+        if status and (args.out / "receipt.json").exists():
+            print(json.loads((args.out / "receipt.json").read_bytes()).get("error"))
+        return status
+    assert_private(args.desktop)
+    check_exe(args.exe)
+    require(USER.SetThreadDpiAwarenessContext(-4), "No per-monitor DPI support")
+    args.out.mkdir(parents=True, exist_ok=False)
+    receipt = dict(passed=False, windows=sys.getwindowsversion().build, lane="private-desktop",
+                   launches=[], steps=[], images=[], exe_sha256=digest(args.exe), case=args.case)
+    try:
+        with TemporaryDirectory() as work:
+            env, db = fixture(args.db, Path(work))
+            receipt["input_sha256"] = digest(db)
+            stress(db)
+            receipt["stressed_sha256"] = digest(db)
+            anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
+            try:
+                run = {"matrix": matrix, "journey": journey, "recovery": recovery}[args.case]
+                run(args, env, receipt, db.parent / "desktop.json")
+            finally:
+                gui.DestroyWindow(anchor)
+        images = receipt["images"]
+        require(images and len({img["file"] for img in images}) == len(images)
+                and all(img["sha256"] == digest(args.out / img["file"]) for img in images),
+                "Missing or overwritten screenshot")
+        receipt["passed"] = True
+    except Exception as error:
+        message = error.strerror if isinstance(error, OSError) and error.strerror else str(error)
+        receipt["error"] = f"{type(error).__name__}: {message}"
+        raise
+    finally:
+        save(args.out / "receipt.json", receipt)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -19,12 +19,11 @@ use crate::{
     theme::Sky,
 };
 
-use super::{Load, Page, Workbench, filters::action};
+use super::{Chrome, Load, Page, Workbench, icon::Icon};
 
 pub(super) struct State {
     sync: SyncLife,
     phase: Phase,
-    import: Option<llmusage::SyncOptions>,
     toolbar_focus: OnceCell<FocusHandle>,
     center_focus: OnceCell<FocusHandle>,
     scope: Option<(Scope, DateTime<Utc>)>,
@@ -38,11 +37,14 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn revision(&self) -> Option<String> {
+        self.report.as_ref()?.revision.clone()
+    }
+
     pub(super) fn new(sync: SyncLife) -> Self {
         Self {
             sync,
             phase: Phase::Idle,
-            import: None,
             toolbar_focus: OnceCell::new(),
             center_focus: OnceCell::new(),
             scope: None,
@@ -79,6 +81,18 @@ impl Drop for State {
 }
 
 impl Phase {
+    fn progress(&self, p: Preferences) -> (&'static str, Icon) {
+        match self {
+            Phase::Idle => (p.tr("同步空闲", "Sync idle"), Icon::Idle),
+            Phase::Waiting(_) => (p.tr("等待同步", "Sync waiting"), Icon::Waiting),
+            Phase::Cancelling => (p.tr("正在取消同步", "Sync stopping"), Icon::Stopping),
+            Phase::Completed { .. } => (p.tr("同步完成", "Sync complete"), Icon::Done),
+            Phase::Failed(_) => (p.tr("同步出错", "Sync error"), Icon::Warning),
+            Phase::Cancelled => (p.tr("同步已取消", "Sync cancelled"), Icon::Close),
+            _ => (p.tr("正在同步", "Sync running"), Icon::Sync),
+        }
+    }
+
     fn active(&self) -> bool {
         !matches!(self, Self::Idle) && !self.terminal()
     }
@@ -112,30 +126,62 @@ impl Workbench {
         self.status.sync.cancel();
     }
 
-    pub(super) fn sync_button(&self, sky: Sky, cx: &Context<Self>) -> AnyElement {
-        self.import_button(false, sky, cx)
+    // Project the same phase that drives the status center, including
+    // updates received after the user leaves that page. Never start a job here.
+    pub(super) fn progress(&self) -> (&'static str, Icon) {
+        self.status.phase.progress(self.prefs)
     }
 
-    fn import_button(&self, center: bool, sky: Sky, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn sync_button(
+        &self,
+        chrome: Chrome,
+        folded: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        self.import_button(false, folded, chrome, cx)
+    }
+
+    pub(super) fn sync_focused(&self, window: &Window) -> bool {
+        self.status
+            .toolbar_focus
+            .get()
+            .is_some_and(|focus| focus.is_focused(window))
+    }
+
+    pub(super) fn sync_label(&self) -> &'static str {
+        self.import_label(false)
+    }
+
+    fn import_label(&self, center: bool) -> &'static str {
         let p = self.prefs;
-        let phase = &self.status.phase;
-        let cancel = phase.active();
-        let label = match phase {
+        match self.status.phase {
             Phase::Cancelling => p.tr("取消中", "Stopping"),
-            _ if cancel && center => p.tr("取消同步", "Cancel sync"),
-            _ if cancel => p.tr("取消", "Cancel"),
+            _ if self.syncing() && center => p.tr("取消同步", "Cancel sync"),
+            _ if self.syncing() => p.tr("取消", "Cancel"),
             _ if center => p.tr("立即同步", "Sync now"),
             Phase::Failed(_) => p.tr("重试同步", "Retry sync"),
             Phase::Cancelled => p.tr("继续同步", "Resume"),
             Phase::Completed { .. } => p.tr("再次同步", "Sync again"),
             _ => p.tr("同步", "Sync"),
-        };
+        }
+    }
+
+    fn import_button(
+        &self,
+        center: bool,
+        folded: bool,
+        chrome: Chrome,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let sky = chrome.sky;
+        let cancel = self.syncing();
+        let label = self.import_label(center);
         let (id, order, focus) = if center {
             ("sync-center-action", 40, &self.status.center_focus)
         } else {
             (
                 "toolbar-sync",
-                Page::ALL.len() as isize + 2,
+                super::Slot::Sync.order(),
                 &self.status.toolbar_focus,
             )
         };
@@ -144,8 +190,20 @@ impl Workbench {
         let focus = focus
             .get_or_init(|| cx.focus_handle().tab_index(order).tab_stop(true))
             .clone();
-        action(id, label, order, false, sky)
+        chrome
+            .button(
+                id,
+                label,
+                if cancel { Icon::Close } else { Icon::Sync },
+                folded,
+            )
             .track_focus(&focus)
+            .when(!center && !folded, |row| row.justify_start().px(px(12.)))
+            .when(folded, |button| {
+                button.on_hover(cx.listener(|view, hovered, _, cx| {
+                    view.set_hint(super::Slot::Sync, *hovered, cx)
+                }))
+            })
             .when(center, |button| {
                 button.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
             })
@@ -170,8 +228,7 @@ impl Workbench {
         let result = self
             .status
             .sync
-            .start(&self.reader, self.paths.clone(), options.clone());
-        self.status.import = Some(options);
+            .start(&self.reader, self.paths.clone(), options);
         let events = match result {
             Ok(events) => events,
             Err(error) => {
@@ -301,18 +358,20 @@ impl Workbench {
                 .into_iter()
                 .enumerate()
                 .map(|(i, (section, name))| {
-                    action(
-                        ("status-section", i),
-                        name,
-                        30 + i as isize,
-                        state.section == section,
-                        sky,
-                    )
-                    .role(Role::Tab)
-                    .aria_selected(state.section == section)
-                    .on_click(
-                        cx.listener(move |view, _, _, cx| view.choose_section(section, 0, cx)),
-                    )
+                    self.actions
+                        .button(
+                            cx,
+                            ("status-section", i),
+                            name,
+                            30 + i as isize,
+                            state.section == section,
+                            sky,
+                        )
+                        .role(Role::Tab)
+                        .aria_selected(state.section == section)
+                        .on_click(
+                            cx.listener(move |view, _, _, cx| view.choose_section(section, 0, cx)),
+                        )
                 }),
             );
         let mut content = div().flex().flex_col().gap(px(16.)).pb(px(24.));
@@ -330,12 +389,12 @@ impl Workbench {
                         .aria_label(label.clone())
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(16.))
+                        .text_size(crate::theme::type_size(16.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(text!(label)),
                 );
             if state.section == Section::Sync {
-                line = line.child(self.import_button(true, sky, cx));
+                line = line.child(self.import_button(true, false, sky.chrome(false), cx));
             }
             content = content.child(line);
         }
@@ -367,7 +426,8 @@ impl Workbench {
                             }),
                     )
                     .child(
-                        action("status-retry", p.tr("重试", "Retry"), 41, false, sky)
+                        self.actions
+                            .button(cx, "status-retry", p.tr("重试", "Retry"), 41, false, sky)
                             .on_click(cx.listener(|view, _, _, cx| view.load_status(true, cx))),
                     ),
             );
@@ -386,7 +446,7 @@ impl Workbench {
             .child(
                 div()
                     .id("status-data")
-                    .tab_index(39)
+                    .track_focus(&self.actions.focus("status-data", 39, cx))
                     .role(Role::Region)
                     .aria_label(p.tr("状态明细", "Status details"))
                     .flex_1()
@@ -418,34 +478,38 @@ impl Workbench {
 
     fn import_scope(&self, sky: Sky) -> Div {
         let p = self.prefs;
-        let describe = |options: &llmusage::SyncOptions| {
-            let source = options
-                .source
-                .as_deref()
-                .unwrap_or(p.tr("全部来源", "All sources"));
-            let range = match options.recent_days {
-                Some(1) => p.tr("最近 1 天", "Last day"),
-                Some(7) => p.tr("最近 7 天", "Last 7 days"),
-                Some(30) => p.tr("最近 30 天", "Last 30 days"),
-                _ => p.tr("不限天数", "All dates"),
-            };
-            format!("{source} · {range}")
-        };
-        let selected = import_options(&self.scope);
-        let current = self.status.import.as_ref().filter(|options| {
-            self.status.phase.active()
-                || options.source != selected.source
-                || options.recent_days != selected.recent_days
-        });
-        div().flex().flex_col().gap(px(4.))
-            .when_some(current, |el, options| {
-                let title = if self.status.phase.active() { p.tr("本次导入", "Importing") } else { p.tr("上次导入", "Previous import") };
-                el.child(text!(format!("{title} · {}", describe(options))))
-            })
-            .when(!self.status.phase.active(), |el| el.child(text!(format!("{} · {}", p.tr("导入范围", "Import scope"), describe(&selected)))))
-            .child(div().text_color(rgb(sky.secondary)).child(text!(p.tr(
-                "同步只按来源和预设天数导入，不受模型、项目、主机或自定义日期限制。旧口径来源会跳过，历史保留，不执行重建。",
-                "Only source and preset lookback affect sync. Model, project, host and custom dates do not restrict imports. Legacy sources are skipped without rebuilding history.",
-            ))))
+        div().text_color(rgb(sky.secondary)).child(text!(p.tr(
+            "同步采用此运行目录的共享设置，不受报表筛选影响。旧口径来源会跳过，历史保留。",
+            "Sync uses this profile’s shared settings. Report filters do not affect imports. Legacy sources are skipped and history is kept.",
+        )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_sync_status_has_distinct_icons_even_without_a_caption() {
+        let phases = [
+            Phase::Idle,
+            Phase::Waiting(None),
+            Phase::Acquired,
+            Phase::Cancelling,
+            Phase::Completed {
+                seen: 1,
+                inserted: 1,
+                stored: 1,
+            },
+            Phase::Cancelled,
+            Phase::Failed(LoadError::Failed),
+        ];
+        for (i, phase) in phases.iter().enumerate() {
+            let (label, icon) = phase.progress(Preferences::default());
+            for earlier in &phases[..i] {
+                let (other_label, other_icon) = earlier.progress(Preferences::default());
+                assert_ne!(icon, other_icon, "{label} and {other_label}");
+            }
+        }
     }
 }

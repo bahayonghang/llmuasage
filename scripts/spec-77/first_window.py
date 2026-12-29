@@ -399,8 +399,7 @@ class Window:
         return json.loads(raw.stdout.decode('utf-8-sig'))
 
     def expect(self, step, target, *, english=False, light=False, total='3,028'):
-        names = (['Overview', 'Refresh', '中文', 'Dark mode' if light else 'Light mode'] if english
-                 else ['总览', '刷新', 'English', '深色模式' if light else '浅色模式'])
+        names = ['Overview', 'Settings', 'Refresh'] if english else ['总览', '设置', '刷新']
         expected = [total, '63', '96', '3 / 96', '$0.375 · ' + ('Partial' if english else '部分计价')]
         expected += ['All sources', 'All time'] if english else ['全部来源', '全部时间']
         proof = {'step': step}
@@ -641,32 +640,29 @@ def exercise(args, env, db, receipt, launchers):
         app.resize(720)
         app.expect('Narrow layout', '总览')
         app.capture(720, 'dark')
-        for name in ('用量记录', '会话', '行为分析', '用量分析', '运行状态', '额度', '收起导航', '同步'):
+        for name in ('用量记录', '会话', '行为分析', '用量分析', '运行状态', '额度', '设置', '同步空闲', '同步'):
             app.press(wc.VK_TAB, f'Tab to {name} at 720', name)
         app.press(wc.VK_TAB, 'Tab to Refresh at 720', '刷新')
         change_one_token(db, 1)
         app.press(ord('R'), 'Ctrl+R reads updated input', '刷新', modifier=wc.VK_CONTROL, total='3,029')
         change_one_token(db, -1)
         app.press(wc.VK_RETURN, 'Enter on Refresh reads restored input', '刷新')
-        app.press(wc.VK_TAB, 'Tab to language', 'English')
-        app.press(ord('L'), 'Ctrl+L', '中文', modifier=wc.VK_CONTROL, english=True)
-        app.press(wc.VK_TAB, 'Tab to theme', 'Light mode', english=True)
-        app.press(ord('T'), 'Ctrl+T', 'Dark mode', modifier=wc.VK_CONTROL, english=True, light=True)
+        app.press(ord('L'), 'Ctrl+L keeps focus', 'Refresh', modifier=wc.VK_CONTROL, english=True)
+        app.press(ord('T'), 'Ctrl+T keeps focus', 'Refresh', modifier=wc.VK_CONTROL, english=True, light=True)
         app.capture(720, 'light')
-        app.press(wc.VK_SPACE, 'Space selects dark mode', 'Light mode', english=True)
-        app.press(wc.VK_SPACE, 'Space selects light mode', 'Dark mode', english=True, light=True)
+        app.press(wc.VK_SPACE, 'Space refreshes once', 'Refresh', english=True, light=True)
         app.minimize(launchers)
         app.wake(args.exe)
-        app.expect('Restored by second invocation', 'Dark mode', english=True, light=True)
+        app.expect('Restored by second invocation', 'Refresh', english=True, light=True)
         app.minimize(launchers)
         for case in ('minimized', 'visible'):
             with delayed_launch(args.exe, env, mutex_name, launchers) as (_, other):
                 pass
             app.expect_background(f'Delayed wake ({case})', other)
         app.wake(args.exe)
-        app.expect('Reactivate without resetting focus', 'Dark mode', english=True, light=True)
+        app.expect('Reactivate without resetting focus', 'Refresh', english=True, light=True)
         app.resize(1280)
-        app.expect('Wide layout', 'Dark mode', english=True, light=True)
+        app.expect('Wide layout', 'Refresh', english=True, light=True)
         app.capture(1280, 'light')
         app.close()
     until('Launcher not foreground after close', lambda: gui.GetForegroundWindow() in launchers)

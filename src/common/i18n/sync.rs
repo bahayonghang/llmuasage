@@ -277,8 +277,8 @@ pub(crate) fn failure(kind: &crate::sync::failure::FailureKind, language: Langua
         }
         FailureKind::GrokCoverage { inputs } => grok_input_lines(inputs, language, true).join(" "),
         FailureKind::OmpBeforePiSplit => language.select(
-            "Refusing --source omp because stored pi rows use the pre-split token-accounting contract. Run `llmusage sync --rebuild --source pi` first, then retry `llmusage sync --source omp`.",
-            "拒绝同步 --source omp：已存储的 pi 记录仍使用拆分前的 token 计数规则。请先运行 `llmusage sync --rebuild --source pi` 迁移记录，再重试 `llmusage sync --source omp`。"
+            "Refusing --source omp because stored pi rows use the pre-split token-accounting contract. If the old Pi rows include Oh My Pi files, review all inputs and run a full `llmusage sync --rebuild`. Otherwise run `llmusage sync --rebuild --source pi` first, then retry `llmusage sync --source omp`.",
+            "拒绝同步 --source omp：已存储的 pi 记录仍使用拆分前的 token 计数规则。若旧记录包含 Oh My Pi 文件，请先核对全部输入再执行全量 `llmusage sync --rebuild`。否则请先运行 `llmusage sync --rebuild --source pi` 迁移记录，再重试 `llmusage sync --source omp`。"
         ).into(),
         FailureKind::UnsupportedRebuild { source } => if language == Language::Chinese {
             format!("无法重建来源 `{source}`：没有被动解析器；已保留历史用量。")

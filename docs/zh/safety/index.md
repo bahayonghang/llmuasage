@@ -15,7 +15,7 @@
 | 路径 | 用途 |
 | --- | --- |
 | `~/.llmusage/llmusage.db` | 保存 usage、bucket、cursor、diagnostics、jobs、run logs 和 metadata 的 SQLite 数据库 |
-| `~/.llmusage/desktop.json` | Windows 桌面应用的语言、主题、已应用筛选和刷新间隔 |
+| `~/.llmusage/desktop.json` | Windows 桌面应用的语言、主题及跟随系统选项、窗口材质、字体、字号、应用缩放、密度、已应用筛选和刷新间隔 |
 | `~/.llmusage/cache/subscription-usage.json` | 终端和 Windows 桌面应用共用的本地额度缓存 |
 | `~/.llmusage/backups/` | 历史集成备份以及数据库/价格恢复材料 |
 | `~/.llmusage/exports/` | 静态 HTML 导出 |

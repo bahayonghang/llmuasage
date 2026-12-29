@@ -10,6 +10,7 @@ use super::{Calendar, Chart, Drill, Mark, Preferences, Sky, Target, Workbench};
 use crate::{
     model::records::Selection,
     readings::{cost, grouped},
+    workbench::controls::Reveal,
 };
 
 // The query returns only observed combinations. Index them once, off the UI
@@ -88,6 +89,9 @@ pub(super) struct View<'a, 'b> {
     pub p: Preferences,
     pub sky: Sky,
     pub targets: &'a [Target],
+    pub scroll: &'a gpui::ScrollHandle,
+    pub reveal_target: Option<usize>,
+    pub focused: Option<usize>,
     pub selection: &'a Selection,
     pub cx: &'a Context<'b, Workbench>,
 }
@@ -99,7 +103,7 @@ impl View<'_, '_> {
         let base = div()
             .id(("record-mark", slot))
             .aria_label(name)
-            .min_h(px(44.))
+            .min_h(self.sky.metrics.target())
             .min_w_0()
             .px(px(8.))
             .border_2()
@@ -165,8 +169,41 @@ impl View<'_, '_> {
                     .child(text!(format!("{unit} · {split}"))),
             );
         let count = shown.len();
+        let mut period_focus = None;
+        let mut gaps = 0;
         for (slot, index) in shown.enumerate() {
             let period = &plot.data.periods[index];
+            // Compare real instants. The spring clock jump is contiguous,
+            // and both occurrences of the autumn hour are real data.
+            if index > 0 && plot.data.periods[index - 1].end_at < period.start_at {
+                let local = |instant: chrono::DateTime<chrono::Utc>| {
+                    super::super::view::local_time(
+                        instant.fixed_offset(),
+                        &self.selection.timezone,
+                        "%F %R %:z",
+                    )
+                };
+                let message = format!(
+                    "{} · {} – {}",
+                    p.tr("无记录", "No records"),
+                    local(plot.data.periods[index - 1].end_at),
+                    local(period.start_at)
+                );
+                chart = chart.child(
+                    div()
+                        .id(("record-gap", index))
+                        .accessibility_id(format!("record-gap-{index}"))
+                        .role(Role::Status)
+                        .aria_label(message.clone())
+                        .text_color(rgb(self.sky.secondary))
+                        .px(px(8.))
+                        .child(message),
+                );
+                gaps += 1;
+            }
+            if self.reveal_target == Some(slot) {
+                period_focus = Some(1 + slot + gaps);
+            }
             let label = if period.unit == "hour" {
                 chrono::DateTime::parse_from_rfc3339(&period.label)
                     .map(|at| at.format("%Y-%m-%d %H:%M %:z").to_string())
@@ -178,11 +215,16 @@ impl View<'_, '_> {
             let mut bar = div()
                 .flex()
                 .w_full()
-                .h(px(12.))
+                .h(self.sky.metrics.px(12.))
                 .bg(rgb(self.sky.rail))
                 .overflow_hidden();
             let mut parts = div().flex().flex_wrap().gap_x(px(12.)).min_w_0();
-            let mut description = total.clone();
+            let current = self.focused == Some(slot);
+            let mut description = if current {
+                format!("{} · {total} {unit}", p.tr("当前", "Current"))
+            } else {
+                format!("{total} {unit}")
+            };
             for point in &plot.data.series[plot.slices[index].clone()] {
                 let rank = point.rank as usize;
                 let fill = self.rank_fill(rank);
@@ -217,6 +259,7 @@ impl View<'_, '_> {
                     Mark::Period(period.label.clone()),
                     self.selection.period(period),
                 )
+                .accessibility_id(format!("record-period-{index}"))
                 .aria_value(description)
                 .py(px(4.))
                 .child(
@@ -226,7 +269,15 @@ impl View<'_, '_> {
                         .justify_between()
                         .gap_x(px(8.))
                         .child(label)
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(total)),
+                        .when(current, |row| row.child(p.tr("当前", "Current")))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_family(self.sky.numbers)
+                                .ml(gpui::auto())
+                                .text_right()
+                                .child(total),
+                        ),
                 )
                 .child(bar)
                 .child(parts);
@@ -234,6 +285,7 @@ impl View<'_, '_> {
         }
         let mut list = div()
             .min_w_0()
+            .when(stack, |el| el.w_full())
             .when(!stack, |el| el.w(relative(0.39)))
             .child(
                 div()
@@ -254,27 +306,54 @@ impl View<'_, '_> {
             let amount = reading(metric, &rank.metrics, p);
             list = list.child(
                 self.item(count + index, name, Mark::Name(label.to_owned()), drill)
+                    .accessibility_id(format!("record-rank-{index}"))
                     .aria_value(amount.clone())
+                    .w_full()
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .gap_x(px(8.))
                     .child(div().size(px(8.)).bg(self.rank_fill(index)))
                     .child((index + 1).to_string())
-                    .child(div().flex_1().min_w(px(80.)).child(label.to_owned()))
-                    .child(div().text_right().child(amount)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(self.sky.metrics.text(80.))
+                            .truncate()
+                            .child(label.to_owned()),
+                    )
+                    .child(
+                        div()
+                            .id(("rank-amount", index))
+                            .accessibility_id(format!("record-rank-{index}-amount"))
+                            .role(Role::Label)
+                            .aria_value(amount.clone())
+                            .max_w_full()
+                            .ml(gpui::auto())
+                            .text_right()
+                            .font_family(self.sky.numbers)
+                            .child(amount),
+                    ),
             );
         }
+        // Both groups start with a heading. Resolve actual child bounds after
+        // layout so scrolling the surrounding sheet cannot displace the focus.
+
+        let rank = self
+            .reveal_target
+            .and_then(|i| i.checked_sub(count))
+            .map(|i| i + 1);
         div()
             .flex()
+            .w_full()
             .items_start()
             .gap(px(16.))
             .when(stack, |el| el.flex_col())
-            .child(chart)
-            .child(list)
+            .child(Reveal::child(chart, period_focus, self.scroll))
+            .child(Reveal::child(list, rank, self.scroll))
     }
 
-    pub(super) fn calendar(&self, calendar: &Calendar, shown: Range<usize>) -> Div {
+    pub(super) fn calendar(&self, calendar: &Calendar, shown: Range<usize>, columns: usize) -> Div {
         let p = self.p;
         let days = &calendar.days;
         let short = days.len() <= 14;
@@ -308,8 +387,9 @@ impl View<'_, '_> {
             };
             let mut cell = self
                 .item(slot, title, Mark::Day(key.clone()), calendar.day(index))
+                .accessibility_id(format!("record-day-{key}"))
                 .flex_1()
-                .min_w(px(44.))
+                .min_w(self.sky.metrics.target())
                 .px(px(0.))
                 .flex()
                 .flex_col()
@@ -329,9 +409,16 @@ impl View<'_, '_> {
                 });
             if point.event_count > 0 {
                 cell = cell.child(div().font_weight(FontWeight::SEMIBOLD).child(events));
+            } else {
+                cell = cell.child("–");
             }
             row = row.child(cell);
-            if slot % 7 == 6 || slot + 1 == count {
+            if (slot + 1).is_multiple_of(columns) || slot + 1 == count {
+                if slot + 1 == count && !short {
+                    for _ in 0..(columns - count % columns) % columns {
+                        row = row.child(div().flex_1());
+                    }
+                }
                 body = body.child(row);
                 row = div().flex().gap(px(4.));
             }

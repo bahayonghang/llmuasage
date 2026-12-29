@@ -6,6 +6,8 @@ Profiles without a saved language start in Simplified Chinese. For the English o
 
 ## Import all sources
 
+With no policy, this command tries every registered parser. When you save [shared sync settings](../reference/sync-policy), it processes only the selected local sources.
+
 ```powershell
 llmusage setting language en
 llmusage sync
@@ -88,7 +90,7 @@ The accepted source values match `cargo run -- --help`: `codex`, `claude`, `open
 
 Kimi Code reads `~/.kimi-code/sessions/**/wire.jsonl` (or `KIMI_CODE_HOME/sessions`) and imports only explicit turn-scoped `usage.record` rows. It maps non-cached input, output, cache read, and cache creation independently, preserves raw models such as `kimi-code/k3`, and ignores aggregate, zero-token, non-turn, and malformed records.
 
-Pi reads `~/.pi/agent/sessions` (or `PI_AGENT_DIR`) as source `pi`. Oh My Pi reads `~/.omp/agent/sessions` as source `omp`. Cindy reads official `{config_dir}/Cindy/pi-agent-home/sessions` and `{config_dir}/CindyGlobal/pi-agent-home/sessions` as source `cindy`; `LLMUSAGE_CINDY_SESSION_DIRS` replaces those roots and does not read `PI_AGENT_DIR`. The three sources share one parse implementation. If a path overlaps, `pi` wins over Oh My Pi, and Cindy skips files owned by either. Cindy also omits `sessions/shared`. Assistant usage rows preserve input, output, cache read/write, authoritative total, and diagnostic reasoning tokens. Ordinary `sync` preserves legacy `pi` history and skips its writes; repair requires `llmusage sync --rebuild --source pi`. Once that repair is complete, ordinary sync can import `.omp` files under `omp`; later provider, project, cost, and behavior backfill uses `llmusage sync --rebuild --source omp`. The local admission evidence includes real Oh My Pi samples and sanitized Pi-compatible fixtures; this machine had no Pi-only sample, so Pi-specific format changes remain an explicit evidence gap.
+Pi reads `~/.pi/agent/sessions` (or `PI_AGENT_DIR`) as source `pi`. Oh My Pi reads `~/.omp/agent/sessions` as source `omp`. Cindy reads official `{config_dir}/Cindy/pi-agent-home/sessions` and `{config_dir}/CindyGlobal/pi-agent-home/sessions` as source `cindy`; `LLMUSAGE_CINDY_SESSION_DIRS` replaces those roots and does not read `PI_AGENT_DIR`. The three sources share one parse implementation. If a path overlaps, `pi` wins over Oh My Pi, and Cindy skips files owned by either. Cindy also omits `sessions/shared`. Assistant usage rows preserve input, output, cache read/write, authoritative total, and diagnostic reasoning tokens. Ordinary `sync` preserves legacy `pi` history and skips its writes; repair Pi-only history with `llmusage sync --rebuild --source pi`. When legacy Pi history includes OMP files, the Pi parser alone cannot recover them. Back up the runtime and review every input before a full `llmusage sync --rebuild`, which also rebuilds other sources. Once that repair is complete, ordinary sync can import `.omp` files under `omp`; later provider, project, cost, and behavior backfill uses `llmusage sync --rebuild --source omp`. The local admission evidence includes real Oh My Pi samples and sanitized Pi-compatible fixtures; this machine had no Pi-only sample, so Pi-specific format changes remain an explicit evidence gap.
 
 Grok Build reads only direct sidecars under `~/.grok/sessions/*/*/` (or `GROK_HOME/sessions`). Version 1.0.45 writes numbered turn deltas in `usage.json`. Completed usage in `updates.jsonl` must agree with the ledger when both exist. A partial write or ambiguous match keeps the previous events and cursor until the files converge. Older sessions can use completed usage by itself, or a total-only approximation from context counters. The 2.x writer still needs native verification. Cost remains `unpriced`. A changed sidecar triggers a session replay. Ordinary sync preserves prior rows if a tracked sidecar disappears. Explicit loss consent covers only history attributable to missing inputs. A truncated file that remains on disk still blocks the rebuild.
 
@@ -132,7 +134,7 @@ Token accounting is versioned per parser source. Databases containing rows
 from an older accounting contract remain readable. Ordinary `llmusage sync`
 preserves each selected legacy source's history, cursors, and accounting marker,
 skips its imports, and warns that an explicit rebuild is required. When stdin, stdout, and stderr are all terminals, with no `--json-events`,
-`--rebuild`, or `--recent-days`, you can explicitly accept loss for
+`--rebuild`, or effective day limit (including saved settings), you can explicitly accept loss for
 `antigravity` or `antigravity_ide` to rebuild that product in the same run;
 all other legacy sources remain skipped. Other current sources can still sync.
 

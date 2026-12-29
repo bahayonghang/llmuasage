@@ -140,7 +140,7 @@ impl SyncController {
         })
     }
 
-    pub(super) fn start_or_cancel(&mut self, store: &Store, source: Option<SourceKind>) -> String {
+    pub(super) fn start_or_cancel(&mut self, store: &Store) -> String {
         if let Some(job_id) = self.active_job_id.as_deref() {
             return if self.registry.cancel(job_id) {
                 tr("sync_cancellation_requested").to_string()
@@ -150,13 +150,7 @@ impl SyncController {
         }
 
         let _runtime_guard = self.runtime.enter();
-        match self.registry.try_start(
-            store,
-            SyncOptions {
-                source: source.map(|value| value.as_str().to_string()),
-                ..SyncOptions::default()
-            },
-        ) {
+        match self.registry.try_start(store, SyncOptions::default()) {
             Ok((job_id, events)) => {
                 self.active_job_id = Some(job_id);
                 self.events = Some(events);
@@ -607,6 +601,34 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn sync_hotkey_pins_policy_while_waiting_for_a_lock() -> Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        let temp = TempDir::new()?;
+        let paths = AppPaths::with_root(temp.path().to_path_buf())?;
+        let store = Store::new(&paths)?;
+        store.bootstrap()?;
+        let policy =
+            SharedPolicy::load(&paths)?.save(&[PolicyChange::Enabled(Default::default())])?;
+        let blocker = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Library)?;
+        let mut controller = SyncController::new()?;
+        controller.start_or_cancel(&store);
+        let id = controller.active_job_id.clone().unwrap();
+        policy.save(&[PolicyChange::Enabled([SourceKind::Claude].into())])?;
+        drop(blocker);
+        for _ in 0..200 {
+            let _ = controller.drain_updates();
+            let snapshot = controller.registry.snapshot(&id).unwrap();
+            if snapshot.finished_at.is_some() {
+                assert_eq!(snapshot.status, JobStatus::Completed);
+                assert!(snapshot.summary.unwrap().contains("sources=0"));
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("sync did not finish")
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn sync_action_inside_runtime_starts_once_and_second_trigger_cancels() -> Result<()> {
         let temp = TempDir::new()?;
         let paths = AppPaths::with_root(temp.path().to_path_buf())?;
@@ -617,12 +639,12 @@ mod tests {
         let mut controller = SyncController::new()?;
 
         assert_eq!(
-            controller.start_or_cancel(&store, Some(SourceKind::Antigravity)),
+            controller.start_or_cancel(&store),
             "Sync running... press x to cancel"
         );
         assert!(controller.active_job_id.is_some());
         assert_eq!(
-            controller.start_or_cancel(&store, Some(SourceKind::Antigravity)),
+            controller.start_or_cancel(&store),
             "Sync cancellation requested"
         );
         assert_eq!(

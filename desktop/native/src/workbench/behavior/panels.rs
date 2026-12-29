@@ -9,6 +9,8 @@ impl Status {
     pub(super) fn label(self, p: Preferences) -> &'static str {
         match self {
             Self::Loading => p.tr("正在读取…", "Loading…"),
+            Self::PendingTools => p.tr("工具明细读取中", "Reading tool details"),
+            Self::ToolCoverageUnknown => p.tr("工具覆盖未知", "Tool coverage unknown"),
             Self::Observed => p.tr("已观测", "Observed"),
             Self::Empty => p.tr("暂无数据", "No data"),
             Self::NoTurns => p.tr("缺少回合记录", "No turn evidence"),
@@ -23,25 +25,45 @@ impl Status {
 }
 
 impl State {
-    pub(super) fn panel(&self, section: Section, p: Preferences, sky: Sky, compact: bool) -> Div {
+    pub(super) fn legend(&self, section: Section, p: Preferences, sky: Sky) -> Div {
         let status = self.status(section);
         let label = status.label(p);
-        let header = div()
+        div()
             .flex()
             .flex_wrap()
             .items_center()
             .justify_between()
-            .gap(px(8.))
+            .gap(sky.metrics.gap(8.))
             .child(
                 div()
                     .id("behavior-status")
+                    .accessibility_id("behavior-status")
                     .role(Role::Status)
                     .aria_label(label)
-                    .text_size(px(16.))
+                    .text_size(crate::theme::type_size(16.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(text!(label)),
             )
-            .when_some(self.coverage().filter(|s| s.event_count > 0), |row, s| {
+            .when(self.version.is_some(), |row| {
+                row.child(note(
+                    "edition",
+                    format!("{} {}", p.tr("数据版本", "Report version"), self.edition),
+                    sky,
+                ))
+            })
+            .when(self.status(Section::Coverage) == Status::Loading, |row| {
+                let label = p.tr("计价覆盖读取中", "Reading pricing coverage");
+                row.child(
+                    div()
+                        .id("behavior-coverage-loading")
+                        .accessibility_id("behavior-coverage-loading")
+                        .role(Role::Status)
+                        .aria_label(label)
+                        .text_color(rgb(sky.secondary))
+                        .child(text!(label)),
+                )
+            })
+            .when_some(self.coverage(), |row, s| {
                 row.child(note(
                     "coverage",
                     format!(
@@ -52,8 +74,12 @@ impl State {
                     ),
                     sky,
                 ))
-            });
-        let body = div().flex().flex_col().gap(px(8.)).child(header);
+            })
+    }
+
+    pub(super) fn panel(&self, section: Section, p: Preferences, sky: Sky, compact: bool) -> Div {
+        let status = self.status(section);
+        let body = div().flex().flex_col().gap(sky.metrics.gap(8.));
         let explanation = match status {
             Status::Loading => return body,
             Status::Empty => Some(p.tr(
@@ -61,8 +87,8 @@ impl State {
                 "No data matches this selection.",
             )),
             Status::NoTurns => Some(p.tr(
-                "有用量记录，但来源未提供匹配的规范化回合。",
-                "Usage exists, but no normalized turns were recorded for this selection.",
+                "当前范围缺少规范化回合，无法分析活动或提出建议。",
+                "No normalized turns are available for activity or suggestions in this selection.",
             )),
             Status::TooFew => Some(p.tr(
                 "至少需要两个模型。请放宽日期或模型筛选。",
@@ -75,8 +101,35 @@ impl State {
             _ => None,
         };
         if let Some(message) = explanation {
-            return body.child(text!(message));
+            return body.child(text!(id = "explanation", message));
         }
+        let body = if matches!(section, Section::Activity | Section::Suggestions) {
+            match self.status(Section::Tools) {
+                Status::Failure(_) => body.child(note("tool-failure", p.tr(
+                    "工具明细读取失败，仍可查看已记录的回合。请在工具使用中重试。",
+                    "Tool details failed to load. Recorded turns are available. Retry in Tools.",
+                ), sky)),
+                Status::Limited | Status::Empty => body.child(note("tool-limit", p.tr(
+                    "部分记录缺少工具明细，分类和建议仅反映已有证据。",
+                    "Some records lack tool details. Categories and suggestions use only recorded evidence.",
+                ), sky)),
+                _ => body,
+            }
+        } else {
+            body
+        };
+        let body = body.when(
+            matches!(section, Section::Tools | Section::Activity | Section::Suggestions)
+                && self.status(Section::Tools) == Status::ToolCoverageUnknown,
+            |body| {
+                let message = if p.english {
+                    format!("The table reached {TOOL_GROUP_LIMIT} groups. Records without linked tools may be outside the table.")
+                } else {
+                    format!("工具表已达 {TOOL_GROUP_LIMIT} 组上限，未关联工具的记录可能未列出。")
+                };
+                body.child(note("tool-coverage", message, sky))
+            },
+        );
         let table = Table {
             state: self,
             p,
@@ -163,12 +216,14 @@ impl Table<'_> {
                 .flex_1()
                 .min_w_0()
                 .text_right()
+                .font_family(self.sky.numbers)
                 .child(text!(id = (column, index), data))
         };
         div()
             .flex()
-            .gap(px(16.))
+            .gap(self.sky.metrics.gap(16.))
             .items_start()
+            .when(self.compact, |row| row.gap(self.sky.metrics.gap(8.)))
             .child(
                 div()
                     .flex_1()
@@ -181,64 +236,82 @@ impl Table<'_> {
 
     fn header(&self, label: &'static str, a: &'static str, b: &'static str) -> Div {
         self.row(label, a, b)
-            .py(px(8.))
+            .py(self.sky.metrics.gap(8.))
             .text_color(rgb(self.sky.secondary))
             .border_b_1()
             .border_color(rgb(self.sky.divider))
     }
 
-    // Machine-generated model/tool names often contain no line breaks. Keep
-    // the accessible name intact and allow full-width lines to break safely.
+    // GPUI wraps even long unbroken runs at shaped glyph boundaries.
     fn name(&self, index: usize, name: String) -> impl IntoElement + use<> {
-        let width = if self.compact { 26 } else { 36 };
-        let mut run = 0;
-        let mut wrapped = String::with_capacity(name.len());
-        for ch in name.chars() {
-            if ch.is_whitespace() {
-                run = 0;
-            } else {
-                if run == width {
-                    wrapped.push('\n');
-                    run = 0;
-                }
-                run += 1;
-            }
-            wrapped.push(ch);
-        }
         div()
             .id(("behavior-name", index))
             .role(Role::Group)
-            .aria_label(name)
-            .child(text!(wrapped))
+            .aria_label(name.clone())
+            .min_w_0()
+            .w_full()
+            .whitespace_normal()
+            .child(text!(name))
     }
 
     fn activity(&self, body: Div, data: &ActivityPayload) -> Div {
         let p = self.p;
-        let tools = self.state.tool_evidence();
-        body.when(self.state.status(Section::Activity) == Status::Limited, |body| {
-            body.child(note("activity-limit", p.tr(
-                "仅显示已记录的回合。缺少工具证据时，活动可能无法细分。",
-                "Only recorded turns are shown. Missing tool evidence can leave activity unclassified.",
-            ), self.sky))
-        })
-        .child(self.header(p.tr("分类", "Category"), p.tr("回合", "Turns"), p.tr("估算费用 · USD", "Est. cost · USD")))
-        .children(data.breakdown.iter().enumerate().map(|(index, r)| {
-            let mut detail = format!("{} Token", number(r.total_tokens));
-            if r.edit_turns > 0 {
-                detail.push_str(&format!(
-                    " · {} {} · {} {}",
-                    p.tr("编辑", "Edits"),
-                    number(r.edit_turns),
-                    p.tr("一次完成率", "One-shot"),
-                    rate(r.one_shot_rate),
-                ));
-            }
-            if r.retries > 0 || (r.category != "general" && tools == Some(true)) {
-                detail.push_str(&format!(" · {} {}", p.tr("重试", "Retries"), number(r.retries)));
-            }
-            div().id(("category", index)).child(self.row(category(&r.category, p), number(r.turns), self.state.estimate(r.estimated_cost_usd, p)))
-                .child(note("details", detail, self.sky))
-        }))
+        let turns = number(data.breakdown.iter().map(|r| r.turns).sum());
+        let calls = number(data.breakdown.iter().map(|r| r.call_count).sum());
+        let sample = if p.english {
+            format!("{turns} turns · {calls} calls")
+        } else {
+            format!("{turns} 个回合 · {calls} 次请求")
+        };
+        body.child(note("activity-sample", sample, self.sky))
+            .when(
+                data.breakdown.iter().any(|r| r.category == "general"),
+                |body| {
+                    body.child(note(
+                        "activity-limit",
+                        p.tr(
+                            "未细分的回合缺少足够的分类依据。",
+                            "General turns lack enough detail for a specific category.",
+                        ),
+                        self.sky,
+                    ))
+                },
+            )
+            .child(self.header(
+                p.tr("分类", "Category"),
+                p.tr("回合", "Turns"),
+                p.tr("估算费用 · USD", "Est. cost · USD"),
+            ))
+            .children(data.breakdown.iter().enumerate().map(|(index, r)| {
+                let mut detail = format!("{} Token", number(r.total_tokens));
+                if r.edit_turns > 0 {
+                    detail.push_str(&format!(
+                        " · {} {} · {} {}",
+                        p.tr("编辑", "Edits"),
+                        number(r.edit_turns),
+                        p.tr("一次完成率", "One-shot"),
+                        rate(r.one_shot_rate),
+                    ));
+                }
+                if r.retries > 0
+                    || (r.category != "general"
+                        && self.state.status(Section::Tools) == Status::Observed)
+                {
+                    detail.push_str(&format!(
+                        " · {} {}",
+                        p.tr("重试", "Retries"),
+                        number(r.retries)
+                    ));
+                }
+                div()
+                    .id(("category", index))
+                    .child(self.row(
+                        category(&r.category, p),
+                        number(r.turns),
+                        self.state.estimate(r.estimated_cost_usd, p),
+                    ))
+                    .child(note("details", detail, self.sky))
+            }))
     }
 
     fn tools(&self, body: Div, data: &ToolsPayload) -> Div {
@@ -249,21 +322,31 @@ impl Table<'_> {
                 "Some or all records lack linked tool details. This does not mean no tools were used.",
             ), self.sky))
         });
-        body.when(self.state.tool_evidence() == Some(true), |body| {
-            body.child(note("tool-attribution", p.tr("最多显示 50 组。占比按表内调用计算，同一记录的费用由关联调用分摊。", "Up to 50 groups. Shares use the calls shown; sibling calls split each record’s cost."), self.sky))
+        let calls = number(data.breakdown.iter().map(|r| r.calls).sum());
+        body.when(data.breakdown.iter().any(|r| r.calls > 0), |body| {
+            let sample = if p.english {
+                format!("{calls} linked calls shown across up to {TOOL_GROUP_LIMIT} groups. Shares use calls shown. Sibling calls split the record’s cost.")
+            } else {
+                format!("表内共 {calls} 次关联调用，最多显示 {TOOL_GROUP_LIMIT} 组。占比按表内调用计算，同一记录的费用由关联调用分摊。")
+            };
+            body.child(note("tool-attribution", sample, self.sky))
         })
         .child(self.header(p.tr("调用次数", "Calls"), p.tr("调用占比", "Call share"), p.tr("估算费用 · USD", "Est. cost · USD")))
         .children(data.breakdown.iter().enumerate().map(|(index, r)| {
             let price = self.state.estimate(r.estimated_cost_usd, p);
             if r.calls == 0 {
-                return self.row(p.tr("未关联工具", "No linked tool"), p.tr("不适用", "N/A"), price);
+                return self.row(p.tr("未关联工具", "No linked tool"), p.tr("不适用", "N/A"), price).id(("tool", index));
             }
             let name = if let Some(server) = &r.mcp_server {
                 format!("{} · {server} / {}", kind(&r.tool_kind, p), r.tool_name)
             } else {
                 format!("{} · {}", kind(&r.tool_kind, p), r.tool_name)
             };
-            div().child(self.name(index, name)).child(self.row(number(r.calls), rate(r.call_share), price))
+            div()
+                .id(("tool", index))
+                .flex().flex_col().gap(self.sky.metrics.gap(4.))
+                .child(self.name(index, name))
+                .child(self.row(number(r.calls), rate(r.call_share), price))
         }))
     }
 }

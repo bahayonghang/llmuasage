@@ -1,16 +1,31 @@
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 
 use chrono::{DateTime, Utc};
 use llmusage::{
     AppPaths, Dashboard, QueryFilter,
     query::{
-        HourOfWeekCell, LogsPage, LogsQuery, RecentSessionPage, RecordScope, SessionAnalysis,
+        HourOfWeekCell, LogRecord, LogsQuery, RecentSessionPage, RecordScope, SessionAnalysis,
         TopSessionRow, TopSessionsQuery, TopSessionsSort,
     },
 };
 
 use super::{Cancel, LoadError, Read, Reader, records::PAGE_SIZE};
 use crate::scope::{Resolved, Scope};
+
+// The shared log cursor only carries (timestamp, event key). A member page
+// additionally belongs to one exact session in one pinned report selection.
+#[derive(Clone, Debug)]
+pub(crate) struct MemberCursor {
+    selection: Weak<Sessions>,
+    session: String,
+    cursor: String,
+}
+
+#[derive(Debug)]
+pub(crate) struct MemberPage {
+    pub records: Vec<LogRecord>,
+    pub next_cursor: Option<MemberCursor>,
+}
 
 enum Request {
     Projection,
@@ -41,6 +56,10 @@ impl Sessions {
             cutoff,
             version: OnceLock::new(),
         })
+    }
+
+    pub fn revision(&self) -> Option<String> {
+        self.version.get().map(|(revision, _)| revision.clone())
     }
 
     pub fn matches(&self, scope: &Scope, cutoff: DateTime<Utc>) -> bool {
@@ -135,23 +154,37 @@ impl Sessions {
     pub fn members(
         self: &Arc<Self>,
         key: String,
-        cursor: Option<String>,
+        cursor: Option<MemberCursor>,
         cancel: &Cancel,
-    ) -> Result<LogsPage, LoadError> {
+    ) -> Result<MemberPage, LoadError> {
         // LogsQuery::session also matches label substrings. Only RecordScope
         // applies the ranking's exact report identity, including legacy keys.
         if key.is_empty() {
             return Err(LoadError::Failed);
         }
+        let selection = Arc::downgrade(self);
+        if let Some(after) = &cursor
+            && (after.session != key || !selection.ptr_eq(&after.selection))
+        {
+            return Err(LoadError::Changed);
+        }
         let drill = RecordScope::parse(None, None, Some(&key)).map_err(|_| LoadError::Failed)?;
         let mut logs = LogsQuery {
             page_size: PAGE_SIZE,
-            cursor,
+            cursor: cursor.map(|after| after.cursor),
             ..LogsQuery::default()
         };
-        self.query(cancel, Request::Bound, move |db, filter| {
+        let page = self.query(cancel, Request::Bound, move |db, filter| {
             logs.filter = filter;
             Ok(db.record_logs(&logs, &drill)?)
+        })?;
+        Ok(MemberPage {
+            records: page.records,
+            next_cursor: page.next_cursor.map(|cursor| MemberCursor {
+                selection,
+                session: key,
+                cursor,
+            }),
         })
     }
 

@@ -170,9 +170,7 @@ def exercise(args, env, db, receipt):
         cache.write_bytes(original)
         for english, mode in [(False, 'dark'), (True, 'light')]:
             if english:
-                win.click('English')
-                win.inspect('locale', 'Light mode')
-                win.click('Light mode')
+                win.english_theme()
             show = 'Show email · Codex' if english else '显示邮箱 · Codex'
             hide = 'Hide email · Codex' if english else '隐藏邮箱 · Codex'
             win.inspect(mode + ' cache', show, 'Cached' if english else '已读取缓存',

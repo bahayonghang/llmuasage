@@ -1004,6 +1004,22 @@ fn pi_token_accounting_bump_replays_omp_identity_set() -> Result<()> {
         assert_eq!(baseline.len(), 1);
         assert!(store.has_legacy_token_accounting(SourceKind::Pi)?);
 
+        let alone = commands::sync::run_once_with_options(
+            &app,
+            &store,
+            0,
+            &commands::sync::SyncRunOptions {
+                source: Some(SourceKind::Pi),
+                rebuild: true,
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .expect_err("Pi alone cannot replay OMP sessions");
+        assert!(alone.to_string().contains("Refusing lossy"));
+        assert_eq!(identity_rows(&app.paths.db_path, "pi")?, baseline);
+
         let summary = commands::sync::run_once_with_options(
             &app,
             &store,

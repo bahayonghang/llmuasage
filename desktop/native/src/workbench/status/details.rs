@@ -1,7 +1,7 @@
 use gpui::{Context, Div, FontWeight, div, prelude::*, px, rgb, text};
 use llmusage::SourceKind;
 
-use super::{Preferences, Report, Section, Sky, Workbench, action};
+use super::{Preferences, Report, Section, Sky, Workbench};
 use crate::{
     model::status::{Detail, PAGE_SIZE, Row, Run},
     readings::{cost, grouped},
@@ -9,7 +9,7 @@ use crate::{
 
 fn heading(label: &'static str) -> Div {
     div()
-        .text_size(px(16.))
+        .text_size(crate::theme::type_size(16.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(text!(id = label, label))
 }
@@ -119,14 +119,16 @@ impl Workbench {
                         "Reload details when the worker releases its lock."
                     )))
                     .child(
-                        action(
-                            "status-lock-retry",
-                            tr("重新读取", "Reload"),
-                            42,
-                            false,
-                            sky,
-                        )
-                        .on_click(cx.listener(|view, _, _, cx| view.load_status(true, cx))),
+                        self.actions
+                            .button(
+                                cx,
+                                "status-lock-retry",
+                                tr("重新读取", "Reload"),
+                                42,
+                                false,
+                                sky,
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| view.load_status(true, cx))),
                     );
             };
             let last = center
@@ -333,7 +335,15 @@ impl Workbench {
                     )))
                     .when(page > 0, |el| {
                         el.child(
-                            action("status-previous", tr("上一页", "Previous"), 42, false, sky)
+                            self.actions
+                                .button(
+                                    cx,
+                                    "status-previous",
+                                    tr("上一页", "Previous"),
+                                    42,
+                                    false,
+                                    sky,
+                                )
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     view.choose_section(section, page - 1, cx)
                                 })),
@@ -341,11 +351,11 @@ impl Workbench {
                     })
                     .when(page + 1 < pages, |el| {
                         el.child(
-                            action("status-next", tr("下一页", "Next"), 43, false, sky).on_click(
-                                cx.listener(move |view, _, _, cx| {
+                            self.actions
+                                .button(cx, "status-next", tr("下一页", "Next"), 43, false, sky)
+                                .on_click(cx.listener(move |view, _, _, cx| {
                                     view.choose_section(section, page + 1, cx)
-                                }),
-                            ),
+                                })),
                         )
                     }),
             );
@@ -370,7 +380,7 @@ impl Workbench {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(text!(row.name.clone())),
                 )
-                .child(div().font_family("Consolas").child(text!(reading)));
+                .child(div().font_family(sky.numbers).child(text!(reading)));
             let mut line = div()
                 .flex()
                 .flex_col()
@@ -397,17 +407,17 @@ impl Workbench {
                     (_, false) => tr("筛选项目", "Filter project"),
                 };
                 item = item.child(
-                    action(
-                        ("status-filter", index),
-                        label,
-                        50 + index as isize,
-                        selected,
-                        sky,
-                    )
-                    .aria_label(format!("{label} · {}", row.name))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.apply(next.clone(), view.auto_refresh_ms, cx)
-                    })),
+                    self.actions
+                        .button(
+                            cx,
+                            ("status-filter", index),
+                            label,
+                            50 + index as isize,
+                            selected,
+                            sky,
+                        )
+                        .aria_label(format!("{label} · {}", row.name))
+                        .on_click(cx.listener(move |view, _, _, cx| view.apply(next.clone(), cx))),
                 );
             }
             body = body.child(item.id(("distribution", index)));

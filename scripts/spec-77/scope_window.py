@@ -115,10 +115,23 @@ class ScopeWindow(Window):
         self.check()
         self.post_click(name, nodes or self.snapshot())
 
+    def english_theme(self, theme='Light'):
+        self.click('设置')
+        self.click('界面语言')
+        self.click('English')
+        self.click('Appearance')
+        self.click('Theme')
+        self.click(theme)
+        self.click('Back')
+        self.click('Back')
+
     def post_click(self, name, nodes):
-        node, = [n for n in nodes if n['name'] == name and n['enabled']
-                 and not n['offscreen'] and n['role'] in ('ControlType.Button', 'ControlType.TabItem',
-                                                           'ControlType.ListItem')]
+        def named(node):
+            label = node['name'] or ''
+            return label == name or label.startswith(name + ' · Ctrl+')
+        node, = [n for n in nodes if named(n) and n['enabled'] and not n['offscreen']
+                 and n['role'] in ('ControlType.Button', 'ControlType.TabItem',
+                                   'ControlType.RadioButton', 'ControlType.ListItem')]
         x, y = gui.ScreenToClient(self.hwnd, (round(node['x']), round(node['y'])))
         w, h = self.size()
         require(self.owned() and 0 <= x < w and 0 <= y < h, 'Control left the target client')
@@ -145,7 +158,11 @@ def exercise(args, env, db, receipt):
         win.click('清除筛选')
         win.see('Reset date bounds and explicit time zone', '报告时区 · local',
                 absent=['报告时区 · America/New_York', '开始日期 · 2026-11-01', '结束日期 · 2026-11-01'])
-        win.click('30 s')
+        win.click('设置')
+        win.click('统计刷新')
+        win.click('30 秒')
+        win.click('返回')
+        win.click('返回')
         win.click('应用')
         win.see('Cleared all dimensions', '3,028', '全部来源', '全部时间', absent=['3,014'])
         nodes = win.snapshot()

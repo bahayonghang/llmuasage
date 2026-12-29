@@ -121,7 +121,7 @@ The browser and Windows app open **Overview / 总览** on a fresh launch. Keep t
 | --- | --- |
 | Overview · 总览 | Summary, daily Token mix and trends, models, sources, hosts, projects and costs. Their previous section fragments still open this page. |
 | Usage records · 用量记录 | Filtered subtotals, grouped trend and ranking, bounded activity calendar and paginated event log. Each drill keeps the applied reporting window and offers Undo. `#records`, `#logs` and the calendar fragment enter here. Expand a row to request its retained detail. |
-| Sessions · 会话 | Compact session, Token, known-cost and cache-read totals above daily activity. Project and model distributions share a two-column row on wide screens. The Top 10 ranking and weekly activity follow. `#sessions`, `#top-sessions` and `#hour-of-week` enter here. Choosing a ranked session opens its filtered records. Recent activity (Recent sessions on Windows) includes every session in the selection. Returning from its records restores the page and focused row. |
+| Sessions · 会话 | Compact session, Token, known-cost and cache-read totals above activity. The browser shows daily activity and distributions before the Top 10 and weekly activity. On Windows, pair the Top 10 with a daily or weekly chart on wide screens. Each chart is a single target at least 44 × 44 logical px. Click to advance and use arrow keys to browse. Project and model distributions share a two-column row on wide screens. Stack them on narrow screens and allow keyboard scrolling through enlarged rows. `#sessions`, `#top-sessions` and `#hour-of-week` enter here. Choosing a ranked session opens its filtered records. Recent activity (Recent sessions on Windows) includes every session in the selection. Returning from its records restores the page and focused row. |
 | Analysis and operations | Behavior analysis, multidimensional Usage analysis and the sync center with diagnostics have separate links. CSV export stays in the toolbar and reads its missing sections when selected. Windows Quota opens its cache and providers only on demand. |
 
 Three layout properties come from [Magpie Usage at 93c365b](https://github.com/yetone/magpie/tree/93c365b828eb5e866c633c6f5703dd54d2093e64/internal/gui/assets/plugins/usage). Group the primary measurements in a compact row. Pair a chart with its ranking on a wide surface and stack them on a narrow one. Let a reader follow a peak or a session into the underlying records. Keep text, labels, query scope and color tokens specific to llmusage.
@@ -211,26 +211,156 @@ colours. Use the following opaque light / dark pairs:
 | Output | `#317A45` on `#EBF8EC` | `#7CD18F` on `#233527` |
 
 Use Segoe UI with Microsoft YaHei UI and symbol fallbacks, and tabular
-readings. Body is 14 px on 24 px; titles are 16 or 24 px semibold, primary
-readings 36 px regular. Work on a 4 px grid: 8 px within a group, 16–32 px
-between groups, 44 px action targets. Keep the native caption and resizing.
-Start at 1280 × 800 within the work area. At 720 × 800 keep the current page
-and action names visible, compact the rail and stack plots above rankings.
+readings. Body is 14 px on 24 px. Section and page headings are 16 and 24 px
+semibold (600). The primary reading is 36 px regular (400). Keep numbers
+with their units. Use a 4 px grid, 4–8 px within a group and 16–32 px
+between groups. Business controls have separate targets at least 44 × 44
+logical px. Allow at most one solid primary action per screen.
 
-Pin the identity above three navigation groups: Overview, Usage records and
-Sessions; Behavior and Usage analysis; Status and Quota. Add destinations
-only when functional. Mark selection with shape and text. Tab and Shift+Tab
-follow visual order; Enter and Space activate. A 2 px or thicker focus outline
-is distinct from selection. Return focus to the invoker after dismissal.
+### Window and material
 
-Target Windows 10 22H2 x64 with a solid field. On Windows 11 x64, use Mica
-only when supported with transparency enabled. Unknown capabilities, errors or disabled
-transparency mean solid fill; high contrast uses system colours and explicit
-shapes. Keep all plot and popup surfaces opaque. Check final composite ratios
-(4.5:1 text, 3:1 large type, essential graphics and controls). Switch immediately
-without decorative animation or continuous frame requests.
+Draw the title bar in GPUI. Keep the same window identity, per-profile single
+instance and native resize edges. In the top 48 px keep the brand and free
+space draggable, including a continuous strip below the three 46 × 32 px
+caption buttons. Preserve native drag, double-click, system menu, Alt+Space
+and Snap Layouts. Give each caption action one native pointer handler, a
+localized accessible name and keyboard activation. Distinguish inactive
+chrome and restore/maximize. Keep business commands in the page header
+below. Start at 1280 × 800, clamping initial and minimum sizes to the work area.
 
-These are design requirements. The [Windows 11 core checks](./docs/reports/spec-77/candidate.md) do not establish Windows 10 behavior, foreground focus, Mica, all display settings or idle frame counts.
+On Windows 11 desktop build 22621 or later with transparency enabled, use
+one system Mica backdrop through a clear root. Leave open space in the
+title bar, navigation and page header transparent. Protect individual
+labels and icons locally. Never tint the whole window, capture the desktop
+to fake glass, stack blurs or request continuous frames. Keep the reading
+sheet, charts, menus, tips, popups and notices opaque. Re-evaluate on
+activation, system changes and user changes. High contrast wins and uses
+system colours and shapes. Explicit solid, disabled transparency, Windows
+10, unsupported or unknown capabilities and failed read-back all use a
+solid field immediately.
+
+Measure text (4.5:1), large type, controls, focus and essential graphics
+(3:1) against their final composited backgrounds, including black and white
+extremes. Compare unrounded ratios. Check pixels in unobstructed foreground
+light and dark captures against solid controls on the same wallpaper.
+Non-input desktop screenshots and DWM flags alone cannot establish Mica.
+
+### Navigation and commands
+
+Pin the brand and collapse button. Use a 232 px rail with a 56 px icon
+mode by choice or automatically at 760 px and below. Align the workspace
+and header. Scroll only the middle groups (Workspace, Analysis, Operations)
+for Overview, Usage records, Sessions, Behavior analysis, Usage analysis,
+Status and Quota in order. Keep the same sync job visible in the footer
+and Status. Add Settings there only once functional. Use original local
+line icons on one grid with consistent stroke. Keep the 3 px active marker
+slot reserved, text aligned, hover and press distinct, and a separate
+focus outline at least 2 px thick. Show compact names on hover and keyboard
+focus. Keep labels and commands accessible at 720 × 800 and 668 × 480.
+
+Use one ordered set of navigation and command slots before body controls.
+Tab and Shift+Tab move focus without selecting. Enter and Space activate
+once. Return focus to the invoker after dismissal. Keep sync, refresh,
+filters and export accessible wherever applicable as layouts change. Pin
+Settings in the footer. Keep language and appearance in Settings and expose
+Ctrl+L and Ctrl+T on the respective rows. Settings replaces business navigation
+with a searchable 232 px category rail and an independently scrollable detail
+column up to 980 px. At 760 px and below keep a 56 px rail with a search
+trigger. Use 64 px or taller expandable rows, and keep child actions separate
+from the header target. Search includes collapsed choices in both languages.
+Return one level at a time, preserving report state and clearing quota identity
+on exit. Statistics refresh belongs to General and pauses in Settings.
+
+### Reading preferences
+
+Keep the default 14/24 type rhythm, 100% app scale and standard density.
+Offer local text families with a Segoe UI fallback, including CJK and
+symbols on custom faces. Keep numeric columns on a tabular face even
+when the chosen text family has proportional digits. Keep a missing
+family in the profile and identify the active substitute in Settings.
+
+Let the user choose 12–18 px body text before applying 80–150% app scale.
+Derive heading sizes and leading from the body. Scale app controls, chart
+labels and spacing in logical units. Leave DPI conversion to GPUI and keep
+the native caption geometry independent. Compact, standard and relaxed
+density change layout spacing and row height. Keep business targets at
+least 44 × 44 logical px even when zooming out. Reflow a crowded header,
+stack record fields and scroll enlarged content. Keep Back and Reset
+reachable at 720 × 800 with 18 px text and 150% app scale.
+
+### Reading behavior analysis
+
+Use the same date controls, applied scope and view tabs as Usage records.
+Keep the active tab underlined and keyboard focus separate. Put the current
+report version and priced record count beside the evidence status. Announce
+when pricing coverage is still loading even if the active section is ready.
+A local retry keeps the version visible while other sections remain usable.
+Replace all results if a different revision arrives. Never expose database
+identifiers or file paths as version labels.
+
+Use words for pending, failed, missing and limited evidence. Keep recorded
+turns, attributed costs and recommendations legible when a related section
+fails. Say when a denominator is missing or a model sample is small. Keep
+the basis for each estimate beside the result. Wrap long names without
+changing the accessible name. Align numeric columns, keep amounts with
+units and let keyboard readers scroll the report independently.
+
+The 50-group limit can hide records with no linked tools. Mark tool
+coverage as unknown when the table fills without such a row. Keep any
+findings. With incomplete evidence, an empty list of suggestions cannot
+establish a perfect score or zero potential savings.
+
+### Reading usage analysis
+
+Keep the shared date range and time zone above the metric, grouping,
+interval and rank limit. Show the state of Include Other and the count
+of active page filters before the detailed filters. Clearing page filters
+preserves the metric and ranking. Resetting the analysis restores the
+default combination without changing the shared scope.
+
+Give the total visual priority. Keep pricing coverage and any overlap
+warning beside it. Label each time point and rank with its group and
+value. Repeat the metric in both plots and on the selected row. Show
+exact integer counts in the scale and labels. Omit shares for unknown
+prices and overlapping session or turn counts.
+
+Stack the plots at narrow widths. Paint at most eight rows per plot
+and page them independently. Keep selection distinct from focus. Reveal
+a focused row when it grows or a page changes, then allow free scrolling.
+
+### Reading usage records
+
+Keep the page heading and report commands together. Pin the sync action
+next to its status in the rail. The sheet starts with a segmented date
+choice and the applied scope, including time zone. Put the selection totals
+on one line when they fit. Keep the view tabs and cursor controls together.
+Reserve both pager targets even at the ends. Show inactive arrows as
+disabled. Use a 2 px focus ring independently of the active tab underline
+and the selected date wash.
+
+Use a single set of column edges for the heading and every row. Right-align
+Token counts and USD amounts. Keep a wider gap before the session. When
+space is tight, wrap groups and move secondary fields into the row detail
+before squeezing time, model, Token or cost. Retain the offset, exact amount
+and original identifiers in the detail. Escape closes it and leaves focus
+on the same row. Count only rows entirely between the header and the bottom
+of the scroll viewport. Six must fit at 1280 × 800 with an expanded rail
+and a full 20-event page at default settings in either language.
+
+### Exploring usage and exporting CSV
+
+Keep Events, Trend and ranks, and Calendar on the same opaque sheet. Label
+the metric and grouping separately. Match series numbers to rank numbers.
+Show local offsets on hourly marks and test for gaps between actual instants.
+Keep empty intervals distinct from zero readings. Mark the current keyboard
+point with text and an outline. Wrap the calendar before targets shrink.
+
+Keep the global applied scope visible above temporary drill-downs. Undo
+one step at a time, restoring the originating mark, scroll and page only
+while its data revision is valid. Give Overview, Usage records and Sessions
+the same secondary CSV action. Review the complete applied range, exact
+Token total and price coverage before Save As. Keep cancel, retry and the
+original action's focus available across asynchronous reads and writes.
 
 ## Contrast reference
 

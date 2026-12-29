@@ -8,11 +8,11 @@ use crate::{
     theme::Sky,
 };
 
-fn reading(value: String, size: f32) -> Div {
+fn reading(sky: Sky, value: String, size: f32) -> Div {
     div()
-        .font_family("Consolas")
-        .text_size(px(size))
-        .line_height(px(size + 8.))
+        .font_family(sky.numbers)
+        .text_size(crate::theme::type_size(size))
+        .line_height(crate::theme::type_size(size + 8.))
         .child(text!(value))
 }
 
@@ -24,10 +24,10 @@ fn metric(label: &'static str, value: String, sky: Sky) -> impl IntoElement {
         .flex()
         .flex_col()
         .child(div().text_color(rgb(sky.secondary)).child(text!(label)))
-        .child(reading(value, 16.))
+        .child(reading(sky, value, 16.))
 }
 
-fn series(label: &'static str, value: u64, ink: u32, wash: u32) -> impl IntoElement {
+fn series(sky: Sky, label: &'static str, value: u64, ink: u32, wash: u32) -> impl IntoElement {
     div()
         .id(label)
         .flex_1()
@@ -39,7 +39,7 @@ fn series(label: &'static str, value: u64, ink: u32, wash: u32) -> impl IntoElem
         .bg(rgb(wash))
         .text_color(rgb(ink))
         .child(text!(label))
-        .child(reading(grouped(value), 20.))
+        .child(reading(sky, grouped(value), 20.))
 }
 
 fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
@@ -53,7 +53,7 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
                 .text_color(rgb(sky.secondary))
                 .child(text!(tr("Token 总量", "Total tokens"))),
         )
-        .child(reading(grouped(data.tokens), 36.));
+        .child(reading(sky, grouped(data.tokens), 36.));
     let fees = div()
         .id("cost")
         .flex()
@@ -64,6 +64,7 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
                 .child(text!(tr("已知费用 · USD", "Known cost · USD"))),
         )
         .child(reading(
+            sky,
             cost(data.cost, data.priced, data.events, prefs.english),
             20.,
         ))
@@ -75,6 +76,7 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
                 .gap(px(8.))
                 .child(text!(tr("已计价记录", "Priced records")))
                 .child(reading(
+                    sky,
                     format!("{} / {}", grouped(data.priced), grouped(data.events)),
                     14.,
                 )),
@@ -89,12 +91,14 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
         .gap(px(8.))
         .flex_1()
         .child(series(
+            sky,
             tr("非缓存输入 · Token", "Non-cached input · Token"),
             data.input,
             sky.input,
             sky.input_wash,
         ))
         .child(series(
+            sky,
             tr("输出 · Token", "Output · Token"),
             data.output,
             sky.output,
@@ -195,8 +199,8 @@ fn message(message: &'static str) -> Div {
     )
 }
 
-fn body(data: &Summary, applied: &Scope, prefs: Preferences, sky: Sky, compact: bool) -> Div {
-    let scope = div()
+fn scope_summary(data: &Summary, applied: &Scope, prefs: Preferences, sky: Sky) -> Div {
+    div()
         .flex()
         .flex_wrap()
         .items_center()
@@ -230,13 +234,26 @@ fn body(data: &Summary, applied: &Scope, prefs: Preferences, sky: Sky, compact: 
             "{} · {}",
             prefs.tr("时区", "Time zone"),
             data.timezone
-        )));
+        )))
+}
+
+fn body(
+    data: &Summary,
+    applied: &Scope,
+    prefs: Preferences,
+    sky: Sky,
+    compact: bool,
+    show_scope: bool,
+) -> Div {
     div()
         .flex()
         .flex_col()
         .gap(px(12.))
-        .child(scope)
-        .child(div().h(px(1.)).bg(rgb(sky.divider)))
+        .when(show_scope, |column| {
+            column
+                .child(scope_summary(data, applied, prefs, sky))
+                .child(div().h(px(1.)).bg(rgb(sky.divider)))
+        })
         .when(data.legacy, |column| {
             column.child(text!(prefs.tr(
                 "包含旧口径历史。数据已保留，未执行重建。",
@@ -266,10 +283,11 @@ pub fn render(
     prefs: Preferences,
     sky: Sky,
     compact: bool,
+    show_scope: bool,
 ) -> gpui::Stateful<Div> {
     let content = match data {
         None => message(prefs.tr("正在读取本地用量…", "Reading local usage…")),
-        Some(Ok(data)) => body(data, applied, prefs, sky, compact),
+        Some(Ok(data)) => body(data, applied, prefs, sky, compact, show_scope),
         Some(Err(error)) => message(error.message(prefs)),
     };
     div()

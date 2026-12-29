@@ -102,9 +102,7 @@ pub(crate) async fn run(
     GrokInputs::inspect(store, &listing, &history_paths)?.validate(allow_loss)?;
     let mut fingerprints = BTreeMap::new();
     for path in &listing.paths {
-        let file = File::open(path).with_context(|| {
-            format!("Grok input unreadable: {}; restore access", path.display())
-        })?;
+        let file = File::open(path).context("Grok input unreadable; restore access")?;
         let mut digest = Sha256::new();
         let reader = DigestReader {
             file,
@@ -112,8 +110,7 @@ pub(crate) async fn run(
         };
         validate_file(reader, path, cancel).map_err(|error| {
             anyhow::anyhow!(
-                "Grok input failed validation ({}): {error:#}; restore the complete original file",
-                path.display()
+                "Grok input failed validation: {error:#}; restore the complete original file"
             )
         })?;
         fingerprints.insert(path.clone(), <[u8; 32]>::from(digest.finalize()));
@@ -223,8 +220,7 @@ pub(crate) async fn run(
     for (path, original) in fingerprints.iter() {
         ensure!(
             fingerprint(path, cancel)? == *original,
-            "Grok input changed during replay: {}; retry after the session finishes",
-            path.display()
+            "Grok input changed during replay; retry after the session finishes"
         );
     }
     let events_seen = shard.events.len();
@@ -332,15 +328,12 @@ fn validate_file(reader: DigestReader<'_>, path: &Path, cancel: &CancellationTok
 }
 
 fn fingerprint(path: &Path, cancel: &CancellationToken) -> Result<[u8; 32]> {
-    let mut file = File::open(path)
-        .with_context(|| format!("Grok input unreadable: {}; restore access", path.display()))?;
+    let mut file = File::open(path).context("Grok input unreadable; restore access")?;
     let mut digest = Sha256::new();
     let mut buffer = [0u8; 32 * 1024];
     loop {
         ensure!(!cancel.is_cancelled(), "Grok rebuild cancelled");
-        let n = file
-            .read(&mut buffer)
-            .with_context(|| format!("Grok input read failed: {}", path.display()))?;
+        let n = file.read(&mut buffer).context("Grok input read failed")?;
         if n == 0 {
             break;
         }

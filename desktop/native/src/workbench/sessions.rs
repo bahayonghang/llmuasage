@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
 use gpui::{AppContext, Context, FocusHandle, ScrollAnchor, ScrollHandle, Subscription, Window};
-use llmusage::query::{HourOfWeekCell, LogsPage, SessionAnalysis, TopSessionRow, TopSessionsSort};
+use llmusage::query::{HourOfWeekCell, SessionAnalysis, TopSessionRow, TopSessionsSort};
 
 use super::{Load, Page, Workbench};
-use crate::model::{Cancel, LoadError, sessions::Sessions};
+use crate::model::{
+    Cancel, LoadError,
+    sessions::{MemberPage, Sessions},
+};
 
 #[path = "sessions/charts.rs"]
 mod charts;
@@ -55,21 +58,27 @@ pub(super) struct State {
     validation: Panel<()>,
     pub(super) sort: TopSessionsSort,
     metric: charts::Metric,
+    weekly: bool,
     day: Option<usize>,
     cell: Option<usize>,
     targets: Vec<Target>,
     returning: bool,
+    rank_return: Option<FocusHandle>,
     scroll: ScrollHandle,
     members: Option<members::Members>,
-    events: Panel<LogsPage>,
+    events: Panel<MemberPage>,
 }
 
 // Fixed tab slots keep focus stable while a sibling loads, the UI language
 // changes or a different sort replaces the ten rows.
-const DAY: usize = 3;
-const SORT: usize = 4;
-const ROW: usize = 7;
-const WEEK: usize = ROW + 10;
+const SORT: usize = 0;
+const ROW: usize = SORT + 3;
+const PERIOD: usize = ROW + 10;
+const METRIC: usize = PERIOD + 2;
+const DAY: usize = METRIC + 3;
+const WEEK: usize = DAY + 1;
+const PROJECTS: usize = WEEK + 1;
+const MODELS: usize = PROJECTS + 1;
 
 struct Target {
     focus: FocusHandle,
@@ -78,10 +87,25 @@ struct Target {
 }
 
 impl State {
+    pub(super) fn revision(&self) -> Option<String> {
+        self.selection.as_ref()?.revision()
+    }
+
     fn activity(&self) -> bool {
         self.members.is_none()
+            && self.rank_return.is_none()
             && !self.directory.active
             && !matches!(self.expired, Some(Expired::Cursor))
+    }
+
+    // Initial activity and ranking share the two worker slots. A quick tab
+    // change must wait for either one, including a failed sibling.
+    fn needs_week(&self) -> bool {
+        self.weekly
+            && self.activity()
+            && self.week.loading.is_none()
+            && self.week.result.is_none()
+            && (self.analysis.result.is_some() || self.ranking.result.is_some())
     }
 
     pub(super) fn restart_for(&self, cause: Load) -> bool {
@@ -106,6 +130,7 @@ impl State {
             directory: recent::Directory::new(self.directory.active),
             sort: self.sort,
             metric: self.metric,
+            weekly: self.weekly,
             ..State::default()
         };
     }
@@ -114,7 +139,7 @@ impl State {
         let count = if self.directory.active {
             crate::model::records::PAGE_SIZE as usize
         } else {
-            WEEK + 1
+            MODELS + 1
         };
         for index in self.targets.len()..count {
             let focus = cx
@@ -150,22 +175,33 @@ impl Workbench {
 
     pub(super) fn load_sessions(&mut self, restart: bool, cx: &mut Context<Self>) {
         let state = &self.sessions;
+        if !restart && state.expired.is_some() {
+            return;
+        }
         if !restart
             && state
                 .selection
                 .as_ref()
                 .is_some_and(|s| s.matches(&self.scope, self.cutoff))
         {
-            if state.expired.is_some() {
-                return;
-            }
-            if state.directory.active && state.members.is_none() {
+            if state.directory.needs_page() && state.members.is_none() {
                 if let Some(step) = state.directory.refresh_step() {
                     self.read_recent(step, cx);
                 }
             } else if state.validation.loading.is_none() {
                 self.session_read(|s| &mut s.validation, Sessions::check, cx);
             }
+            return;
+        }
+        if !restart
+            && (state.members.is_some()
+                || state.rank_return.is_some()
+                || state.directory.has_cursor())
+        {
+            // The scope changed under a drill or an existing page. An automatic
+            // refresh must not silently replace it with the new selection.
+            self.sessions.expire();
+            cx.notify();
             return;
         }
         self.sessions = State {
@@ -177,6 +213,7 @@ impl Workbench {
             )),
             sort: state.sort,
             metric: state.metric,
+            weekly: state.weekly,
             directory: recent::Directory::new(state.directory.active),
             ..State::default()
         };
@@ -254,16 +291,15 @@ impl Workbench {
                         state.expire();
                     }
                 } else {
+                    let checked = validating && result.is_ok();
                     target.result = Some(result);
+                    if checked {
+                        state.rank_return = None;
+                    }
                     if state.directory.active {
                         state.directory.finish(&state.scroll);
                     }
-                    // Start the weekly query when the first of the two initial
-                    // reads settles, even if it was the panel that failed.
-                    if state.week.loading.is_none()
-                        && state.week.result.is_none()
-                        && (state.analysis.result.is_some() || state.ranking.result.is_some())
-                    {
+                    if state.needs_week() {
                         view.load_week(cx);
                     }
                 }
@@ -278,6 +314,24 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weekly_waits_for_a_slot_and_does_not_reload_on_focus() {
+        let mut state = State::default();
+        assert!(!state.needs_week());
+        state.weekly = true;
+        assert!(!state.needs_week());
+        state.analysis.result = Some(Err(LoadError::Failed));
+        assert!(state.needs_week());
+        state.week.loading = Some(Arc::new(Cancel::default()));
+        assert!(!state.needs_week());
+        state.week.loading = None;
+        state.week.result = Some(Ok(Vec::new()));
+        assert!(!state.needs_week());
+        state.week = Panel::default();
+        state.weekly = false;
+        assert!(!state.needs_week());
+    }
 
     #[test]
     fn sync_after_a_version_race_reloads_activity_but_never_restarts_a_cursor() {

@@ -146,6 +146,8 @@ pub(crate) struct Center {
 
 #[derive(Default)]
 pub(crate) struct Report {
+    // A lock-only response has no statistics snapshot.
+    pub revision: Option<String>,
     pub timezone: String,
     pub holder: Option<String>,
     pub center: Option<Center>,
@@ -182,6 +184,7 @@ impl Reader {
             let db = read.dashboard(resolved.window)?;
             let filter = &resolved.filter;
             let mut report = Report {
+                revision: Some(read.revision.to_owned()),
                 timezone: resolved.timezone,
                 ..Report::default()
             };

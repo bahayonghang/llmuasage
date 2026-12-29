@@ -14,6 +14,7 @@ const adrItems = [
   { text: "0010 — Provider label dimension", link: "/adr/0010-provider-label-dimension" },
   { text: "0011 — Passive-only synchronization", link: "/adr/0011-passive-only-synchronization" },
   { text: "0017 — Antigravity native accounting", link: "/adr/0017-antigravity-native-accounting" },
+  { text: "0019 — Runtime policy", link: "/adr/0019-runtime-policy" },
 ];
 
 const enSidebar = [
@@ -32,6 +33,7 @@ const enSidebar = [
     text: "Reference",
     items: [
       { text: "CLI commands", link: "/reference/cli" },
+      { text: "Shared sync settings", link: "/reference/sync-policy" },
       { text: "Library API", link: "/reference/library-api" },
       { text: "Migrate to 2.0", link: "/reference/migration-v2" },
       { text: "Release checklist", link: "/reference/release-checklist" },
@@ -65,6 +67,7 @@ const zhSidebar = [
     text: "参考",
     items: [
       { text: "CLI 命令", link: "/zh/reference/cli" },
+      { text: "共享同步设置", link: "/zh/reference/sync-policy" },
       { text: "库 API", link: "/zh/reference/library-api" },
       { text: "迁移到 2.0", link: "/zh/reference/migration-v2" },
       { text: "发布检查清单", link: "/zh/reference/release-checklist" },

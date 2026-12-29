@@ -25,6 +25,8 @@ ADRs are engineering records, not end-user tutorials. Start with [Architecture](
 - [0017 — Antigravity CLI and IDE native accounting](./0017-antigravity-native-accounting)
 - [0018 — Cindy passive source](./0018-cindy-passive-source)
 
+- [0019 — Runtime policy for local clients](./0019-runtime-policy)
+
 ## Companion docs
 
 - [`CONTEXT.md`](https://github.com/bahayonghang/llmuasage/blob/main/CONTEXT.md) — repo-level domain glossary.

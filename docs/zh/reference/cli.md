@@ -168,6 +168,8 @@ llmusage init
 
 ### `llmusage sync`
 
+普通同步按[共享同步设置](./sync-policy)选择本地来源。`--source`、`--recent-days` 和 `--parallelism` 各自只覆盖一次，已有环境路径优先于已存路径，再按默认规则发现。清空本地选择不影响单独启用的远端。旧客户端会忽略此文件。
+
 ```powershell
 llmusage sync
 llmusage sync --source codex
@@ -187,11 +189,11 @@ Grok 历史修复需要无时间窗口的重建。若本机 Grok 已是当前口
 
 `--source`、`--recent-days` 与 `--parallelism` 和 `POST /api/jobs`、公开 `JobRegistry` API 共用同一校验契约。非法值分别返回稳定错误码 `unknown_source`、`invalid_recent_days` 或 `invalid_parallelism`。
 
-先导入本地来源，再拉取已注册的 SSH 远端。单台不可达主机会被跳过并告警；本地 sync 成功时进程退出码仍为成功。未联系成功的远端不会被扫成 `missing`，也不会阻断 `--rebuild`。`--json-events` 还会发出 `remote_host_started`、`remote_host_finished` 和 `remote_host_skipped`。
+先导入本地来源，再拉取策略允许的已注册 SSH 远端。单台不可达主机会被跳过并告警；本地 sync 成功时进程退出码仍为成功。未联系成功的远端不会被扫成 `missing`，也不会阻断 `--rebuild`。`--json-events` 还会发出 `remote_host_started`、`remote_host_finished` 和 `remote_host_skipped`。
 
 OpenCode 同时支持旧版 `message`／`session` 表和 v2 的 `session_message`／`session_v2`。v2 导入已完成的 assistant 消息，包括 `model.id`、token 各通道和消息内工具调用；未完成消息在完成后仍可导入。重复同步不会重复写入消息或工具事实，`--recent-days` 不推进持久游标。未初始化的 SQLite 库会明确报告并保留历史，未知或残缺结构仍明确失败。
 
-扫描来源前，bootstrap 可能升级未固定的内置定价目录并重算历史事件价格。普通 sync 会检测所选的旧版 token-accounting 来源，保留该来源已有数据，跳过该来源本轮写入，并提示修复入口是 `llmusage sync --rebuild --source <source>`。只有 stdin、stdout、stderr 都是终端，且没有 `--json-events`、`--rebuild` 或 `--recent-days` 时，才能确认接受 `antigravity` 或 `antigravity_ide` 的丢失并在本轮重建；其他旧记账来源保持跳过。Claude Code、Codex、Grok Build、Kimi Code、Oh My Pi（OMP）都按「普通同步 / 显式重建」区分。
+扫描来源前，bootstrap 可能升级未固定的内置定价目录并重算历史事件价格。普通 sync 会检测所选的旧版 token-accounting 来源，保留该来源已有数据，跳过该来源本轮写入，并提示修复入口是 `llmusage sync --rebuild --source <source>`。只有 stdin、stdout、stderr 都是终端，且没有 `--json-events`、`--rebuild` 或任何生效的天数限制（含已存设置）时，才能确认接受 `antigravity` 或 `antigravity_ide` 的丢失并在本轮重建；其他旧记账来源保持跳过。Claude Code、Codex、Grok Build、Kimi Code、Oh My Pi（OMP）都按「普通同步 / 显式重建」区分。
 
 人读 stderr 会显示目录版本、已处理/总事件数、汇总桶对账、远端主机跳过告警和完成耗时。`--json-events` 在纯 NDJSON stdout 写同一生命周期，包括远端主机事件和既有 pricing 事件。普通 sync 不会把 `token_accounting_repair_finished` 当作修复成功发出。目录已是最新或固定了 snapshot/overlay 时不会输出 pricing 事件。命令行上的 `--allow-lossy-rebuild` 必须显式配合 `--rebuild`；普通 sync 会忽略该命令行参数（在人读终端交互提示中可确认接受损失重建）。
 
@@ -227,7 +229,7 @@ llmusage remote sync
 llmusage remote sync --host <label>
 ```
 
-注册、列出、移除或导入 SSH 远端主机。`add` 会先探测 `ssh <target> <command> --version` 和 `remote handshake`，通过后才写入 host 行。`remote sync` 只走 importer，不跑本地 parser。`llmusage sync` 在本地 driver 之后已经包含全部已注册 SSH 主机。
+注册、列出、移除或导入 SSH 远端主机。`add` 会先探测 `ssh <target> <command> --version` 和 `remote handshake`，通过后才写入 host 行。`remote sync` 只走 importer，不跑本地 parser。`llmusage sync` 在本地 driver 之后包含策略允许的已注册 SSH 主机。
 
 ## 状态与诊断
 
@@ -349,7 +351,7 @@ llmusage dash
 
 交互式终端 Dashboard。旧的隐藏 `tui` 命令是已废弃别名。两者在启动时读取当前运行时根目录的语言一次，覆盖九个面板、导航、帮助/设置、来源选择、同步覆盖层、额度和加载/空/错状态。修改 `lang` 后需退出重开，没有运行中语言开关。浏览器和桌面语言保持独立。
 
-快捷键：`tab`/`shift-tab` 或 `1`-`9` 切换视图；`j`/`k`、方向键、Page Up/Page Down、Home/End 或鼠标滚轮选择行；`o` 循环可排序列，`O` 反转排序方向；`h`/`l` 在适用视图切换时间窗口；`s` 打开来源选择器；`r` 刷新 Dashboard 数据；`R` 切换数据自动刷新；`m` 切换 Usage 邮箱隐藏；`y` 打开来源同步 / 平台监控；`x` 通过现有 sync worker lock 按当前来源筛选运行 sync；`?` 打开帮助/设置；`q` 退出。Daily/Monthly 按 Enter 打开明细、Esc 返回；Stats 按 Enter 选中日期，点击图格打开当天明细，Esc 关闭选择。
+快捷键：`tab`/`shift-tab` 或 `1`-`9` 切换视图；`j`/`k`、方向键、Page Up/Page Down、Home/End 或鼠标滚轮选择行；`o` 循环可排序列，`O` 反转排序方向；`h`/`l` 在适用视图切换时间窗口；`s` 打开来源选择器；`r` 刷新 Dashboard 数据；`R` 切换数据自动刷新；`m` 切换 Usage 邮箱隐藏；`y` 打开来源同步 / 平台监控；`x` 通过现有 sync worker lock 按共享设置运行 sync；`?` 打开帮助/设置；`q` 退出。Daily/Monthly 按 Enter 打开明细、Esc 返回；Stats 按 Enter 选中日期，点击图格打开当天明细，Esc 关闭选择。
 
 进入 Usage 时获取额度，可使用仍在五分钟有效期内的缓存；`r` 绕过缓存刷新，`R` 不轮询额度 API。现有 CLI 凭据只读，邮箱默认隐藏，provider/model/account 值保持原样。`y` 覆盖层展示来源同步与仅监控平台；`x` 不会自动接受有损重建。语言设置不改变快捷键、排序、选择、鼠标导航、主题或 NoColor 行为。
 

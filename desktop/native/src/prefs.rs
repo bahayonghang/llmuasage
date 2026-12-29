@@ -1,6 +1,6 @@
 use std::{borrow::Cow, collections::BTreeMap, fmt, fs, io::ErrorKind, path::Path};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use llmusage::{
     AppPaths,
     integrations::{recover_and_cleanup_residue, write_file_atomic},
@@ -18,14 +18,103 @@ use crate::scope::Scope;
 pub struct Preferences {
     pub english: bool,
     pub light: bool,
+    pub follow_system: bool,
+    pub solid: bool,
     pub damaged: bool,
+}
+
+impl Preferences {
+    pub fn system_changed(&mut self, light: bool) {
+        if self.follow_system {
+            self.light = light;
+        }
+    }
+
+    pub fn toggle_theme(&mut self) {
+        self.follow_system = false;
+        self.light = !self.light;
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Profile {
     pub prefs: Preferences,
+    pub reading: Reading,
     pub scope: Scope,
     pub auto_refresh_ms: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Density {
+    Compact,
+    #[default]
+    Standard,
+    Relaxed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reading {
+    pub family: String,
+    pub text_size: u8,
+    pub ui_scale: u8,
+    pub density: Density,
+}
+
+impl Default for Reading {
+    fn default() -> Self {
+        Self {
+            family: "Segoe UI".into(),
+            text_size: 14,
+            ui_scale: 100,
+            density: Density::Standard,
+        }
+    }
+}
+
+impl Density {
+    pub const ALL: [Self; 3] = [Self::Compact, Self::Standard, Self::Relaxed];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Standard => "standard",
+            Self::Relaxed => "relaxed",
+        }
+    }
+}
+
+impl Reading {
+    pub fn edits(&self) -> Vec<Edit> {
+        vec![
+            Edit::FontFamily(self.family.clone()),
+            Edit::TextSize(self.text_size),
+            Edit::UiScale(self.ui_scale),
+            Edit::Density(self.density),
+        ]
+    }
+
+    fn decode(document: &Document<'_>) -> Result<Self> {
+        let defaults = Self::default();
+        let family = field(document, "font_family")?.unwrap_or(defaults.family);
+        // Availability changes across PCs and is not a file-format error.
+        ensure!(!family.trim().is_empty() && !family.chars().any(char::is_control));
+        let text_size = field(document, "text_size")?.unwrap_or(defaults.text_size);
+        ensure!((12..=18).contains(&text_size));
+        let ui_scale = field(document, "ui_scale")?.unwrap_or(defaults.ui_scale);
+        ensure!((80..=150).contains(&ui_scale));
+        let density = match field::<String>(document, "density")?.as_deref() {
+            Some("compact") => Density::Compact,
+            Some("relaxed") => Density::Relaxed,
+            None | Some("standard") => Density::Standard,
+            _ => anyhow::bail!("invalid reading density"),
+        };
+        Ok(Self {
+            family,
+            text_size,
+            ui_scale,
+            density,
+        })
+    }
 }
 
 // Keep unowned values verbatim, including nested filters and large numeric IDs.
@@ -72,12 +161,14 @@ fn set(document: &mut Document<'_>, key: &str, value: impl Serialize) -> Result<
     Ok(())
 }
 
-fn read(path: &Path) -> Result<Option<Vec<u8>>> {
+fn read(path: &Path, writing: bool) -> Result<Option<Vec<u8>>> {
     // Recover before merging keys, not after the new document has been built.
     if path
         .with_file_name(".desktop.json.llmusage-pending")
         .try_exists()?
     {
+        // A reader must not recover an in-progress write as if it had crashed.
+        let _guard = if writing { None } else { Some(acquire(path)?) };
         recover_and_cleanup_residue(path)?;
     }
     match fs::read(path) {
@@ -87,9 +178,11 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>> {
     }
 }
 
+pub(crate) const REFRESH_INTERVALS_MS: [u64; 3] = [0, 30_000, 60_000];
+
 fn validate_refresh(ms: u64) -> Result<()> {
     ensure!(
-        matches!(ms, 0 | 30_000 | 60_000),
+        REFRESH_INTERVALS_MS.contains(&ms),
         "invalid refresh interval"
     );
     Ok(())
@@ -98,6 +191,12 @@ fn validate_refresh(ms: u64) -> Result<()> {
 fn decode<'a>(document: &'a Document<'_>) -> Result<(Profile, Document<'a>)> {
     let locale = field::<String>(document, "locale")?;
     let theme = field::<String>(document, "theme")?;
+    // Old versions merge unknown fields. A change to the legacy theme alone
+    // is a manual override, whereas a language-only save keeps following.
+    let anchor = field::<String>(document, "follow_system_theme")?;
+    ensure!(matches!(anchor.as_deref(), None | Some("dark" | "light")));
+    let backdrop = field::<String>(document, "backdrop")?;
+    ensure!(matches!(backdrop.as_deref(), None | Some("auto" | "solid")));
     ensure!(matches!(locale.as_deref(), None | Some("zh" | "en")));
     ensure!(matches!(theme.as_deref(), None | Some("dark" | "light")));
     let auto_refresh_ms = field(document, "auto_refresh_ms")?.unwrap_or(0);
@@ -148,9 +247,12 @@ fn decode<'a>(document: &'a Document<'_>) -> Result<(Profile, Document<'a>)> {
         scope.until.clear();
     }
     let profile = Profile {
+        reading: Reading::decode(document)?,
         prefs: Preferences {
             english: locale.as_deref() == Some("en"),
+            follow_system: anchor.is_some() && anchor == theme,
             light: theme.as_deref() == Some("light"),
+            solid: backdrop.as_deref() == Some("solid"),
             damaged: false,
         },
         scope,
@@ -160,7 +262,7 @@ fn decode<'a>(document: &'a Document<'_>) -> Result<(Profile, Document<'a>)> {
 }
 
 pub fn load(paths: &AppPaths) -> Profile {
-    read(&paths.root_dir.join("desktop.json"))
+    read(&paths.root_dir.join("desktop.json"), false)
         .and_then(|bytes| {
             let document = object(bytes.as_deref().unwrap_or(b"{}"))?;
             Ok(decode(&document)?.0)
@@ -174,16 +276,17 @@ pub fn load(paths: &AppPaths) -> Profile {
         })
 }
 
-pub fn save(paths: &AppPaths, profile: Profile) -> Result<()> {
-    write(
-        paths,
-        profile.prefs,
-        Some((profile.scope, profile.auto_refresh_ms)),
-    )
-}
-
-pub fn save_appearance(paths: &AppPaths, prefs: Preferences) -> Result<()> {
-    write(paths, prefs, None)
+#[derive(Clone, Debug)]
+pub enum Edit {
+    Locale(bool),
+    Theme { light: bool, follow: bool },
+    Backdrop(bool),
+    Refresh(u64),
+    FontFamily(String),
+    TextSize(u8),
+    UiScale(u8),
+    Density(Density),
+    Filters(Scope),
 }
 
 fn strip_transient(document: &mut Document<'_>) {
@@ -204,18 +307,79 @@ fn strip_transient(document: &mut Document<'_>) {
     }
 }
 
-fn write(paths: &AppPaths, prefs: Preferences, applied: Option<(Scope, u64)>) -> Result<()> {
-    ensure!(!prefs.damaged, "cannot save damaged desktop preferences");
+// Serialize the entire read/merge/replace operation. The target is atomically
+// replaced so a lock on the target itself would protect only the old file.
+fn acquire(path: &Path) -> Result<fs::File> {
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path.with_file_name(".desktop.json.lock"))?;
+    // Keep shutdown bounded even if a competing writer is suspended.
+    for _ in 0..50 {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(20))
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    anyhow::bail!("preferences busy")
+}
+
+// A sharing violation can prevent both replacement and immediate recovery.
+// Only malformed input invalidates the pending edits and enters read-only mode.
+#[derive(Debug)]
+pub struct InvalidDocument;
+
+impl fmt::Display for InvalidDocument {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("invalid desktop preferences")
+    }
+}
+
+pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Result<()> {
+    ensure!(!current.damaged, "cannot save damaged desktop preferences");
+    fs::create_dir_all(&paths.root_dir)?;
     let path = paths.root_dir.join("desktop.json");
-    let bytes = read(&path)?;
-    let mut document = object(bytes.as_deref().unwrap_or(b"{}"))?;
-    let (previous, mut filter) = decode(&document)?;
-    let update_scope = applied.is_some();
-    let (scope, refresh) = applied.unwrap_or((previous.scope, previous.auto_refresh_ms));
+    let _guard = acquire(&path)?;
+    let bytes = read(&path, true)?;
+    let mut document = object(bytes.as_deref().unwrap_or(b"{}")).context(InvalidDocument)?;
+    let (mut previous, mut filter) = decode(&document).context(InvalidDocument)?;
+    let mut backdrop = None;
+    let mut update_scope = false;
+    let mut reading_edits = Document::new();
+    for change in changes {
+        match change {
+            Edit::Locale(value) => previous.prefs.english = *value,
+            Edit::Theme { light, follow } => {
+                previous.prefs.light = *light;
+                previous.prefs.follow_system = *follow;
+            }
+            Edit::Backdrop(solid) => backdrop = Some(if *solid { "solid" } else { "auto" }),
+            Edit::Refresh(ms) => previous.auto_refresh_ms = *ms,
+            Edit::FontFamily(family) => set(&mut reading_edits, "font_family", family)?,
+            Edit::TextSize(size) => set(&mut reading_edits, "text_size", size)?,
+            Edit::UiScale(scale) => set(&mut reading_edits, "ui_scale", scale)?,
+            Edit::Density(density) => set(&mut reading_edits, "density", density.key())?,
+            Edit::Filters(scope) => {
+                previous.scope = scope.clone();
+                update_scope = true;
+            }
+        }
+    }
+    let Profile {
+        prefs,
+        scope,
+        auto_refresh_ms: refresh,
+        ..
+    } = previous;
+    validate_refresh(refresh)?;
     strip_transient(&mut filter);
     filter.remove("range");
     if update_scope {
-        validate_refresh(refresh)?;
         for (key, value) in [
             ("source", &scope.source),
             ("model", &scope.model),
@@ -238,6 +402,13 @@ fn write(paths: &AppPaths, prefs: Preferences, applied: Option<(Scope, u64)>) ->
         filter.remove("until");
     }
     let encoded = to_raw_value(&filter)?;
+    if let Some(value) = backdrop {
+        set(&mut document, "backdrop", value)?;
+    }
+    if !reading_edits.is_empty() {
+        document.append(&mut reading_edits);
+        Reading::decode(&document)?;
+    }
     strip_transient(&mut document);
     document.insert("filter".into(), Cow::Owned(encoded));
     if update_scope || !document.contains_key("window") {
@@ -247,9 +418,20 @@ fn write(paths: &AppPaths, prefs: Preferences, applied: Option<(Scope, u64)>) ->
     let theme = if prefs.light { "light" } else { "dark" };
     set(&mut document, "locale", locale)?;
     set(&mut document, "theme", theme)?;
+    if prefs.follow_system {
+        set(&mut document, "follow_system_theme", theme)?;
+    } else {
+        document.remove("follow_system_theme");
+    }
     set(&mut document, "auto_refresh_ms", refresh)?;
     set(&mut document, "range_preset", &scope.preset)?;
-    write_file_atomic(&path, serde_json::to_vec_pretty(&document)?)
+    let encoded = serde_json::to_vec_pretty(&document)?;
+    // An older client or external editor may not participate in the lock.
+    ensure!(
+        read(&path, true)? == bytes,
+        "preferences changed during save"
+    );
+    write_file_atomic(&path, encoded)
 }
 
 #[cfg(test)]
@@ -260,8 +442,187 @@ mod tests {
     use serde_json::{Value, json};
     use tempfile::tempdir;
 
-    use super::{Preferences, Profile, load, save, save_appearance};
+    use super::{Edit, Preferences, Profile, load, update};
     use crate::scope::Scope;
+    use anyhow::Result;
+
+    fn save(paths: &AppPaths, profile: Profile) -> Result<()> {
+        update(
+            paths,
+            profile.prefs,
+            &[
+                Edit::Locale(profile.prefs.english),
+                Edit::Theme {
+                    light: profile.prefs.light,
+                    follow: profile.prefs.follow_system,
+                },
+                Edit::Refresh(profile.auto_refresh_ms),
+                Edit::Filters(profile.scope),
+            ],
+        )
+    }
+
+    fn save_appearance(paths: &AppPaths, prefs: Preferences) -> Result<()> {
+        update(
+            paths,
+            prefs,
+            &[
+                Edit::Locale(prefs.english),
+                Edit::Theme {
+                    light: prefs.light,
+                    follow: prefs.follow_system,
+                },
+            ],
+        )
+    }
+
+    #[test]
+    fn legacy_language_writes_keep_follow_but_a_changed_theme_takes_precedence()
+    -> anyhow::Result<()> {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        let mut selected = load(&paths).prefs;
+        selected.follow_system = true;
+        selected.system_changed(true);
+        save_appearance(&paths, selected)?;
+        let mut legacy: Value = serde_json::from_slice(&fs::read(&file)?)?;
+        assert_eq!(legacy["theme"], "light");
+        legacy["locale"] = json!("en");
+        fs::write(&file, serde_json::to_vec(&legacy)?)?;
+        let mut reopened = load(&paths).prefs;
+        assert!(reopened.english && reopened.follow_system);
+        reopened.system_changed(false);
+        assert!(!reopened.light);
+        reopened.toggle_theme();
+        reopened.system_changed(false);
+        assert!(reopened.light && !reopened.follow_system);
+        legacy["theme"] = json!("dark");
+        fs::write(&file, serde_json::to_vec(&legacy)?)?;
+        let mut manual = load(&paths).prefs;
+        manual.system_changed(true);
+        assert!(!manual.light && !manual.follow_system && !manual.damaged);
+        manual.follow_system = true;
+        manual.system_changed(true);
+        assert!(manual.light);
+        Ok(())
+    }
+
+    #[test]
+    fn simultaneous_changes_merge_fields_and_filters_never_reset_the_timer() -> anyhow::Result<()> {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        fs::write(
+            &file,
+            r#"{"theme":"light","future":12345678901234567890123456789}"#,
+        )?;
+        let barrier = &std::sync::Barrier::new(3);
+        let shared = &paths;
+        std::thread::scope(|s| {
+            let workers = [
+                Edit::Locale(true),
+                Edit::Backdrop(true),
+                Edit::Refresh(60_000),
+            ]
+            .map(|change| {
+                s.spawn(move || {
+                    barrier.wait();
+                    update(shared, Preferences::default(), &[change])
+                })
+            });
+            for worker in workers {
+                worker.join().unwrap().unwrap();
+            }
+        });
+        update(
+            &paths,
+            Preferences::default(),
+            &[Edit::Filters(Scope::default())],
+        )?;
+        let profile = load(&paths);
+        assert!(profile.prefs.light && profile.prefs.english && profile.prefs.solid);
+        assert_eq!(profile.auto_refresh_ms, 60_000);
+        assert!(fs::read_to_string(file)?.contains("12345678901234567890123456789"));
+        Ok(())
+    }
+
+    #[test]
+    fn reading_edits_merge_one_at_a_time_even_when_the_family_is_missing() -> Result<()> {
+        use super::{Density, Reading};
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        fs::write(&file, br#"{"future":42,"locale":"en"}"#)?;
+        let initial = load(&paths);
+        let mut expected = initial.reading.clone();
+        assert_eq!(
+            expected,
+            Reading {
+                family: "Segoe UI".into(),
+                text_size: 14,
+                ui_scale: 100,
+                density: Density::Standard,
+            }
+        );
+        let stale = initial.prefs;
+        for (edit, next) in [
+            (
+                Edit::FontFamily("Unavailable Fixture".into()),
+                ("Unavailable Fixture", 14, 100, Density::Standard),
+            ),
+            (
+                Edit::TextSize(18),
+                ("Unavailable Fixture", 18, 100, Density::Standard),
+            ),
+            (
+                Edit::Density(Density::Relaxed),
+                ("Unavailable Fixture", 18, 100, Density::Relaxed),
+            ),
+            (
+                Edit::UiScale(150),
+                ("Unavailable Fixture", 18, 150, Density::Relaxed),
+            ),
+            (
+                Edit::UiScale(80),
+                ("Unavailable Fixture", 18, 80, Density::Relaxed),
+            ),
+            (
+                Edit::TextSize(12),
+                ("Unavailable Fixture", 12, 80, Density::Relaxed),
+            ),
+            (
+                Edit::Density(Density::Compact),
+                ("Unavailable Fixture", 12, 80, Density::Compact),
+            ),
+        ] {
+            update(&paths, stale, &[edit])?;
+            let current = load(&paths);
+            assert!(current.prefs.english && !current.prefs.damaged);
+            expected.family = next.0.into();
+            expected.text_size = next.1;
+            expected.ui_scale = next.2;
+            expected.density = next.3;
+            assert_eq!(current.reading, expected);
+        }
+        let before = fs::read(&file)?;
+        for invalid in [
+            Edit::UiScale(200),
+            Edit::TextSize(0),
+            Edit::FontFamily(String::new()),
+        ] {
+            assert!(update(&paths, stale, &[invalid]).is_err());
+            assert_eq!(fs::read(&file)?, before);
+        }
+        update(&paths, stale, &Reading::default().edits())?;
+        let restored = load(&paths);
+        assert_eq!(restored, initial);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(file)?)?["future"],
+            42
+        );
+        Ok(())
+    }
 
     #[test]
     fn damaged_profiles_are_read_only_even_after_a_clean_start() -> anyhow::Result<()> {
@@ -276,9 +637,21 @@ mod tests {
             b"[]",
             b"null",
             br#"{"theme":null}"#,
+            br#"{"follow_system_theme":"auto"}"#,
             br#"{"locale":"zh","locale":"en"}"#,
             br#"{"theme":"dark","locale":"fr"}"#,
             br#"{"auto_refresh_ms":1}"#,
+            br#"{"text_size":11}"#,
+            br#"{"text_size":19}"#,
+            br#"{"text_size":"14"}"#,
+            br#"{"ui_scale":79}"#,
+            br#"{"ui_scale":151}"#,
+            br#"{"ui_scale":null}"#,
+            br#"{"density":"tight"}"#,
+            br#"{"density":1}"#,
+            br#"{"font_family":true}"#,
+            br#"{"font_family":"   "}"#,
+            br#"{"font_family":"test\nfont"}"#,
             br#"{"window":"year"}"#,
             br#"{"range_preset":"7years"}"#,
             br#"{"filter":null}"#,
@@ -295,10 +668,58 @@ mod tests {
             fs::write(&file, bytes)?;
             let prefs = load(&paths).prefs;
             assert!(prefs.damaged && !prefs.english && !prefs.light, "{bytes:?}");
-            assert!(save(&paths, clean.clone()).is_err());
+            assert!(
+                save(&paths, clean.clone())
+                    .unwrap_err()
+                    .is::<super::InvalidDocument>()
+            );
             assert!(save_appearance(&paths, clean.prefs).is_err());
             assert_eq!(fs::read(&file)?, bytes);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_solid_window_survives_language_changes_and_older_profiles_allow_mica() -> anyhow::Result<()>
+    {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = paths.root_dir.join("desktop.json");
+        for (value, solid) in [
+            (r#"{}"#, false),
+            (r#"{"backdrop":"auto"}"#, false),
+            (r#"{"backdrop":"solid"}"#, true),
+        ] {
+            fs::write(&file, value)?;
+            let mut prefs = load(&paths).prefs;
+            assert_eq!(prefs.solid, solid);
+            prefs.english = true;
+            save_appearance(&paths, prefs)?;
+            assert_eq!(load(&paths).prefs, prefs);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn changing_language_keeps_a_newer_backdrop_and_unrecognized_fields() -> anyhow::Result<()> {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = paths.root_dir.join("desktop.json");
+        let mut language = load(&paths).prefs;
+        language.english = true;
+        fs::write(
+            &file,
+            r#"{"backdrop":"solid","future":1234567890123456789012345}"#,
+        )?;
+        save_appearance(&paths, language)?;
+        let current = load(&paths).prefs;
+        assert!(current.solid && current.english && !current.damaged);
+        assert!(fs::read_to_string(&file)?.contains("1234567890123456789012345"));
+        let unknown = r#"{"backdrop":"other","future":1}"#;
+        fs::write(&file, unknown)?;
+        assert!(load(&paths).prefs.damaged);
+        assert!(save_appearance(&paths, language).is_err());
+        assert_eq!(fs::read_to_string(file)?, unknown);
         Ok(())
     }
 
@@ -493,7 +914,11 @@ mod tests {
             .read(true)
             .share_mode(1)
             .open(&file)?;
-        assert!(save(&paths, Profile::default()).is_err());
+        assert!(
+            !save(&paths, Profile::default())
+                .unwrap_err()
+                .is::<super::InvalidDocument>()
+        );
         assert_eq!(fs::read(&file)?, original);
         drop(reader);
         assert_eq!(load(&paths).scope.preset, "today");

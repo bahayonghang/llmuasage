@@ -1,28 +1,22 @@
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Role, Stateful, Window, div, prelude::*, px, rgb, text,
+    AnyElement, Context, Div, FontWeight, KeyDownEvent, Role, Stateful, Window, div, prelude::*,
+    px, rgb, text,
 };
 use llmusage::query::{SessionAnalysis, SessionGroup, TopSessionRow, TopSessionsSort as Sort};
 
-use super::{ROW, SORT, State, Workbench};
+use super::{MODELS, PERIOD, PROJECTS, ROW, SORT, State, Target, Workbench};
 use crate::{
     model::LoadError,
     prefs::Preferences,
     readings::{cost, grouped},
     theme::Sky,
-    workbench::{filters::action, live_status},
+    workbench::{controls::Unavailable, filters::action, icon::Icon, live_status},
 };
 
 const CHECK_ORDER: isize = 34;
 
 fn tab_order(recent: bool) -> isize {
     35 + isize::from(recent)
-}
-
-pub(super) fn title(label: &'static str) -> Div {
-    div()
-        .text_size(px(16.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(text!(id = label, label))
 }
 
 pub(super) fn section() -> Div {
@@ -50,6 +44,40 @@ pub(super) fn retry(
         sky,
     )
     .max_w_full()
+}
+
+pub(super) struct PageButton {
+    pub id: &'static str,
+    pub next: bool,
+    pub enabled: bool,
+    pub busy: bool,
+}
+
+impl PageButton {
+    pub fn render(
+        self,
+        p: Preferences,
+        sky: Sky,
+        bind: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
+    ) -> AnyElement {
+        let (icon, label) = if self.next {
+            (Icon::Next, p.tr("下一页", "Next page"))
+        } else {
+            (Icon::Previous, p.tr("上一页", "Previous page"))
+        };
+        let id = self.id;
+        if self.enabled && !self.busy {
+            return bind(sky.chrome(false).button(id, label, icon, true)).into_any_element();
+        }
+        Unavailable(
+            sky.chrome(false)
+                .button_frame(id, label, icon, true)
+                .cursor_not_allowed()
+                .text_color(rgb(sky.secondary)),
+            self.busy,
+        )
+        .into_any_element()
+    }
 }
 
 fn totals(data: &SessionAnalysis, p: Preferences, sky: Sky) -> Div {
@@ -89,14 +117,14 @@ fn totals(data: &SessionAnalysis, p: Preferences, sky: Sky) -> Div {
         .gap(px(8.))
         .child(
             live_status("session-total", headline)
-                .text_size(px(24.))
-                .line_height(px(32.)),
+                .text_size(crate::theme::type_size(16.))
+                .font_weight(FontWeight::SEMIBOLD),
         )
         .child(live_status("session-cost", fees))
         .child(live_status("session-cache", cache).text_color(rgb(sky.secondary)))
 }
 
-fn groups(rows: &[SessionGroup], model: bool, p: Preferences, sky: Sky) -> Div {
+fn groups(rows: &[SessionGroup], model: bool, target: &Target, p: Preferences, sky: Sky) -> Div {
     let (heading, other, unknown) = if model {
         (
             p.tr("模型", "Models"),
@@ -111,11 +139,15 @@ fn groups(rows: &[SessionGroup], model: bool, p: Preferences, sky: Sky) -> Div {
         )
     };
     let mut list = section().child(
-        div().flex().justify_between().child(title(heading)).child(
-            div()
-                .text_color(rgb(sky.secondary))
-                .child(p.tr("记录 / Token", "Records / Tokens")),
-        ),
+        div()
+            .flex()
+            .justify_between()
+            .child(sky.section(heading))
+            .child(
+                div()
+                    .text_color(rgb(sky.secondary))
+                    .child(p.tr("记录 / Token", "Records / Tokens")),
+            ),
     );
     for (index, row) in rows.iter().enumerate() {
         let name = if row.other {
@@ -154,13 +186,32 @@ fn groups(rows: &[SessionGroup], model: bool, p: Preferences, sky: Sky) -> Div {
                 .child(
                     div()
                         .flex_shrink_0()
-                        .font_family("Consolas")
+                        .font_family(sky.numbers)
                         .text_right()
                         .child(text!(id = (value_id, index), value)),
                 ),
         );
     }
-    list
+    let id = if model {
+        "session-models"
+    } else {
+        "session-projects"
+    };
+    div().min_w_0().child(
+        list.id(id)
+            .accessibility_id(id)
+            .role(Role::Group)
+            .aria_label(heading)
+            .aria_keyshortcuts("ArrowUp ArrowDown PageUp PageDown")
+            .track_focus(&target.focus)
+            .anchor_scroll(Some(target.anchor.clone()))
+            .min_h(sky.metrics.target())
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .rounded(px(8.))
+            .p(sky.metrics.gap(4.))
+            .focus(move |s| sky.focus_outline(s)),
+    )
 }
 
 fn pair(left: Div, right: Div, stack: bool) -> Div {
@@ -179,6 +230,29 @@ fn pair(left: Div, right: Div, stack: bool) -> Div {
                 .when(!stack, |el| el.flex_1())
                 .when(stack, |el| el.w_full()),
         )
+}
+
+pub(super) fn scroll_sessions(
+    view: &mut Workbench,
+    event: &KeyDownEvent,
+    _: &mut Window,
+    cx: &mut Context<Workbench>,
+) {
+    // At high magnification a single focused item can exceed the viewport.
+    // Overlap successive pages so a line across the edge remains legible.
+    let scroll = &view.sessions.scroll;
+    let mut offset = scroll.offset();
+    let page = scroll.bounds().size.height * 0.75;
+    match event.keystroke.key.as_str() {
+        "up" => offset.y += px(48.),
+        "down" => offset.y -= px(48.),
+        "pageup" => offset.y += page,
+        "pagedown" => offset.y -= page,
+        _ => return,
+    }
+    scroll.set_offset(offset);
+    cx.stop_propagation();
+    cx.notify();
 }
 
 impl Workbench {
@@ -202,18 +276,20 @@ impl Workbench {
                     LoadError::Changed.message(p),
                 ))
                 .child(
-                    action(
-                        "reload-sessions",
-                        if state.directory.active {
-                            p.tr("从第一页重新读取", "Reload first page")
-                        } else {
-                            p.tr("重新读取会话", "Reload sessions")
-                        },
-                        39,
-                        false,
-                        sky,
-                    )
-                    .on_click(cx.listener(|view, _, _, cx| view.load_sessions(true, cx))),
+                    self.actions
+                        .button(
+                            cx,
+                            "reload-sessions",
+                            if state.directory.active {
+                                p.tr("从第一页重新读取", "Reload first page")
+                            } else {
+                                p.tr("重新读取会话", "Reload sessions")
+                            },
+                            39,
+                            false,
+                            sky,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| view.load_sessions(true, cx))),
                 )
                 .into_any_element();
         }
@@ -223,7 +299,28 @@ impl Workbench {
             .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(16.));
+            .gap(sky.metrics.gap(12.));
+        if let Some(invoker) = &state.rank_return {
+            return match state.validation.result {
+                Some(Err(error)) => retry(
+                    "session-check",
+                    error,
+                    p.tr("重试更新", "Retry update"),
+                    p,
+                    sky,
+                    CHECK_ORDER,
+                )
+                .track_focus(invoker)
+                .on_click(cx.listener(|view, _, _, cx| view.load_sessions(false, cx)))
+                .into_any_element(),
+                _ => live_status(
+                    "session-check-loading",
+                    p.tr("正在核对会话排行…", "Checking session ranking…"),
+                )
+                .track_focus(invoker)
+                .into_any_element(),
+            };
+        }
         if let Some(Err(error)) = state.validation.result {
             body = body.child(
                 retry(
@@ -234,6 +331,7 @@ impl Workbench {
                     sky,
                     CHECK_ORDER,
                 )
+                .track_focus(&self.actions.focus("session-check", CHECK_ORDER, cx))
                 .on_click(cx.listener(|view, _, _, cx| view.load_sessions(false, cx))),
             );
         }
@@ -243,20 +341,35 @@ impl Workbench {
                 .into_any_element();
         }
         state.prepare_targets(window, cx);
-        let mut tabs = div().flex().flex_shrink_0().gap(px(8.));
+        let mut tabs = div()
+            .id("sessions-view")
+            .flex()
+            .flex_wrap()
+            .flex_shrink_0()
+            .gap(px(4.))
+            .role(Role::TabList)
+            .aria_label(p.tr("会话视图", "Session view"));
         for (recent, label) in [
             (false, p.tr("活动与排行", "Activity and ranking")),
             (true, p.tr("最近会话", "Recent sessions")),
         ] {
+            let id = if recent {
+                "session-recent"
+            } else {
+                "session-activity"
+            };
+            let focus = self.actions.focus(id, tab_order(recent), cx);
             tabs = tabs.child(
-                action(
-                    ("sessions-view", usize::from(recent)),
+                sky.selection(
+                    id,
                     label,
-                    tab_order(recent),
+                    Role::Tab,
                     state.directory.active == recent,
-                    sky,
+                    false,
                 )
-                .on_click(cx.listener(move |view, _, _, cx| {
+                .track_focus(&focus)
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    window.focus(&focus, cx);
                     if view.sessions.directory.active != recent {
                         view.sessions.directory.active = recent;
                         view.load_sessions(true, cx);
@@ -270,12 +383,15 @@ impl Workbench {
         }
         let mut page = section()
             .id("sessions-page")
+            .accessibility_id("sessions-page")
+            .role(Role::Group)
             .flex_1()
             .min_h_0()
-            .gap(px(24.))
+            .gap(sky.metrics.gap(16.))
             .overflow_y_scroll()
-            .track_scroll(&state.scroll);
-        let stack = compact || window.viewport_size().width < px(1080.);
+            .track_scroll(&state.scroll)
+            .on_key_down(cx.listener(scroll_sessions));
+        let stack = compact || window.viewport_size().width < sky.metrics.text(1216.);
         page = match &state.analysis.result {
             None => page.child(live_status(
                 "activity-loading",
@@ -290,29 +406,64 @@ impl Workbench {
                     sky,
                     39,
                 )
+                .track_focus(&self.actions.focus("retry-activity", 39, cx))
                 .on_click(cx.listener(|view, _, _, cx| view.load_activity(cx))),
             ),
             Some(Ok(data)) if data.summary.event_count == 0 => page.child(live_status(
                 "sessions-empty",
                 p.tr("当前范围内没有会话。", "No sessions in this selection."),
             )),
-            Some(Ok(data)) => page
-                .child(totals(data, p, sky))
-                .child(state.daily(data, p, sky, cx))
-                .child(pair(
-                    groups(&data.projects, false, p, sky),
-                    groups(&data.models, true, p, sky),
-                    stack,
-                )),
+            Some(Ok(data)) => page.child(totals(data, p, sky)),
         };
         let ranks = state.ranks(p, sky, cx);
-        let week = state.weekly(p, sky, cx);
-        body.child(page.child(pair(
-            ranks,
-            week,
-            stack || window.viewport_size().width < px(1220.),
-        )))
-        .into_any_element()
+        page = page.child(pair(ranks, state.charts(p, sky, cx), stack));
+        if let Some(Ok(data)) = &state.analysis.result
+            && data.summary.event_count > 0
+        {
+            page = page.child(pair(
+                groups(&data.projects, false, &state.targets[PROJECTS], p, sky),
+                groups(&data.models, true, &state.targets[MODELS], p, sky),
+                stack,
+            ));
+        }
+        body.child(page).into_any_element()
+    }
+}
+
+impl Target {
+    pub(super) fn row(
+        &self,
+        id: &'static str,
+        index: usize,
+        key: String,
+        label: String,
+        sky: Sky,
+    ) -> Stateful<Div> {
+        div()
+            .id((id, index))
+            .accessibility_id(format!("{id}-{index}"))
+            .aria_value(key)
+            .role(Role::Button)
+            .aria_label(label)
+            .track_focus(&self.focus)
+            .anchor_scroll(Some(self.anchor.clone()))
+            .flex()
+            .flex_col()
+            .min_h(sky.metrics.row())
+            .min_w_0()
+            .px(px(8.))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .rounded(px(8.))
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+            .active(move |s| {
+                s.bg(rgb(sky.rail))
+                    .text_color(rgb(sky.ink))
+                    .border_color(rgb(sky.focus))
+            })
+            .focus(move |s| sky.focus_outline(s))
     }
 }
 
@@ -320,35 +471,89 @@ impl State {
     pub(super) fn choice(
         &self,
         slot: usize,
+        id: &'static str,
         label: &'static str,
         active: bool,
         sky: Sky,
     ) -> Stateful<Div> {
         let target = &self.targets[slot];
-        action(
-            ("session-choice", slot),
-            label,
-            40 + slot as isize,
-            active,
-            sky,
-        )
-        .track_focus(&target.focus)
-        .anchor_scroll(Some(target.anchor.clone()))
-        .aria_selected(active)
+        let role = if (PERIOD..PERIOD + 2).contains(&slot) {
+            Role::Tab
+        } else {
+            Role::RadioButton
+        };
+        sky.selection(id, label, role, active, false)
+            .track_focus(&target.focus)
+            .anchor_scroll(Some(target.anchor.clone()))
+    }
+
+    fn charts(&self, p: Preferences, sky: Sky, cx: &Context<Workbench>) -> Div {
+        let mut tabs = div()
+            .id("sessions-chart")
+            .role(Role::TabList)
+            .aria_label(p.tr("活动分布", "Activity distribution"))
+            .flex()
+            .flex_wrap()
+            .gap(px(4.));
+        for (weekly, id, label) in [
+            (false, "session-day-tab", p.tr("每日活动", "Daily activity")),
+            (
+                true,
+                "session-week-tab",
+                p.tr("每周活动", "Weekly activity"),
+            ),
+        ] {
+            let slot = PERIOD + usize::from(weekly);
+            tabs = tabs.child(
+                self.choice(slot, id, label, self.weekly == weekly, sky)
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        let state = &mut view.sessions;
+                        window.focus(&state.targets[slot].focus, cx);
+                        state.weekly = weekly;
+                        if state.needs_week() {
+                            view.load_week(cx);
+                        } else {
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        let panel = section().child(tabs);
+        if self.weekly {
+            panel.child(self.weekly(p, sky, cx))
+        } else if let Some(Ok(data)) = &self.analysis.result
+            && !data.days.is_empty()
+        {
+            panel.child(self.daily(data, p, sky, cx))
+        } else {
+            panel
+        }
     }
 
     fn ranks(&self, p: Preferences, sky: Sky, cx: &Context<Workbench>) -> Div {
-        let mut controls = div().flex().flex_wrap().gap(px(4.));
-        for (index, (sort, label)) in [
-            (Sort::Tokens, p.tr("按 Token", "By tokens")),
-            (Sort::Cost, p.tr("估算费用", "Estimated cost")),
-            (Sort::Duration, p.tr("活跃分钟", "Active minutes")),
+        let mut controls = div()
+            .id("sessions-sort")
+            .role(Role::RadioGroup)
+            .aria_label(p.tr("会话排序", "Rank by"))
+            .flex()
+            .flex_wrap()
+            .gap(px(4.));
+        for (index, (sort, id, label)) in [
+            (Sort::Tokens, "sort-tokens", p.tr("按 Token", "By tokens")),
+            (Sort::Cost, "sort-cost", p.tr("估算费用", "Estimated cost")),
+            (
+                Sort::Duration,
+                "sort-minutes",
+                p.tr("活跃分钟", "Active minutes"),
+            ),
         ]
         .into_iter()
         .enumerate()
         {
             controls = controls.child(
-                self.choice(SORT + index, label, self.sort == sort, sky)
+                self.choice(SORT + index, id, label, self.sort == sort, sky)
+                    // Reserve the bold selected label's width before any sort.
+                    .min_w(sky.metrics.text(if p.english { 120. } else { 68. }) + px(20.))
                     .on_click(cx.listener(move |view, _, window, cx| {
                         window.focus(&view.sessions.targets[SORT + index].focus, cx);
                         if view.sessions.sort != sort {
@@ -358,7 +563,8 @@ impl State {
             );
         }
         let mut rank = section()
-            .child(title(p.tr("会话排行 · 前 10", "Top 10 sessions")))
+            .gap(px(0.))
+            .child(sky.section(p.tr("会话排行 · 前 10", "Top 10 sessions")))
             .child(controls);
         match &self.ranking.result {
             None => rank.child(live_status(
@@ -431,23 +637,9 @@ impl State {
             "{} {number} · {source} · {name} · {value} · {fee}",
             p.tr("打开会话", "Open session")
         );
-        div()
-            .id(("session-rank", index))
-            .role(Role::Button)
-            .aria_label(label)
-            .track_focus(&target.focus)
-            .anchor_scroll(Some(target.anchor.clone()))
-            .flex()
-            .flex_col()
-            .min_h(px(56.))
-            .px(px(8.))
-            .py(px(4.))
-            .cursor_pointer()
-            .rounded(px(8.))
-            .border_2()
-            .border_color(gpui::transparent_black())
-            .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-            .focus(move |s| sky.focus_outline(s))
+        target
+            .row("session-rank", index, row.session_id.clone(), label, sky)
+            .py(sky.metrics.gap(2.))
             .on_click(cx.listener(move |view, _, window, cx| view.open_rank(index, window, cx)))
             .child(
                 div()
@@ -455,8 +647,20 @@ impl State {
                     .flex_wrap()
                     .justify_between()
                     .gap(px(8.))
-                    .child(format!("{number}. {source} · {name}"))
-                    .child(div().text_right().child(value)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(format!("{number}. {source} · {name}")),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_right()
+                            .font_family(sky.numbers)
+                            .child(value),
+                    ),
             )
             .child(
                 div()
@@ -464,8 +668,12 @@ impl State {
                     .flex_wrap()
                     .justify_between()
                     .gap(px(8.))
-                    .child(format!("{} {}", grouped(count), p.tr("条记录", "records")))
-                    .child(div().text_right().child(fee)),
+                    .child(format!(
+                        "{} {}",
+                        grouped(count),
+                        p.tr("条记录", if count == 1 { "record" } else { "records" })
+                    ))
+                    .child(div().text_right().font_family(sky.numbers).child(fee)),
             )
     }
 }

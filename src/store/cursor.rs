@@ -74,6 +74,14 @@ impl<'a> CursorStore<'a> {
     }
 
     pub fn load_opencode_cursor(&self, host_id: &str) -> Result<OpencodeCursor> {
+        self.load_opencode_cursor_for(host_id, None)
+    }
+
+    pub(crate) fn load_opencode_cursor_for(
+        &self,
+        host_id: &str,
+        path_hash: Option<&str>,
+    ) -> Result<OpencodeCursor> {
         if self.store.emit_only() {
             return Ok(OpencodeCursor::default());
         }
@@ -85,8 +93,9 @@ impl<'a> CursorStore<'a> {
                        last_part_rowid, sqlite_status, updated_at
                 FROM source_cursor
                 WHERE host_id = ?1 AND source = 'opencode' AND cursor_key = 'main'
+                  AND (?2 IS NULL OR file_fingerprint = ?2)
                 "#,
-                [host_id],
+                params![host_id, path_hash],
                 |row| {
                     let ids_json: Option<String> = row.get(2)?;
                     Ok(OpencodeCursor {
@@ -119,6 +128,14 @@ impl<'a> CursorStore<'a> {
     }
 
     pub fn load_zcode_cursor(&self, host_id: &str) -> Result<ZcodeCursor> {
+        self.load_zcode_cursor_for(host_id, None)
+    }
+
+    pub(crate) fn load_zcode_cursor_for(
+        &self,
+        host_id: &str,
+        path_hash: Option<&str>,
+    ) -> Result<ZcodeCursor> {
         if self.store.emit_only() {
             return Ok(ZcodeCursor::default());
         }
@@ -130,8 +147,9 @@ impl<'a> CursorStore<'a> {
                        last_skipped_at, last_skipped_ids_json
                 FROM source_cursor
                 WHERE host_id = ?1 AND source = 'zcode' AND cursor_key = 'main'
+                  AND (?2 IS NULL OR file_fingerprint = ?2)
                 "#,
-                [host_id],
+                params![host_id, path_hash],
                 |row| {
                     let ids_json: Option<String> = row.get(1)?;
                     let skipped_ids_json: Option<String> = row.get(5)?;

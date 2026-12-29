@@ -12,6 +12,7 @@ use crate::{
     models::{ParseIssueKind, ParseIssues, SourceKind},
     parsers::{ProgressSink, SourceParser, SourceSyncStats, SyncEvent, source_files},
     store::{FileCursor, Store, SyncRunWriter, SyncShard},
+    sync::policy::allowed,
     util::hash_string,
 };
 use anyhow::{Result, bail};
@@ -218,6 +219,11 @@ pub(crate) fn check_antigravity_coverage_with_inputs(
     let mut cursors: HashMap<SourceKind, HashMap<String, FileCursor>> = HashMap::new();
     let mut tracked: HashMap<SourceKind, HashSet<PathBuf>> = HashMap::new();
     for source in FAMILY {
+        if !allowed(source) {
+            cursors.insert(source, HashMap::new());
+            tracked.insert(source, HashSet::new());
+            continue;
+        }
         let normalized = store
             .cursors()
             .load_file_cursors(source, "local")?
@@ -242,7 +248,10 @@ pub(crate) fn check_antigravity_coverage_with_inputs(
     }
 
     let mut discovery_incomplete = false;
-    for (_source, listing) in &listings {
+    for (source, listing) in &listings {
+        if !allowed(*source) {
+            continue;
+        }
         let root_failed = match metadata(&listing.root) {
             Ok(meta) => !meta.is_dir(),
             Err(error) => error.kind() != std::io::ErrorKind::NotFound,
@@ -400,20 +409,23 @@ pub(crate) fn format_antigravity_blocked_notice(coverage: &AntigravityProductCov
 }
 
 fn family_listings() -> [(SourceKind, source_files::SourceFileListing); FAMILY.len()] {
-    [
-        (
-            SourceKind::Antigravity,
-            source_files::list_antigravity_conversation_files(),
-        ),
-        (
-            SourceKind::AntigravityIde,
-            source_files::list_antigravity_ide_conversation_files(),
-        ),
-        (
-            SourceKind::AntigravityApp,
-            source_files::list_antigravity_app_conversation_files(),
-        ),
-    ]
+    FAMILY.map(|source| {
+        let listing = if !allowed(source) {
+            source_files::SourceFileListing::default()
+        } else {
+            match source {
+                SourceKind::Antigravity => source_files::list_antigravity_conversation_files(),
+                SourceKind::AntigravityIde => {
+                    source_files::list_antigravity_ide_conversation_files()
+                }
+                SourceKind::AntigravityApp => {
+                    source_files::list_antigravity_app_conversation_files()
+                }
+                _ => unreachable!("Antigravity family"),
+            }
+        };
+        (source, listing)
+    })
 }
 
 struct FamilyInputs {
@@ -422,8 +434,8 @@ struct FamilyInputs {
     metadata: fn(&Path) -> std::io::Result<std::fs::Metadata>,
 }
 
-/// The driver invokes this once for the selected Antigravity family. All three
-/// roots are inspected before filtering so copied artifacts retain ownership.
+/// The driver invokes this once for the selected Antigravity family. Only
+/// permitted roots are inspected. Ownership transfer still requires a full run.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn sync_antigravity_family(
     store: &Store,
@@ -485,6 +497,11 @@ async fn sync_family_with_inputs(
     let mut cursors: HashMap<SourceKind, HashMap<String, FileCursor>> = HashMap::new();
     let mut tracked: HashMap<SourceKind, HashSet<PathBuf>> = HashMap::new();
     for source in FAMILY {
+        if !allowed(source) {
+            cursors.insert(source, HashMap::new());
+            tracked.insert(source, HashSet::new());
+            continue;
+        }
         let normalized = store
             .cursors()
             .load_file_cursors(source, "local")?
@@ -513,6 +530,9 @@ async fn sync_family_with_inputs(
     let mut discovered_by_root: HashMap<SourceKind, usize> = HashMap::new();
     let mut failed = HashSet::new();
     for (source, listing) in inputs.listings {
+        if !allowed(source) {
+            continue;
+        }
         // Shared discovery treats a missing root as empty. Check metadata here
         // because Path::exists also hides access errors and non-directory roots.
         let root_failed = match (inputs.metadata)(&listing.root) {

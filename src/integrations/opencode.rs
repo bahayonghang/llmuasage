@@ -160,6 +160,17 @@ pub(crate) fn resolve_default_storage_dir(home_dir: &Path) -> PathBuf {
     official
 }
 
+pub(crate) fn parser_db(location: Option<crate::runtime::policy::SourceLocation>) -> PathBuf {
+    use crate::runtime::policy::SourceLocation;
+    match location {
+        Some(SourceLocation::File(path)) => path,
+        Some(SourceLocation::Folders(roots)) => {
+            discover_in_roots(roots, &crate::util::resolve_home_dir()).remove(0)
+        }
+        None => resolve_db_path(),
+    }
+}
+
 pub(crate) fn resolve_db_path() -> PathBuf {
     discover_db_paths().into_iter().next().unwrap_or_else(|| {
         let home_dir = crate::util::resolve_home_dir();
@@ -183,6 +194,10 @@ pub(crate) fn discover_db_paths_with_home(home_dir: &Path) -> Vec<PathBuf> {
         candidate_storage_dirs(home_dir)
     };
 
+    discover_in_roots(roots, home_dir)
+}
+
+pub(crate) fn discover_in_roots(roots: Vec<PathBuf>, home_dir: &Path) -> Vec<PathBuf> {
     let mut discovered = Vec::new();
     let mut seen = BTreeSet::new();
     for root in &roots {
@@ -207,7 +222,7 @@ pub(crate) fn discover_db_paths_with_home(home_dir: &Path) -> Vec<PathBuf> {
     discovered
 }
 
-fn candidate_storage_dirs(home_dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn candidate_storage_dirs(home_dir: &Path) -> Vec<PathBuf> {
     let mut roots = vec![official_storage_dir(home_dir)];
     let legacy = legacy_storage_dir(home_dir);
     if legacy != roots[0] {

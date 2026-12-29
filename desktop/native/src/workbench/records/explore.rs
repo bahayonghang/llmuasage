@@ -11,7 +11,7 @@ use crate::{
     model::records::{Calendar, Chart, Selection},
     prefs::Preferences,
     theme::Sky,
-    workbench::filters::action,
+    workbench::{controls::Unavailable, filters::action},
 };
 
 #[path = "plot.rs"]
@@ -50,12 +50,14 @@ enum Data {
 
 #[derive(Default)]
 pub(super) struct Explorer {
+    actions: crate::workbench::controls::CommandStops,
     pub(super) panel: Panel,
     loading: Option<Flight>,
     data: Option<Result<Data, LoadError>>,
     scroll: ScrollHandle,
     controls: Vec<FocusHandle>,
     targets: Vec<Target>,
+    reveal_target: Option<usize>,
 }
 
 struct Target {
@@ -193,6 +195,7 @@ impl State {
                 .track_focus(&self.explorer.controls[8])
                 .on_click(cx.listener(|view, _, window, cx| view.undo_drill(window, cx))),
             )
+            .child(p.tr("临时范围", "Drill-down"))
             .child(trail)
     }
 }
@@ -234,16 +237,29 @@ impl Explorer {
         self.panel = panel;
     }
 
+    pub(super) fn reveal_tab(&self, reveal: &crate::workbench::controls::Reveal) -> bool {
+        self.controls.iter().take(3).any(|tab| reveal.targets(tab))
+    }
+
+    pub(super) fn reveal_chart(&mut self, reveal: &crate::workbench::controls::Reveal) -> bool {
+        self.reveal_target = self
+            .targets
+            .iter()
+            .position(|target| reveal.targets(&target.focus));
+        self.reveal_target.is_some()
+            || self
+                .controls
+                .iter()
+                .skip(3)
+                .take(5)
+                .any(|control| reveal.targets(control))
+    }
+
     pub(super) fn show_rows(&self) -> bool {
         self.panel.mode == Mode::Events
     }
 
-    pub(super) fn controls(
-        &mut self,
-        p: Preferences,
-        sky: Sky,
-        cx: &mut Context<Workbench>,
-    ) -> Div {
+    fn ensure_controls(&mut self, cx: &Context<Workbench>) {
         if self.controls.is_empty() {
             self.controls = (0..9)
                 .map(|i| {
@@ -252,18 +268,65 @@ impl Explorer {
                 })
                 .collect();
         }
-        let mut row = div().flex().flex_wrap().gap(px(8.));
-        for (index, name) in [
-            p.tr("事件明细", "Events"),
-            p.tr("趋势与排行", "Trend and ranks"),
-            p.tr("活动日历", "Calendar"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            row = row.child(self.control(index, name, self.panel.mode as usize == index, sky, cx));
-        }
-        row
+    }
+
+    pub(super) fn focus_mode(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
+        self.ensure_controls(cx);
+        window.focus(&self.controls[self.panel.mode as usize], cx);
+    }
+
+    pub(super) fn result_focused(&self, window: &Window) -> bool {
+        // The drill breadcrumb (index 8) survives both empty and failed reads.
+        self.controls.iter().take(8).any(|f| f.is_focused(window))
+            || self.targets.iter().any(|t| t.focus.is_focused(window))
+    }
+
+    pub(super) fn controls(
+        &mut self,
+        busy: bool,
+        p: Preferences,
+        sky: Sky,
+        cx: &mut Context<Workbench>,
+    ) -> Div {
+        self.ensure_controls(cx);
+        div().flex().flex_wrap().child(
+            div()
+                .id("records-tabs")
+                .role(gpui::Role::TabList)
+                .aria_label(p.tr("记录视图", "Records view"))
+                .flex()
+                .flex_wrap()
+                .gap(px(4.))
+                .children(
+                    [
+                        p.tr("事件明细", "Events"),
+                        p.tr("趋势与排行", "Trend and ranks"),
+                        p.tr("活动日历", "Calendar"),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, name)| {
+                        let id = ["events-tab", "trend-tab", "calendar-tab"][index];
+                        let tab = sky
+                            .selection(
+                                id,
+                                name,
+                                gpui::Role::Tab,
+                                self.panel.mode as usize == index,
+                                busy,
+                            )
+                            .track_focus(&self.controls[index].clone().tab_stop(!busy));
+                        if busy {
+                            Unavailable(tab, true).into_any_element()
+                        } else {
+                            tab.on_click(cx.listener(move |this, _, window, cx| {
+                                this.record_control(index, window, cx)
+                            }))
+                            .into_any_element()
+                        }
+                    }),
+                ),
+        )
     }
 
     fn control(
@@ -274,23 +337,13 @@ impl Explorer {
         sky: Sky,
         cx: &Context<Workbench>,
     ) -> gpui::Stateful<Div> {
-        action(
-            ("records-panel", index),
-            name,
-            41 + index as isize,
-            active,
-            sky,
-        )
-        .track_focus(&self.controls[index])
-        .aria_selected(active)
-        .when(index >= 3, |item| {
-            item.w(px(if name.is_ascii() && name.len() > 9 {
-                148.
-            } else {
-                104.
-            }))
-        })
-        .on_click(cx.listener(move |this, _, window, cx| this.record_control(index, window, cx)))
+        let id = ["metric-3", "metric-4", "metric-5", "metric-6", "metric-7"][index - 3];
+        sky.selection(id, name, gpui::Role::RadioButton, active, false)
+            .track_focus(&self.controls[index])
+            .max_w_full()
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.record_control(index, window, cx)),
+            )
     }
 
     fn chart_controls(&self, p: Preferences, sky: Sky, cx: &Context<Workbench>) -> Div {
@@ -303,7 +356,7 @@ impl Explorer {
             Split::Model => 6,
             Split::Source => 7,
         };
-        let mut controls = div().flex().flex_wrap().gap(px(8.));
+        let mut controls = div().flex().flex_wrap().flex_shrink_0().gap(px(8.));
         for (start, names) in [
             (
                 3,
@@ -318,7 +371,23 @@ impl Explorer {
                 &[p.tr("按模型", "By model"), p.tr("按来源", "By source")][..],
             ),
         ] {
-            let mut group = div().flex().gap(px(4.));
+            let (id, label) = if start == 3 {
+                ("record-metric", p.tr("趋势指标", "Trend metric"))
+            } else {
+                ("record-split", p.tr("排行维度", "Rank by"))
+            };
+            let mut group = div()
+                .id(id)
+                .accessibility_id(id)
+                .role(gpui::Role::RadioGroup)
+                .aria_label(label)
+                .flex()
+                .flex_wrap()
+                .max_w_full()
+                .gap(px(4.))
+                .rounded(px(8.))
+                .p(px(4.))
+                .bg(gpui::rgb(sky.rail));
             for (n, label) in names.iter().enumerate() {
                 let index = start + n;
                 group = group.child(self.control(
@@ -339,7 +408,7 @@ impl Explorer {
         selection: &Selection,
         p: Preferences,
         sky: Sky,
-        compact: bool,
+        width: Pixels,
         window: &mut Window,
         cx: &mut Context<Workbench>,
     ) -> Div {
@@ -357,17 +426,19 @@ impl Explorer {
             None => return panel.child(text!(p.tr("正在读取分布…", "Loading distribution…"))),
             Some(Err(error)) => {
                 return panel.child(text!(error.message(p))).child(
-                    action(
-                        "retry-explorer",
-                        p.tr("重试分布", "Retry distribution"),
-                        50,
-                        false,
-                        sky,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.load_explorer(cx);
-                        cx.notify();
-                    })),
+                    self.actions
+                        .button(
+                            cx,
+                            "retry-explorer",
+                            p.tr("重试分布", "Retry distribution"),
+                            50,
+                            false,
+                            sky,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.load_explorer(cx);
+                            cx.notify();
+                        })),
                 );
             }
             Some(Ok(data)) => data,
@@ -420,7 +491,7 @@ impl Explorer {
             Data::Trend(_) => block * size..((block + 1) * size).min(len),
         };
         if pages > 1 {
-            let mut bar = div().flex().items_center().gap(px(8.));
+            let mut bar = div().flex().items_center().flex_shrink_0().gap(px(8.));
             let calendar = matches!(data, Data::Calendar(_));
             for (id, older, name) in [
                 (0_usize, true, p.tr("较早", "Earlier")),
@@ -433,14 +504,14 @@ impl Explorer {
                 };
                 if dest < pages {
                     bar = bar.child(
-                        action(("period-block", id), name, 50 + id as isize, false, sky).on_click(
-                            cx.listener(move |this, _, _, cx| {
+                        self.actions
+                            .button(cx, ("period-block", id), name, 50 + id as isize, false, sky)
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 let explorer = &mut this.records.explorer;
                                 explorer.panel.block = dest;
                                 explorer.scroll.set_offset(Default::default());
                                 cx.notify();
-                            }),
-                        ),
+                            })),
                     );
                 }
             }
@@ -458,8 +529,10 @@ impl Explorer {
                 .tab_stop(true);
             let anchor = ScrollAnchor::for_handle(self.scroll.clone());
             let reveal = anchor.clone();
-            let subscription = cx.on_focus(&focus, window, move |_, window, cx| {
-                if window.last_input_was_keyboard() {
+            let subscription = cx.on_focus(&focus, window, move |view, window, cx| {
+                if view.records.explorer.panel.mode == Mode::Calendar
+                    && window.last_input_was_keyboard()
+                {
                     reveal.scroll_to(window, cx);
                     window.on_next_frame(|window, _| window.refresh());
                 }
@@ -484,6 +557,9 @@ impl Explorer {
         }
         let mut body = div()
             .id("record-breakdown")
+            .accessibility_id("record-breakdown")
+            .role(gpui::Role::Group)
+            .aria_label(p.tr("记录分布", "Record distribution"))
             .flex_1()
             .min_h_0()
             .min_w_0()
@@ -493,15 +569,26 @@ impl Explorer {
             p,
             sky,
             targets: &self.targets,
+            reveal_target: self.reveal_target,
+            focused: self
+                .targets
+                .iter()
+                .position(|target| target.focus.is_focused(window)),
+            scroll: &self.scroll,
             selection,
             cx,
         };
         body = body.child(match data {
-            Data::Calendar(calendar) => view.calendar(calendar, shown),
+            Data::Calendar(calendar) => {
+                let cell_width = sky.metrics.text(76.).max(sky.metrics.target());
+                let columns = ((f32::from(width) + 4.) / (f32::from(cell_width) + 4.)) as usize;
+                view.calendar(calendar, shown, columns.clamp(1, 7))
+            }
             Data::Trend(plot) => view.trend(
                 plot,
                 shown,
-                compact || window.viewport_size().width < px(1160.),
+                width < sky.metrics.text(720.).max(px(720.))
+                    || window.viewport_size().width < px(1160.),
             ),
         });
         panel.child(body)

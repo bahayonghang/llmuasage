@@ -177,7 +177,7 @@ pub(super) fn chart(
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(16.))
+                        .text_size(crate::theme::type_size(16.))
                         .child(title),
                 )
                 .child(div().text_color(rgb(sky.secondary)).child(hint)),
@@ -235,7 +235,7 @@ pub(super) fn chart(
         .child(
             div()
                 .w_full()
-                .h(px(112.))
+                .h(sky.metrics.px(112.))
                 .flex()
                 .border_b_1()
                 .border_color(rgb(sky.secondary))

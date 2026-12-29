@@ -1,4 +1,5 @@
 pub(crate) mod csv;
+pub(crate) mod source_picker;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -30,11 +31,12 @@ use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingl
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetPropW, IsIconic, IsWindowVisible, RemovePropW,
-    SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETHIGHCONTRAST, SW_RESTORE, SW_SHOWNOACTIVATE,
-    SendMessageTimeoutW, SetForegroundWindow, SetPropW, ShowWindow, SystemParametersInfoW,
-    WM_ACTIVATE, WM_APP, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY, WM_SETTINGCHANGE,
-    WM_SYSCOLORCHANGE, WM_THEMECHANGED,
+    EnumWindows, GetForegroundWindow, GetPropW, GetSystemMenu, HTCAPTION, IsIconic,
+    IsWindowVisible, PostMessageW, RemovePropW, SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETHIGHCONTRAST,
+    SW_RESTORE, SW_SHOWNOACTIVATE, SendMessageTimeoutW, SetForegroundWindow, SetPropW, ShowWindow,
+    ShowWindowAsync, SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+    WM_ACTIVATE, WM_APP, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY, WM_NCRBUTTONDOWN, WM_NCRBUTTONUP,
+    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_SYSCOMMAND, WM_THEMECHANGED,
 };
 use windows::core::{BOOL, HSTRING, IInspectable, Owned, PCWSTR};
 
@@ -96,9 +98,10 @@ impl Instance {
             version: os_version(),
             effects: Effects::observe(changed.clone()),
             changed,
-            light: Cell::new(None),
+            request: Cell::new(None),
             appearance: Cell::new(Appearance::default()),
             csv: Cell::new(None),
+            picker: Cell::new(None),
         });
         unsafe {
             ensure!(
@@ -123,7 +126,7 @@ impl Instance {
                         let Some(state) = window_state(hwnd) else {
                             break;
                         };
-                        state.light.set(None);
+                        state.request.set(None);
                         if cx.update(|window, _| window.refresh()).is_err() {
                             break;
                         }
@@ -155,6 +158,18 @@ fn native_handle(window: &Window) -> Option<HWND> {
     }
 }
 
+/// GPUI 0.3 on Windows implements zoom() as SW_MAXIMIZE even when
+/// already maximized. Keyboard and UIA actions need the other direction.
+pub fn toggle_maximize(window: &Window) {
+    if window.is_maximized() {
+        if let Some(hwnd) = native_handle(window) {
+            let _ = unsafe { ShowWindowAsync(hwnd, SW_RESTORE) };
+        }
+    } else {
+        window.zoom_window();
+    }
+}
+
 fn existing_window(name: &HSTRING) -> Result<Option<HWND>> {
     struct Search {
         name: PCWSTR,
@@ -180,6 +195,7 @@ fn existing_window(name: &HSTRING) -> Result<Option<HWND>> {
 
 const WAKE: u32 = WM_APP + 1;
 const SAVE_CSV: u32 = WM_APP + 2;
+const PICK_SOURCE: u32 = WM_APP + 3;
 
 fn request_foreground(hwnd: HWND, foreground_at_launch: HWND) {
     // Only the launching process asks, once. Windows may decline the request.
@@ -228,9 +244,10 @@ struct WindowState {
     version: Option<OSVERSIONINFOEXW>,
     effects: Option<Effects>,
     changed: Sender<()>,
-    light: Cell<Option<bool>>,
+    request: Cell<Option<(bool, bool)>>,
     appearance: Cell<Appearance>,
     csv: Cell<Option<csv::Response>>,
+    picker: Cell<Option<source_picker::Request>>,
 }
 
 fn window_state(hwnd: HWND) -> Option<Rc<WindowState>> {
@@ -246,6 +263,38 @@ unsafe extern "system" fn window_proc(
     _: usize,
 ) -> LRESULT {
     match message {
+        // With an extended client area DefWindowProc may re-test the
+        // pointer against the absent OS caption and discard WM_CONTEXTMENU.
+        // Own just the caption gesture and let Windows supply the menu.
+        WM_NCRBUTTONDOWN if wparam.0 == HTCAPTION as usize => return LRESULT(0),
+        WM_NCRBUTTONUP if wparam.0 == HTCAPTION as usize => unsafe {
+            let menu = GetSystemMenu(hwnd, false);
+            if !menu.0.is_null() {
+                let x = i32::from(lparam.0 as i16);
+                let y = i32::from((lparam.0 >> 16) as i16);
+                // TPM_RETURNCMD returns a command id through BOOL, or zero
+                // on cancel. Send exactly one native command after dismissal.
+                let id = TrackPopupMenu(
+                    menu,
+                    TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                    x,
+                    y,
+                    None,
+                    hwnd,
+                    None,
+                );
+                if id.0 != 0 {
+                    let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(id.0 as usize), lparam);
+                }
+                return LRESULT(0);
+            }
+        },
+        PICK_SOURCE => {
+            if let Some(request) = window_state(hwnd).and_then(|state| state.picker.take()) {
+                request.run(hwnd);
+            }
+            return LRESULT(0);
+        }
         SAVE_CSV => {
             if let Some(send) = window_state(hwnd).and_then(|state| state.csv.take())
                 && !send.is_closed()
@@ -318,7 +367,19 @@ impl Drop for Effects {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Appearance {
     pub mica: bool,
+    pub fallback: Fallback,
     pub contrast: Option<Contrast>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Fallback {
+    #[default]
+    Unavailable,
+    Unsupported,
+    Disabled,
+    HighContrast,
+    Solid,
+    Dwm,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -337,6 +398,11 @@ impl Appearance {
     ) -> Self {
         Self {
             mica: high_contrast == Some(false) && enable_mica(),
+            fallback: if high_contrast == Some(true) {
+                Fallback::HighContrast
+            } else {
+                Fallback::Unavailable
+            },
             contrast: (high_contrast == Some(true)).then(colors),
         }
     }
@@ -422,13 +488,13 @@ fn backdrop(hwnd: HWND) -> Option<DWM_SYSTEMBACKDROP_TYPE> {
     Some(value)
 }
 
-pub fn appearance(window: &mut Window, light: bool) -> Appearance {
+pub fn appearance(window: &mut Window, light: bool, solid: bool) -> Appearance {
     let Some((hwnd, state)) = native_handle(window).and_then(|h| window_state(h).map(|s| (h, s)))
     else {
         return Appearance::resolve(high_contrast(), system_colors, || false);
     };
     let previous = state.appearance.get();
-    if state.light.get() == Some(light) {
+    if state.request.get() == Some((light, solid)) {
         return previous;
     }
 
@@ -443,17 +509,29 @@ pub fn appearance(window: &mut Window, light: bool) -> Appearance {
         )
     };
     let mut requested = previous.mica;
-    let resolved = Appearance::resolve(contrast, system_colors, || {
-        caption.is_ok()
+    let mut fallback = if solid {
+        Fallback::Solid
+    } else if caption.is_err() {
+        Fallback::Dwm
+    } else {
+        Fallback::Unsupported
+    };
+    let mut resolved = Appearance::resolve(contrast, system_colors, || {
+        !solid
+            && caption.is_ok()
             && try_mica(
                 state.version.as_ref(),
                 || {
-                    state
+                    let enabled = state
                         .effects
-                        .as_ref()?
-                        .settings
-                        .AdvancedEffectsEnabled()
-                        .ok()
+                        .as_ref()
+                        .and_then(|e| e.settings.AdvancedEffectsEnabled().ok());
+                    fallback = match enabled {
+                        Some(true) => Fallback::Dwm,
+                        Some(false) => Fallback::Disabled,
+                        None => Fallback::Unavailable,
+                    };
+                    enabled
                 },
                 || {
                     if !previous.mica {
@@ -464,6 +542,9 @@ pub fn appearance(window: &mut Window, light: bool) -> Appearance {
                 },
             )
     });
+    if contrast == Some(false) {
+        resolved.fallback = fallback;
+    }
     if requested && !resolved.mica {
         // GPUI's Opaque resets the accent policy, not the DWM backdrop.
         window.set_background_appearance(WindowBackgroundAppearance::Opaque);
@@ -476,7 +557,7 @@ pub fn appearance(window: &mut Window, light: bool) -> Appearance {
             )
         };
     }
-    state.light.set(Some(light));
+    state.request.set(Some((light, solid)));
     state.appearance.set(resolved);
     resolved
 }
@@ -526,6 +607,39 @@ mod tests {
     fn unknown_contrast_never_exposes_a_transparent_root() {
         let appearance = Appearance::resolve(None, || unreachable!(), || true);
         assert!(!appearance.mica);
+    }
+
+    #[test]
+    fn material_resolves_again_after_effects_contrast_and_readback_changes() {
+        let os = OSVERSIONINFOEXW {
+            dwMajorVersion: 10,
+            dwBuildNumber: 22621,
+            wProductType: VER_NT_WORKSTATION as u8,
+            ..Default::default()
+        };
+        let mica = Some(DWMSBT_MAINWINDOW);
+        let allowed = Some(false);
+        let on = Some(true);
+        for (contrast, effects, readback, expected) in [
+            (allowed, on, mica, true),
+            (allowed, Some(false), mica, false),
+            (allowed, None, mica, false),
+            (allowed, on, mica, true),
+            (Some(true), on, mica, false),
+            (None, on, mica, false),
+            (allowed, on, Some(DWMSBT_NONE), false),
+            (allowed, on, mica, true),
+        ] {
+            let appearance = Appearance::resolve(
+                contrast,
+                || Contrast::from_colorrefs(0, 0xffffff, 0xffffff, 0),
+                || try_mica(Some(&os), || effects, || readback),
+            );
+            assert_eq!(appearance.mica, expected);
+            let chrome = crate::theme::Sky::new(false, appearance.contrast).chrome(appearance.mica);
+            assert_eq!(chrome.root.a, if expected { 0. } else { 1. });
+            assert_eq!(chrome.label.a, if expected { 0.82 } else { 1. });
+        }
     }
 
     #[test]

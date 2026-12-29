@@ -8,7 +8,7 @@ use gpui::{
 };
 use llmusage::{SourceKind, query::StatisticsRank};
 
-use super::{Workbench, filters::action};
+use super::Workbench;
 use crate::{
     model::{Cancel, LoadError, insights::Insights},
     overview,
@@ -160,8 +160,15 @@ impl Workbench {
     ) -> AnyElement {
         let p = self.prefs;
         let stack = compact || window.viewport_size().width < px(1060.);
-        let summary = overview::render(self.summary.as_ref(), &self.scope, p, sky, stack)
-            .track_scroll(&self.insights.scroll);
+        let summary = overview::render(
+            self.summary.as_ref(),
+            &self.scope,
+            p,
+            sky,
+            stack,
+            !self.export.previewing(),
+        )
+        .track_scroll(&self.insights.scroll);
         let content = div()
             .mt(px(20.))
             .pt(px(16.))
@@ -210,7 +217,7 @@ impl Workbench {
                                 .aria_label(reason.clone())
                                 .child(text!(reason)),
                         )
-                        .child(action("retry-insights", retry, 40, false, sky).on_click(
+                        .child(self.actions.button(cx,"retry-insights", retry, 40, false, sky).on_click(
                             cx.listener(move |view, _, _, cx| {
                                 if changed {
                                     // A distribution cannot be appended to a different snapshot.
@@ -293,14 +300,14 @@ impl Workbench {
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(16.))
+                        .text_size(crate::theme::type_size(16.))
                         .child(text!(title)),
                 )
                 .child(div().text_color(rgb(sky.secondary)).child("Token")),
         );
         for (index, row) in rows.iter().enumerate() {
             let value = div()
-                .font_family("Consolas")
+                .font_family(sky.numbers)
                 .flex_shrink_0()
                 .child(text!(grouped(row.metrics.total_tokens as u64)));
             let line = div()
@@ -308,7 +315,7 @@ impl Workbench {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .min_h(px(44.))
+                .min_h(sky.metrics.target())
                 .px(px(8.));
             let Some(name) = row.name.as_ref().filter(|name| {
                 !name.is_empty()
@@ -364,7 +371,7 @@ impl Workbench {
                             selected.clone_from(&key);
                         }
                         view.insights.cursor = 0;
-                        view.apply(scope, view.auto_refresh_ms, cx);
+                        view.apply(scope, cx);
                         view.insights.restore = Some((dimension, key.clone(), start + index));
                     }))
                     .child(div().flex_1().min_w_0().child(text!(name.clone())))

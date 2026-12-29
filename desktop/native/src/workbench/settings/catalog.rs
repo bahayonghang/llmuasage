@@ -1,0 +1,330 @@
+use super::Preferences;
+use crate::{prefs::REFRESH_INTERVALS_MS, workbench::icon::Icon};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Category {
+    General,
+    Appearance,
+    Reading,
+    Sources,
+}
+
+impl Category {
+    pub const ALL: [Self; 4] = [
+        Self::General,
+        Self::Appearance,
+        Self::Reading,
+        Self::Sources,
+    ];
+
+    pub fn label(self, p: Preferences) -> &'static str {
+        match self {
+            Self::General => p.tr("常规", "General"),
+            Self::Appearance => p.tr("外观", "Appearance"),
+            Self::Reading => p.tr("阅读", "Reading"),
+            Self::Sources => p.tr("数据来源", "Data sources"),
+        }
+    }
+
+    pub fn identity(self) -> (&'static str, Icon) {
+        match self {
+            Self::General => ("general", Icon::Settings),
+            Self::Appearance => ("appearance", Icon::Theme),
+            Self::Reading => ("reading", Icon::Reading),
+            Self::Sources => ("sources", Icon::Sync),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Row {
+    Language,
+    Refresh,
+    Theme,
+    Material,
+    Family,
+    Size,
+    Scale,
+    Density,
+    Sources,
+}
+
+pub(super) const SIZES: [u8; 7] = [12, 13, 14, 15, 16, 17, 18];
+pub(super) const SCALES: [u8; 9] = [80, 90, 100, 110, 120, 125, 130, 140, 150];
+
+impl Row {
+    pub const ALL: [Self; 9] = [
+        Self::Language,
+        Self::Refresh,
+        Self::Theme,
+        Self::Material,
+        Self::Family,
+        Self::Size,
+        Self::Scale,
+        Self::Density,
+        Self::Sources,
+    ];
+
+    pub fn category(self) -> Category {
+        match self {
+            Self::Language | Self::Refresh => Category::General,
+            Self::Sources => Category::Sources,
+            Self::Theme | Self::Material => Category::Appearance,
+            Self::Family | Self::Size | Self::Scale | Self::Density => Category::Reading,
+        }
+    }
+
+    pub fn position(self) -> usize {
+        Self::ALL
+            .into_iter()
+            .filter(|r| r.category() == self.category())
+            .position(|r| r == self)
+            .unwrap()
+    }
+
+    pub fn order(self) -> isize {
+        20 + (self as isize) * 16
+    }
+
+    pub fn identity(self) -> (&'static str, Icon) {
+        match self {
+            Self::Language => ("language", Icon::Language),
+            Self::Refresh => ("statistics-refresh", Icon::Refresh),
+            Self::Theme => ("theme", Icon::Theme),
+            Self::Material => ("backdrop", Icon::Material),
+            Self::Family => ("font-family", Icon::Family),
+            Self::Size => ("text-size", Icon::Size),
+            Self::Scale => ("ui-scale", Icon::Scale),
+            Self::Density => ("density", Icon::Density),
+            Self::Sources => ("local-sources", Icon::Sync),
+        }
+    }
+
+    pub fn shortcut(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::Language => Some(("Ctrl+L", "Control+L")),
+            Self::Theme => Some(("Ctrl+T", "Control+T")),
+            _ => None,
+        }
+    }
+
+    pub fn title(self, p: Preferences) -> &'static str {
+        match self {
+            Self::Language => p.tr("界面语言", "Language"),
+            Self::Refresh => p.tr("统计刷新", "Statistics refresh"),
+            Self::Theme => p.tr("主题", "Theme"),
+            Self::Material => p.tr("窗口材质", "Window material"),
+            Self::Family => p.tr("字体", "Font family"),
+            Self::Size => p.tr("字号", "Text size"),
+            Self::Scale => p.tr("应用缩放", "App scale"),
+            Self::Density => p.tr("密度", "Density"),
+            Self::Sources => p.tr("本地同步来源", "Local sync sources"),
+        }
+    }
+
+    pub fn description(self, p: Preferences) -> &'static str {
+        match self {
+            Self::Sources => p.tr(
+                "更改自动保存，下次同步生效。停用后仍可查询历史。",
+                "Changes save automatically for the next sync. Disabled sources keep their history.",
+            ),
+            Self::Language => p.tr(
+                "切换桌面应用的显示语言。",
+                "Choose the language for the desktop app.",
+            ),
+            Self::Refresh => p.tr(
+                "定时重读本地报表，不执行同步。",
+                "Reread local reports without running sync.",
+            ),
+            Self::Theme => p.tr(
+                "跟随 Windows，或指定浅色或深色。",
+                "Match Windows or choose light or dark.",
+            ),
+            Self::Material => p.tr(
+                "设置标题栏、侧栏和页头的背景。",
+                "Set the background of the title bar, sidebar and header.",
+            ),
+            Self::Family => p.tr(
+                "按名称搜索本机字体。",
+                "Search settings by local font name.",
+            ),
+            Self::Size => p.tr(
+                "调整正文、行距和标题。",
+                "Resize text, line spacing and headings.",
+            ),
+            Self::Scale => p.tr("同时缩放文字与控件。", "Scale text and controls together."),
+            Self::Density => p.tr(
+                "调整留白与表格行高。",
+                "Adjust spacing and table row height.",
+            ),
+        }
+    }
+
+    pub fn choices(self, p: Preferences) -> Vec<String> {
+        match self {
+            Self::Language => vec!["简体中文", "English"],
+            Self::Refresh => vec![
+                p.tr("关", "Off"),
+                p.tr("30 秒", "30 s"),
+                p.tr("60 秒", "60 s"),
+            ],
+            Self::Theme => vec![
+                p.tr("跟随系统", "System"),
+                p.tr("浅色", "Light"),
+                p.tr("深色", "Dark"),
+            ],
+            Self::Material => vec![p.tr("自动 Mica", "Auto Mica"), p.tr("实色", "Solid")],
+            Self::Size => return SIZES.map(|s| format!("{s} px")).into(),
+            Self::Scale => return SCALES.map(|s| format!("{s}%")).into(),
+            Self::Density => vec![
+                p.tr("紧凑", "Compact"),
+                p.tr("标准", "Standard"),
+                p.tr("宽松", "Relaxed"),
+            ],
+            Self::Sources => super::sources::action_labels(p),
+            Self::Family => vec![],
+        }
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+    }
+
+    pub fn summary(self, p: Preferences, interval: u64, reading: &crate::prefs::Reading) -> String {
+        let index = match self {
+            Self::Sources => {
+                return p
+                    .tr(
+                        "桌面 · CLI · TUI · 本地 Web",
+                        "Desktop · CLI · TUI · Local web",
+                    )
+                    .into();
+            }
+            Self::Family => return reading.family.clone(),
+            Self::Size => return format!("{} px", reading.text_size),
+            Self::Scale => return format!("{}%", reading.ui_scale),
+            Self::Density => reading.density as usize,
+            Self::Language => usize::from(p.english),
+            Self::Refresh => REFRESH_INTERVALS_MS
+                .iter()
+                .position(|&ms| ms == interval)
+                .expect("validated refresh interval"),
+            Self::Theme if p.follow_system => 0,
+            Self::Theme => {
+                if p.light {
+                    1
+                } else {
+                    2
+                }
+            }
+            Self::Material => usize::from(p.solid),
+        };
+        self.choices(p).swap_remove(index)
+    }
+
+    pub fn matches(self, query: &str) -> bool {
+        let aliases = match self {
+            Self::Language => "locale chinese english 简体中文 语言 ctrl+l",
+            Self::Refresh => "auto_refresh_ms timer auto-refresh 30s 60s 自动刷新 间隔 计时",
+            Self::Theme => "follow_system_theme light dark system mode 明亮 夜间 配色 ctrl+t",
+            Self::Material => "backdrop mica glass transparency 透明 玻璃 云母",
+            Self::Family => "font_family typeface segoe ui 字体 字型 恢复阅读默认值 reset reading",
+            Self::Size => "text_size font size 正文 文字大小",
+            Self::Scale => "ui_scale zoom 界面缩放 放大 缩小",
+            Self::Density => "density spacing 行高 间距",
+            Self::Sources => {
+                "local folders paths shared passive file directory sync monitor auto detect 启用 停用 同步 目录 文件 监测 检测 被动 共享 自动发现"
+            }
+        };
+        let needle = query.trim().to_lowercase();
+        (self == Self::Sources && super::sources::matches_source(&needle))
+            || aliases.contains(&needle)
+            || [false, true].into_iter().any(|english| {
+                let p = Preferences {
+                    english,
+                    ..Default::default()
+                };
+                [self.category().label(p), self.title(p), self.description(p)]
+                    .into_iter()
+                    .any(|label| label.to_lowercase().contains(&needle))
+                    || self
+                        .choices(p)
+                        .iter()
+                        .any(|label| label.to_lowercase().contains(&needle))
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Preferences, REFRESH_INTERVALS_MS, Row};
+
+    #[test]
+    fn source_search_finds_collapsed_registry_rows_and_monitor_only_tools() {
+        for name in [
+            "codex",
+            "Antigravity IDE",
+            "Cindy",
+            "copilot",
+            "Enabled",
+            "Disabled",
+            "Use default",
+            "Add folder",
+            "Remove folder",
+            "添加目录",
+            "移除目录",
+            "Check paths",
+            "恢复自动",
+            "选文件",
+            "全部停用",
+            "已启用",
+            "来源",
+            "目录",
+            "OpenCode",
+        ] {
+            assert!(Row::Sources.matches(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn every_saved_refresh_interval_selects_the_matching_choice_in_each_language() {
+        for (english, labels) in [
+            (false, ["关", "30 秒", "60 秒"]),
+            (true, ["Off", "30 s", "60 s"]),
+        ] {
+            let p = Preferences {
+                english,
+                ..Preferences::default()
+            };
+            let choices = Row::Refresh.choices(p);
+            assert_eq!(choices.len(), REFRESH_INTERVALS_MS.len());
+            for (ms, label) in [0, 30_000, 60_000].into_iter().zip(labels) {
+                assert_eq!(Row::Refresh.summary(p, ms, &Default::default()), label);
+            }
+        }
+    }
+
+    #[test]
+    fn finds_hidden_choices_across_languages_categories_and_aliases() {
+        for (query, expected) in [
+            (" 深色 ", Row::Theme),
+            ("WINDOWS", Row::Theme),
+            ("标题栏", Row::Material),
+            ("backdrop", Row::Material),
+            ("中文", Row::Language),
+            ("Ctrl+L", Row::Language),
+            ("60 s", Row::Refresh),
+            ("18 px", Row::Size),
+            ("字号", Row::Size),
+            ("ui_scale", Row::Scale),
+            ("150%", Row::Scale),
+            ("字体", Row::Family),
+            ("compact", Row::Density),
+            ("宽松", Row::Density),
+            ("自动刷新", Row::Refresh),
+        ] {
+            let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
+            assert_eq!(hits, [expected], "{query}");
+        }
+        assert!(!Row::ALL.into_iter().any(|r| r.matches("no-such-option")));
+    }
+}

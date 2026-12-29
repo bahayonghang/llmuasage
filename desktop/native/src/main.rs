@@ -34,9 +34,13 @@ fn options(cx: &App) -> WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         // Let the native shell activate after GPUI attaches its UIA adapter.
         focus: false,
-        window_min_size: Some(size(px(668.), px(480.))),
+        window_min_size: Some(size(
+            px(668.).min(bounds.size.width),
+            px(480.).min(bounds.size.height),
+        )),
         titlebar: Some(TitlebarOptions {
             title: Some("llmusage".into()),
+            appears_transparent: true,
             ..Default::default()
         }),
         app_id: Some("com.bahayonghang.llmusage".into()),
@@ -53,20 +57,49 @@ fn start() -> anyhow::Result<()> {
     // Appearance-only changes must merge with the latest on-disk filters;
     // never drop an earlier scope update when a theme change follows it.
     let (save, changes) = async_channel::unbounded();
-    let (report, results) = async_channel::bounded(1);
+    let (report, results) = async_channel::unbounded();
     let flush = save.clone();
     let profile = paths.clone();
+    let damaged = initial.prefs.damaged;
     let writer = std::thread::Builder::new().spawn(move || {
+        let mut pending: Vec<prefs::Edit> = Vec::new();
+        let mut read_only = damaged;
         while let Ok(next) = changes.recv_blocking() {
             let result = match next {
-                Save::Appearance(prefs) => prefs::save_appearance(&profile, prefs),
-                Save::Profile(snapshot) => prefs::save(&profile, *snapshot),
+                Save::Preferences(prefs, edits) => {
+                    if read_only {
+                        continue;
+                    }
+                    for edit in edits {
+                        pending.retain(|old| {
+                            std::mem::discriminant(old) != std::mem::discriminant(&edit)
+                        });
+                        pending.push(edit);
+                    }
+                    match prefs::update(&profile, prefs, &pending) {
+                        Ok(()) => {
+                            pending.clear();
+                            workbench::Report::Saved
+                        }
+                        Err(error) if error.is::<prefs::InvalidDocument>() => {
+                            read_only = true;
+                            pending.clear();
+                            workbench::Report::Damaged
+                        }
+                        Err(_) => workbench::Report::Unsaved,
+                    }
+                }
+                Save::Reread => {
+                    let restored = prefs::load(&profile);
+                    read_only = restored.prefs.damaged;
+                    workbench::Report::Reloaded(Box::new(restored))
+                }
                 Save::Csv { path, bytes, done } => {
                     let _ = done.try_send(platform::csv::persist(&path, &bytes).is_ok());
                     continue;
                 }
             };
-            let _ = report.force_send(result.is_ok());
+            let _ = report.try_send(result);
         }
     })?;
     let sync = workbench::status::SyncLife::default();

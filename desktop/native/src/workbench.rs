@@ -1,12 +1,18 @@
 mod behavior;
+mod caption;
+mod controls;
 mod export;
 mod field;
 mod filters;
+mod icon;
 mod insights;
 mod navigation;
 mod quota;
 mod records;
 mod sessions;
+mod settings;
+mod shell;
+mod slots;
 pub(crate) mod status;
 mod usage;
 
@@ -15,6 +21,7 @@ use std::{sync::Arc, time::Duration};
 use chrono::{DateTime, Utc};
 use filters::Editor;
 use navigation::{Load, Page};
+use slots::Slot;
 
 use async_channel::{Receiver, Sender};
 use gpui::{
@@ -26,19 +33,28 @@ use llmusage::AppPaths;
 use crate::{
     model::{Cancel, LoadError, Reader, Summary},
     platform,
-    prefs::{Preferences, Profile},
+    prefs::{Edit, Preferences, Profile},
     scope::Scope,
-    theme::{self, Sky},
+    theme::{self, Chrome, Sky},
 };
 
 actions!(
     workbench,
-    [Next, Previous, Refresh, Language, Theme, Filters, Dismiss]
+    [
+        Next, Previous, Refresh, Language, Theme, Filters, Dismiss, Back, Settings
+    ]
 );
 
+pub enum Report {
+    Saved,
+    Unsaved,
+    Damaged,
+    Reloaded(Box<Profile>),
+}
+
 pub enum Save {
-    Appearance(Preferences),
-    Profile(Box<Profile>),
+    Reread,
+    Preferences(Preferences, Vec<Edit>),
     Csv {
         path: std::path::PathBuf,
         bytes: Vec<u8>,
@@ -64,6 +80,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-t", Theme, None),
         KeyBinding::new("ctrl-f", Filters, None),
         KeyBinding::new("escape", Dismiss, None),
+        KeyBinding::new("alt-left", Back, None),
+        KeyBinding::new("ctrl-,", Settings, None),
     ]);
 }
 
@@ -71,21 +89,20 @@ pub fn bind_keys(cx: &mut App) {
 enum Control {
     Rail,
     Refresh,
-    Language,
-    Theme,
+    Settings,
     Filters,
 }
 
 impl Control {
+    const ALL: [Self; 4] = [Self::Rail, Self::Refresh, Self::Settings, Self::Filters];
+
     fn label(self, prefs: Preferences, folded: bool) -> &'static str {
         match self {
             Self::Rail if folded => prefs.tr("展开导航", "Show navigation"),
             Self::Rail => prefs.tr("收起导航", "Hide navigation"),
             Self::Refresh => prefs.tr("刷新", "Refresh"),
             Self::Filters => prefs.tr("筛选", "Filters"),
-            Self::Language => prefs.tr("English", "中文"),
-            Self::Theme if prefs.light => prefs.tr("深色模式", "Dark mode"),
-            Self::Theme => prefs.tr("浅色模式", "Light mode"),
+            Self::Settings => prefs.tr("设置", "Settings"),
         }
     }
 }
@@ -113,6 +130,9 @@ pub struct Workbench {
     prefs: Preferences,
     save: Sender<Save>,
     save_failed: bool,
+    settings: Option<settings::Pane>,
+    validation: Option<Task<()>>,
+    expired: bool,
     export: export::Export,
     scope: Scope,
     cutoff: DateTime<Utc>,
@@ -132,11 +152,24 @@ pub struct Workbench {
     quota: quota::State,
     page: Page,
     tabs: [FocusHandle; Page::ALL.len()],
-    folded: bool,
+    folded: Option<bool>,
+    reveal: controls::Reveal,
+    sheet_scroll: gpui::ScrollHandle,
+    nav_scroll: gpui::ScrollHandle,
+    scope_scroll: gpui::ScrollHandle,
+    scope_focus: FocusHandle,
+    export_focus: FocusHandle,
+    actions: controls::CommandStops,
+    last_tab: Option<(usize, bool, gpui::Pixels)>,
+    hint: Option<Slot>,
+    progress_focus: FocusHandle,
     stale: Option<LoadError>,
-    focus: [FocusHandle; 5],
+    focus: [FocusHandle; Control::ALL.len()],
     range_focus: filters::RangeFocus,
     font: Font,
+    numbers: &'static str,
+    reading: crate::prefs::Reading,
+    families: Option<Vec<String>>,
 }
 
 fn apply_scope(
@@ -160,26 +193,25 @@ impl Workbench {
         paths: Arc<AppPaths>,
         initial: Profile,
         save: Sender<Save>,
-        reports: Receiver<bool>,
+        reports: Receiver<Report>,
         sync: status::SyncLife,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let tabs =
-            std::array::from_fn(|n| cx.focus_handle().tab_index(n as isize + 1).tab_stop(true));
-        let focus = std::array::from_fn(|n| {
-            cx.focus_handle()
-                .tab_index(
-                    (Page::ALL.len() + n + 1 + usize::from(n != Control::Rail as usize)) as isize,
-                )
-                .tab_stop(true)
-        });
+        let handle = |slot: Slot| cx.focus_handle().tab_index(slot.order()).tab_stop(true);
+        let tabs = Page::ALL.map(|page| handle(Slot::Destination(page)));
+        let focus = Control::ALL.map(|control| handle(Slot::Control(control)));
+        let progress_focus = handle(Slot::Progress);
+        let export_focus = handle(Slot::Export);
         window.focus(&tabs[0], cx);
         let mut view = Self {
             paths,
             prefs: initial.prefs,
             save,
             save_failed: false,
+            settings: None,
+            validation: None,
+            expired: false,
             export: export::Export::default(),
             scope: initial.scope,
             auto_refresh_ms: initial.auto_refresh_ms,
@@ -199,20 +231,33 @@ impl Workbench {
             quota: quota::State::default(),
             page: Page::Overview,
             tabs,
-            folded: false,
+            folded: None,
+            reveal: controls::Reveal::default(),
+            sheet_scroll: gpui::ScrollHandle::new(),
+            nav_scroll: gpui::ScrollHandle::new(),
+            scope_scroll: gpui::ScrollHandle::new(),
+            scope_focus: cx
+                .focus_handle()
+                .tab_index(filters::scope_order())
+                .tab_stop(true),
+            export_focus,
+            actions: Default::default(),
+            last_tab: None,
+            hint: None,
+            progress_focus,
             stale: None,
             focus,
             range_focus: filters::RangeFocus::new(cx),
-            font: theme::body_font(),
+            font: theme::body_font(cx.text_system(), &initial.reading.family),
+            reading: initial.reading,
+            families: None,
+            numbers: theme::number_family(cx.text_system()),
         };
         cx.spawn(async move |this, cx| {
             while let Ok(saved) = reports.recv().await {
                 if this
                     .update(cx, |view, cx| {
-                        if view.save_failed == saved {
-                            view.save_failed = !saved;
-                            cx.notify();
-                        }
+                        view.handle_report(saved, cx);
                     })
                     .is_err()
                 {
@@ -235,7 +280,12 @@ impl Workbench {
     // polling when disabled, or outstanding timer retaining a closed window.
     fn schedule(&mut self, cx: &mut Context<Self>) {
         self.timer = None;
-        if self.page == Page::Quota || self.auto_refresh_ms == 0 || self.pending.is_some() {
+        if self.settings.is_some()
+            || self.expired
+            || self.page == Page::Quota
+            || self.auto_refresh_ms == 0
+            || self.pending.is_some()
+        {
             return;
         }
         let pause = cx
@@ -310,15 +360,14 @@ impl Workbench {
         cx.notify();
     }
 
-    fn apply(&mut self, scope: Scope, cadence: u64, cx: &mut Context<Self>) {
+    fn apply(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let changed = apply_scope(&mut self.scope, scope, &mut self.cutoff, Utc::now);
-        self.auto_refresh_ms = cadence;
-        self.save(Save::Profile(Box::new(Profile {
-            prefs: self.prefs,
-            scope: self.scope.clone(),
-            auto_refresh_ms: cadence,
-        })));
+        self.save(Save::Preferences(
+            self.prefs,
+            vec![Edit::Filters(self.scope.clone())],
+        ));
         if changed {
+            self.scope_scroll.set_offset(Default::default());
             self.export.clear();
             self.summary = None;
             self.stale = None;
@@ -331,21 +380,22 @@ impl Workbench {
 
     fn activate(&mut self, control: Control, window: &mut Window, cx: &mut Context<Self>) {
         match control {
-            Control::Filters if self.page == Page::Quota => return,
+            Control::Settings => self.open_settings(window, cx),
+            Control::Filters if self.settings.is_some() => self.search_settings(window, cx),
+            _ if self.settings.is_some() => (),
+            Control::Filters if self.page == Page::Quota => (),
             Control::Filters => {
                 if self.editor.is_some() {
                     self.close_editor(window, cx);
                 } else {
                     self.open_editor(window, cx);
                 }
-                return;
             }
             Control::Rail => {
-                self.folded = !self.folded;
+                self.folded = Some(!self.collapsed(window));
                 cx.notify();
-                return;
             }
-            Control::Refresh if self.page == Page::Quota => return self.load_quota(true, cx),
+            Control::Refresh if self.page == Page::Quota => self.load_quota(true, cx),
             Control::Refresh => {
                 self.export.clear();
                 self.cutoff = Utc::now();
@@ -354,56 +404,59 @@ impl Workbench {
                     self.stale = None;
                 }
                 self.reload(true, cx);
-                return;
             }
-            Control::Language => {
-                self.export.clear();
-                self.prefs.english = !self.prefs.english;
-            }
-            Control::Theme => self.prefs.light = !self.prefs.light,
         }
-        self.save(Save::Appearance(self.prefs));
-        cx.notify();
     }
 
-    fn button(&self, control: Control, sky: Sky, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let label = control.label(self.prefs, self.folded);
-        let (id, shortcut) = match control {
-            Control::Rail => ("toggle-navigation", None),
-            Control::Refresh => ("refresh", Some("Control+R")),
-            Control::Language => ("language", Some("Control+L")),
-            Control::Theme => ("theme", Some("Control+T")),
-            Control::Filters => ("filters", Some("Control+F")),
-        };
+    fn root_element(
+        &self,
+        chrome: Chrome,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        let sky = chrome.sky;
         div()
-            .id(id)
-            .track_focus(&self.focus[control as usize])
-            .role(Role::Button)
-            .when(control == Control::Rail, |button| {
-                button.aria_expanded(!self.folded)
-            })
-            .aria_label(label)
-            .when_some(shortcut, |button, key| button.aria_keyshortcuts(key))
-            .when(control == Control::Filters, |button| {
-                button.aria_expanded(self.editor.is_some())
-            })
-            .h(px(44.))
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .px(px(12.))
-            .gap(px(8.))
-            .rounded(px(8.))
-            .cursor_pointer()
-            .border_2()
-            .border_color(gpui::transparent_black())
-            .hover(move |style| style.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-            .focus(move |style| sky.focus_outline(style))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                window.focus(&this.focus[control as usize], cx);
-                this.activate(control, window, cx);
+            .id("workbench")
+            .role(Role::Application)
+            .aria_label("llmusage")
+            .on_action(cx.listener(|_, _: &Next, window, cx| window.focus_next(cx)))
+            .on_action(cx.listener(|_, _: &Previous, window, cx| window.focus_prev(cx)))
+            .on_action(cx.listener(|view, _: &Refresh, window, cx| {
+                view.activate(Control::Refresh, window, cx)
             }))
-            .child(label)
+            .on_action(
+                cx.listener(|view, _: &Language, _, cx| {
+                    view.change_locale(!view.prefs.english, cx)
+                }),
+            )
+            .on_action(cx.listener(|view, _: &Theme, _, cx| view.switch_theme(cx)))
+            .on_action(cx.listener(|view, _: &Filters, window, cx| {
+                view.activate(Control::Filters, window, cx)
+            }))
+            .on_action(cx.listener(|view, _: &Settings, window, cx| view.open_settings(window, cx)))
+            .on_action(cx.listener(|view, _: &Back, window, cx| {
+                if view.settings.is_some() {
+                    view.back_settings(window, cx);
+                } else if !view.cancel_export(window, cx) && !view.back_records(window, cx) {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|view, _: &Dismiss, window, cx| {
+                if view.settings.is_some() {
+                    view.back_settings(window, cx);
+                } else if !view.cancel_export(window, cx) && !view.back_records(window, cx) {
+                    view.dismiss(window, cx);
+                }
+            }))
+            .size_full()
+            .flex()
+            .font(self.font.clone())
+            .text_size(crate::theme::type_size(14.))
+            .line_height(crate::theme::type_size(24.))
+            .text_color(rgb(sky.ink))
+            .bg(chrome.root)
+            .flex_col()
+            .child(self.caption(chrome, window))
     }
 
     fn identity(&self, sky: Sky) -> Div {
@@ -447,85 +500,104 @@ impl Drop for Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.prefs.system_changed(matches!(
+            window.appearance(),
+            gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
+        ));
         let prefs = self.prefs;
-        let appearance = platform::appearance(window, prefs.light);
-        let sky = Sky::new(prefs.light, appearance.contrast);
-        let compact = window.viewport_size().width < px(900.);
-        let gap = if compact { 16. } else { 32. };
+        let appearance = platform::appearance(window, prefs.light, prefs.solid || prefs.damaged);
+        let metrics = self.reading.metrics();
+        window.set_rem_size(metrics.text(16.));
+        let mut sky = Sky::new(prefs.light, appearance.contrast);
+        sky.metrics = metrics;
+        sky.numbers = self.numbers;
+        let chrome = sky.chrome(appearance.mica);
+        self.recover_preview_focus(window, cx);
+        self.reveal.update(window, cx, metrics);
+        let root = self.root_element(chrome, window, cx);
+        if self.settings.is_some() {
+            return root.child(self.settings_panel(chrome, appearance, window, cx));
+        }
+        let width = window.viewport_size().width;
+        let folded = self.collapsed(window);
+        // Keep keyboard and UIA focus in view even on an inactive desktop.
+        // Don't pin the item across manual wheel/trackpad scrolls.
+        let target = self
+            .tabs
+            .iter()
+            .position(|tab| tab.is_focused(window))
+            .map(|index| (index, folded, window.viewport_size().height));
+        if self.last_tab != target {
+            if let Some((index, ..)) = target {
+                self.nav_scroll.scroll_to_item(index);
+            }
+            self.last_tab = target;
+        }
+        if folded == metrics.narrow(width) {
+            self.folded = None;
+        }
+        let available = width - metrics.rail(folded) - px(12.);
+        let compact = available < metrics.text(720.).max(px(720.));
+        let gap = if compact { 12. } else { 20. };
         let notice = if prefs.damaged {
             Some(prefs.tr("无法读取偏好。原文件已保留，本次更改不会保存。", "Preferences could not be read. The original file is unchanged; these changes are temporary."))
         } else if self.save_failed {
             Some(prefs.tr(
-                "未能保存偏好。请检查目录的写入权限。",
-                "Preferences were not saved. Check folder permissions.",
+                "更改仅本次生效。请在设置中重试保存。",
+                "Changes apply to this session only. Retry saving in Settings.",
             ))
         } else {
             None
         };
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .when(compact, |row| row.flex_col().items_start())
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .when(self.folded, |row| {
-                        row.child(self.button(Control::Rail, sky, cx))
-                    })
-                    .child(
-                        div()
-                            .id("page")
-                            .role(Role::Heading)
-                            .aria_level(1)
-                            .aria_label(self.page.label(prefs))
-                            .text_size(px(24.))
-                            .line_height(px(32.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.page.label(prefs)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .flex_wrap()
-                    .child(self.sync_button(sky, cx))
-                    .child(self.button(Control::Refresh, sky, cx))
-                    .child(self.button(Control::Language, sky, cx))
-                    .child(self.button(Control::Theme, sky, cx))
-                    .when(self.page != Page::Quota, |row| {
-                        row.child(self.button(Control::Filters, sky, cx))
-                    })
-                    .when(self.can_export(), |row| {
-                        row.child(self.export_button(sky, cx))
-                    }),
-            );
+        if self.range_focus.revealed(&self.reveal) || self.reveal.targets(&self.scope_focus) {
+            self.sheet_scroll.set_offset(Default::default());
+        }
+        let header = self.header(chrome, available, cx);
         let content = div()
             .flex_1()
             .min_w_0()
-            .h_full()
+            .min_h_0()
             .flex()
             .flex_col()
             .bg(rgb(sky.sheet))
             .rounded(px(12.))
-            .p(px(gap))
-            .gap(px(16.))
-            .child(header)
+            .id("reading-sheet")
+            .track_scroll(&self.sheet_scroll)
+            .accessibility_id("reading-sheet")
+            .role(Role::Group)
+            .aria_label(prefs.tr("报表", "Report"))
+            .overflow_y_scroll()
+            .p(metrics.gap(gap))
+            .gap(metrics.gap(12.))
             .when_some(notice, |body, message| body.child(text!(message)))
+            .when(self.expired, |body| body.child(self.reload_notice(sky, cx)))
             .when(self.editor.is_some(), |body| {
                 body.child(self.filter_editor(sky, cx))
             })
             .when(self.editor.is_none(), |body| {
+                // Preview the same scrollable scope even if the overview read failed.
+                let scope_by_ranges = self.page == Page::Records || self.export.previewing();
                 let body = body
                     .when(self.page != Page::Quota, |body| {
-                        body.child(self.quick_ranges(sky, cx))
+                        let ranges = self.quick_ranges(sky, cx);
+                        if scope_by_ranges {
+                            body.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .flex_shrink_0()
+                                    .gap(px(8.))
+                                    .when(compact, |row| row.flex_col().items_stretch())
+                                    .child(ranges)
+                                    .child(self.applied_scope(sky, cx)),
+                            )
+                        } else {
+                            body.child(ranges)
+                        }
                     })
-                    .when_some(self.export_notice(), |body, message| body.child(message));
+                    .when_some(self.export_notice(sky, cx), |body, message| {
+                        body.child(message)
+                    });
                 let panel = match self.page {
                     Page::Overview => None,
                     Page::Records => Some(self.render_records(sky, compact, window, cx)),
@@ -537,8 +609,8 @@ impl Render for Workbench {
                 };
                 if let Some(panel) = panel {
                     return body
-                        .when(self.page != Page::Quota, |body| {
-                            body.child(self.applied_scope(sky))
+                        .when(!scope_by_ranges && self.page != Page::Quota, |body| {
+                            body.child(self.applied_scope(sky, cx))
                         })
                         .child(panel);
                 }
@@ -567,38 +639,25 @@ impl Render for Workbench {
                 })
                 .child(self.render_insights(sky, compact, window, cx))
             });
-        div()
-            .id("workbench")
-            .role(Role::Application)
-            .aria_label("llmusage")
-            .on_action(cx.listener(|_, _: &Next, window, cx| window.focus_next(cx)))
-            .on_action(cx.listener(|_, _: &Previous, window, cx| window.focus_prev(cx)))
-            .on_action(cx.listener(|view, _: &Refresh, window, cx| {
-                view.activate(Control::Refresh, window, cx)
-            }))
-            .on_action(cx.listener(|view, _: &Language, window, cx| {
-                view.activate(Control::Language, window, cx)
-            }))
-            .on_action(
-                cx.listener(|view, _: &Theme, window, cx| {
-                    view.activate(Control::Theme, window, cx)
-                }),
-            )
-            .on_action(cx.listener(|view, _: &Filters, window, cx| {
-                view.activate(Control::Filters, window, cx)
-            }))
-            .on_action(cx.listener(|view, _: &Dismiss, window, cx| view.dismiss(window, cx)))
-            .size_full()
-            .flex()
-            .font(self.font.clone())
-            .text_size(px(14.))
-            .line_height(px(24.))
-            .text_color(rgb(sky.ink))
-            .bg(rgb(sky.rail).opacity(if appearance.mica { Sky::MICA_TINT } else { 1.0 }))
-            .pr(px(12.))
-            .py(px(12.))
-            .when(!self.folded, |body| body.child(self.rail(compact, sky, cx)))
-            .child(content)
+        root.child(
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .pr(px(12.))
+                .pb(px(12.))
+                .child(self.rail(folded, chrome, cx))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(8.))
+                        .child(header)
+                        .child(content),
+                ),
+        )
     }
 }
 

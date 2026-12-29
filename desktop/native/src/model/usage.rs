@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use llmusage::{
     AppPaths,
-    query::{ExplorerQuery, ExplorerReport},
+    query::{ExplorerAnalysis, ExplorerCount, ExplorerCounts, ExplorerQuery, ExplorerReport},
 };
 
 use super::{Budget, Cancel, LOAD_TIMEOUT, LoadError, Reader};
@@ -9,10 +9,26 @@ use crate::scope::Scope;
 
 #[derive(Debug)]
 pub(crate) struct Usage {
+    pub revision: String,
     pub report: ExplorerReport,
     pub timezone: String,
-    pub series_peak: f64,
-    pub rank_peak: f64,
+    pub counts: Option<ExplorerCounts>,
+    pub series_peak: Peak,
+    pub rank_peak: Peak,
+}
+
+#[derive(Debug)]
+pub(crate) struct Peak {
+    pub value: f64,
+    pub count: Option<ExplorerCount>,
+}
+
+impl Peak {
+    fn new(values: impl Iterator<Item = f64>, counts: Option<&[ExplorerCount]>) -> Self {
+        let value = values.fold(0., f64::max);
+        let count = counts.and_then(|items| items.iter().max().cloned());
+        Self { value, count }
+    }
 }
 
 impl Reader {
@@ -29,20 +45,18 @@ impl Reader {
             let applied = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
             query.filter = applied.filter;
             let dashboard = read.dashboard(applied.window)?;
-            let report = dashboard.explorer_with_coverage(&query)?;
+            let ExplorerAnalysis { report, counts } = dashboard.explorer_analysis(&query)?;
             Ok(Usage {
-                series_peak: report
-                    .payload
-                    .series
-                    .iter()
-                    .map(|v| v.value)
-                    .fold(0., f64::max),
-                rank_peak: report
-                    .payload
-                    .rows
-                    .iter()
-                    .map(|v| v.value)
-                    .fold(0., f64::max),
+                revision: read.revision.to_owned(),
+                series_peak: Peak::new(
+                    report.payload.series.iter().map(|point| point.value),
+                    counts.as_ref().map(|values| values.series.as_slice()),
+                ),
+                rank_peak: Peak::new(
+                    report.payload.rows.iter().map(|row| row.value),
+                    counts.as_ref().map(|values| values.rows.as_slice()),
+                ),
+                counts,
                 report,
                 timezone: applied.timezone,
             })
@@ -60,6 +74,17 @@ mod tests {
 
     use super::super::{Cancel, Reader};
     use crate::scope::Scope;
+
+    #[test]
+    fn scale_preserves_the_larger_count_when_lengths_tie() {
+        let exact = 9_007_199_254_740_993_i64;
+        let counts = [
+            super::ExplorerCount::from(exact - 1),
+            super::ExplorerCount::from(exact),
+        ];
+        let peak = super::Peak::new([exact as f64, exact as f64].into_iter(), Some(&counts));
+        assert_eq!(peak.count.as_ref(), Some(&counts[1]));
+    }
 
     fn scoped() -> Scope {
         Scope {
@@ -120,7 +145,7 @@ mod tests {
         let prices = report.pricing.unwrap();
         assert_eq!((report.samples, prices.total.priced), (4, 2));
         assert_eq!(report.payload.totals.value, 0.375);
-        assert_eq!(report.payload.rows[0].key, "paid");
+        assert_eq!(report.payload.rows[0].key, "codex:paid");
         assert_eq!((prices.rows[0].samples, prices.rows[0].priced), (2, 1));
         assert!(report.payload.rows[1].is_other);
         assert_eq!((prices.rows[1].samples, prices.rows[1].priced), (2, 1));
@@ -221,6 +246,10 @@ mod tests {
         assert_eq!(load(&query).report.payload.support.level, "unsupported");
         query.metric = ExplorerMetric::TotalTokens;
         assert_eq!(load(&query).report.payload.totals.value, 3.5);
+        query.granularity = ExplorerGranularity::Day;
+        let read = load(&query);
+        assert_eq!(read.series_peak.count.unwrap().to_string(), "3.5");
+        assert_eq!(read.rank_peak.count.unwrap().to_string(), "3.5");
         query.filters.session_id = Some("missing".into());
         assert_eq!(load(&query).report.payload.support.level, "no_data");
         Ok(())

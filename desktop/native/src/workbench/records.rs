@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext, Context, FocusHandle, ScrollHandle, SharedString, Subscription, Window};
 
-use super::{Load, Page, Workbench};
+use super::{Load, Page, Workbench, controls::TabStop};
 use crate::model::{
     Cancel, LoadError,
     records::{Drill, Page as RecordPage, Position, Request, Selection},
@@ -39,6 +39,7 @@ impl Drop for Flight {
 }
 
 struct Detail {
+    retry: TabStop,
     index: usize,
     flight: Flight,
     archive: Option<Result<Option<SharedString>, LoadError>>,
@@ -69,6 +70,9 @@ pub(super) struct State {
     detail: Option<Detail>,
     scroll: ScrollHandle,
     focus: Vec<(FocusHandle, Subscription)>,
+    previous: TabStop,
+    next: TabStop,
+    retry: TabStop,
     scope: Option<crate::scope::Scope>,
     explorer: Explorer,
     trail: Vec<Return>,
@@ -76,6 +80,10 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn revision(&self) -> Option<String> {
+        Some(self.page.as_ref()?.position.selection.revision.clone())
+    }
+
     fn refresh(&mut self) {
         self.loading = None;
         self.detail = None;
@@ -162,6 +170,20 @@ impl Workbench {
             scroll: std::mem::take(&mut state.scroll),
         });
         self.browse(Step::First, cx);
+    }
+
+    pub(super) fn back_records(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.page != Page::Records || self.editor.is_some() {
+            return false;
+        }
+        if let Some(index) = self.records.detail.as_ref().map(|detail| detail.index) {
+            self.toggle_record(index, window, cx);
+        } else if !self.records.trail.is_empty() {
+            self.undo_drill(window, cx);
+        } else {
+            return false;
+        }
+        true
     }
 
     fn undo_drill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -255,6 +277,7 @@ impl Workbench {
                     Err(LoadError::Changed)
                         if step == Step::Check
                             && state.history.is_empty()
+                            && state.trail.is_empty()
                             && state.detail.is_none() =>
                     {
                         state.refresh();
@@ -285,19 +308,19 @@ impl Workbench {
             .take()
             .is_some_and(|detail| detail.index == index)
         {
-            state.scroll.scroll_to_item(index + 1);
+            state.scroll.scroll_to_item(index);
             cx.notify();
             return;
         }
         let token = Arc::new(Cancel::default());
         state.detail = Some(Detail {
+            retry: TabStop::default(),
             index,
             flight: Flight(token.clone()),
             archive: None,
             scroll: ScrollHandle::default(),
         });
-        // The first scroll child is the table header.
-        state.scroll.scroll_to_top_of_item(index + 1);
+        state.scroll.scroll_to_top_of_item(index);
         let paths = self.paths.clone();
         let reader = self.reader.clone();
         let selection = page.position.selection.clone();

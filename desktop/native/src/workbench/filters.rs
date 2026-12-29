@@ -5,7 +5,7 @@ use gpui::{
     WeakFocusHandle, Window, div, prelude::*, px, rgb, text,
 };
 
-use super::{Control, Workbench, field::Field};
+use super::{Control, Slot, Workbench, field::Field};
 use crate::{
     model::{Cancel, LoadError, Options},
     prefs::Preferences,
@@ -23,15 +23,25 @@ const PERIODS: [(&str, &str, &str); 6] = [
 ];
 
 // Ranges and the value picker replace each other below the same toolbar.
-const FIRST_BODY: isize = 16;
+fn first_body() -> isize {
+    Slot::Body.order()
+}
 
 fn range_order(index: usize) -> isize {
-    FIRST_BODY + index as isize
+    first_body() + index as isize
+}
+
+pub(super) fn scope_order() -> isize {
+    range_order(PERIODS.len())
 }
 
 pub(super) struct RangeFocus([FocusHandle; PERIODS.len()]);
 
 impl RangeFocus {
+    pub(super) fn revealed(&self, reveal: &super::controls::Reveal) -> bool {
+        self.0.iter().any(|focus| reveal.targets(focus))
+    }
+
     pub(super) fn new(cx: &App) -> Self {
         Self(std::array::from_fn(|index| {
             cx.focus_handle()
@@ -105,7 +115,7 @@ impl Dimension {
     ];
 
     fn order(self) -> isize {
-        FIRST_BODY + PERIODS.len() as isize + self as isize
+        first_body() + PERIODS.len() as isize + self as isize
     }
 
     fn label(self, p: Preferences) -> &'static str {
@@ -142,16 +152,19 @@ impl Dimension {
 }
 
 struct Picker {
+    actions: super::controls::CommandStops,
+    scroll: gpui::ScrollHandle,
     dimension: Dimension,
     field: Entity<Field>,
     _observe: Subscription,
 }
 
 pub(super) struct Editor {
+    scroll: gpui::ScrollHandle,
     invoker: WeakFocusHandle,
     triggers: [FocusHandle; Dimension::ALL.len()],
+    actions: [FocusHandle; 3],
     draft: Scope,
-    cadence: u64,
     loading: Arc<Cancel>,
     options: Option<Result<Options, LoadError>>,
     picker: Option<Picker>,
@@ -181,8 +194,8 @@ pub(super) fn action(
         .items_center()
         .justify_center()
         .flex_shrink_0()
-        .h(px(44.))
-        .min_w(px(44.))
+        .h(sky.metrics.target())
+        .min_w(sky.metrics.target())
         .px(px(8.))
         .rounded(px(8.))
         .border_2()
@@ -194,7 +207,22 @@ pub(super) fn action(
                 .font_weight(FontWeight::SEMIBOLD)
                 .child("✓ ")
         })
-        .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+        .when(sky.high_contrast, |el| {
+            // A picker can move this button under the pointer between text
+            // layout and paint. Keep each system foreground and fill together.
+            el.hover(move |s| {
+                let s = s.rounded(px(12.));
+                if active {
+                    s
+                } else {
+                    s.border_color(rgb(sky.focus))
+                }
+            })
+            .active(|s| s.rounded(px(2.)))
+        })
+        .when(!sky.high_contrast, |el| {
+            el.hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+        })
         .focus(move |s| sky.focus_outline(s))
         .child(div().min_w_0().truncate().child(label))
 }
@@ -202,19 +230,21 @@ pub(super) fn action(
 impl Workbench {
     pub(super) fn open_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let filters = &self.focus[Control::Filters as usize];
-        let invoker = window.focused(cx).as_ref().unwrap_or(filters).downgrade();
+        let invoker = self.panel_invoker(window, filters, cx);
         window.focus(filters, cx);
         self.start_editor(invoker, cx);
     }
 
     fn start_editor(&mut self, invoker: WeakFocusHandle, cx: &mut Context<Self>) {
+        self.export.clear();
         let loading = Arc::new(Cancel::default());
         self.editor = Some(Editor {
+            scroll: gpui::ScrollHandle::default(),
             invoker,
             triggers: Dimension::ALL
                 .map(|dim| cx.focus_handle().tab_index(dim.order()).tab_stop(true)),
+            actions: [40, 41, 42].map(|order| cx.focus_handle().tab_index(order).tab_stop(true)),
             draft: self.scope.clone(),
-            cadence: self.auto_refresh_ms,
             loading: loading.clone(),
             options: None,
             picker: None,
@@ -259,38 +289,46 @@ impl Workbench {
     pub(super) fn quick_ranges(&self, sky: Sky, cx: &Context<Self>) -> Div {
         let p = self.prefs;
         let selected = self.editor.as_ref().map_or(&self.scope, |e| &e.draft);
-        div()
-            .flex()
-            .flex_wrap()
-            .flex_shrink_0()
-            .items_center()
-            .gap(px(4.))
-            .children(PERIODS.into_iter().enumerate().map(|(idx, (id, zh, en))| {
-                action(
-                    id,
-                    p.tr(zh, en),
-                    range_order(idx),
-                    id == selected.preset,
-                    sky,
-                )
-                .track_focus(&self.range_focus.0[idx])
-                .on_click(cx.listener(move |view, _, window, cx| {
-                    if id == "custom" && view.editor.is_none() {
-                        let trigger = &view.range_focus.0[idx];
-                        window.focus(trigger, cx);
-                        view.start_editor(trigger.downgrade(), cx);
-                    }
-                    if let Some(editor) = &mut view.editor {
-                        editor.draft.select(id);
-                        editor.invalid = None;
-                        cx.notify();
-                    } else if view.scope.preset != id {
-                        let mut scope = view.scope.clone();
-                        scope.select(id);
-                        view.apply(scope, view.auto_refresh_ms, cx);
-                    }
-                }))
-            }))
+        div().flex().flex_shrink_0().max_w_full().child(
+            div()
+                .id("time-ranges")
+                .max_w_full()
+                .role(Role::RadioGroup)
+                .aria_label(p.tr("时间范围", "Time range"))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(4.))
+                .bg(rgb(sky.rail))
+                .rounded(px(8.))
+                .p(px(4.))
+                .children(PERIODS.into_iter().enumerate().map(|(idx, (id, zh, en))| {
+                    sky.selection(
+                        id,
+                        p.tr(zh, en),
+                        Role::RadioButton,
+                        id == selected.preset,
+                        false,
+                    )
+                    .track_focus(&self.range_focus.0[idx])
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        if id == "custom" && view.editor.is_none() {
+                            let trigger = &view.range_focus.0[idx];
+                            window.focus(trigger, cx);
+                            view.start_editor(trigger.downgrade(), cx);
+                        }
+                        if let Some(editor) = &mut view.editor {
+                            editor.draft.select(id);
+                            editor.invalid = None;
+                            cx.notify();
+                        } else if view.scope.preset != id {
+                            let mut scope = view.scope.clone();
+                            scope.select(id);
+                            view.apply(scope, cx);
+                        }
+                    }))
+                })),
+        )
     }
 
     fn edit_value(&mut self, dimension: Dimension, window: &mut Window, cx: &mut Context<Self>) {
@@ -306,11 +344,13 @@ impl Workbench {
         };
         let value = dimension.key()(&mut editor.draft).clone();
         let label = dimension.label(self.prefs);
-        let field = cx.new(|cx| Field::new(value, label, hint, FIRST_BODY, cx));
+        let field = cx.new(|cx| Field::new(value, label, hint, first_body(), cx));
         let observe = cx.observe(&field, |_, _, cx| cx.notify());
         let focus = field.read(cx).focus.clone();
         window.focus(&focus, cx);
         editor.picker = Some(Picker {
+            actions: Default::default(),
+            scroll: gpui::ScrollHandle::default(),
             dimension,
             field,
             _observe: observe,
@@ -344,6 +384,7 @@ impl Workbench {
         let choices = options.map(|o| dimension.options(o)).unwrap_or_default();
         let list = div()
             .id("values")
+            .track_scroll(&picker.scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -363,18 +404,21 @@ impl Workbench {
                         } else {
                             format!("{label} · {key}")
                         };
-                        action(
-                            ("choice", idx),
-                            name,
-                            FIRST_BODY + 4 + idx as isize,
-                            input == *key,
-                            sky,
-                        )
-                        .w_full()
-                        .justify_start()
-                        .on_click(cx.listener(
-                            move |view, _, window, cx| view.close_picker(Some(&value), window, cx),
-                        ))
+                        picker
+                            .actions
+                            .button(
+                                cx,
+                                ("choice", idx),
+                                name,
+                                first_body() + 4 + idx as isize,
+                                input == *key,
+                                sky,
+                            )
+                            .w_full()
+                            .justify_start()
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.close_picker(Some(&value), window, cx)
+                            }))
                     }),
             );
         div()
@@ -391,19 +435,31 @@ impl Workbench {
                     .flex_wrap()
                     .gap(px(8.))
                     .child(
-                        action(
-                            "set",
-                            p.tr("使用此值", "Use value"),
-                            FIRST_BODY + 1,
-                            true,
-                            sky,
-                        )
-                        .on_click(cx.listener(
-                            move |view, _, window, cx| view.close_picker(Some(&input), window, cx),
-                        )),
+                        picker
+                            .actions
+                            .button(
+                                cx,
+                                "set",
+                                p.tr("使用此值", "Use value"),
+                                first_body() + 1,
+                                true,
+                                sky,
+                            )
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.close_picker(Some(&input), window, cx)
+                            })),
                     )
                     .child(
-                        action("unset", p.tr("清空", "Clear"), FIRST_BODY + 2, false, sky)
+                        picker
+                            .actions
+                            .button(
+                                cx,
+                                "unset",
+                                p.tr("清空", "Clear"),
+                                first_body() + 2,
+                                false,
+                                sky,
+                            )
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 let value = if matches!(dimension, Dimension::Zone) {
                                     "local"
@@ -414,7 +470,16 @@ impl Workbench {
                             })),
                     )
                     .child(
-                        action("go-back", p.tr("返回", "Back"), FIRST_BODY + 3, false, sky)
+                        picker
+                            .actions
+                            .button(
+                                cx,
+                                "go-back",
+                                p.tr("返回", "Back"),
+                                first_body() + 3,
+                                false,
+                                sky,
+                            )
                             .on_click(cx.listener(|view, _, window, cx| view.dismiss(window, cx))),
                     ),
             )
@@ -431,9 +496,8 @@ impl Workbench {
             return;
         }
         let scope = std::mem::take(&mut editor.draft);
-        let cadence = editor.cadence;
         self.close_editor(window, cx);
-        self.apply(scope, cadence, cx);
+        self.apply(scope, cx);
     }
 
     pub(super) fn filter_editor(&mut self, sky: Sky, cx: &Context<Self>) -> Div {
@@ -459,45 +523,7 @@ impl Workbench {
             }
             fields = fields.child(pair);
         }
-        let auto = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .gap(px(4.))
-            .child(text!(p.tr("自动刷新", "Auto-refresh")))
-            .child(
-                div().flex().gap(px(4.)).children(
-                    [(0, p.tr("关", "Off")), (30_000, "30 s"), (60_000, "60 s")]
-                        .into_iter()
-                        .enumerate()
-                        .map(|(ix, (period, label))| {
-                            action(
-                                ("interval", ix),
-                                label,
-                                31 + ix as isize,
-                                editor.cadence == period,
-                                sky,
-                            )
-                            .on_click(cx.listener(
-                                move |view, _, _, cx| {
-                                    if let Some(editor) = &mut view.editor {
-                                        editor.cadence = period;
-                                        cx.notify();
-                                    }
-                                },
-                            ))
-                        }),
-                ),
-            );
-        fields = fields.child(
-            div()
-                .flex()
-                .gap(px(12.))
-                .w_full()
-                .child(dimension_button(Dimension::Zone, editor, p, sky, cx))
-                .child(auto),
-        );
+        fields = fields.child(dimension_button(Dimension::Zone, editor, p, sky, cx));
         let status = match editor.options.as_ref() {
             None => Some(p.tr("正在读取可选值…", "Loading choices…")),
             Some(Err(error)) => Some(error.message(p)),
@@ -528,6 +554,7 @@ impl Workbench {
             .child(
                 div()
                     .id("filter-form")
+                    .track_scroll(&editor.scroll)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -560,6 +587,7 @@ impl Workbench {
                     .pt(px(12.))
                     .child(
                         action("reset", p.tr("清除筛选", "Clear filters"), 40, false, sky)
+                            .track_focus(&editor.actions[0])
                             .on_click(cx.listener(|view, _, _, cx| {
                                 if let Some(editor) = &mut view.editor {
                                     editor.draft = Scope::default();
@@ -573,18 +601,18 @@ impl Workbench {
                             .flex()
                             .gap(px(8.))
                             .child(
-                                action("cancel", p.tr("取消", "Cancel"), 41, false, sky).on_click(
-                                    cx.listener(|view, _, window, cx| {
+                                action("cancel", p.tr("取消", "Cancel"), 41, false, sky)
+                                    .track_focus(&editor.actions[1])
+                                    .on_click(cx.listener(|view, _, window, cx| {
                                         view.close_editor(window, cx)
-                                    }),
-                                ),
+                                    })),
                             )
                             .child(
-                                action("apply", p.tr("应用", "Apply"), 42, true, sky).on_click(
-                                    cx.listener(|view, _, window, cx| {
+                                action("apply", p.tr("应用", "Apply"), 42, true, sky)
+                                    .track_focus(&editor.actions[2])
+                                    .on_click(cx.listener(|view, _, window, cx| {
                                         view.apply_editor(window, cx)
-                                    }),
-                                ),
+                                    })),
                             ),
                     ),
             )
@@ -641,12 +669,13 @@ mod tests {
     #[test]
     fn tab_from_export_reaches_every_range_before_page_or_editor_controls() {
         // Export is last in the header; Usage and Status start their controls at 30.
-        let mut previous = 15;
+        let mut previous = Slot::Export.order();
         for (index, (id, _, _)) in PERIODS.iter().enumerate() {
             let order = range_order(index);
             assert!(previous < order && order < 30, "{id}");
             previous = order;
         }
+        assert!(previous < scope_order() && scope_order() < 30);
         for dim in [
             Dimension::Since,
             Dimension::Until,
@@ -656,7 +685,7 @@ mod tests {
             Dimension::Project,
             Dimension::Zone,
         ] {
-            assert!(previous < dim.order() && dim.order() < 31);
+            assert!(previous < dim.order() && dim.order() + 3 < 40);
             previous = dim.order();
         }
     }

@@ -44,8 +44,7 @@ def usage(args, env, db, receipt):
         win.click('按月')
         win.see('Monthly buckets and long labels', '粒度 · 按月', '3,028',
                 contains=['2026-11', 'long-' + 'model-name-' * 12])
-        win.click('English')
-        win.click('Light mode')
+        win.english_theme()
         win.resize(720)
         win.see('Localized picker values', 'Group by · Model', 'Granularity · Monthly', 'Metric · Total tokens')
         win.capture(720, 'light', 'controls')

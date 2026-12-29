@@ -63,7 +63,7 @@ fn activity_uses_only_normalized_turns_in_the_selected_half_open_window() -> any
             &Cancel::default(),
         )
         .unwrap();
-    let Report::Activity(data) = result.report else {
+    let Report::Activity(data) = result.report.unwrap() else {
         panic!("expected activity");
     };
     let [row] = data.breakdown.as_slice() else {
@@ -107,6 +107,7 @@ fn split_calls_keep_cost_but_missing_tool_evidence_is_not_a_call() -> anyhow::Re
             )
             .unwrap()
             .report
+            .unwrap()
     };
     let Report::Tools(data) = read(Section::Tools) else {
         panic!("expected tools");
@@ -162,7 +163,7 @@ fn suggestions_preserve_the_detector_evidence_and_do_not_clean_up() -> anyhow::R
     let after = run(Section::Tools);
     assert_eq!(before.revision, after.revision);
     assert_eq!(before.revision, suggestions.revision);
-    let Report::Suggestions(data) = suggestions.report else {
+    let Report::Suggestions(data) = suggestions.report.unwrap() else {
         panic!("expected suggestions");
     };
     assert_eq!((data.grade.as_str(), data.score), ("D", 60));
@@ -178,16 +179,18 @@ fn suggestions_preserve_the_detector_evidence_and_do_not_clean_up() -> anyhow::R
         (second.id.as_str(), second.estimated_savings_tokens),
         ("session_outlier", 60)
     );
-    let Report::Tools(tools) = after.report else {
-        panic!("expected tools");
-    };
-    assert_eq!(
-        (
-            tools.breakdown[0].calls,
-            tools.breakdown[0].estimated_cost_usd
-        ),
-        (3, 1.5)
-    );
+    for report in [before.report, after.report] {
+        let Report::Tools(tools) = report.unwrap() else {
+            panic!("expected tools");
+        };
+        let [row] = tools.breakdown.as_slice() else {
+            panic!("expected one tool group");
+        };
+        assert_eq!(
+            (row.tool_name.as_str(), row.calls, row.estimated_cost_usd),
+            ("edit", 3, 1.5)
+        );
+    }
     Ok(())
 }
 
@@ -205,7 +208,7 @@ fn compare_separates_single_model_sparse_pair_and_sufficient_samples() -> anyhow
                 &Cancel::default(),
             )
             .unwrap();
-        let Report::Compare(pair, _) = result.report else {
+        let Report::Compare(pair, _) = result.report.unwrap() else {
             panic!("expected model comparison");
         };
         pair
@@ -258,7 +261,17 @@ fn invalid_tool_metadata_is_retryable_without_losing_turn_or_core_results() -> a
     };
     let fresh = Cancel::default();
     let turns = run(Section::Activity, &fresh).unwrap();
-    assert_eq!(run(Section::Tools, &fresh).unwrap_err(), LoadError::Failed);
+    let Report::Activity(activity) = turns.report.unwrap() else {
+        panic!("expected activity despite malformed tool metadata");
+    };
+    let [row] = activity.breakdown.as_slice() else {
+        panic!("expected one activity category");
+    };
+    assert_eq!((row.turns, row.total_tokens), (1, 80));
+    assert_eq!(
+        run(Section::Tools, &fresh).unwrap().report.unwrap_err(),
+        LoadError::Failed
+    );
     let summary = reader
         .summary(fixture.paths(), &selected(), clock(), &fresh)
         .unwrap();
@@ -272,9 +285,76 @@ fn invalid_tool_metadata_is_retryable_without_losing_turn_or_core_results() -> a
     );
     let updated = run(Section::Tools, &fresh).unwrap();
     assert_ne!(updated.revision, turns.revision);
-    let Report::Tools(tools) = updated.report else {
+    let Report::Tools(tools) = updated.report.unwrap() else {
         panic!("expected tools");
     };
     assert_eq!(tools.breakdown[0].tool_name, "Read");
+    Ok(())
+}
+
+#[test]
+fn two_slow_behavior_reads_keep_the_section_budget_and_can_be_cancelled() -> anyhow::Result<()> {
+    use std::{sync::mpsc, thread, time::Duration};
+    let fixture = Fixture::new()?;
+    seed(&fixture, "busy", "alpha", "2026-05-08T00:00:00Z")?;
+    tool(&fixture, "busy", 0, "edit")?;
+    let reader = Reader::default();
+    let paths = fixture.paths();
+    let (started, active) = mpsc::channel();
+    let mut held = Vec::new();
+    for section in [Section::Activity, Section::Tools] {
+        let reader = reader.clone();
+        let paths = paths.clone();
+        let token = Cancel::default();
+        let cancel = token.clone();
+        let started = started.clone();
+        let (release, wait) = mpsc::channel();
+        let handle = thread::spawn(move || {
+            reader.read_projection(&paths, &token, move |read| {
+                let dashboard = read.dashboard(Default::default())?;
+                let filter = &llmusage::QueryFilter::default();
+                let count = match section {
+                    Section::Activity => dashboard.activity_breakdown(filter)?.breakdown[0].turns,
+                    Section::Tools => dashboard.tool_breakdown(filter)?.breakdown[0].calls,
+                    _ => unreachable!(),
+                };
+                started.send(count).unwrap();
+                wait.recv_timeout(Duration::from_secs(4)).unwrap();
+                Ok(count)
+            })
+        });
+        held.push((cancel, release, handle));
+    }
+    for _ in 0..2 {
+        assert_eq!(active.recv_timeout(Duration::from_secs(4))?, 1);
+    }
+    let queued = reader.project(
+        paths,
+        &Cancel::default(),
+        super::super::Budget::section(Duration::from_millis(80)),
+        |read| {
+            Ok(read
+                .dashboard(Default::default())?
+                .optimize(&llmusage::QueryFilter::default())?
+                .score)
+        },
+    );
+    assert_eq!(queued, Err(LoadError::Timeout));
+    eprintln!("controlled behavior peak=2, third section timed out in queue");
+    for (cancel, release, handle) in held {
+        cancel.cancel();
+        assert_eq!(handle.join().unwrap(), Err(LoadError::Cancelled));
+        release.send(())?;
+    }
+    let snapshot = reader
+        .behavior(
+            paths,
+            &selected(),
+            clock(),
+            Section::Suggestions,
+            &Cancel::default(),
+        )
+        .unwrap();
+    assert!(matches!(snapshot.report, Ok(Report::Suggestions(_))));
     Ok(())
 }

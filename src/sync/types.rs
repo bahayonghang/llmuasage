@@ -68,6 +68,7 @@ pub struct ValidatedSyncRequest {
     source: SyncSourceSelection,
     recent_days: Option<u32>,
     parallelism: usize,
+    pub(crate) explicit_parallelism: Option<usize>,
 }
 
 impl ValidatedSyncRequest {
@@ -111,6 +112,7 @@ impl ValidatedSyncRequest {
             source,
             recent_days: input.recent_days,
             parallelism,
+            explicit_parallelism: input.parallelism,
         })
     }
 

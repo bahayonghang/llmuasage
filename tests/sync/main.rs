@@ -771,6 +771,34 @@ fn assert_failed_run(run: &RunLogRecord) {
     assert!(run.duration_ms.is_some());
 }
 
+#[test]
+fn policy_restore_checks_the_effective_default_against_other_custom_sources() -> Result<()> {
+    use llmusage::runtime::policy::{
+        PolicyChange::Location, SharedPolicy, SourceLocation::Folders,
+    };
+    let fixture = Fixture::new()?;
+    let paths = llmusage::AppPaths::with_root(fixture.home.join("policy"))?;
+    let policy = SharedPolicy::load(&paths)?.save(&[
+        Location(
+            SourceKind::Claude,
+            Some(Folders(vec![fixture.home.join("other")])),
+        ),
+        Location(
+            SourceKind::Pi,
+            Some(Folders(vec![fixture.home.join(".claude/projects")])),
+        ),
+    ])?;
+    let path = paths.root_dir.join("sync-policy.json");
+    let before = fs::read(&path)?;
+    assert!(policy.save(&[Location(SourceKind::Claude, None)]).is_err());
+    assert_eq!(fs::read(&path)?, before);
+    policy.save(&[
+        Location(SourceKind::Claude, None),
+        Location(SourceKind::Pi, None),
+    ])?;
+    Ok(())
+}
+
 struct Fixture {
     _root: TempDir,
     home: PathBuf,

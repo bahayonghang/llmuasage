@@ -48,6 +48,22 @@ impl Field {
         })
     }
 
+    pub fn set_labels(&mut self, label: &'static str, hint: &'static str) {
+        self.label = label;
+        self.hint = hint;
+    }
+
+    pub fn clear(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.anchor = 0;
+        self.cursor = self.value.len();
+        self.mark = None;
+        self.replace(None, "", window, cx);
+    }
+
+    pub fn composing(&self) -> bool {
+        self.mark.is_some()
+    }
+
     fn selection(&self) -> Range<usize> {
         self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
     }
@@ -95,7 +111,7 @@ impl Field {
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mark.is_some() {
+        if self.mark.is_some() || event.keystroke.modifiers.alt {
             return;
         }
         let mods = event.keystroke.modifiers;
@@ -267,6 +283,7 @@ impl gpui::View for FieldView {
         let field = entity.read(cx);
         div()
             .id("edit-value")
+            .accessibility_id("edit-value")
             .role(Role::TextInput)
             .aria_label(field.label)
             .aria_value(field.value.clone())
@@ -274,10 +291,10 @@ impl gpui::View for FieldView {
             .track_focus(&field.focus)
             .cursor(CursorStyle::IBeam)
             .w_full()
-            .h(px(44.))
+            .h(sky.metrics.target())
             .flex_shrink_0()
             .px(px(12.))
-            .py(px(8.))
+            .py(((sky.metrics.target() - sky.metrics.text(24.) - px(4.)) / 2.).max(px(2.)))
             .rounded(px(8.))
             .bg(rgb(sky.sheet))
             .border_2()
@@ -326,10 +343,12 @@ impl gpui::View for FieldView {
                                 underline: None,
                                 strikethrough: None,
                             };
-                            let line =
-                                window
-                                    .text_system()
-                                    .shape_line(value, px(14.), &[run], None);
+                            let line = window.text_system().shape_line(
+                                value,
+                                sky.metrics.text(14.),
+                                &[run],
+                                None,
+                            );
                             let caret = line.x_for_index(field.cursor);
                             let left =
                                 bounds.left() - (caret - bounds.size.width + px(2.)).max(px(0.));
