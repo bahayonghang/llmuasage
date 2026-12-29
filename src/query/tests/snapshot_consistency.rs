@@ -1,3 +1,191 @@
+#[test]
+fn record_first_snapshot_pins_counts_rows_and_cursor_before_concurrent_commit() -> Result<()> {
+    let fixture = Fixture::new()?;
+    seed_recent_event(&fixture, "codex:active:base", 40)?;
+    let observer = crate::store::UsageRevisionObserver::default();
+    let before = observer.observe(fixture.store())?;
+    let store = fixture.store().clone();
+    let page = open_import_page(&store, &observer)?;
+    let scope = crate::query::RecordScope::default();
+    let filter = QueryFilter::default();
+    let hook = super::snapshot::set_snapshot_section_barrier(move || {
+        seed_recent_event(&fixture, "codex:active:extra", 400).unwrap();
+    });
+    let (summary, logs, token) = page.read(&filter, &scope, 1)?.unwrap();
+    drop(hook);
+    assert_eq!(token, before);
+    assert_eq!((summary.event_count, summary.total_tokens), (1, 40));
+    assert_eq!(logs.records[0].total_tokens, 40);
+    assert!(logs.next_cursor.is_none());
+    let (summary, logs, token) = open_import_page(&store, &observer)?
+        .read(&filter, &scope, 1)?
+        .unwrap();
+    assert_ne!(token, before);
+    assert_eq!((summary.event_count, summary.total_tokens), (2, 440));
+    assert!(logs.next_cursor.is_some());
+    Ok(())
+}
+
+#[test]
+fn record_first_snapshot_survives_a_passive_checkpoint_of_the_open_database() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let writer = fixture.store().open_connection()?;
+    seed_recent_event(&fixture, "codex:checkpoint:base", 40)?;
+    let observer = crate::store::UsageRevisionObserver::default();
+    let before = observer.observe(fixture.store())?;
+    let store = fixture.store().clone();
+    let page = open_import_page(&store, &observer)?;
+    let hook = super::snapshot::set_snapshot_section_barrier(move || {
+        seed_recent_event(&fixture, "codex:checkpoint:extra", 400).unwrap();
+        let pages: i64 = writer
+            .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |r| r.get(2))
+            .unwrap();
+        assert!(pages > 0);
+    });
+    let page = page.read(&Default::default(), &Default::default(), 20)?;
+    drop(hook);
+    let (summary, logs, token) = page.expect("a WAL checkpoint is not database replacement");
+    assert_eq!((summary.event_count, summary.total_tokens), (1, 40));
+    assert_eq!(logs.records.len(), 1);
+    assert_eq!(token, before);
+    Ok(())
+}
+
+fn open_import_page<'a>(
+    store: &crate::Store,
+    observer: &'a crate::store::UsageRevisionObserver,
+) -> crate::Result<crate::query::RecordFirstRead<'a>> {
+    Ok(Dashboard::open_record_first(
+        store,
+        observer,
+        std::time::Duration::from_secs(1),
+        Default::default(),
+    )?
+    .unwrap())
+}
+
+#[test]
+fn record_first_snapshot_accepts_a_commit_before_open_but_rejects_one_racing_pin() -> Result<()> {
+    let fixture = Fixture::new()?;
+    seed_recent_event(&fixture, "codex:opening:1", 40)?;
+    let store = fixture.store().clone();
+    let observer = crate::store::UsageRevisionObserver::default();
+    let before = observer.observe(&store)?;
+    super::snapshot::BEFORE_RECORD_OPEN.set(Some(Box::new(move || {
+        seed_recent_event(&fixture, "codex:opening:2", 400).unwrap();
+    })));
+    let opened = open_import_page(&store, &observer)?;
+    let (totals, logs, token) = opened
+        .read(&Default::default(), &Default::default(), 1)?
+        .unwrap();
+    assert_eq!((totals.event_count, totals.total_tokens), (2, 440));
+    assert!(logs.next_cursor.is_some());
+    assert_ne!(token, before);
+
+    let fresh = open_import_page(&store, &observer)?;
+    store
+        .open_connection()?
+        .execute("UPDATE usage_event SET total_tokens=1", [])?;
+    assert!(
+        fresh
+            .read(&Default::default(), &Default::default(), 1)?
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn record_first_snapshot_refuses_observer_reconnection_and_invalid_schema() -> Result<()> {
+    let a = Fixture::new()?;
+    let b = Fixture::new()?;
+    let observer = crate::store::UsageRevisionObserver::default();
+    let read = open_import_page(a.store(), &observer)?;
+    observer.observe(b.store())?;
+    observer.observe(a.store())?;
+    assert!(
+        read.read(&Default::default(), &Default::default(), 1)?
+            .is_none()
+    );
+    let store = a.store();
+    let mut absent = store.clone();
+    absent.paths.db_path = store.paths.root_dir.join("missing-usage.db");
+    assert!(matches!(
+        open_import_page(&absent, &observer),
+        Err(crate::LlmusageError::NotInitialized)
+    ));
+    assert!(!absent.paths.db_path.exists());
+    let read = open_import_page(store, &observer)?;
+    let db = store.open_connection()?;
+    db.execute(
+        "UPDATE meta SET value='99999' WHERE key='schema_version'",
+        [],
+    )?;
+    assert!(matches!(
+        read.read(&Default::default(), &Default::default(), 1),
+        Err(crate::LlmusageError::SchemaTooNew { .. })
+    ));
+    db.execute(
+        "UPDATE meta SET value='damaged' WHERE key='schema_version'",
+        [],
+    )?;
+    assert!(matches!(
+        open_import_page(store, &observer),
+        Err(crate::LlmusageError::SchemaVersionCorrupt { .. })
+    ));
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn record_first_snapshot_cannot_create_or_switch_journal_at_a_replaced_path() -> anyhow::Result<()>
+{
+    use std::{fs, path::Path, process::Command};
+    fn point(alias: &Path, target: &Path) {
+        let result = Command::new("cmd")
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(alias)
+            .arg(target)
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+    }
+    let original = Fixture::new()?;
+    let temp = tempfile::tempdir()?;
+    for exists in [true, false] {
+        let alias = temp.path().join("runtime");
+        let other = tempfile::tempdir()?;
+        let db = other.path().join("llmusage.db");
+        if exists {
+            let conn = rusqlite::Connection::open(&db)?;
+            conn.execute_batch("PRAGMA journal_mode=DELETE; CREATE TABLE meta(key TEXT, value TEXT); INSERT INTO meta VALUES('schema_version','99999');")?;
+        }
+        let before = fs::read(&db).ok();
+        point(&alias, &original.store().paths.root_dir);
+        let mut store = original.store().clone();
+        store.paths.db_path = alias.join("llmusage.db");
+        let junction = alias.clone();
+        let destination = other.path().to_owned();
+        super::snapshot::BEFORE_RECORD_OPEN.set(Some(Box::new(move || {
+            fs::remove_dir(&junction).unwrap();
+            point(&junction, &destination);
+        })));
+        let observer = crate::store::UsageRevisionObserver::default();
+        let result = Dashboard::open_record_first(
+            &store,
+            &observer,
+            std::time::Duration::from_secs(1),
+            Default::default(),
+        );
+        assert!(!matches!(result, Ok(Some(_))));
+        fs::remove_dir(&alias)?;
+        assert!(
+            before == fs::read(&db).ok(),
+            "rejected read mutated or created another database"
+        );
+    }
+    Ok(())
+}
+
 fn seed_recent_event(fixture: &Fixture, event_key: &str, tokens: i64) -> Result<()> {
     let event_at = crate::util::now_utc();
     fixture.seed_event(SeedEvent {

@@ -83,6 +83,8 @@ The analysis counts distinct sessions separately for the full range, each group,
 
 Behavior and Explorer queries use normalized `usage_turn` and `usage_tool_call` facts when a chosen metric or dimension needs them. They may report explicit `normalized`, `no_data`, `degraded`, or `unsupported` support states instead of pretending missing facts are zero.
 
+During an import, call `Dashboard::open_record_first(&store, &observer, timeout, window)` with the same `store::UsageRevisionObserver` used for the report. The returned `RecordFirstRead` owns a read-only database connection and borrows that observer. Register its `interrupt_handle()` before calling `read(&filter, &scope, page_size)` once. Totals, rows and revision come from the same committed snapshot. On `None` at either step, discard the read and reopen within the original deadline. Existing cursors remain bound to their exact revision. Refresh after sync ends.
+
 ## In-process sync jobs
 
 `SyncOptions::default()` uses the current runtime’s [shared settings](./sync-policy). Callers can override a single `source`, `recent_days` or `parallelism` for that run. `JobRegistry` pins the policy at admission. A damaged policy produces a failed job before parsing. Read a snapshot with `llmusage::runtime::policy::SharedPolicy::load` and pass only changed `PolicyChange` fields to `save`. Reload and review edits on conflict.

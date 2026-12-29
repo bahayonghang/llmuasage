@@ -22,6 +22,7 @@ struct ObservedDatabase {
     file: u64,
     generation: u64,
     connection: Connection,
+    physical: same_file::Handle,
 }
 
 /// Runtime fields read together on the statistics revision observer's connection.
@@ -44,7 +45,79 @@ impl ObservedDatabase {
     }
 }
 
+pub(crate) struct DatabaseFence {
+    pub(crate) revision: String,
+    pub(crate) logical: (String, i64),
+    generation: u64,
+    schema: u32,
+}
+
+impl DatabaseFence {
+    pub(crate) fn matches(&self, other: &Self) -> bool {
+        self.generation == other.generation
+            && self.logical.0 == other.logical.0
+            && self.schema == other.schema
+    }
+}
+
+impl ObservedDatabase {
+    fn fence(&self) -> Result<DatabaseFence> {
+        let tx = self.connection.unchecked_transaction()?;
+        let schema = super::read_schema_version(&tx)?;
+        let latest = super::latest_schema_version();
+        if schema > latest {
+            return Err(crate::LlmusageError::SchemaTooNew {
+                db_version: schema,
+                binary_version: latest,
+            });
+        }
+        if schema != latest {
+            return Err(crate::LlmusageError::NotInitialized);
+        }
+        Ok(DatabaseFence {
+            revision: self.revision()?,
+            logical: read_usage_revision(&tx)?,
+            generation: self.generation,
+            schema,
+        })
+    }
+}
+
 impl UsageRevisionObserver {
+    /// Start with the ordinary volatile revision. A cursor still needs that
+    /// exact token. Only this one fresh read may survive a WAL checkpoint.
+    pub(crate) fn database_fence(&self, store: &Store) -> Result<DatabaseFence> {
+        if !store.paths.db_path.try_exists()? {
+            return Err(crate::LlmusageError::NotInitialized);
+        }
+        self.read(store, ObservedDatabase::fence)
+    }
+
+    /// A checkpoint changes the main file's size, timestamps and header. Do
+    /// not reconnect for that alone while checking an already observed read.
+    pub(crate) fn follow_fence(
+        &self,
+        store: &Store,
+        before: &DatabaseFence,
+    ) -> Result<Option<DatabaseFence>> {
+        let guard = self
+            .0
+            .lock()
+            .map_err(|_| std::io::Error::other("usage revision observer unavailable"))?;
+        let Some(reader) = guard.as_ref() else {
+            return Ok(None);
+        };
+        let path = store.paths.db_path.canonicalize()?;
+        if reader.generation != before.generation
+            || path != reader.path
+            || same_file::Handle::from_path(&path)? != reader.physical
+        {
+            return Ok(None);
+        }
+        let current = reader.fence()?;
+        Ok(before.matches(&current).then_some(current))
+    }
+
     /// Detects both replacement of the database file and writes on other connections.
     pub fn observe(&self, store: &Store) -> Result<String> {
         self.read(store, ObservedDatabase::revision)
@@ -79,9 +152,11 @@ impl UsageRevisionObserver {
         {
             return Ok(value);
         }
+        let physical = same_file::Handle::from_path(&path)?;
         let connection = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         // SQLite data_version values are comparable only on the same connection.
         let fresh = ObservedDatabase {
+            physical,
             file,
             path,
             connection,
@@ -154,8 +229,20 @@ mod tests {
         let store = Store::new(&paths)?;
         let observer = UsageRevisionObserver::default();
         let initial = observer.observe(&store)?;
+        let dashboard = crate::Dashboard::open_record_first(
+            &store,
+            &observer,
+            std::time::Duration::from_secs(1),
+            Default::default(),
+        )?
+        .unwrap();
         std::fs::remove_dir(&alias)?;
         point_to(&second.store().paths.root_dir)?;
+        let stale = dashboard.read(&Default::default(), &Default::default(), 20)?;
+        assert!(
+            stale.is_none(),
+            "a different database cannot relabel an open connection"
+        );
         let next = observer.observe(&store)?;
         std::fs::remove_dir(&alias)?;
         assert_ne!(initial, next);
