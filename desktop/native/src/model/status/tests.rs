@@ -1,5 +1,6 @@
 use std::{fs, path::Path, process::Command, sync::Arc, time::Duration};
 
+use anyhow::Context;
 use llmusage::{AppPaths, Dashboard, HolderKind, SourceKind, Store};
 
 use super::*;
@@ -68,7 +69,9 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
     let sandbox = tempfile::tempdir()?;
     let home = sandbox.path();
     fs::write(home.join("synthetic-only"), b"test")?;
-    let mut child = Command::new(std::env::current_exe()?);
+    let exe = std::env::current_exe()?;
+    assert!(exe.is_file(), "missing test executable {}", exe.display());
+    let mut child = Command::new(&exe);
     child.current_dir(home).env_clear().args([
         "--exact",
         &format!("model::status::tests::{name}"),
@@ -95,7 +98,8 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
     let result = child
         .env(CHILD, "1")
         .env("LLMUSAGE_PRICING_REFRESH", "off")
-        .status()?;
+        .status()
+        .with_context(|| format!("starting status fixture {name} with {}", exe.display()))?;
     anyhow::ensure!(result.success() && home.join("verified").is_file());
     Ok(())
 }
