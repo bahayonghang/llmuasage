@@ -14,7 +14,9 @@ On Windows, **Sync** shows the effective scope before any import. Review the loc
 
 On the **Status** page, local counts show how many records were found and added. Remote counts show completed hosts and the records those hosts reported before local deduplication. The stored count covers the whole database. If a host was removed while waiting or a parser could not read some records, check the partial result before retrying.
 
-When only remote hosts run and every host fails before committing a shard, the status shows **Sync error**. Check host diagnostics and retry. If some hosts fail but others finish, or a failing host committed a shard, **Partial success** reports the work retained. A shard can update the file inventory without adding records. If an approved source directory points elsewhere before its parser starts, sync stops. Check the path and confirm a new preview.
+When only remote hosts run and every host fails before committing a shard, the status shows **Sync error**. Check host diagnostics and retry. If some hosts fail but others finish, or a failing host committed a shard, **Partial success** reports the work retained. A shard can update the file inventory without adding records.
+
+If a confirmed directory points elsewhere or a missing input appears while the job waits, sync stops when it detects the change. Previously committed records stay in the report. Check **Settings → Data sources** and review the new scope. If you are editing settings or filters, finish the edit and choose **Retry sync** to reopen the preview. Only **Start sync** authorizes another import.
 
 ## Cancel and retry
 

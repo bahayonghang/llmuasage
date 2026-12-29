@@ -68,6 +68,13 @@ If damaged, keep the original and restore a known-good version 1 copy.
 Readers must keep history available. Never infer permission from a failed
 read or share a task’s policy across profiles.
 
+For confirmed imports, compare resolved local roots at parser boundaries
+and before committing each local shard. Claude also checks before dispatching
+each project batch. Preserve each parser’s existing path spelling for history
+and cursors, and pin the selected OpenCode channel. On a mismatch, stop the
+job, keep committed work and require a fresh preview. These checks do not
+lock the filesystem across a check and a later file open.
+
 The CLI argument or explicit API field wins for that run only. An environment
 path wins for that parser only and cannot enable it. Jobs keep their validated
 snapshot while waiting on the worker lock. Neither report filters nor the
