@@ -20,7 +20,7 @@ class SettingsReadback(unittest.TestCase):
             all=dict(events=2, tokens=4, cost=None, sessions=1, priced=0),
             channels=dict(input_tokens=3, output_tokens=1),
         )
-        self.run = dict(
+        self.receipt = dict(
             scenario="settings",
             profile="edge",
             actions=[
@@ -64,10 +64,10 @@ class SettingsReadback(unittest.TestCase):
     def background(self, color):
         path = self.folder / "settings.open.png"
         Image.new("RGB", (1600, 1000), color).save(path)
-        self.run["composed_sha256"]["settings.open"] = digest(path)
+        self.receipt["composed_sha256"]["settings.open"] = digest(path)
 
     def read(self):
-        return confirmed(self.folder, self.run, self.sample, self.expected, {}, self.reference)
+        return confirmed(self.folder, self.receipt, self.sample, self.expected, {}, self.reference)
 
     def test_first_open_verifies_independent_defaults(self):
         self.assertEqual(self.read(), self.reference)
@@ -92,6 +92,6 @@ class SettingsReadback(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.read()
         self.background((24, 33, 43))
-        self.run["actions"][0]["uia_observed_qpc_ns"] = 4
+        self.receipt["actions"][0]["uia_observed_qpc_ns"] = 4
         with self.assertRaises(ValueError):
             self.read()

@@ -148,22 +148,19 @@ class LaunchAuditTest(unittest.TestCase):
             "llmusage-native.exe,123,0x400,DXGI,30\n", encoding="utf-8-sig")
         return folder
 
-    def test_no_sync_sample_for_obstructed_foreground_before_initial_action(self):
-        self.prepare_sync_obstruction()
-        report = self.obscured_launch(sync=True)
-        self.assertEqual((report["attempted"], report["accepted"]), (1, 0))
-        self.assertEqual(report["excluded"], [
-            dict(attempt_id=self.folder.name, reason="foreground unavailable",
-                 receipt=digest(self.folder / "receipt.json"))
-        ])
-
-    def test_obscured_active_window_before_idle_is_retained_as_a_refusal(self):
-        report = self.obscured_launch()
-        self.assertEqual((report["attempted"], report["accepted"]), (1, 0))
-        self.assertEqual(report["excluded"], [
-            dict(attempt_id=self.folder.name, reason="foreground unavailable",
-                 receipt=digest(self.folder / "receipt.json"))
-        ])
+    def test_obscured_active_window_before_any_action_is_retained_as_a_refusal(self):
+        for scenario in ("sync", "idle"):
+            with self.subTest(scenario=scenario), TemporaryDirectory() as tmp:
+                self.root = Path(tmp)
+                self.log = self.root / self.log.name
+                if scenario == "sync":
+                    self.prepare_sync_obstruction()
+                report = self.obscured_launch(sync=scenario == "sync")
+                self.assertEqual((report["attempted"], report["accepted"]), (1, 0))
+                self.assertEqual(report["excluded"], [
+                    dict(attempt_id=self.folder.name, reason="foreground unavailable",
+                         receipt=digest(self.folder / "receipt.json"))
+                ])
 
     def test_inactive_idle_window_at_guard_timeout_is_a_distinct_zero_sample_refusal(self):
         inactive = dict(ns=12, unobscured=False, owner_active=False, active=False, focus=False)
