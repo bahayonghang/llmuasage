@@ -12,7 +12,7 @@ For example, save 7 days and 2 workers. A report filtered to one model today sti
 
 On Windows, **Sync** shows the effective scope before any import. Review the local parsers, UTC window, concurrency, SSH hosts and whether prices may refresh online. **Back** dismisses the preview. With no targets there is no **Start sync** button. Recheck the preview if inputs or permissions change. After starting, edits apply to the next task.
 
-On the **Status** page, local counts show how many records were found and added. Remote counts show completed hosts and the records those hosts reported before local deduplication. The stored count covers the whole database. If a host was removed while waiting or a parser could not read some records, check the partial result before retrying.
+On the **Status** page, local counts show how many records were found and added. Remote counts show completed hosts and the records those hosts reported before local deduplication. The stored count covers the whole database. If a host in the preview was removed or replaced while waiting, review the new scope and confirm again. If a parser could not read some records, check the partial result before retrying.
 
 When only remote hosts run and every host fails before committing a shard, the status shows **Sync error**. Check host diagnostics and retry. If some hosts fail but others finish, or a failing host committed a shard, **Partial success** reports the work retained. A shard can update the file inventory without adding records.
 

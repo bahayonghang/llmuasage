@@ -276,7 +276,7 @@ rechecks and registers it. Report each completed change in the existing
 status line. If the list cannot refresh after a successful write, say it was
 saved, hide stale actions and offer **Reload** without repeating the change.
 
-When a confirmed sync path changes, stop the job and explain that committed
+When a confirmed path or SSH registration changes, stop the job and explain that committed
 records were kept. Refresh the report and reopen the scope review. During
 settings or editing, preserve the current task and show the warning on
 **Retry sync**. Only a fresh confirmation can start another import.

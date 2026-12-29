@@ -68,9 +68,10 @@ If damaged, keep the original and restore a known-good version 1 copy.
 Readers must keep history available. Never infer permission from a failed
 read or share a task’s policy across profiles.
 
-For confirmed imports, compare resolved local roots at parser boundaries
-and before committing each local shard. Claude also checks before dispatching
-each project batch. Preserve each parser’s existing path spelling for history
+For confirmed imports, recheck approved SSH identities under the worker lock
+before pricing or import. A missing or replaced registration invalidates the
+preview. Compare resolved local roots at parser boundaries, before dispatching
+batches and before committing each local shard. Preserve each parser’s existing path spelling for history
 and cursors, and pin the selected OpenCode channel. On a mismatch, stop the
 job, keep committed work and require a fresh preview. These checks do not
 lock the filesystem across a check and a later file open.
