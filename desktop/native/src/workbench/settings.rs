@@ -326,6 +326,7 @@ impl Workbench {
     }
 
     fn localize_search(&self, cx: &mut Context<Self>) {
+        self.localize_picker(cx);
         if let Some(pane) = &self.settings {
             pane.search.update(cx, |field, _| {
                 field.set_labels(search_label(self.prefs), search_hint(self.prefs))

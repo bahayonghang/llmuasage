@@ -177,7 +177,7 @@ impl Picker {
                             .id(("choice", index))
                             .accessibility_id(format!("filter-choice-{index}"))
                             .role(Role::ListBoxOption)
-                            .aria_label(name.clone())
+                            .aria_label(name)
                             .aria_position_in_set(rank + 1)
                             .aria_size_of_set(count)
                             .aria_selected(selected)
@@ -198,7 +198,16 @@ impl Picker {
                             .when(selected && focused, |el| el.border_color(rgb(sky.focus)))
                             .hover(move |s| s.border_color(rgb(sky.focus)))
                             .active(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-                            .child(div().min_w_0().truncate().child(name))
+                            .child(div().min_w_0().truncate().child(row.label.clone()))
+                            .when(row.label != row.key, |el| {
+                                el.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .max_w(gpui::relative(0.45))
+                                        .truncate()
+                                        .child(format!(" · {key}")),
+                                )
+                            })
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 view.close_picker(Some(&key), window, cx)
                             }))
@@ -229,6 +238,17 @@ impl Editor {
 }
 
 impl Workbench {
+    pub(in crate::workbench) fn localize_picker(&self, cx: &mut Context<Self>) {
+        if let Some(picker) = self.editor.as_ref().and_then(|e| e.picker.as_ref()) {
+            picker.field.update(cx, |field, _| {
+                field.set_labels(
+                    picker.dimension.label(self.prefs),
+                    Picker::hint(picker.dimension, self.prefs),
+                );
+            });
+        }
+    }
+
     pub(super) fn edit_value(
         &mut self,
         dimension: Dimension,

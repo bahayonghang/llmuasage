@@ -7,7 +7,7 @@ use gpui::{
     prelude::*, px, rgb, text,
 };
 
-use super::{Control, Slot, Workbench, field::Field};
+use super::{Control, Slot, Workbench, controls::Reveal, field::Field};
 use crate::{
     model::{Cancel, LoadError, Options},
     prefs::Preferences,
@@ -30,7 +30,8 @@ fn first_body() -> isize {
 }
 
 fn range_order(index: usize) -> isize {
-    first_body() + index as isize
+    // The editor shows a read-only applied scope before the draft ranges.
+    first_body() + 1 + index as isize
 }
 
 pub(super) fn scope_order() -> isize {
@@ -94,7 +95,7 @@ impl Scope {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Dimension {
     Since,
     Until,
@@ -116,8 +117,30 @@ impl Dimension {
         Self::Zone,
     ];
 
+    fn id(self) -> &'static str {
+        match self {
+            Self::Since => "filter-since",
+            Self::Until => "filter-until",
+            Self::Source => "filter-source",
+            Self::Model => "filter-model",
+            Self::Host => "filter-host",
+            Self::Project => "filter-project",
+            Self::Zone => "filter-zone",
+        }
+    }
+
+    fn invalid(error: InvalidFilter) -> Option<Self> {
+        match error {
+            InvalidFilter::Since => Some(Self::Since),
+            InvalidFilter::Until | InvalidFilter::DateOrder => Some(Self::Until),
+            InvalidFilter::Source => Some(Self::Source),
+            InvalidFilter::Timezone => Some(Self::Zone),
+            InvalidFilter::Preset | InvalidFilter::Cutoff => None,
+        }
+    }
+
     fn order(self) -> isize {
-        first_body() + PERIODS.len() as isize + self as isize
+        scope_order() + 1 + self as isize
     }
 
     fn label(self, p: Preferences) -> &'static str {
@@ -147,6 +170,7 @@ impl Dimension {
 pub(super) struct Editor {
     scroll: gpui::ScrollHandle,
     invoker: WeakFocusHandle,
+    pub(super) applied: FocusHandle,
     triggers: [FocusHandle; Dimension::ALL.len()],
     actions: [FocusHandle; 3],
     draft: Scope,
@@ -225,6 +249,7 @@ impl Workbench {
         self.editor = Some(Editor {
             scroll: gpui::ScrollHandle::default(),
             invoker,
+            applied: cx.focus_handle().tab_index(first_body()).tab_stop(true),
             triggers: Dimension::ALL
                 .map(|dim| cx.focus_handle().tab_index(dim.order()).tab_stop(true)),
             actions: [40, 41, 42].map(|order| cx.focus_handle().tab_index(order).tab_stop(true)),
@@ -349,6 +374,9 @@ impl Workbench {
         };
         if let Err(error) = editor.draft.validate() {
             editor.invalid = Some(error);
+            if let Some(dim) = Dimension::invalid(error) {
+                window.focus(&editor.triggers[dim as usize], cx);
+            }
             cx.notify();
             return;
         }
@@ -358,13 +386,21 @@ impl Workbench {
     }
 
     pub(super) fn filter_editor(&mut self, sky: Sky, cx: &Context<Self>) -> Div {
-        let ranges = self.quick_ranges(sky, cx);
         let p = self.prefs;
-        let editor = self.editor.as_mut().expect("open filter editor");
-        if let Some(picker) = &editor.picker {
+        if let Some(editor) = &self.editor
+            && let Some(picker) = &editor.picker
+        {
             return Self::render_picker(p, editor, picker, sky, cx);
         }
-        let mut fields = div().flex().flex_col().gap(px(8.));
+        let ranges = self.quick_ranges(sky, cx);
+        let applied = self.applied_scope(sky, cx);
+        let editor = self.editor.as_mut().expect("open filter editor");
+        if self.range_focus.revealed(&self.reveal) || self.reveal.targets(&editor.applied) {
+            editor.scroll.set_offset(Default::default());
+        }
+        let mut fields = div().flex().flex_col().gap(sky.metrics.gap(8.));
+        let mut reveal = None;
+        let mut row = 0;
         for [left, right] in [
             [Dimension::Since, Dimension::Until],
             [Dimension::Source, Dimension::Model],
@@ -373,13 +409,24 @@ impl Workbench {
             if matches!(left, Dimension::Since) && editor.draft.preset != "custom" {
                 continue;
             }
-            let mut pair = div().flex().gap(px(12.)).w_full();
+            let mut pair = div().flex().gap(sky.metrics.gap(12.)).w_full();
             for dim in [left, right] {
+                if self.reveal.targets(&editor.triggers[dim as usize]) {
+                    reveal = Some(row);
+                }
                 pair = pair.child(dimension_button(dim, editor, p, sky, cx));
             }
             fields = fields.child(pair);
+            row += 1;
+        }
+        if self
+            .reveal
+            .targets(&editor.triggers[Dimension::Zone as usize])
+        {
+            reveal = Some(row);
         }
         fields = fields.child(dimension_button(Dimension::Zone, editor, p, sky, cx));
+        let fields = Reveal::child(fields, reveal, &editor.scroll);
         let status = match editor.options.as_ref() {
             None => Some(p.tr("正在读取可选值…", "Loading choices…")),
             Some(Err(error)) => Some(error.message(p)),
@@ -418,8 +465,24 @@ impl Workbench {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(16.))
-                            .child(ranges)
+                            .gap(sky.metrics.gap(16.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(sky.metrics.gap(8.))
+                                    .min_w_0()
+                                    .child(div().flex_shrink_0().child(p.tr("已应用", "Applied")))
+                                    .child(applied),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(sky.metrics.gap(4.))
+                                    .child(sky.section(p.tr("筛选草稿", "Draft filters")))
+                                    .child(ranges),
+                            )
                             .child(fields)
                             .when_some(status, |el, s| el.child(text!(s))),
                     ),
@@ -464,11 +527,16 @@ impl Workbench {
                                     })),
                             )
                             .child(
-                                action("apply", p.tr("应用", "Apply"), 42, true, sky)
-                                    .track_focus(&editor.actions[2])
-                                    .on_click(cx.listener(|view, _, window, cx| {
+                                sky.primary(
+                                    "filter-apply",
+                                    p.tr("应用", "Apply"),
+                                    &editor.actions[2],
+                                )
+                                .on_click(
+                                    cx.listener(|view, _, window, cx| {
                                         view.apply_editor(window, cx)
-                                    })),
+                                    }),
+                                ),
                             ),
                     ),
             )
@@ -508,12 +576,21 @@ fn dimension_button(
                 false,
                 sky,
             )
+            .accessibility_id(dim.id())
             .track_focus(&editor.triggers[dim as usize])
             .w_full()
             .justify_start()
             .aria_label(format!("{} · {}", dim.label(p), label))
             .bg(rgb(sky.sheet))
             .border_color(rgb(sky.secondary))
+            .when(
+                editor.invalid.and_then(Dimension::invalid) == Some(dim),
+                |el| {
+                    el.bg(rgb(sky.input_wash))
+                        .border_color(rgb(sky.input))
+                        .aria_description(p.tr("请修正此项", "Correct this field"))
+                },
+            )
             .on_click(cx.listener(move |view, _, window, cx| view.edit_value(dim, window, cx))),
         )
 }

@@ -319,7 +319,11 @@ impl Workbench {
                 "已应用范围，左右方向键滚动",
                 "Applied scope, arrow keys to scroll",
             ))
-            .track_focus(&self.scope_focus)
+            .track_focus(
+                self.editor
+                    .as_ref()
+                    .map_or(&self.scope_focus, |editor| &editor.applied),
+            )
             .border_2()
             .border_color(gpui::transparent_black())
             .rounded(px(4.))
