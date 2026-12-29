@@ -2,7 +2,7 @@ mod reading;
 pub(crate) use reading::{LocalFonts, Metrics, body_font, number_family, type_size};
 
 use crate::platform::Contrast;
-use gpui::{Background, BoxShadow, StyleRefinement, Styled, checkerboard, pattern_slash, px, rgb};
+use gpui::{Background, BoxShadow, Styled, checkerboard, pattern_slash, px, rgb};
 
 #[derive(Clone, Copy)]
 pub struct Sky {
@@ -132,7 +132,7 @@ impl Sky {
         ]
     }
 
-    pub(crate) fn focus_outline(self, style: StyleRefinement) -> StyleRefinement {
+    pub(crate) fn focus_outline<S: Styled>(self, style: S) -> S {
         let style = style.border_color(rgb(self.focus));
         if !self.high_contrast {
             return style;
@@ -282,7 +282,7 @@ mod tests {
     fn system_focus_has_a_distinct_edge_on_both_fields_and_selected_controls() {
         for (background, text) in [(0, 0xffffff), (0xffffff, 0)] {
             let sky = two_colour_palette(background, text);
-            let idle = StyleRefinement::default()
+            let idle = gpui::StyleRefinement::default()
                 .border_2()
                 .border_color(rgb(sky.secondary));
             let focused = sky.focus_outline(idle);

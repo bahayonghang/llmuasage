@@ -235,6 +235,7 @@ impl Workbench {
                     .unwrap_or(&self.focus[Control::Settings as usize]),
                 cx,
             );
+            self.reload_options(cx);
             // Compare the version of what will actually be shown. Data may
             // already have changed before Settings opened, and an in-flight
             // read may have finished while the report was hidden.
@@ -329,6 +330,7 @@ impl Workbench {
     }
 
     fn localize_search(&self, cx: &mut Context<Self>) {
+        self.localize_picker(cx);
         if let Some(pane) = &self.settings {
             pane.search.update(cx, |field, _| {
                 field.set_labels(search_label(self.prefs), search_hint(self.prefs))
