@@ -21,6 +21,9 @@ pub enum LlmusageError {
     /// Usage data or the effective selection changed between session pages.
     #[error("the session directory changed; reload from the first page")]
     StaleSessionCursor,
+    /// A confirmed sync input no longer resolves to its approved location.
+    #[error("sync paths changed")]
+    StaleSyncPreview,
     /// The runtime store has not been initialized yet.
     #[error("not initialized — run `llmusage init`")]
     NotInitialized,

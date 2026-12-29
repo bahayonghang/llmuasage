@@ -143,6 +143,7 @@ impl From<&SyncSummary> for JobSourceCounts {
 
 #[derive(Debug)]
 struct JobState {
+    preview_invalidated: bool,
     retained_remote_shards: usize,
     source_counts: Option<JobSourceCounts>,
     snapshot: JobSnapshot,
@@ -353,6 +354,7 @@ impl JobRegistry {
         let now = crate::util::now_utc();
         let cancel = CancellationToken::new();
         let state = JobState {
+            preview_invalidated: false,
             retained_remote_shards: 0,
             source_counts: None,
             snapshot: JobSnapshot {
@@ -408,6 +410,7 @@ impl JobRegistry {
         let now = crate::util::now_utc();
         let message = rejected.to_string();
         let state = JobState {
+            preview_invalidated: false,
             retained_remote_shards: 0,
             source_counts: None,
             snapshot: JobSnapshot {
@@ -456,6 +459,17 @@ impl JobRegistry {
         let entry = self.inner.get(id)?;
         let state = entry.lock().ok()?;
         (state.snapshot.status == JobStatus::Completed).then_some(state.retained_remote_shards)
+    }
+
+    /// True only when this job failed because a confirmed input changed.
+    /// Ask for fresh confirmation. Earlier batches may already be committed.
+    /// This local reason is independent of the serialized error text.
+    pub fn preview_invalidated(&self, id: &str) -> bool {
+        self.inner.get(id).is_some_and(|entry| {
+            entry.lock().is_ok_and(|state| {
+                state.snapshot.status == JobStatus::Failed && state.preview_invalidated
+            })
+        })
     }
 
     /// Requests cancellation for a registered job.
@@ -797,6 +811,13 @@ async fn finish_job(
             );
         }
         JobRunOutcome::Failed(err) => {
+            if matches!(
+                err.downcast_ref::<crate::LlmusageError>(),
+                Some(crate::LlmusageError::StaleSyncPreview)
+            ) && let Ok(mut state) = state.lock()
+            {
+                state.preview_invalidated = true;
+            }
             if let Some(observer) = &ctx.observer {
                 observer(
                     &job_id,
@@ -1799,6 +1820,7 @@ mod tests {
             let job_id = format!("test-job-{i}");
             let now = crate::util::now_utc();
             let state = JobState {
+                preview_invalidated: false,
                 retained_remote_shards: 0,
                 source_counts: None,
                 snapshot: JobSnapshot {

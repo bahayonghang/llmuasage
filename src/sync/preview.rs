@@ -7,7 +7,7 @@ use tokio::sync::mpsc::Receiver;
 
 use super::{JobEvent, JobId, JobRegistry, SyncRunOptions};
 use crate::{
-    SourceKind, Store, registry,
+    LlmusageError, SourceKind, Store, registry,
     runtime::policy::{SharedPolicy, SourceLocation, host_identity, input_roots},
 };
 
@@ -140,33 +140,36 @@ pub(super) fn verify_inputs(policy: &SharedPolicy) -> Result<()> {
     APPROVED
         .try_with(|scope| {
             if let Some(approved) = scope {
-                ensure!(approved.local == inputs(policy), "sync paths changed");
+                ensure!(
+                    approved.local == inputs(policy),
+                    LlmusageError::StaleSyncPreview
+                );
             }
             Ok(())
         })
         .unwrap_or(Ok(()))
 }
 
-/// File inventories use the original spelling for cursor and history keys.
-/// Recheck the resolution of that spelling at each parser boundary, including
-/// every approved member of the single Antigravity family pass.
-pub(crate) fn verify_parser_inputs(source: SourceKind) -> Result<()> {
-    APPROVED
-        .try_with(|scope| {
-            if let Some(approved) = scope {
-                for input in &approved.local {
-                    if input.source == source
-                        || (source.is_antigravity() && input.source.is_antigravity())
-                    {
-                        for (path, target) in &input.roots {
-                            ensure!(path.canonicalize().ok() == *target, "sync paths changed");
-                        }
+/// Keep lexical file and cursor keys. The writer owns the check so every
+/// local batch, even on another thread, uses the original approval. The
+/// Antigravity family shares a discovery pass and commits one snapshot.
+pub(super) fn bind_writer(writer: &mut crate::store::SyncRunWriter) {
+    let Ok(Some(local)) = APPROVED.try_with(|scope| scope.as_ref().map(|p| p.local.clone())) else {
+        return;
+    };
+    writer.local_input_guard = Some(Box::new(move |source| {
+        for input in &local {
+            if input.source == source || (source.is_antigravity() && input.source.is_antigravity())
+            {
+                for (path, target) in input.roots.iter().chain(&input.selected_db) {
+                    if path.canonicalize().ok() != *target {
+                        return Err(LlmusageError::StaleSyncPreview);
                     }
                 }
             }
-            Ok(())
-        })
-        .unwrap_or(Ok(()))
+        }
+        Ok(())
+    }));
 }
 
 pub(super) fn pin_inputs(

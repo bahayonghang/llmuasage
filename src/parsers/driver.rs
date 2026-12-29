@@ -145,7 +145,7 @@ async fn drive_with_rebuild_inner(
         if is_antigravity && antigravity_finished {
             continue;
         }
-        crate::sync::policy::verify_parser_inputs(parser.source())?;
+        ctx.writer.verify_local_input(parser.source())?;
         // 1.1 调用 parser 的 parse 协议并注入锁等待耗时。
         //     进度事件经 try_send 非阻塞投递；通道满时丢弃并计数，
         //     供 profiling 观察背压丢弃率（不改变丢弃策略本身）。
@@ -201,7 +201,7 @@ async fn drive_with_rebuild_inner(
                     .await?,
             ]
         };
-        crate::sync::policy::verify_parser_inputs(parser.source())?;
+        ctx.writer.verify_local_input(parser.source())?;
         for mut stats in results {
             stats.lock_wait_ms = ctx.lock_wait_ms;
             emit_parse_issues_log(&stats);

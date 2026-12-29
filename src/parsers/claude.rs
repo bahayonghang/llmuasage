@@ -204,6 +204,9 @@ async fn sync_claude(
         if cancel.is_cancelled() {
             break;
         }
+        // The plans retain lexical cursor keys. Recheck their root before
+        // opening the next batch, as well as at the writer's commit boundary.
+        writer.verify_local_input(SourceKind::Claude)?;
         let mut tasks = Vec::new();
         for plan in batch {
             let plan = plan.clone();

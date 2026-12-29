@@ -435,6 +435,7 @@ async fn run_with_discovery(
         options.provider_map.as_deref(),
     )?;
     let mut writer = store.begin_sync_run_with_provider_index(provider_index)?;
+    super::preview::bind_writer(&mut writer);
     if !options.rebuild {
         writer.resume_candidates = parser_sources;
     }
@@ -1374,26 +1375,56 @@ mod presentation_tests {
 
     #[cfg(windows)]
     #[tokio::test]
+    async fn confirmed_directory_replaced_between_batches_keeps_only_approved_usage()
+    -> anyhow::Result<()> {
+        check_replaced_directory(SwitchAt::FirstBatch).await
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn confirmed_directory_replaced_before_next_batch_is_rejected_before_read()
+    -> anyhow::Result<()> {
+        check_replaced_directory(SwitchAt::FirstBatchLocked).await
+    }
+
+    #[cfg(windows)]
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum SwitchAt {
+        Pricing,
+        EarlierParser,
+        FirstBatch,
+        FirstBatchLocked,
+    }
+
+    #[cfg(windows)]
+    impl SwitchAt {
+        fn after_first_batch(self) -> bool {
+            matches!(self, Self::FirstBatch | Self::FirstBatchLocked)
+        }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
     async fn confirmed_directory_replaced_during_pricing_needs_new_consent() -> anyhow::Result<()> {
-        check_replaced_directory(true).await
+        check_replaced_directory(SwitchAt::Pricing).await
     }
 
     #[cfg(windows)]
     #[tokio::test]
     async fn confirmed_directory_replaced_during_an_earlier_parser_needs_new_consent()
     -> anyhow::Result<()> {
-        check_replaced_directory(false).await
+        check_replaced_directory(SwitchAt::EarlierParser).await
     }
 
     #[cfg(windows)]
-    async fn check_replaced_directory(during_pricing: bool) -> anyhow::Result<()> {
+    async fn check_replaced_directory(switch: SwitchAt) -> anyhow::Result<()> {
         use crate::sync::{DefaultSyncExecutor, SyncExecutor, SyncPreview};
         use crate::testing::fixture_junction;
         use crate::{Dashboard, JobRegistry, JobStatus};
         use std::{fs, sync::Arc};
 
         struct InputFixture {
-            during_pricing: bool,
+            switch: SwitchAt,
             replace: Arc<dyn Fn() + Send + Sync>,
         }
 
@@ -1408,7 +1439,7 @@ mod presentation_tests {
                 cancel: &'a CancellationToken,
             ) -> crate::sync::executor::BoxFuture<'a, anyhow::Result<SyncSummary>> {
                 let mut options = options.clone();
-                let replace = self.during_pricing.then(|| self.replace.clone());
+                let replace = (self.switch == SwitchAt::Pricing).then(|| self.replace.clone());
                 options.pricing_fetcher = Some(crate::sync::pricing_refresh::mock_pricing_fetcher(
                     move |_| {
                         if let Some(replace) = &replace {
@@ -1418,6 +1449,16 @@ mod presentation_tests {
                     },
                 ));
                 Box::pin(async move {
+                    // Interactive jobs run on a dedicated blocking worker. Install
+                    // the thread-local observer where the writer actually runs.
+                    let _hook = self.switch.after_first_batch().then(|| {
+                        let replace = self.replace.clone();
+                        crate::store::set_after_commit_shard_hook(move |_, shard| {
+                            if shard.source == SourceKind::Claude {
+                                replace();
+                            }
+                        })
+                    });
                     // The one-slot event channel holds Codex's start. Its
                     // completion waits for us before Claude can discover files.
                     let (mut tx, mut rx) = mpsc::channel(1);
@@ -1430,7 +1471,7 @@ mod presentation_tests {
                     };
                     let forward = async {
                         while let Some(event) = rx.recv().await {
-                            if !self.during_pricing
+                            if self.switch == SwitchAt::EarlierParser
                                 && matches!(
                                     event,
                                     SyncEvent::SourceStarted {
@@ -1458,23 +1499,45 @@ mod presentation_tests {
         let approved = home.path().join("approved");
         let replacement = home.path().join("replacement");
         let alias = home.path().join("input");
-        fs::create_dir(&approved)?;
-        fs::create_dir(&replacement)?;
+        for (root, project, tokens) in [
+            (&approved, "a", 10),
+            (&approved, "b", 20),
+            (&replacement, "b", 100),
+        ] {
+            let dir = root.join(project);
+            fs::create_dir_all(&dir)?;
+            let record = serde_json::json!({
+                "uuid": project, "timestamp":"2026-04-22T02:00:00Z",
+                "message":{"model":"claude-sonnet-4","usage":{
+                    "input_tokens":tokens, "output_tokens":3, "total_tokens":tokens+3
+                }}
+            });
+            fs::write(dir.join("session.jsonl"), format!("{record}\n"))?;
+        }
         fixture_junction(&alias, &approved)?;
-        fs::write(
-            replacement.join("session.jsonl"),
-            r#"{"timestamp":"2026-04-22T02:00:00Z","message":{"model":"claude-sonnet-4","usage":{"input_tokens":10,"output_tokens":3,"total_tokens":13}}}
-"#,
-        )?;
         fs::write(
             app.paths.root_dir.join("sync-policy.json"),
             serde_json::to_vec(&serde_json::json!({
-                "version":1, "sources":{"enabled":["codex","claude"],"paths":{
+                "version":1, "sync":{"parallelism":1}, "sources":{"enabled":["codex","claude"],"paths":{
                     "codex":{"folders":[home.path().join("empty")]},
                     "claude":{"folders":[alias]}
                 }}
             }))?,
         )?;
+        // A read of the replacement file would fail with a sharing violation
+        // before the writer could reject that shard. The job must report a
+        // changed preview instead, and never attempt that read.
+        let exclusive = if switch == SwitchAt::FirstBatchLocked {
+            use std::os::windows::fs::OpenOptionsExt;
+            Some(
+                fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(0)
+                    .open(replacement.join("b/session.jsonl"))?,
+            )
+        } else {
+            None
+        };
         let link = alias.clone();
         let replace = Arc::new(move || {
             if link.canonicalize().unwrap() != replacement.canonicalize().unwrap() {
@@ -1482,21 +1545,37 @@ mod presentation_tests {
                 fixture_junction(&link, &replacement).unwrap();
             }
         });
-        let jobs = JobRegistry::new(Arc::new(InputFixture {
-            during_pricing,
-            replace,
-        }));
-        for (expected, rows) in [(JobStatus::Failed, 0), (JobStatus::Completed, 1)] {
-            let approved = SyncPreview::load(&store)?;
-            let (id, mut events) = approved.start(&jobs, &store)?;
-            while events.recv().await.is_some() {}
-            let summary = Dashboard::open(&store)?.statistics_summary(&Default::default())?;
-            assert_eq!(
-                summary.event_count, rows,
-                "read outside the confirmed target"
-            );
-            assert_eq!(jobs.snapshot(&id).unwrap().status, expected);
+        let jobs = JobRegistry::new(Arc::new(InputFixture { switch, replace }));
+        let preview = SyncPreview::load(&store)?;
+        let (first, mut events) = preview.start(&jobs, &store)?;
+        while events.recv().await.is_some() {}
+        let totals = || Dashboard::open(&store)?.statistics_summary(&Default::default());
+        let saved = totals()?;
+        let kept = i64::from(switch.after_first_batch());
+        assert_eq!((saved.event_count, saved.total_tokens), (kept, kept * 13));
+        let failed = jobs.snapshot(&first).unwrap();
+        assert_eq!(failed.status, JobStatus::Failed);
+        assert!(jobs.preview_invalidated(&first), "{:?}", failed.error);
+        drop(exclusive);
+        let cursors = store
+            .cursors()
+            .load_file_cursors(SourceKind::Claude, "local")?;
+        assert_eq!(cursors.len() as i64, kept);
+        if kept == 1 {
+            assert!(cursors.contains_key(alias.join("a").join("session.jsonl").to_str().unwrap()));
         }
+        assert!(preview.start(&jobs, &store).is_err());
+
+        let (retry, mut events) = SyncPreview::load(&store)?.start(&jobs, &store)?;
+        while events.recv().await.is_some() {}
+        assert_eq!(jobs.snapshot(&retry).unwrap().status, JobStatus::Completed);
+        assert!(!jobs.preview_invalidated(&retry));
+        assert!(jobs.preview_invalidated(&first));
+        let saved = totals()?;
+        assert_eq!(
+            (saved.event_count, saved.total_tokens),
+            (kept + 1, kept * 13 + 103)
+        );
         fs::remove_dir(alias)?;
         Ok(())
     }

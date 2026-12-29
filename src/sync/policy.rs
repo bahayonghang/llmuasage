@@ -1,7 +1,6 @@
 //! Pin a validated configuration before the writer lock wait. Tokio scopes
 //! follow the future (including thread migration), never another task. This
 //! keeps parser and executor signatures and process-wide login roots intact.
-pub(crate) use super::preview::verify_parser_inputs;
 use crate::{AppPaths, runtime::policy::SharedPolicy};
 
 tokio::task_local! {
