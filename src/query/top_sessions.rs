@@ -1025,14 +1025,25 @@ mod tests {
                 }
             }),
         );
-        let rows = dashboard.ranked_sessions(&TopSessionsQuery {
+        let query = TopSessionsQuery {
             sort: TopSessionsSort::Duration,
             limit: 1,
             ..Default::default()
-        })?;
+        };
+        let rows = dashboard.ranked_sessions(&query)?;
         assert_eq!(READS.load(Ordering::Relaxed), 1);
         assert_eq!(rows[0].session_id, "codex:active");
         assert_eq!((rows[0].active_minutes, rows[0].span_minutes), (31, 62));
+
+        // A mismatch in the very last v24 group must not restart the projection.
+        store.open_connection()?.execute(
+            "UPDATE usage_event SET session_id = 'idle' || char(12288) WHERE event_key = 'e'",
+            [],
+        )?;
+        READS.store(0, Ordering::Relaxed);
+        let changed = dashboard.ranked_sessions(&TopSessionsQuery { limit: 2, ..query })?;
+        assert_eq!(changed[1].session_id, "codex:idle");
+        assert_eq!(READS.load(Ordering::Relaxed), 1);
         Ok(())
     }
 

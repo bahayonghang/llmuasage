@@ -357,7 +357,7 @@ struct Totals {
 }
 
 // Preserve SQLite SUM's integer overflow error across partial groups.
-fn add_integer(total: &mut i64, value: i64) -> rusqlite::Result<()> {
+pub(super) fn add_integer(total: &mut i64, value: i64) -> rusqlite::Result<()> {
     *total = total.checked_add(value).ok_or_else(|| {
         rusqlite::Error::SqliteFailure(
             rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),

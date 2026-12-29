@@ -2,20 +2,32 @@
 use rusqlite::{Connection, Row, params_from_iter, types::ValueRef};
 
 use super::{Dashboard, TopSessionRow, TopSessionsQuery, active_gap, session_time_span};
-use crate::{error::Result, query::statistics::SqliteFloatSum};
+use crate::{
+    error::Result,
+    query::statistics::{SqliteFloatSum, add_integer},
+};
 
 pub(super) fn projection(identity: &str, input: &str) -> String {
     use crate::query::statistics::{PRICED, SEPARATE_REASONING};
 
     let instant = crate::query::filter::utc_instant_sql("e.event_at");
+    let indexed = super::session_identity_sql("e");
+    // Reuse the v24 expression per row only when its ASCII trim is equivalent.
+    // SQLite sorts the resulting report keys together, including late aliases.
+    // Only a 20-byte, 20-character UTC spelling ending in Z can skip the
+    // offset and fractional expressions. Keep malformed text on the old path.
     // Keep the v24 scan order for equal instants. Adding event_at to the sort
     // would change the compensated cost sum for equivalent timestamp spellings.
     format!(
         "/* top_sessions_grouped */
-        SELECT {identity} AS session_key, {instant} AS instant, e.event_at,
+        SELECT CASE WHEN llmusage_session_index_matches(e.session_id)
+                    THEN {indexed} ELSE {identity} END AS session_key,
+               CASE WHEN octet_length(e.event_at)=20 AND substr(e.event_at,20)='Z'
+                    THEN substr(e.event_at,1,19) || '.000000000Z'
+                    ELSE {instant} END AS instant, e.event_at,
                e.session_label, e.project_label, e.source, e.total_tokens,
                e.output_tokens + {SEPARATE_REASONING},
-               CASE WHEN {PRICED} THEN e.cost_with_cache_usd END, e.session_id
+               CASE WHEN {PRICED} THEN e.cost_with_cache_usd END
         FROM {input} ORDER BY session_key, instant"
     )
 }
@@ -25,60 +37,37 @@ pub(super) fn load(
     query: &TopSessionsQuery,
     limit: usize,
 ) -> Result<Vec<TopSessionRow>> {
-    let filter = &query.filter;
-    let mut use_index_order = db.window.rolling_bounds().is_none()
-        && filter.since.is_none()
-        && filter.until.is_none()
-        && filter.source.is_none()
-        && filter.model.is_none()
-        && filter.project_hash.is_none()
-        && filter.host_id.is_none();
-
-    // The v24 expression trims ASCII spaces. It orders IDs exactly as the
-    // report unless trimming Unicode whitespace changes a key. Check in the
-    // event stream, without another read in the common case. On a mismatch
-    // discard the partial ranking and use the full expression in this snapshot.
-    'projection: loop {
-        let identity = if use_index_order {
-            super::session_identity_sql("e")
-        } else {
-            super::report_session_identity_sql("e")
-        };
-        let (sql, filter) = super::grouped_sql(query, db.window, true, &identity);
-        let mut statement = db.conn.prepare(&sql)?;
-        let mut events = statement.query(params_from_iter(filter.params()))?;
-        let mut best = Vec::with_capacity(limit);
-        let mut key = String::new();
-        let mut current: Option<Session> = None;
-        while let Some(event) = events.next()? {
-            if use_index_order && !compatible(event.get_ref(9)?) {
-                use_index_order = false;
-                continue 'projection;
+    let identity = super::report_session_identity_sql("e");
+    let (sql, filter) = super::grouped_sql(query, db.window, true, &identity);
+    let mut statement = db.conn.prepare(&sql)?;
+    let mut events = statement.query(params_from_iter(filter.params()))?;
+    let mut best = Vec::with_capacity(limit);
+    let mut key = String::new();
+    let mut current: Option<Session> = None;
+    while let Some(event) = events.next()? {
+        let id = event.get_ref(0)?;
+        let bytes = id.as_bytes().map_err(rusqlite::Error::from)?;
+        if current
+            .as_ref()
+            .is_none_or(|s| s.row.session_id.as_bytes() != bytes)
+        {
+            if let Some(session) = current.take() {
+                session.rank(&mut best, limit);
             }
-            let id = event.get_ref(0)?;
-            let bytes = id.as_bytes().map_err(rusqlite::Error::from)?;
-            if current
-                .as_ref()
-                .is_none_or(|s| s.row.session_id.as_bytes() != bytes)
-            {
-                if let Some(session) = current.take() {
-                    session.rank(&mut best, limit);
-                }
-                current = Some(Session::new(
-                    id.as_str().map_err(rusqlite::Error::from)?,
-                    event.get(5)?,
-                ));
-            }
-            current
-                .as_mut()
-                .expect("session started")
-                .push(event, &db.conn, &mut key)?;
+            current = Some(Session::new(
+                id.as_str().map_err(rusqlite::Error::from)?,
+                event.get(5)?,
+            ));
         }
-        if let Some(session) = current {
-            session.rank(&mut best, limit);
-        }
-        break finalize(best);
+        current
+            .as_mut()
+            .expect("session started")
+            .push(event, &db.conn, &mut key)?;
     }
+    if let Some(session) = current {
+        session.rank(&mut best, limit);
+    }
+    finalize(best)
 }
 
 fn finalize(mut best: Vec<TopSessionRow>) -> Result<Vec<TopSessionRow>> {
@@ -100,15 +89,6 @@ fn finalize(mut best: Vec<TopSessionRow>) -> Result<Vec<TopSessionRow>> {
         row.span_minutes = session_time_span(&[&row.first_event_at, &row.last_event_at]).0;
     }
     Ok(best)
-}
-
-fn compatible(raw: ValueRef<'_>) -> bool {
-    match raw {
-        ValueRef::Null => true,
-        ValueRef::Text(bytes) => std::str::from_utf8(bytes)
-            .is_ok_and(|id| !id.contains('\0') && id.trim() == id.trim_matches(' ')),
-        _ => false,
-    }
 }
 
 struct Session {
@@ -147,8 +127,8 @@ impl Session {
         if row.source.as_deref() != Some(event.get_ref(5)?.as_str()?) {
             row.source = None;
         }
-        add_tokens(&mut row.total_tokens, event.get(6)?)?;
-        add_tokens(&mut row.output_tokens, event.get(7)?)?;
+        add_integer(&mut row.total_tokens, event.get(6)?)?;
+        add_integer(&mut row.output_tokens, event.get(7)?)?;
         row.event_count += 1;
         if let Some(cost) = event.get::<_, Option<f64>>(8)? {
             self.cost.add(cost);
@@ -214,16 +194,5 @@ fn choose_label(label: &mut Option<String>, value: ValueRef<'_>) -> rusqlite::Re
     {
         *label = Some(value.as_str()?.to_owned());
     }
-    Ok(())
-}
-
-fn add_tokens(total: &mut i64, value: i64) -> rusqlite::Result<()> {
-    // SQL SUM raises SQLITE_ERROR on overflow even for a session outside LIMIT.
-    *total = total.checked_add(value).ok_or_else(|| {
-        rusqlite::Error::SqliteFailure(
-            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
-            Some("integer overflow".into()),
-        )
-    })?;
     Ok(())
 }
