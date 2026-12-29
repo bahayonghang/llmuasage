@@ -309,6 +309,9 @@ async fn run_with_discovery(
             stored_events: stored_event_count(store, options.source)?,
         });
     }
+    // An approved directory may have been repointed during an online fetch.
+    // Compare against the original policy without loading later settings.
+    super::preview::verify_inputs(policy)?;
     /*
      * ========================================================================
      * 步骤2：执行三阶段同步流水线
@@ -1356,6 +1359,83 @@ mod presentation_tests {
         assert!(result.sources.is_empty());
         assert_eq!(result.total_inserted, 0);
         assert!(store.current_worker_lock()?.is_none());
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn confirmed_directory_replaced_during_pricing_needs_new_consent() -> anyhow::Result<()> {
+        use crate::sync::{
+            DefaultSyncExecutor, SyncExecutor, SyncPreview, types::PricingFetcherFn,
+        };
+        use crate::testing::fixture_junction;
+        use crate::{Dashboard, JobRegistry, JobStatus};
+        use std::{fs, sync::Arc};
+
+        struct PriceFixture(PricingFetcherFn);
+
+        impl SyncExecutor for PriceFixture {
+            fn run_once<'a>(
+                &'a self,
+                app: &'a AppContext,
+                store: &'a Store,
+                wait: u64,
+                options: &'a SyncRunOptions,
+                sender: Option<&'a mut mpsc::Sender<SyncEvent>>,
+                cancel: &'a CancellationToken,
+            ) -> crate::sync::executor::BoxFuture<'a, anyhow::Result<SyncSummary>> {
+                let mut options = options.clone();
+                options.pricing_fetcher = Some(self.0.clone());
+                Box::pin(async move {
+                    DefaultSyncExecutor
+                        .run_once(app, store, wait, &options, sender, cancel)
+                        .await
+                })
+            }
+        }
+
+        let home = tempfile::tempdir()?;
+        let app = AppContext::with_cli_home(Some(home.path().join("profile")))?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        let approved = home.path().join("approved");
+        let replacement = home.path().join("replacement");
+        let alias = home.path().join("input");
+        fs::create_dir(&approved)?;
+        fs::create_dir(&replacement)?;
+        fixture_junction(&alias, &approved)?;
+        fs::write(
+            replacement.join("session.jsonl"),
+            r#"{"timestamp":"2026-04-22T02:00:00Z","message":{"model":"claude-sonnet-4","usage":{"input_tokens":10,"output_tokens":3,"total_tokens":13}}}
+"#,
+        )?;
+        fs::write(
+            app.paths.root_dir.join("sync-policy.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "version":1, "sources":{"enabled":["claude"],"paths":{"claude":{"folders":[alias]}}}
+            }))?,
+        )?;
+        let alias_for_fetch = alias.clone();
+        let fetch = crate::sync::pricing_refresh::mock_pricing_fetcher(move |_| {
+            if alias_for_fetch.canonicalize().unwrap() != replacement.canonicalize().unwrap() {
+                fs::remove_dir(&alias_for_fetch).unwrap();
+                fixture_junction(&alias_for_fetch, &replacement).unwrap();
+            }
+            async { Err("offline fixture".into()) }
+        });
+        let jobs = JobRegistry::new(Arc::new(PriceFixture(fetch)));
+        for (expected, rows) in [(JobStatus::Failed, 0), (JobStatus::Completed, 1)] {
+            let approved = SyncPreview::load(&store)?;
+            let (id, mut events) = approved.start(&jobs, &store)?;
+            while events.recv().await.is_some() {}
+            let summary = Dashboard::open(&store)?.statistics_summary(&Default::default())?;
+            assert_eq!(
+                summary.event_count, rows,
+                "read outside the confirmed target"
+            );
+            assert_eq!(jobs.snapshot(&id).unwrap().status, expected);
+        }
+        fs::remove_dir(alias)?;
         Ok(())
     }
 

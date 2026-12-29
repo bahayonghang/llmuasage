@@ -136,14 +136,25 @@ pub(super) fn pricing_permitted() -> bool {
         .unwrap_or(true)
 }
 
-pub(super) fn pin_inputs(
-    policy: &SharedPolicy,
-    paths: &mut BTreeMap<SourceKind, SourceLocation>,
-) -> Result<()> {
+pub(super) fn verify_inputs(policy: &SharedPolicy) -> Result<()> {
     APPROVED
         .try_with(|scope| {
             if let Some(approved) = scope {
                 ensure!(approved.local == inputs(policy), "sync paths changed");
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
+}
+
+pub(super) fn pin_inputs(
+    policy: &SharedPolicy,
+    paths: &mut BTreeMap<SourceKind, SourceLocation>,
+) -> Result<()> {
+    verify_inputs(policy)?;
+    APPROVED
+        .try_with(|scope| {
+            if let Some(approved) = scope {
                 // Only the approved channel is in scope. In particular a new
                 // opencode.db must not override an already selected nightly DB.
                 if let Some((path, target)) =
