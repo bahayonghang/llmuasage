@@ -147,6 +147,28 @@ pub(super) fn verify_inputs(policy: &SharedPolicy) -> Result<()> {
         .unwrap_or(Ok(()))
 }
 
+/// File inventories use the original spelling for cursor and history keys.
+/// Recheck the resolution of that spelling at each parser boundary, including
+/// every approved member of the single Antigravity family pass.
+pub(crate) fn verify_parser_inputs(source: SourceKind) -> Result<()> {
+    APPROVED
+        .try_with(|scope| {
+            if let Some(approved) = scope {
+                for input in &approved.local {
+                    if input.source == source
+                        || (source.is_antigravity() && input.source.is_antigravity())
+                    {
+                        for (path, target) in &input.roots {
+                            ensure!(path.canonicalize().ok() == *target, "sync paths changed");
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
+}
+
 pub(super) fn pin_inputs(
     policy: &SharedPolicy,
     paths: &mut BTreeMap<SourceKind, SourceLocation>,

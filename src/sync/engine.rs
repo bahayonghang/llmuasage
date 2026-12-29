@@ -1365,16 +1365,29 @@ mod presentation_tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn confirmed_directory_replaced_during_pricing_needs_new_consent() -> anyhow::Result<()> {
-        use crate::sync::{
-            DefaultSyncExecutor, SyncExecutor, SyncPreview, types::PricingFetcherFn,
-        };
+        check_replaced_directory(true).await
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn confirmed_directory_replaced_during_an_earlier_parser_needs_new_consent()
+    -> anyhow::Result<()> {
+        check_replaced_directory(false).await
+    }
+
+    #[cfg(windows)]
+    async fn check_replaced_directory(during_pricing: bool) -> anyhow::Result<()> {
+        use crate::sync::{DefaultSyncExecutor, SyncExecutor, SyncPreview};
         use crate::testing::fixture_junction;
         use crate::{Dashboard, JobRegistry, JobStatus};
         use std::{fs, sync::Arc};
 
-        struct PriceFixture(PricingFetcherFn);
+        struct InputFixture {
+            during_pricing: bool,
+            replace: Arc<dyn Fn() + Send + Sync>,
+        }
 
-        impl SyncExecutor for PriceFixture {
+        impl SyncExecutor for InputFixture {
             fn run_once<'a>(
                 &'a self,
                 app: &'a AppContext,
@@ -1385,11 +1398,45 @@ mod presentation_tests {
                 cancel: &'a CancellationToken,
             ) -> crate::sync::executor::BoxFuture<'a, anyhow::Result<SyncSummary>> {
                 let mut options = options.clone();
-                options.pricing_fetcher = Some(self.0.clone());
+                let replace = self.during_pricing.then(|| self.replace.clone());
+                options.pricing_fetcher = Some(crate::sync::pricing_refresh::mock_pricing_fetcher(
+                    move |_| {
+                        if let Some(replace) = &replace {
+                            replace();
+                        }
+                        async { Err("offline fixture".into()) }
+                    },
+                ));
                 Box::pin(async move {
-                    DefaultSyncExecutor
-                        .run_once(app, store, wait, &options, sender, cancel)
-                        .await
+                    // The one-slot event channel holds Codex's start. Its
+                    // completion waits for us before Claude can discover files.
+                    let (mut tx, mut rx) = mpsc::channel(1);
+                    let run = async {
+                        let result = DefaultSyncExecutor
+                            .run_once(app, store, wait, &options, Some(&mut tx), cancel)
+                            .await;
+                        drop(tx);
+                        result
+                    };
+                    let forward = async {
+                        while let Some(event) = rx.recv().await {
+                            if !self.during_pricing
+                                && matches!(
+                                    event,
+                                    SyncEvent::SourceStarted {
+                                        source: SourceKind::Codex,
+                                        ..
+                                    }
+                                )
+                            {
+                                (self.replace)();
+                            }
+                            if let Some(sender) = sender.as_deref() {
+                                sender.send(event).await.unwrap();
+                            }
+                        }
+                    };
+                    tokio::join!(run, forward).0
                 })
             }
         }
@@ -1412,18 +1459,23 @@ mod presentation_tests {
         fs::write(
             app.paths.root_dir.join("sync-policy.json"),
             serde_json::to_vec(&serde_json::json!({
-                "version":1, "sources":{"enabled":["claude"],"paths":{"claude":{"folders":[alias]}}}
+                "version":1, "sources":{"enabled":["codex","claude"],"paths":{
+                    "codex":{"folders":[home.path().join("empty")]},
+                    "claude":{"folders":[alias]}
+                }}
             }))?,
         )?;
-        let alias_for_fetch = alias.clone();
-        let fetch = crate::sync::pricing_refresh::mock_pricing_fetcher(move |_| {
-            if alias_for_fetch.canonicalize().unwrap() != replacement.canonicalize().unwrap() {
-                fs::remove_dir(&alias_for_fetch).unwrap();
-                fixture_junction(&alias_for_fetch, &replacement).unwrap();
+        let link = alias.clone();
+        let replace = Arc::new(move || {
+            if link.canonicalize().unwrap() != replacement.canonicalize().unwrap() {
+                fs::remove_dir(&link).unwrap();
+                fixture_junction(&link, &replacement).unwrap();
             }
-            async { Err("offline fixture".into()) }
         });
-        let jobs = JobRegistry::new(Arc::new(PriceFixture(fetch)));
+        let jobs = JobRegistry::new(Arc::new(InputFixture {
+            during_pricing,
+            replace,
+        }));
         for (expected, rows) in [(JobStatus::Failed, 0), (JobStatus::Completed, 1)] {
             let approved = SyncPreview::load(&store)?;
             let (id, mut events) = approved.start(&jobs, &store)?;
