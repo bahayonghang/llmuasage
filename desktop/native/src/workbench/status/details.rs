@@ -24,7 +24,8 @@ fn source(id: &str) -> &'static str {
 
 fn run_label(run: &Run, p: Preferences) -> String {
     let state = match run.status {
-        "success" => p.tr("成功", "Succeeded"),
+        // A completed engine run may include skipped or failed sources.
+        "success" => p.tr("已结束", "Finished"),
         "failed" => p.tr("失败", "Failed"),
         "running" => p.tr("运行中", "Running"),
         "cancelled" => p.tr("已取消", "Cancelled"),
@@ -138,8 +139,8 @@ impl Workbench {
                 .unwrap_or_else(|| tr("尚无同步记录", "No sync recorded").into());
             body = body.child(text!(format!("{} · {last}", tr("最近一次", "Latest run"))));
             let failed = center.last.as_ref().is_some_and(|r| r.status == "failed");
-            let unreachable = center.sources.iter().any(|s| s.error_key.is_some());
-            if failed || unreachable || !center.legacy.is_empty() {
+            let previous_issues = center.sources.iter().any(|s| s.error_key.is_some());
+            if failed || previous_issues || !center.legacy.is_empty() {
                 body = body.child(heading(tr("需要处理", "Needs attention")));
             }
             if failed {
@@ -148,18 +149,18 @@ impl Workbench {
                     "The last sync failed. Check Diagnostics, resolve the issue and retry."
                 )));
             }
-            if unreachable {
+            if previous_issues {
                 body = body.child(text!(tr(
-                    "来源不可达。检查来源目录和读取权限后重试。",
-                    "Source unavailable. Check source folders and read permissions, then retry."
+                    "上次同步发现来源问题。检查文件诊断、来源目录和读取权限后重试。",
+                    "The last source sync reported issues. Check file diagnostics, folders and read permissions before retrying."
                 )));
             }
             if !center.legacy.is_empty() {
                 body = body.child(text!(format!(
                     "{} · {}",
                     tr(
-                        "旧口径来源已跳过，历史保留。修复前先核对文件诊断",
-                        "Legacy sources skipped. History kept. Check file diagnostics before repair"
+                        "普通同步跳过旧口径来源并保留历史。修复前先核对文件诊断",
+                        "Ordinary sync skips legacy sources and keeps history. Check file diagnostics before repair"
                     ),
                     center.legacy.join(", ")
                 )));
@@ -174,9 +175,8 @@ impl Workbench {
             }
             body = body.child(metadata(
                 format!(
-                    "{} {}/{} · {} {} · {} {} · {} {}",
-                    tr("就绪", "Ready"),
-                    m.sources_ready,
+                    "{} {} · {} {} · {} {} · {} {}",
+                    tr("来源", "Sources"),
                     m.sources_total,
                     tr("发现", "Seen"),
                     m.events_seen,
@@ -189,11 +189,13 @@ impl Workbench {
             ));
             for (index, s) in center.sources.iter().enumerate() {
                 let status = if s.error_key.is_some() {
-                    tr("来源不可达", "Source unavailable")
+                    tr("上次同步有问题", "Issues on last sync")
+                } else if center.legacy.contains(&s.source.as_str()) {
+                    tr("旧口径历史受保护", "Legacy history protected")
                 } else if s.malformed_lines > 0 || s.oversized_lines > 0 {
                     tr("有解析警告", "Parsing warnings")
                 } else if s.status == "ok" {
-                    tr("正常", "Ready")
+                    tr("已记录用量", "Usage recorded")
                 } else {
                     tr("没有数据", "No data")
                 };
