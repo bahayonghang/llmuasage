@@ -44,6 +44,12 @@ def toggle(win, key):
     sleep(.22)
 
 
+def policy_snapshot(path):
+    info = path.stat()
+    require(info.st_ino != 0, "Policy file identity unavailable")
+    return info.st_dev, info.st_ino, info.st_mtime_ns, path.read_bytes()
+
+
 def exercise(args, env, db, receipt):
     cache = db.parent / "cache" / "subscription-usage.json"
     policy = db.parent / "sync-policy.json"
@@ -72,13 +78,13 @@ def exercise(args, env, db, receipt):
         win.choose_id("quota-reload")
         verify_tree(win, "reloaded unchanged policy", "缓存有效期 · 5 分钟",
                     absent=["正在处理…", "已保存。桌面和 TUI 共用此设置。"])
-        original = policy.read_bytes()
+        original = policy_snapshot(policy)
         for button in ("quota-ttl-300", "quota-reset"):
             win.choose_id(button)
             sleep(.25)
             verify_tree(win, "unchanged " + button, "缓存有效期 · 5 分钟",
                         absent=["正在处理…", "已保存。桌面和 TUI 共用此设置。"])
-            require(policy.read_bytes() == original, "Unchanged TTL wrote a policy")
+            require(policy_snapshot(policy) == original, "Unchanged TTL touched or replaced policy")
         win.choose_id("quota-ttl-600")
         verify_tree(win, "longer ttl", "缓存有效期 · 10 分钟")
         updated = json.loads(policy.read_bytes())
