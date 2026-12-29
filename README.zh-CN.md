@@ -198,7 +198,7 @@ llmusage codex-tracer --rebuild
 - `llmusage sync` 结束时输出最近 7 天的 token 与估算费用，按日期和来源分组。Token 先求和再以十进制 `k/m/b` 缩写，可用 `llmusage daily --json` 查看精确整数。`llmusage sync --verbose` 改为显示按来源的管线明细（文件、事件、字节、耗时）。
 - Antigravity 在解码 usage 前检查已跟踪输入的覆盖情况。所有选中产品均受阻时，同步保留历史并提前返回，不解码 usage；仍执行文件发现和 fingerprint。当前发现范围不包含的已跟踪路径与物理缺失文件分别报告。
 - `llmusage sync --recent-days N` 只导入最近的 UTC 事件窗口（`1..=3650`），且不推进全历史游标。`--parallelism` 合法范围为 `1..=32`。每个选项只覆盖当次对应项，显式重建不继承已保存的天数。
-- bounded 普通 sync 同样对 legacy 来源 skip+warn，不得清空全历史。
+- 共享设置或命令行限定天数时，普通同步跳过旧账并保留历史。如需交互选择 Antigravity CLI 或 IDE 的恢复方案，请清空共享 `sync.recent_days`，让三个标准流都连接终端，再运行不带 `--recent-days` 和 `--json-events` 的 `llmusage sync`。重定向时不会询问。
 - `llmusage sync --rebuild` 默认拒绝有损重建，除非同时传入 `--allow-lossy-rebuild`。
 - 普通同步会保留可查询的 Grok 旧账。将原会话恢复到 `~/.grok/sessions`，或将 `GROK_HOME` 指向包含 `sessions` 的目录，再运行 `llmusage sync --rebuild --source grok`。完整重放通过后，在同一事务中替换本机 Grok 历史和计数版本。即使同意丢弃某个缺失文件的历史，其余文件也必须覆盖各自已记录的轮次。
 - `llmusage sync --rebuild --source antigravity` 会先完整解析，再在一次事务中修复 CLI parser 历史；旧 hook 行保留并显示历史语义提示。IDE 使用 `--source antigravity_ide`。普通 sync 遇到旧计数版本默认保留历史并提示显式修复，除非在人读交互终端中选择接受重建。

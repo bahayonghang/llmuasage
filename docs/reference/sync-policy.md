@@ -6,13 +6,15 @@ Source selections save automatically. The next ordinary CLI sync, **Sync** on Wi
 
 ## Set the import window
 
-In **Settings → Sync**, enter a whole number from 1 to 3650 in **Recent days** and 1 to 32 in **Concurrency**, then select **Save**. A blank field restores all time or automatic concurrency. Search for “parallelism” with **Ctrl+F**. If another client holds the settings lock or saved a different value for the same field, the edit is rejected. Use **Reload** before editing again.
+In **Settings → Sync**, enter a whole number from 1 to 3650 in **Recent days** and 1 to 32 in **Concurrency**, then select **Save**. A blank field restores all time or automatic concurrency. Search for “parallelism” with **Ctrl+F**. If settings are busy, wait for the other client to finish, then select **Reload**. No edit stays queued. If another client changed the same field, reload and review the new value before editing again. Restore a valid version 1 copy if the policy is damaged.
 
 For example, save 7 days and 2 workers. A report filtered to one model today still syncs seven rolling UTC days from the enabled local sources. SSH imports use each host’s watermark. **Refresh** and the automatic statistics timer only read stored usage.
 
 On Windows, **Sync** shows the effective scope before any import. Review the local parsers, UTC window, concurrency, SSH hosts and whether prices may refresh online. **Back** dismisses the preview. With no targets there is no **Start sync** button. Recheck the preview if inputs or permissions change. After starting, edits apply to the next task.
 
 On the **Status** page, local counts show how many records were found and added. Remote counts show completed hosts and the records those hosts reported before local deduplication. The stored count covers the whole database. If a host was removed while waiting or a parser could not read some records, check the partial result before retrying.
+
+When only remote hosts run and every host fails before committing a shard, the status shows **Sync error**. Check host diagnostics and retry. If some hosts fail but others finish, or a failing host committed a shard, **Partial success** reports the work retained. A shard can update the file inventory without adding records. If an approved source directory points elsewhere before its parser starts, sync stops. Check the path and confirm a new preview.
 
 ## Cancel and retry
 
