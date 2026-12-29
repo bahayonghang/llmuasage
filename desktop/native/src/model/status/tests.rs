@@ -7,33 +7,18 @@ use super::*;
 use crate::{model::Reader, scope::Scope};
 
 #[test]
-fn ordinary_sync_ignores_every_report_preset_and_source() -> anyhow::Result<()> {
+fn ordinary_sync_previews_shared_sources_and_limits() -> anyhow::Result<()> {
     let home = tempfile::tempdir()?;
     let paths = AppPaths::with_root(home.path().to_owned())?;
     std::fs::write(
         paths.root_dir.join("sync-policy.json"),
         include_bytes!("../../../../../tests/fixtures/policy/subset.json"),
     )?;
-    for preset in ["today", "rolling24h", "1d", "7d", "30d", "all", "custom"] {
-        let options = import_preview(
-            &paths,
-            &Scope {
-                source: "codex".into(),
-                model: "other-model".into(),
-                project_hash: "other-project".into(),
-                host_id: "other-host".into(),
-                preset: preset.into(),
-                since: "2026-01-01".into(),
-                until: "2026-01-03".into(),
-                ..Scope::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(options.recent_days(), Some(7));
-        assert_eq!(options.parallelism(), Some(2));
-        assert_eq!(options.sources().count(), 3);
-        assert_eq!(options.hosts().count(), 0);
-    }
+    let options = import_preview(&paths).unwrap();
+    assert_eq!(options.recent_days(), Some(7));
+    assert_eq!(options.parallelism(), Some(2));
+    assert_eq!(options.sources().count(), 3);
+    assert_eq!(options.hosts().count(), 0);
     Ok(())
 }
 
@@ -146,7 +131,7 @@ fn input_changed_while_waiting_requires_a_fresh_preview() -> anyhow::Result<()> 
             let life = SyncLife::default();
             let reader = Reader::default();
             let start = || {
-                let preview = import_preview(&paths, &Scope::default()).unwrap();
+                let preview = import_preview(&paths).unwrap();
                 life.start(&reader, paths.clone(), preview).unwrap()
             };
             let lock = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Cli)?;
@@ -212,7 +197,7 @@ fn remote_failure_partial_commit_and_retry() -> anyhow::Result<()> {
         fs::write(root.join("mode"), b"complete")?;
         let run = |stream: &str| -> anyhow::Result<Phase> {
             fs::write(root.join("stream"), stream)?;
-            let preview = import_preview(&paths, &Scope::default()).unwrap();
+            let preview = import_preview(&paths).unwrap();
             assert_eq!(preview.sources().count(), 0);
             let events = life.start(&reader, paths.clone(), preview).unwrap();
             Ok(receive(&events, Phase::terminal))
@@ -266,9 +251,9 @@ fn remote_failure_partial_commit_and_retry() -> anyhow::Result<()> {
 }
 
 #[test]
-fn removed_host_and_parser_warning_are_partial() -> anyhow::Result<()> {
+fn removed_host_requires_review_but_parser_warning_keeps_partial_result() -> anyhow::Result<()> {
     isolated_import(
-        "removed_host_and_parser_warning_are_partial",
+        "removed_host_requires_review_but_parser_warning_keeps_partial_result",
         exercise_partial_imports,
     )
 }
@@ -280,7 +265,7 @@ fn exercise_partial_imports(root: &Path) -> anyhow::Result<()> {
     let reader = Reader::default();
     let life = SyncLife::default();
     let start = || {
-        let preview = import_preview(&paths, &Scope::default()).unwrap();
+        let preview = import_preview(&paths).unwrap();
         assert!(!preview.online_pricing());
         life.start(&reader, paths.clone(), preview).unwrap()
     };
@@ -334,27 +319,15 @@ fn exercise_partial_imports(root: &Path) -> anyhow::Result<()> {
     )?;
     let warning = receive(&start(), Phase::terminal);
     life.shutdown()?;
-    assert!(
-        matches!(
-            removed,
-            Phase::Partial(Receipt {
-                remote: import::RemoteReport {
-                    expected: 1,
-                    finished: 0,
-                    ..
-                },
-                ..
-            })
-        ) && matches!(
-            warning,
-            Phase::Partial(Receipt {
-                issues: 1,
-                inserted: 1,
-                ..
-            })
-        ),
-        "removed host: {removed:?}, parser warning: {warning:?}"
-    );
+    assert_eq!(removed, Phase::Failed(crate::model::LoadError::Changed));
+    assert!(matches!(
+        warning,
+        Phase::Partial(Receipt {
+            issues: 1,
+            inserted: 1,
+            ..
+        })
+    ));
     Ok(())
 }
 
@@ -376,11 +349,7 @@ fn exercise_outcomes(root: &Path) -> anyhow::Result<()> {
     ])?;
     let run = || {
         let events = life
-            .start(
-                &reader,
-                paths.clone(),
-                import_preview(&paths, &Scope::default()).unwrap(),
-            )
+            .start(&reader, paths.clone(), import_preview(&paths).unwrap())
             .unwrap();
         receive(&events, Phase::terminal)
     };
@@ -460,21 +429,17 @@ fn exercise_import(root: &Path) -> anyhow::Result<()> {
         ..Scope::default()
     };
     let start = |life: &SyncLife| {
-        life.start(
-            &reader,
-            paths.clone(),
-            import_preview(&paths, &scope).unwrap(),
-        )
-        .unwrap()
+        life.start(&reader, paths.clone(), import_preview(&paths).unwrap())
+            .unwrap()
     };
-    assert!(!import_preview(&paths, &scope).unwrap().online_pricing());
+    assert!(!import_preview(&paths).unwrap().online_pricing());
     // This child has its own synthetic process environment. Preview-only online
     // grants deliberately never start a job or touch the public network.
-    let offline = import_preview(&paths, &scope).unwrap();
+    let offline = import_preview(&paths).unwrap();
     unsafe {
         std::env::set_var("LLMUSAGE_PRICING_REFRESH", "on");
     }
-    let online = import_preview(&paths, &scope).unwrap();
+    let online = import_preview(&paths).unwrap();
     assert!(online.online_pricing());
     let never = llmusage::JobRegistry::default();
     let mut pinned = store.clone();
@@ -516,12 +481,8 @@ fn exercise_import(root: &Path) -> anyhow::Result<()> {
     let wait = receive(&pending, |p| matches!(p, Phase::Waiting(Some(_))));
     assert!(matches!(wait, Phase::Waiting(Some(holder)) if holder.contains("cli")));
     assert!(
-        life.start(
-            &reader,
-            paths.clone(),
-            import_preview(&paths, &scope).unwrap()
-        )
-        .is_err()
+        life.start(&reader, paths.clone(), import_preview(&paths).unwrap())
+            .is_err()
     );
     life.cancel();
     assert_eq!(receive(&pending, Phase::terminal), Phase::Cancelled);
@@ -621,7 +582,7 @@ fn sync_refuses_a_newer_database_before_taking_a_write_lease() -> anyhow::Result
         .start(
             &Reader::default(),
             paths.clone(),
-            import_preview(&paths, &Scope::default()).unwrap(),
+            import_preview(&paths).unwrap(),
         )
         .unwrap();
     assert_eq!(

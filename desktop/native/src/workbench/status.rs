@@ -144,8 +144,8 @@ impl Phase {
 
     fn changed_notice(p: Preferences) -> &'static str {
         p.tr(
-            "范围或权限已改变。已提交记录保留。请核对路径后重新确认。",
-            "Scope or permissions changed. Committed records were kept. Review the paths before starting.",
+            "范围或权限已改变。已提交记录保留。请核对路径和主机后重新确认。",
+            "Scope or permissions changed. Committed records were kept. Review paths and hosts before starting.",
         )
     }
 

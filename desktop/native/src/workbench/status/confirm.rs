@@ -40,8 +40,7 @@ impl Workbench {
             opening: true,
         });
         let paths = self.paths.clone();
-        let scope = self.scope.clone();
-        let read = cx.background_spawn(async move { import_preview(&paths, &scope) });
+        let read = cx.background_spawn(async move { import_preview(&paths) });
         cx.spawn(async move |this, cx| {
             let preview = read.await;
             let _ = this.update(cx, |view, cx| {

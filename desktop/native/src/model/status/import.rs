@@ -14,14 +14,11 @@ use llmusage::{
 };
 use rusqlite::{Connection, OpenFlags};
 
-use crate::{
-    model::{BUSY_TIMEOUT, Cancel, LOAD_TIMEOUT, LoadError, Reader},
-    scope::Scope,
-};
+use crate::model::{BUSY_TIMEOUT, Cancel, LOAD_TIMEOUT, LoadError, Reader};
 
 /// The report scope is presentation state only. Supplying a source or a
 /// lookback would override the shared policy for this run.
-pub(crate) fn import_preview(paths: &AppPaths, _scope: &Scope) -> Result<SyncPreview, LoadError> {
+pub(crate) fn import_preview(paths: &AppPaths) -> Result<SyncPreview, LoadError> {
     // Resolve the network ceiling before the first preview, not after consent.
     // No network I/O until a confirmed job has targets and a worker lease.
     llmusage::sync::enable_live_pricing_refresh();
