@@ -641,3 +641,66 @@ fn duration_matches_session_report_and_terminal_projection() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn ranked_duration_keeps_sqlite_time_boundaries_and_binary_label_order() -> Result<()> {
+    let (_temp, store) = fixture()?;
+    let long = "长标签".repeat(100);
+    let early = format!("{long}A");
+    let late = format!("{long}Ω");
+    for (id, time, label) in [
+        ("clock\u{3000}", "2026-01-01T00:00:00Z", &late),
+        ("\u{2003}clock", "2026-01-01T01:00:00+01:00", &early),
+        ("clock", "2026-01-01T00:10:00Z", &late),
+        ("clock", "2025-12-31T19:10:00-05:00", &early),
+        ("midnight", "2026-01-01T23:55:00Z", &early),
+        ("midnight", "2026-01-01T24:00:00Z", &late),
+        ("midnight", "2026-01-02T00:05:00Z", &early),
+        ("short", "短Z", &early),
+    ] {
+        insert_edge_event(
+            &store,
+            time,
+            "codex",
+            "m",
+            time,
+            Some(id),
+            None,
+            Some(label),
+            None,
+            Some(label),
+            "local",
+            1,
+            0,
+            0,
+            0.0,
+        )?;
+    }
+    let query = TopSessionsQuery {
+        sort: TopSessionsSort::Duration,
+        ..Default::default()
+    };
+    let dashboard = Dashboard::open(&store)?;
+    let rows = dashboard.ranked_sessions(&query)?;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].session_id, "codex:clock");
+    assert_eq!(rows[0].event_count, 4);
+    assert_eq!(rows[0].first_event_at, "2026-01-01T00:00:00Z");
+    assert_eq!(rows[0].last_event_at, "2026-01-01T00:10:00Z");
+    assert_eq!(rows[0].session_label.as_ref(), Some(&early));
+    assert_eq!(rows[0].project_label.as_ref(), Some(&early));
+    // SQLite accepts 24:00:00. The interval on either side still contributes.
+    assert_eq!(rows[1].active_minutes, 10);
+    // The old substr(MIN(instant || event_at), 31) may be empty, but not NULL.
+    assert_eq!(rows[2].first_event_at, "");
+    assert_eq!(rows[2].last_event_at, "");
+    store.open_connection()?.execute(
+        "UPDATE usage_event SET event_at='invalid' WHERE session_id='short'",
+        [],
+    )?;
+    assert!(matches!(
+        dashboard.ranked_sessions(&query),
+        Err(llmusage::LlmusageError::Db(_))
+    ));
+    Ok(())
+}

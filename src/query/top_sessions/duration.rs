@@ -1,6 +1,5 @@
 //! One ordered event stream. Keep the current session and at most 50 winners.
-use chrono::{DateTime, FixedOffset};
-use rusqlite::{Row, params_from_iter};
+use rusqlite::{Connection, Row, params_from_iter, types::ValueRef};
 
 use super::{Dashboard, TopSessionRow, active_gap, session_time_span};
 use crate::{
@@ -33,16 +32,27 @@ pub(super) fn load(
     let mut statement = db.conn.prepare(sql)?;
     let mut events = statement.query(params_from_iter(filter.params()))?;
     let mut best = Vec::with_capacity(limit);
+    let mut key = String::new();
     let mut current: Option<Session> = None;
     while let Some(event) = events.next()? {
-        let id = event.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
-        if current.as_ref().is_none_or(|s| s.row.session_id != id) {
+        let id = event.get_ref(0)?;
+        let bytes = id.as_bytes().map_err(rusqlite::Error::from)?;
+        if current
+            .as_ref()
+            .is_none_or(|s| s.row.session_id.as_bytes() != bytes)
+        {
             if let Some(session) = current.take() {
                 session.rank(&mut best, limit);
             }
-            current = Some(Session::new(id, event.get(5)?));
+            current = Some(Session::new(
+                id.as_str().map_err(rusqlite::Error::from)?,
+                event.get(5)?,
+            ));
         }
-        current.as_mut().expect("session started").push(event)?;
+        current
+            .as_mut()
+            .expect("session started")
+            .push(event, &db.conn, &mut key)?;
     }
     if let Some(session) = current {
         session.rank(&mut best, limit);
@@ -58,6 +68,10 @@ pub(super) fn load(
             )
             .into());
         }
+        // SQLite substr(key, 31) counts characters and stops at embedded NUL.
+        for stamp in [&mut row.first_event_at, &mut row.last_event_at] {
+            *stamp = stamp.chars().take_while(|c| *c != '\0').skip(30).collect();
+        }
         row.span_minutes = session_time_span(&[&row.first_event_at, &row.last_event_at]).0;
     }
     Ok(best)
@@ -66,8 +80,7 @@ pub(super) fn load(
 struct Session {
     row: TopSessionRow,
     cost: SqliteFloatSum,
-    first: Option<DateTime<FixedOffset>>,
-    previous: Option<DateTime<FixedOffset>>,
+    previous: Option<(i64, i64)>,
 }
 
 impl Session {
@@ -89,15 +102,14 @@ impl Session {
                 last_event_at: String::new(),
             },
             cost: SqliteFloatSum::default(),
-            first: None,
             previous: None,
         }
     }
 
-    fn push(&mut self, event: &Row<'_>) -> rusqlite::Result<()> {
+    fn push(&mut self, event: &Row<'_>, db: &Connection, key: &mut String) -> rusqlite::Result<()> {
         let row = &mut self.row;
-        choose_label(&mut row.session_label, event.get_ref(3)?.as_str_or_null()?);
-        choose_label(&mut row.project_label, event.get_ref(4)?.as_str_or_null()?);
+        choose_label(&mut row.session_label, event.get_ref(3)?)?;
+        choose_label(&mut row.project_label, event.get_ref(4)?)?;
         if row.source.as_deref() != Some(event.get_ref(5)?.as_str()?) {
             row.source = None;
         }
@@ -112,27 +124,21 @@ impl Session {
             self.previous = None;
             return Ok(());
         };
-        let raw = event.get_ref(2)?.as_str()?;
-        let current = DateTime::parse_from_rfc3339(instant).ok();
-        // Match MIN/MAX of the normalized instant followed by its raw spelling.
-        if row.first_event_at.is_empty()
-            || (current == self.first && raw < row.first_event_at.as_str())
-        {
-            row.first_event_at.clear();
-            row.first_event_at.push_str(raw);
-            self.first = current;
+        // Preserve the exact MIN/MAX(instant || event_at) keys. Even distinct
+        // malformed spellings can parse to the same time (or both fail).
+        key.clear();
+        key.push_str(instant);
+        key.push_str(event.get_ref(2)?.as_str()?);
+        if row.first_event_at.is_empty() || *key < row.first_event_at {
+            row.first_event_at.clone_from(key);
         }
-        if self.previous != current || raw > row.last_event_at.as_str() {
-            row.last_event_at.clear();
-            row.last_event_at.push_str(raw);
+        if *key > row.last_event_at {
+            std::mem::swap(key, &mut row.last_event_at);
         }
-        // Chrono represents leap seconds with extra nanoseconds. They
-        // break adjacency because SQLite unixepoch returns NULL for :60.
-        if let (Some(now), Some(previous)) = (current, self.previous)
-            && now.timestamp_subsec_nanos() < 1_000_000_000
-            && previous.timestamp_subsec_nanos() < 1_000_000_000
-        {
-            row.active_minutes += active_gap((now - previous).num_minutes());
+        let current = epoch(db, instant)?;
+        if let (Some((seconds, nanos)), Some((prev, fraction))) = (current, self.previous) {
+            let elapsed = seconds - prev - i64::from(nanos < fraction);
+            row.active_minutes += active_gap(elapsed / 60);
         }
         self.previous = current;
         Ok(())
@@ -151,12 +157,30 @@ impl Session {
     }
 }
 
-fn choose_label(label: &mut Option<String>, value: Option<&str>) {
-    if let Some(text) = value.filter(|s| !s.is_empty())
-        && label.as_deref().is_none_or(|old| text < old)
+fn epoch(db: &Connection, instant: &str) -> rusqlite::Result<Option<(i64, i64)>> {
+    // The sortable key has nine fractional digits after the UTC second.
+    if instant.len() == 30
+        && let Some(time) = crate::store::sqlite_functions::parse_fast_utc(instant.as_bytes())
+        && let Ok(nanos) = instant[20..29].parse()
     {
-        *label = Some(text.to_owned());
+        return Ok(Some((time.timestamp(), nanos)));
     }
+    // Use the original expression for exceptional spellings. SQLite accepts
+    // 24:00:00, normalizes some invalid days, and rejects leap seconds.
+    db.prepare_cached("SELECT unixepoch(substr(?1,1,19)), CAST(substr(?1,21,9) AS INTEGER)")?
+        .query_row([instant], |row| {
+            Ok(row.get::<_, Option<i64>>(0)?.zip(row.get(1)?))
+        })
+}
+
+fn choose_label(label: &mut Option<String>, value: ValueRef<'_>) -> rusqlite::Result<()> {
+    // Match SQLite BINARY ordering before validating and copying long labels.
+    if let Some(text) = value.as_bytes_or_null()?.filter(|s| !s.is_empty())
+        && label.as_ref().is_none_or(|old| text < old.as_bytes())
+    {
+        *label = Some(value.as_str()?.to_owned());
+    }
+    Ok(())
 }
 
 fn add_tokens(total: &mut i64, value: i64) -> rusqlite::Result<()> {
