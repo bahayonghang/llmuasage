@@ -91,7 +91,13 @@ UsageFetchReport { outputs, diagnostics }
   public AppState field or global last-hint buffer is added. The private quota
   request tag drops cancelled and superseded responses. Both clients must
   recheck policy off the UI thread before presenting a queued result or
-  revealing identity. An already visible page observes external edits on
+  revealing identity. The TUI worker checks the grant under the shared
+  policy lock and wakes the event loop. Accept the reading or disclosure
+  with a nonblocking acknowledgement just before drawing, including input
+  and resize redraws. Bound the worker's wait independently of the Tokio
+  runtime. Expire the offer before unlocking, mask the page on expiry and
+  request another policy check without querying the providers again.
+  An already visible page observes external edits on
   its next policy check. Do not promise immediate cross-process invalidation.
   In both narrow and wide layouts show each provider failure alongside
   successful readings. Keep disabled, unchecked and signed-out states distinct.
@@ -119,7 +125,11 @@ UsageFetchReport { outputs, diagnostics }
 - Replay the desktop reader and TUI controller in both orders with
   `desktop_and_terminal_discard_delayed_responses_in_both_directions`.
   Verify stale frame rejection with
-  `quota_first_frame_after_queued_revocation_omits_old_readings` and the
+  `quota_first_frame_after_queued_revocation_omits_old_readings`,
+  `quota_revoke_before_accepting_queued_reading`,
+  `quota_revoke_before_accepting_queued_disclosure`,
+  `quota_delayed_terminal_retries_reading_and_disclosure_after_unrelated_save`
+  and the
   [isolated Windows replay](../../../../docs/reports/spec-97/114.md).
 - `quota_partial_legacy_cache_preserves_new_limit_errors_and_units` checks
   a live HTTP 429, a new reading with absolute units and a legacy row
