@@ -211,7 +211,6 @@ impl Workbench {
     }
 
     fn import_button(&self, folded: bool, chrome: Chrome, cx: &Context<Self>) -> AnyElement {
-        let sky = chrome.sky;
         let cancel = self.syncing();
         let label = self.sync_label();
         let id = "toolbar-sync";
@@ -222,31 +221,31 @@ impl Workbench {
         let focus = focus
             .get_or_init(|| cx.focus_handle().tab_index(order).tab_stop(true))
             .clone();
-        if self.status.task.phase == Phase::Cancelling {
-            return super::controls::Unavailable(
-                chrome
-                    .button_frame(id, label, Icon::Stopping, folded)
-                    .track_focus(&focus)
-                    .cursor_not_allowed()
-                    .text_color(rgb(sky.secondary)),
-                true,
-            )
-            .into_any_element();
-        }
-        chrome
-            .button(
+        let stopping = self.status.task.phase == Phase::Cancelling;
+        let button = if stopping {
+            chrome
+                .button_frame(id, label, Icon::Stopping, folded)
+                .cursor_not_allowed()
+                .text_color(rgb(chrome.secondary))
+        } else {
+            chrome.button(
                 id,
                 label,
                 if cancel { Icon::Close } else { Icon::Sync },
                 folded,
             )
-            .track_focus(&focus)
-            .when(!folded, |row| row.justify_start().px(px(12.)))
-            .when(folded, |button| {
-                button.on_hover(cx.listener(|view, hovered, _, cx| {
-                    view.set_hint(super::Slot::Sync, *hovered, cx)
-                }))
-            })
+        }
+        .track_focus(&focus)
+        .when(!folded, |row| row.justify_start().px(px(12.)))
+        .when(folded, |button| {
+            button.on_hover(
+                cx.listener(|view, hovered, _, cx| view.set_hint(super::Slot::Sync, *hovered, cx)),
+            )
+        });
+        if stopping {
+            return super::controls::Unavailable(button, true).into_any_element();
+        }
+        button
             .on_click(cx.listener(move |view, _, window, cx| {
                 window.focus(&focus, cx);
                 if cancel != view.status.task.phase.active()
