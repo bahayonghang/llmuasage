@@ -704,3 +704,54 @@ fn ranked_duration_keeps_sqlite_time_boundaries_and_binary_label_order() -> Resu
     ));
     Ok(())
 }
+
+#[test]
+fn ranked_duration_rechecks_unicode_identity_on_every_snapshot() -> Result<()> {
+    let (_temp, store) = fixture()?;
+    let writer = store.open_connection()?;
+    writer.execute_batch(
+        "INSERT INTO usage_event(event_key,source,model,session_id,event_at,hour_start,
+         input_tokens,cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,
+         total_tokens,created_at,source_path_hash,pricing_status,cost_with_cache_usd) VALUES
+         ('a','codex','m',' clock ','2026-01-01T00:00:00Z','',0,0,0,0,0,1,'',NULL,'static',1e18),
+         ('b','codex','m','clock','2025-12-31T19:20:00-05:00','',0,0,0,0,0,2,'',NULL,'snapshot',-1e18),
+         ('c','codex','m','   ','2026-01-01T00:10:00Z','',0,0,0,0,0,3,'','clock','source_reported',0.125),
+         ('d','codex','m','other','2026-01-01T00:40:00Z','',0,0,0,0,0,4,'',NULL,'static',0)",
+    )?;
+    let db = Dashboard::open(&store)?;
+    let ranked = || {
+        db.ranked_sessions(&TopSessionsQuery {
+            sort: TopSessionsSort::Duration,
+            ..Default::default()
+        })
+    };
+    let before = ranked()?;
+    assert_eq!(before.len(), 2);
+    assert_eq!(before[0].session_id, "codex:clock");
+    assert_eq!(before[0].active_minutes, 20);
+    assert_eq!((before[0].total_tokens, before[0].cost_usd), (6, 0.125));
+    // The same dashboard must reconsider compatibility after external writes.
+    // A tab and full-width spaces change the v24 key, including a fallback.
+    writer.execute(
+        "UPDATE usage_event SET session_id=?1 WHERE event_key='c'",
+        ["\u{3000}"],
+    )?;
+    writer.execute(
+        "UPDATE usage_event SET session_id=?1 WHERE event_key='d'",
+        ["\tclock\u{3000}"],
+    )?;
+    let merged = ranked()?;
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].session_id, "codex:clock");
+    assert_eq!(merged[0].event_count, 4);
+    assert_eq!((merged[0].total_tokens, merged[0].active_minutes), (10, 40));
+    writer.execute_batch(
+        "UPDATE usage_event SET session_id=NULL WHERE event_key='c';
+         UPDATE usage_event SET session_id='other' WHERE event_key='d'",
+    )?;
+    assert_eq!(
+        serde_json::to_string(&ranked()?)?,
+        serde_json::to_string(&before)?
+    );
+    Ok(())
+}

@@ -1,11 +1,8 @@
 //! One ordered event stream. Keep the current session and at most 50 winners.
 use rusqlite::{Connection, Row, params_from_iter, types::ValueRef};
 
-use super::{Dashboard, TopSessionRow, active_gap, session_time_span};
-use crate::{
-    error::Result,
-    query::{filter::SqlFilter, statistics::SqliteFloatSum},
-};
+use super::{Dashboard, TopSessionRow, TopSessionsQuery, active_gap, session_time_span};
+use crate::{error::Result, query::statistics::SqliteFloatSum};
 
 pub(super) fn projection(identity: &str, input: &str) -> String {
     use crate::query::statistics::{PRICED, SEPARATE_REASONING};
@@ -18,45 +15,73 @@ pub(super) fn projection(identity: &str, input: &str) -> String {
         SELECT {identity} AS session_key, {instant} AS instant, e.event_at,
                e.session_label, e.project_label, e.source, e.total_tokens,
                e.output_tokens + {SEPARATE_REASONING},
-               CASE WHEN {PRICED} THEN e.cost_with_cache_usd END
+               CASE WHEN {PRICED} THEN e.cost_with_cache_usd END, e.session_id
         FROM {input} ORDER BY session_key, instant"
     )
 }
 
 pub(super) fn load(
     db: &Dashboard,
-    sql: &str,
-    filter: &SqlFilter,
+    query: &TopSessionsQuery,
     limit: usize,
 ) -> Result<Vec<TopSessionRow>> {
-    let mut statement = db.conn.prepare(sql)?;
-    let mut events = statement.query(params_from_iter(filter.params()))?;
-    let mut best = Vec::with_capacity(limit);
-    let mut key = String::new();
-    let mut current: Option<Session> = None;
-    while let Some(event) = events.next()? {
-        let id = event.get_ref(0)?;
-        let bytes = id.as_bytes().map_err(rusqlite::Error::from)?;
-        if current
-            .as_ref()
-            .is_none_or(|s| s.row.session_id.as_bytes() != bytes)
-        {
-            if let Some(session) = current.take() {
-                session.rank(&mut best, limit);
+    let filter = &query.filter;
+    let mut use_index_order = db.window.rolling_bounds().is_none()
+        && filter.since.is_none()
+        && filter.until.is_none()
+        && filter.source.is_none()
+        && filter.model.is_none()
+        && filter.project_hash.is_none()
+        && filter.host_id.is_none();
+
+    // The v24 expression trims ASCII spaces. It orders IDs exactly as the
+    // report unless trimming Unicode whitespace changes a key. Check in the
+    // event stream, without another read in the common case. On a mismatch
+    // discard the partial ranking and use the full expression in this snapshot.
+    'projection: loop {
+        let identity = if use_index_order {
+            super::session_identity_sql("e")
+        } else {
+            super::report_session_identity_sql("e")
+        };
+        let (sql, filter) = super::grouped_sql(query, db.window, true, &identity);
+        let mut statement = db.conn.prepare(&sql)?;
+        let mut events = statement.query(params_from_iter(filter.params()))?;
+        let mut best = Vec::with_capacity(limit);
+        let mut key = String::new();
+        let mut current: Option<Session> = None;
+        while let Some(event) = events.next()? {
+            if use_index_order && !compatible(event.get_ref(9)?) {
+                use_index_order = false;
+                continue 'projection;
             }
-            current = Some(Session::new(
-                id.as_str().map_err(rusqlite::Error::from)?,
-                event.get(5)?,
-            ));
+            let id = event.get_ref(0)?;
+            let bytes = id.as_bytes().map_err(rusqlite::Error::from)?;
+            if current
+                .as_ref()
+                .is_none_or(|s| s.row.session_id.as_bytes() != bytes)
+            {
+                if let Some(session) = current.take() {
+                    session.rank(&mut best, limit);
+                }
+                current = Some(Session::new(
+                    id.as_str().map_err(rusqlite::Error::from)?,
+                    event.get(5)?,
+                ));
+            }
+            current
+                .as_mut()
+                .expect("session started")
+                .push(event, &db.conn, &mut key)?;
         }
-        current
-            .as_mut()
-            .expect("session started")
-            .push(event, &db.conn, &mut key)?;
+        if let Some(session) = current {
+            session.rank(&mut best, limit);
+        }
+        break finalize(best);
     }
-    if let Some(session) = current {
-        session.rank(&mut best, limit);
-    }
+}
+
+fn finalize(mut best: Vec<TopSessionRow>) -> Result<Vec<TopSessionRow>> {
     for row in &mut best {
         if row.first_event_at.is_empty() {
             // As in the SQL aggregate, a session of only NULL instants cannot
@@ -75,6 +100,15 @@ pub(super) fn load(
         row.span_minutes = session_time_span(&[&row.first_event_at, &row.last_event_at]).0;
     }
     Ok(best)
+}
+
+fn compatible(raw: ValueRef<'_>) -> bool {
+    match raw {
+        ValueRef::Null => true,
+        ValueRef::Text(bytes) => std::str::from_utf8(bytes)
+            .is_ok_and(|id| !id.contains('\0') && id.trim() == id.trim_matches(' ')),
+        _ => false,
+    }
 }
 
 struct Session {

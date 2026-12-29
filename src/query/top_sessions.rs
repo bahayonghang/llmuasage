@@ -112,6 +112,9 @@ pub(crate) fn load(
     include_pricing: bool,
 ) -> Result<Vec<TopSessionRow>> {
     let limit = normalize_limit(query.limit);
+    if include_pricing && query.sort == TopSessionsSort::Duration {
+        return dashboard.with_read_snapshot(|| duration::load(dashboard, query, limit as usize));
+    }
     // Keep the original machine projection and v24 expression index readable for existing consumers.
     let identity = if include_pricing {
         report_session_identity_sql("e")
@@ -119,9 +122,6 @@ pub(crate) fn load(
         session_identity_sql("e")
     };
     let (sql, filter) = grouped_sql(query, dashboard.window, include_pricing, &identity);
-    if include_pricing && query.sort == TopSessionsSort::Duration {
-        return duration::load(dashboard, &sql, &filter, limit as usize);
-    }
     let mut params = filter.params().to_vec();
     if query.sort != TopSessionsSort::Duration {
         params.push(Value::Integer(i64::from(limit)));
