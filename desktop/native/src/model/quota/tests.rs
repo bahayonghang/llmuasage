@@ -125,6 +125,58 @@ fn old_mtime_still_hits_legacy_cache_and_manual_refresh_checks_for_credentials()
 }
 
 #[test]
+fn quota_source_follows_revocation_and_reopening_requires_a_new_check() -> anyhow::Result<()> {
+    use llmusage::{
+        runtime::policy::{PolicyChange, SharedPolicy},
+        subscription::QuotaAccess,
+    };
+    isolated(|| {
+        let runtime = Fixture::new()?;
+        let paths = runtime.paths();
+        let home = tempfile::tempdir()?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let ctx = local(&runtime, home.path(), &listener);
+        let cache = paths.subscription_cache_path();
+        fs::create_dir_all(cache.parent().unwrap())?;
+        fs::write(
+            cache,
+            serde_json::json!({
+                "fetched_at": SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+                "report": {"outputs": [{"provider":"Codex", "metrics":[]}], "diagnostics":[]}
+            })
+            .to_string(),
+        )?;
+        let change = |name: &str, enabled| PolicyChange::QuotaEnabled(name.into(), enabled);
+        let save = |changes: &[PolicyChange]| SharedPolicy::load(paths)?.save(changes);
+        save(&[
+            change("grok", false),
+            change("kimi", false),
+            change("claude", false),
+        ])?;
+        save(&[change("claude", true)])?;
+        let mut result = Reader::default()
+            .quota(ctx, false, &Cancel::default())
+            .unwrap();
+        assert_eq!(result.observation("Claude").map(|v| v.1), Some(false));
+        assert_eq!(result.observation("Codex").map(|v| v.1), Some(true));
+        assert!(!result.outcome.cache_hit);
+
+        save(&[change("claude", false)])?;
+        result.restrict_to(QuotaAccess::load(paths));
+        assert!(result.outcome.cache_hit);
+        assert_eq!(result.outcome.report.outputs[0].provider, "Codex");
+
+        save(&[change("codex", false), change("claude", true)])?;
+        result.restrict_to(QuotaAccess::load(paths));
+        assert!(!result.outcome.cache_hit);
+        assert!(result.outcome.report.outputs.is_empty());
+        assert!(result.observation("Claude").is_none());
+        assert!(result.observation("Codex").is_none());
+        Ok(())
+    })
+}
+
+#[test]
 fn leaving_during_a_live_check_never_publishes_the_cancelled_response() -> anyhow::Result<()> {
     isolated(|| {
         let runtime = Fixture::new()?;

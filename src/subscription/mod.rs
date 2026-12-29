@@ -116,6 +116,7 @@ impl QuotaFetchOutcome {
         report.outputs.retain(|row| allowed(&row.provider));
         report.diagnostics.retain(|row| allowed(&row.provider));
         hints.bind(report);
+        self.outcome.cache_hit = all_cached(&self.timestamps);
         self.access = current;
     }
 
@@ -255,15 +256,19 @@ async fn fetch(
     finish(current, rows)
 }
 
+fn all_cached(timestamps: &[Option<(u64, bool)>; 4]) -> bool {
+    timestamps.iter().any(Option::is_some) && timestamps.iter().flatten().all(|(_, cached)| *cached)
+}
+
 fn finish(access: QuotaAccess, rows: cache::Readings) -> QuotaFetchOutcome {
     let (report, presentation) = cache::combine(&rows);
-    let cache_hit =
-        rows.iter().flatten().next().is_some() && rows.iter().flatten().all(|r| r.cached);
+    let timestamps = rows.map(|row| row.map(|r| (r.stamp.fetched_at, r.cached)));
+    let cache_hit = all_cached(&timestamps);
     QuotaFetchOutcome {
         access,
         presentation,
         outcome: UsageFetchOutcome { report, cache_hit },
-        timestamps: rows.map(|row| row.map(|r| (r.stamp.fetched_at, r.cached))),
+        timestamps,
     }
 }
 
