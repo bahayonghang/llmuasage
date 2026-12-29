@@ -211,10 +211,9 @@ fn exercise_import(root: &Path) -> anyhow::Result<()> {
     };
     assert!(legacy(&scope).is_empty());
     assert_eq!(legacy(&Scope::default()), vec!["codex"]);
-    assert!(matches!(
-        receive(&start(&restarted), Phase::terminal),
-        Phase::Completed { inserted: 0, .. }
-    ));
+    // Protected history was skipped. Reporting "complete" would imply the
+    // unavailable source had been scanned successfully.
+    assert_eq!(receive(&start(&restarted), Phase::terminal), Phase::Skipped);
     assert_eq!(totals()?, (96, 1248));
     assert!(store.has_legacy_token_accounting(SourceKind::Codex)?);
     restarted.shutdown()?;

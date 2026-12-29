@@ -109,7 +109,7 @@ impl Workbench {
             } else {
                 tr("工作锁可用", "Worker lock available").to_owned()
             };
-            if !self.status.phase.active() {
+            if !self.syncing() {
                 body = body.child(text!(lock));
             }
             let Some(center) = &report.center else {
@@ -137,12 +137,29 @@ impl Workbench {
                 .map(|r| run_label(r, p))
                 .unwrap_or_else(|| tr("尚无同步记录", "No sync recorded").into());
             body = body.child(text!(format!("{} · {last}", tr("最近一次", "Latest run"))));
+            let failed = center.last.as_ref().is_some_and(|r| r.status == "failed");
+            let unreachable = center.sources.iter().any(|s| s.error_key.is_some());
+            if failed || unreachable || !center.legacy.is_empty() {
+                body = body.child(heading(tr("需要处理", "Needs attention")));
+            }
+            if failed {
+                body = body.child(text!(tr(
+                    "上次同步失败。查看诊断，排除问题后重新同步。",
+                    "The last sync failed. Check Diagnostics, resolve the issue and retry."
+                )));
+            }
+            if unreachable {
+                body = body.child(text!(tr(
+                    "来源不可达。检查来源目录和读取权限后重试。",
+                    "Source unavailable. Check source folders and read permissions, then retry."
+                )));
+            }
             if !center.legacy.is_empty() {
                 body = body.child(text!(format!(
                     "{} · {}",
                     tr(
-                        "旧口径来源，普通同步跳过并保留历史",
-                        "Legacy sources · Skipped, history retained"
+                        "旧口径来源已跳过，历史保留。修复前先核对文件诊断",
+                        "Legacy sources skipped. History kept. Check file diagnostics before repair"
                     ),
                     center.legacy.join(", ")
                 )));
@@ -172,13 +189,13 @@ impl Workbench {
             ));
             for (index, s) in center.sources.iter().enumerate() {
                 let status = if s.error_key.is_some() {
-                    tr("来源不可用", "Source unavailable")
+                    tr("来源不可达", "Source unavailable")
                 } else if s.malformed_lines > 0 || s.oversized_lines > 0 {
                     tr("有解析警告", "Parsing warnings")
                 } else if s.status == "ok" {
                     tr("正常", "Ready")
                 } else {
-                    tr("空闲", "Idle")
+                    tr("没有数据", "No data")
                 };
                 let mut line = div()
                     .flex()
@@ -236,22 +253,12 @@ impl Workbench {
         }
         if section == Section::Diagnostics {
             body = body
-                .child(heading(tr("运行位置", "Runtime location")))
+                .child(heading(tr("运行环境", "Runtime")))
                 .child(text!(format!(
                     "llmusage {} · {} {}",
                     env!("CARGO_PKG_VERSION"),
                     tr("数据库版本", "Schema"),
                     llmusage::store::latest_schema_version()
-                )))
-                .child(text!(format!(
-                    "{} · {}",
-                    tr("数据目录", "Data folder"),
-                    self.paths.root_dir.display()
-                )))
-                .child(text!(format!(
-                    "{} · {}",
-                    tr("数据库", "Database"),
-                    self.paths.db_path.display()
                 )))
                 .child(heading(tr(
                     "最近失败或中断",
@@ -321,54 +328,62 @@ impl Workbench {
         }
         let page = report.page;
         let pages = report.count.div_ceil(PAGE_SIZE);
-        if pages > 1 {
-            body = body.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(text!(format!(
-                        "{} {} · {} / {pages}",
-                        report.count,
-                        tr("项", "rows"),
-                        page + 1
-                    )))
-                    .when(page > 0, |el| {
-                        el.child(
-                            self.actions
-                                .button(
-                                    cx,
-                                    "status-previous",
-                                    tr("上一页", "Previous"),
-                                    42,
-                                    false,
-                                    sky,
-                                )
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.choose_section(section, page - 1, cx)
-                                })),
-                        )
-                    })
-                    .when(page + 1 < pages, |el| {
-                        el.child(
-                            self.actions
-                                .button(cx, "status-next", tr("下一页", "Next"), 43, false, sky)
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.choose_section(section, page + 1, cx)
-                                })),
-                        )
-                    }),
-            );
-        }
-        if section == Section::Costs {
-            body = body.child(heading(tr("已知费用 · USD", "Known cost · USD")));
-        }
+        let title = match section {
+            Section::Costs => tr("已知费用 · USD", "Known cost · USD"),
+            Section::Models => tr("模型用量与计价", "Model usage and pricing"),
+            Section::Hosts => tr("按主机", "By host"),
+            Section::Sources => tr("按来源", "By source"),
+            Section::Projects => tr("按项目", "By project"),
+            _ => tr("用量趋势", "Usage trend"),
+        };
+        body = body.gap(px(8.)).child(
+            div()
+                .flex()
+                .items_center()
+                .flex_wrap()
+                .gap(px(8.))
+                .child(heading(title))
+                .child(div().flex_1())
+                .child(text!(format!(
+                    "{} {} · {} / {pages}",
+                    report.count,
+                    tr("项", "rows"),
+                    page + 1
+                )))
+                .when(page > 0, |el| {
+                    el.child(
+                        self.actions
+                            .button(
+                                cx,
+                                "status-previous",
+                                tr("上一页", "Previous"),
+                                42,
+                                false,
+                                sky,
+                            )
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.choose_section(section, page - 1, cx)
+                            })),
+                    )
+                })
+                .when(page + 1 < pages, |el| {
+                    el.child(
+                        self.actions
+                            .button(cx, "status-next", tr("下一页", "Next"), 43, false, sky)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.choose_section(section, page + 1, cx)
+                            })),
+                    )
+                }),
+        );
         for (index, row) in report.rows.iter().enumerate() {
             let detail = row_detail(row, p);
             let mut reading = format!("{} {}", grouped(row.tokens as u64), tr("Token", "tokens"));
             if let Some(events) = row.events {
                 reading.push_str(&format!(" · {events} {}", tr("条记录", "records")));
             }
+            let expanded = self.status.expanded == Some(index);
+            let expandable = row.name.chars().count() > 40;
             let title = div()
                 .flex()
                 .gap(px(8.))
@@ -378,6 +393,7 @@ impl Workbench {
                         .flex_1()
                         .min_w_0()
                         .font_weight(FontWeight::SEMIBOLD)
+                        .when(expandable && !expanded, |name| name.truncate())
                         .child(text!(row.name.clone())),
                 )
                 .child(div().font_family(sky.numbers).child(text!(reading)));
@@ -420,7 +436,35 @@ impl Workbench {
                         .on_click(cx.listener(move |view, _, _, cx| view.apply(next.clone(), cx))),
                 );
             }
-            body = body.child(item.id(("distribution", index)));
+            if expandable {
+                let label = if expanded {
+                    tr("收起", "Collapse")
+                } else {
+                    tr("展开", "Expand")
+                };
+                item = item.child(
+                    self.actions
+                        .button(
+                            cx,
+                            ("status-expand", index),
+                            label,
+                            60 + index as isize,
+                            false,
+                            sky,
+                        )
+                        .aria_expanded(expanded)
+                        .aria_label(format!("{label} · {}", row.name))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.status.expanded = (!expanded).then_some(index);
+                            cx.notify();
+                        })),
+                );
+            }
+            body = body.child(
+                item.id(("distribution", index))
+                    .role(gpui::Role::Group)
+                    .accessibility_id(format!("status-row-{index}")),
+            );
         }
         body
     }
