@@ -1,5 +1,6 @@
 mod hour_of_week;
 mod logs;
+mod options;
 #[cfg(feature = "testing")]
 mod pricing_page;
 mod statistics;
