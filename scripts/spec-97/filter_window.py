@@ -11,6 +11,7 @@ from time import monotonic, sleep
 import win32con as wc
 import win32gui as gui
 
+from fixtures import kimi_inputs
 from sessions_window import open_large
 from shell_window import USER, assert_private, check_exe, digest, fixture, private_desktop, require, save
 
@@ -234,6 +235,45 @@ def revisit(args, env, db, receipt):
         win.see("commit after prefetch", "Before · key-00000", "找到 1 项")
 
 
+def passive(args, env, db, receipt):
+    # Exercise a genuine local import while the search is open. This case is
+    # explicit and uses only the 64 sealed synthetic inputs from #98.
+    home = Path(env["HOME"])
+    require(home.is_relative_to(args.out) and db.is_relative_to(home), "Outside synthetic profile")
+    require(env["LLMUSAGE_PRICING_REFRESH"] == "off", "Pricing refresh enabled")
+    source = home / ".kimi-code"
+    env["KIMI_CODE_HOME"] = str(source)
+    kimi_inputs(source)
+    manifest = json.loads((args.db.parents[1] / "manifest.json").read_bytes())
+    seals = {k[5:]: v for k, v in manifest["sha256"].items() if k.startswith("kimi/")}
+    actual = {p.relative_to(source).as_posix(): digest(p) for p in source.rglob("*.jsonl")}
+    require(actual == seals and len(actual) == 64, "Changed fixture")
+    policy = db.parent / "sync-policy.json"
+    save(policy, dict(version=1, sources=dict(enabled=["kimi_code"])))
+    original = digest(policy)
+    save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid", auto_refresh_ms=0))
+    with open_large(args, env, receipt, "dark", 3028) as win:
+        open_filter(win)
+        rows(win, "before", 7)
+        win.enter("kimi")
+        win.see("absent", "没有匹配项")
+        win.click("同步")
+        win.see("registered", "取消")
+        win.see("refresh on committed import", "再次同步", "找到 1 项", "kimi-code/k3", timeout=100)
+        win.click("kimi-code/k3")
+        win.see("draft", "模型 · kimi-code/k3")
+        win.click("应用")
+        win.see("new report", "425,984")
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as con:
+        counts = con.execute(
+            "SELECT COUNT(*),SUM(total_tokens) FROM usage_event WHERE model='kimi-code/k3'"
+        ).fetchone()
+        require(counts == (32768, 425984), "Unexpected import")
+        receipt["import_counts"] = counts
+    require(digest(policy) == original, "Policy changed")
+    receipt["synthetic_file_count"] = len(actual)
+
+
 def english(args, env, db, receipt):
     save(db.parent / "desktop.json", dict(locale="en", theme="light", backdrop="solid",
                                           ui_scale=125, text_size=16))
@@ -293,7 +333,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
-    parser.add_argument("--case", choices=("wide", "projects", "dates", "revisit", "english"), default="wide")
+    scenarios = dict(wide=wide, dates=dates, projects=projects, revisit=revisit, english=english,
+                     passive=passive)
+    parser.add_argument("--case", choices=scenarios, default="wide")
     parser.add_argument("--count", type=int, choices=(1440, 14400), default=1440)
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -316,7 +358,6 @@ def main():
             receipt["input_sha256"] = digest(db)
             anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
             try:
-                scenarios = dict(wide=wide, dates=dates, projects=projects, revisit=revisit, english=english)
                 scenarios[args.case](args, env, db, receipt)
             finally:
                 gui.DestroyWindow(anchor)
