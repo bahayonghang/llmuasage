@@ -5,12 +5,12 @@ pub(super) use update::Update;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, Div, FocusHandle, FontWeight, Role, ScrollAnchor, ScrollHandle,
-    Subscription, Window, div, prelude::*, px, rgb, text,
+    AnyElement, Context, Div, FocusHandle, Role, ScrollAnchor, ScrollHandle, Subscription, Window,
+    div, prelude::*, px, rgb, text,
 };
 use llmusage::{SourceKind, query::StatisticsRank};
 
-use super::Workbench;
+use super::{Control, Workbench};
 use crate::{
     model::{Cancel, LoadError, insights::Insights},
     overview,
@@ -198,10 +198,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.prefs;
-        let stack = compact || window.viewport_size().width < px(1060.);
+        let stack =
+            compact || window.viewport_size().width < sky.metrics.text(1060.).max(px(1060.));
         let summary = overview::render(
             self.summary.as_ref(),
-            &self.scope,
             p,
             sky,
             stack,
@@ -209,8 +209,8 @@ impl Workbench {
         )
         .track_scroll(&self.insights.scroll);
         let content = div()
-            .mt(px(20.))
-            .pt(px(16.))
+            .mt(sky.metrics.gap(20.))
+            .pt(sky.metrics.gap(16.))
             .border_t_1()
             .border_color(rgb(sky.divider));
         let section =
@@ -232,41 +232,7 @@ impl Workbench {
                     )))
                 }
                 None => return summary.into_any_element(),
-                Some(Err(error)) => {
-                    let changed = *error == LoadError::Changed;
-                    let retry = if changed {
-                        p.tr("重新读取总览", "Reload overview")
-                    } else {
-                        p.tr("重试趋势和排行", "Retry trend and rankings")
-                    };
-                    let reason = format!(
-                        "{} · {}",
-                        p.tr("趋势和排行不可用", "Trend and rankings unavailable"),
-                        error.message(p)
-                    );
-                    content
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(12.))
-                        .items_center()
-                        .child(
-                            div()
-                                .id("trend-error")
-                                .role(Role::Status)
-                                .aria_label(reason.clone())
-                                .child(text!(reason)),
-                        )
-                        .child(self.actions.button(cx,"retry-insights", retry, 40, false, sky).on_click(
-                            cx.listener(move |view, _, _, cx| {
-                                if changed {
-                                    // A distribution cannot be appended to a different snapshot.
-                                    view.load(cx);
-                                } else {
-                                    view.load_insights(true, cx);
-                                }
-                            }),
-                        ))
-                }
+                Some(Err(error)) => self.retry_prompt(content, *error, sky, cx),
                 Some(Ok(data)) => {
                     let targets = self.insights.controls.get_or_insert_with(|| {
                         Box::new(std::array::from_fn(|index| {
@@ -288,24 +254,71 @@ impl Workbench {
                             .map_or(0, |i| start + i);
                         window.focus(&targets[next].focus, cx);
                     }
-                    let plot = trend::chart(data, self.insights.cursor, &targets[0], p, sky, cx);
+                    let anchor = self.summary.as_ref()
+                        .and_then(|s| overview::rolling_anchor(s.as_ref().ok()?, p));
+                    let plot = trend::chart(data, self.insights.cursor, &targets[0], p, sky, cx)
+                        .when_some(anchor, |chart, label| {
+                            chart.child(div().text_color(rgb(sky.secondary)).child(text!(label)))
+                        });
                     let rankings = div()
                         .flex()
                         .flex_col()
-                        .gap(px(16.))
+                        .gap(sky.metrics.gap(16.))
                         .min_w_0()
                         .when(!stack, |col| col.w(gpui::relative(0.4)))
                         .child(self.ranking(Dimension::Source, &data.sources, sky, cx))
                         .child(self.ranking(Dimension::Model, &data.models, sky, cx));
                     content
                         .flex()
-                        .gap(px(24.))
+                        .gap(sky.metrics.gap(24.))
                         .when(stack, |row| row.flex_col())
                         .child(div().min_w_0().when(!stack, |col| col.flex_1()).child(plot))
                         .child(rankings)
                 }
             };
         summary.child(section).into_any_element()
+    }
+
+    fn retry_prompt(&self, content: Div, error: LoadError, sky: Sky, cx: &Context<Self>) -> Div {
+        let p = self.prefs;
+        let changed = error == LoadError::Changed || self.stale.is_some();
+        let retry = if changed {
+            p.tr("重新读取总览", "Reload overview")
+        } else {
+            p.tr("重试趋势和排行", "Retry trend and rankings")
+        };
+        let reason = format!(
+            "{} · {}",
+            p.tr("趋势和排行不可用", "Trend and rankings unavailable"),
+            error.message(p)
+        );
+        let button = self
+            .actions
+            .button(cx, "retry-insights", retry, 40, false, sky)
+            .accessibility_id("retry-insights")
+            .on_click(cx.listener(move |view, _, window, cx| {
+                // The retry button leaves the tree before the next key.
+                window.focus(&view.focus[Control::Refresh as usize], cx);
+                if changed {
+                    // A distribution cannot be appended to a different snapshot.
+                    view.load(cx);
+                } else {
+                    view.load_insights(true, cx);
+                }
+            }));
+        content
+            .flex()
+            .flex_wrap()
+            .gap(sky.metrics.gap(12.))
+            .items_center()
+            .child(
+                div()
+                    .id("trend-error")
+                    .role(Role::Status)
+                    .aria_label(reason.clone())
+                    .child(text!(reason)),
+            )
+            .child(button)
     }
 
     fn ranking(
@@ -335,13 +348,8 @@ impl Workbench {
             div()
                 .flex()
                 .justify_between()
-                .px(px(8.))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(crate::theme::type_size(16.))
-                        .child(text!(title)),
-                )
+                .px(sky.metrics.gap(8.))
+                .child(sky.section(title))
                 .child(div().text_color(rgb(sky.secondary)).child("Token")),
         );
         for (index, row) in rows.iter().enumerate() {
@@ -353,9 +361,9 @@ impl Workbench {
                 .id(("rank", index))
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(sky.metrics.gap(8.))
                 .min_h(sky.metrics.target())
-                .px(px(8.));
+                .px(sky.metrics.gap(8.));
             let Some(name) = row.name.as_ref().filter(|name| {
                 !name.is_empty()
                     && name.trim() == *name
@@ -371,7 +379,13 @@ impl Workbench {
                 };
                 list = list.child(
                     line.text_color(rgb(sky.secondary))
-                        .child(div().flex_1().min_w_0().child(text!(label.to_owned())))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(text!(label.to_owned())),
+                        )
                         .child(value),
                 );
                 continue;
@@ -380,8 +394,13 @@ impl Workbench {
             let label = format!("{} · {name}", dimension.label(active, p));
             let target = &controls[start + index];
             let key = name.clone();
+            let id = match dimension {
+                Dimension::Source => format!("overview-source-{index}"),
+                Dimension::Model => format!("overview-model-{index}"),
+            };
             list = list.child(
-                line.track_focus(&target.focus)
+                line.accessibility_id(id)
+                    .track_focus(&target.focus)
                     .anchor_scroll(Some(target.anchor.clone()))
                     .role(Role::Button)
                     .aria_label(label)
@@ -413,7 +432,13 @@ impl Workbench {
                         view.apply(scope, cx);
                         view.insights.restore = Some((dimension, key.clone(), start + index));
                     }))
-                    .child(div().flex_1().min_w_0().child(text!(name.clone())))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(text!(name.clone())),
+                    )
                     .child(value),
             );
         }

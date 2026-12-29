@@ -64,7 +64,16 @@ impl Startup {
                 .p(sky.metrics.gap(20.))
                 .bg(rgb(sky.sheet))
                 .rounded(px(12.))
-                .child(live_status("database-startup", status)),
+                .child(live_status("database-startup", status))
+                .child(
+                    div()
+                        .mt(sky.metrics.gap(8.))
+                        .text_color(rgb(sky.secondary))
+                        .child(p.tr(
+                            "准备完成后将自动读取总览。",
+                            "Overview loads automatically when setup finishes.",
+                        )),
+                ),
         )
     }
 }

@@ -25,15 +25,13 @@ fn probe(view: &mut Workbench, next: usize, cx: &mut Context<Workbench>) {
     }
 }
 
-fn bar(height: f32, mark: ChartMark, high_contrast: bool) -> Div {
+fn bar(height: f32, mark: ChartMark) -> Div {
     div()
         .flex_1()
         .h(relative(height))
         .when(height > 0., |bar| {
-            bar.min_h(px(1.)).when(high_contrast, |bar| {
-                // A one-pixel value may fall entirely in a pattern gap.
-                bar.border_t_1().border_color(rgb(mark.ink))
-            })
+            // Keep a one-pixel nonzero value visible across a pattern gap.
+            bar.min_h(px(1.)).border_t_1().border_color(rgb(mark.ink))
         })
         .bg(mark.fill())
 }
@@ -62,11 +60,12 @@ fn column(
         if total == 0 && input == 0 && output == 0 {
             marks = marks.child(div().w_full().h(px(2.)).bg(rgb(sky.ink)));
         } else {
-            let series = |value: u64, mark| bar(value as f32 / max, mark, sky.high_contrast);
+            let series = |value: u64, mark| bar(value as f32 / max, mark);
+            let [all, incoming, outgoing] = sky.overview_marks();
             marks = marks
-                .child(series(total, ChartMark::solid(sky.ink)))
-                .child(series(input, sky.input_mark()))
-                .child(series(output, sky.output_mark()));
+                .child(series(total, all))
+                .child(series(input, incoming))
+                .child(series(output, outgoing));
         }
     } else {
         marks = marks.items_center().child(
@@ -111,6 +110,7 @@ pub(super) fn chart(
     sky: Sky,
     cx: &Context<Workbench>,
 ) -> Div {
+    let [all, incoming, outgoing] = sky.overview_marks();
     let title = p.tr("Token 趋势", "Token trend");
     let band = &data.bands[index];
     let n = data.bands.len();
@@ -129,8 +129,10 @@ pub(super) fn chart(
         None => p.tr("缺口 · 无记录", "Gap · No records").to_owned(),
     };
     let hint = p.tr("方向键查看时段", "Arrow keys: inspect periods");
+    let reveal = target.anchor.clone();
     let plot = div()
         .id("overview-trend")
+        .accessibility_id("overview-trend")
         .track_focus(&target.focus)
         .anchor_scroll(Some(target.anchor.clone()))
         .role(Role::Button)
@@ -140,8 +142,8 @@ pub(super) fn chart(
         .aria_value(format!("{start} → {end} · {values}"))
         .flex()
         .flex_col()
-        .gap(px(8.))
-        .p(px(8.))
+        .gap(sky.metrics.gap(8.))
+        .p(sky.metrics.gap(8.))
         .rounded(px(8.))
         .border_2()
         .border_color(gpui::transparent_black())
@@ -149,18 +151,23 @@ pub(super) fn chart(
         .cursor_pointer()
         .hover(move |s| s.border_color(rgb(sky.secondary)))
         .focus(move |s| sky.focus_outline(s))
-        .on_key_down(cx.listener(move |view, event: &gpui::KeyDownEvent, _, cx| {
-            let current = view.insights.cursor;
-            let next = match event.keystroke.key.as_str() {
-                "left" | "up" => current.saturating_sub(1),
-                "right" | "down" => (current + 1).min(n - 1),
-                "home" => 0,
-                "end" => n - 1,
-                _ => return,
-            };
-            cx.stop_propagation();
-            probe(view, next, cx);
-        }))
+        .on_key_down(
+            cx.listener(move |view, event: &gpui::KeyDownEvent, window, cx| {
+                let current = view.insights.cursor;
+                let next = match event.keystroke.key.as_str() {
+                    "left" | "up" => current.saturating_sub(1),
+                    "right" | "down" => (current + 1).min(n - 1),
+                    "home" => 0,
+                    "end" => n - 1,
+                    _ => return,
+                };
+                cx.stop_propagation();
+                // A pointer can focus the visible top of a partially clipped plot.
+                reveal.scroll_to(window, cx);
+                window.refresh();
+                probe(view, next, cx);
+            }),
+        )
         .on_click(cx.listener(move |view, event, window: &mut Window, cx| {
             if matches!(event, ClickEvent::Keyboard(_)) {
                 probe(view, (view.insights.cursor + 1) % n, cx);
@@ -173,7 +180,7 @@ pub(super) fn chart(
                 .flex()
                 .flex_wrap()
                 .justify_between()
-                .gap(px(8.))
+                .gap(sky.metrics.gap(8.))
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
@@ -186,24 +193,19 @@ pub(super) fn chart(
             div()
                 .flex()
                 .flex_wrap()
-                .gap(px(12.))
+                .gap(sky.metrics.gap(12.))
                 .children(
                     [
-                        (
-                            p.tr("总量", "Total"),
-                            ChartMark::solid(sky.ink),
-                            sky.ink,
-                            sky.sheet,
-                        ),
+                        (p.tr("总量", "Total"), all, sky.ink, sky.sheet),
                         (
                             p.tr("非缓存输入", "Non-cached input"),
-                            sky.input_mark(),
+                            incoming,
                             sky.input,
                             sky.input_wash,
                         ),
                         (
                             p.tr("输出", "Output"),
-                            sky.output_mark(),
+                            outgoing,
                             sky.output,
                             sky.output_wash,
                         ),
@@ -213,10 +215,8 @@ pub(super) fn chart(
                             .id(label)
                             .flex()
                             .items_center()
-                            .gap(px(4.))
-                            .when(sky.high_contrast, |key| {
-                                key.child(div().size(px(12.)).bg(mark.fill()))
-                            })
+                            .gap(sky.metrics.gap(4.))
+                            .child(div().size(sky.metrics.px(12.)).bg(mark.fill()))
                             .child(div().text_color(rgb(ink)).bg(rgb(wash)).child(text!(label)))
                     }),
                 )
@@ -251,7 +251,7 @@ pub(super) fn chart(
                 .flex()
                 .flex_wrap()
                 .justify_between()
-                .gap(px(8.))
+                .gap(sky.metrics.gap(8.))
                 .text_color(rgb(sky.secondary))
                 .child(text!(
                     data.bands[0].start.format("%Y-%m-%d %H:%M %:z").to_string()
@@ -267,7 +267,7 @@ pub(super) fn chart(
             div()
                 .flex()
                 .flex_wrap()
-                .gap(px(8.))
+                .gap(sky.metrics.gap(8.))
                 .child(text!(start))
                 .child("→")
                 .child(text!(end)),
@@ -275,6 +275,7 @@ pub(super) fn chart(
         .child(
             div()
                 .id("trend-readout")
+                .accessibility_id("overview-reading")
                 .role(Role::Status)
                 .aria_label(values.clone())
                 .child(text!(values)),

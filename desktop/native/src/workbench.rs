@@ -672,7 +672,7 @@ impl Render for Workbench {
                     })
                 };
                 body.when_some(notice, |body, msg| {
-                    body.child(live_status("refresh-status", msg))
+                    body.child(live_status("refresh-status", msg).text_color(rgb(sky.secondary)))
                 })
                 .child(self.render_insights(sky, compact, window, cx))
             });
