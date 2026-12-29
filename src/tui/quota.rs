@@ -4,20 +4,97 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::subscription::{
-    DiagnosticHint, FetchContext, MetricHint, QuotaAccess, QuotaPresentationHints,
-    UsageFetchDiagnostic, UsageFetchReport, UsageMetric, fetch_all_cancellable,
+    DiagnosticHint, FetchContext, MetricHint, QuotaAccess, QuotaFetchOutcome,
+    QuotaPresentationHints, UsageFetchDiagnostic, UsageFetchReport, UsageMetric,
+    fetch_all_cancellable,
 };
 use crate::util::resolve_home_dir;
 
+#[derive(Clone, Copy)]
 enum GrantCheck {
     Present,
     Reveal(QuotaAccess),
+    Watch,
+}
+
+type Wake = std::sync::mpsc::Sender<super::TuiEvent>;
+
+struct Publisher {
+    request: u64,
+    tx: mpsc::Sender<(u64, Option<QuotaUpdate>)>,
+    wake: Option<Wake>,
+}
+
+impl Publisher {
+    fn notify(wake: &Option<Wake>) {
+        if let Some(wake) = wake {
+            let _ = wake.send(super::TuiEvent::Tick);
+        }
+    }
+
+    async fn publish(
+        &self,
+        ctx: &FetchContext,
+        check: GrantCheck,
+        mut result: QuotaFetchOutcome,
+    ) -> Option<QuotaFetchOutcome> {
+        loop {
+            // Reserve capacity before taking a file lock. No queue wait,
+            // runtime progress or input from the terminal is needed to unlock.
+            let slot = self.tx.clone().reserve_owned().await.ok()?;
+            let ctx = ctx.clone();
+            let wake = self.wake.clone();
+            let request = self.request;
+            let (previous, checked) = tokio::task::spawn_blocking(move || {
+                let checked = QuotaAccess::try_present(&ctx, |current| {
+                    if matches!(check, GrantCheck::Watch) && current == result.access {
+                        return;
+                    }
+                    let show_emails = matches!(check, GrantCheck::Reveal(access)
+                        if access == current && result.access == current);
+                    result.restrict_to(current);
+                    let (accept, receipt) = std::sync::mpsc::sync_channel(1);
+                    let update = QuotaUpdate {
+                        accept,
+                        show_emails,
+                        report: result.outcome.report.clone(),
+                        view: QuotaView {
+                            hints: result.presentation.clone(),
+                            access: Some(current),
+                            sources: current
+                                .providers()
+                                .filter_map(|(name, _)| {
+                                    result
+                                        .observation(name)
+                                        .map(|(at, cached)| (name, at, cached))
+                                })
+                                .collect(),
+                        },
+                    };
+                    slot.send((request, Some(update)));
+                    Self::notify(&wake);
+                    // The receiver is dropped before the policy lock. A successful
+                    // nonblocking acceptance therefore precedes a revoking save.
+                    let _ = receipt.recv_timeout(Duration::from_millis(8));
+                });
+                (result, checked)
+            })
+            .await
+            .ok()?;
+            result = previous;
+            if checked {
+                return Some(result);
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
 }
 
 pub(super) struct QuotaController {
     runtime: tokio::runtime::Handle,
     tx: mpsc::Sender<(u64, Option<QuotaUpdate>)>,
     rx: mpsc::Receiver<(u64, Option<QuotaUpdate>)>,
+    wake: Option<Wake>,
     checks: Option<mpsc::Sender<GrantCheck>>,
     active_cancel: Option<CancellationToken>,
     fetching: bool,
@@ -39,11 +116,20 @@ impl QuotaController {
             })?,
             tx,
             rx,
+            wake: None,
             checks: None,
             active_cancel: None,
             fetching: false,
             request: 0,
         })
+    }
+
+    pub(super) fn wake_on_update(&mut self, wake: Wake) {
+        self.wake = Some(wake);
+    }
+
+    pub(super) fn has_update(&self) -> bool {
+        !self.rx.is_empty()
     }
 
     pub(super) fn is_fetching(&self) -> bool {
@@ -67,7 +153,11 @@ impl QuotaController {
         self.active_cancel = Some(cancel.clone());
         self.fetching = true;
         let request = self.request;
-        let tx = self.tx.clone();
+        let publisher = Publisher {
+            request,
+            tx: self.tx.clone(),
+            wake: self.wake.clone(),
+        };
         let (checks, mut requests) = mpsc::channel(1);
         self.checks = Some(checks);
         self.runtime.spawn(async move {
@@ -83,45 +173,28 @@ impl QuotaController {
             // final grant check and keep file I/O on this worker.
             tokio::select! {
                 _ = cancel.cancelled() => return,
-                sent = tx.send((request, None)) => if sent.is_err() { return },
+                sent = publisher.tx.send((request, None)) => if sent.is_err() { return },
             }
+            Publisher::notify(&publisher.wake);
             let mut initial = true;
             loop {
-                let reveal = tokio::select! {
+                let check = tokio::select! {
                     biased;
                     _ = cancel.cancelled() => return,
                     check = requests.recv() => match check {
-                        Some(GrantCheck::Present) => None,
-                        Some(GrantCheck::Reveal(access)) => Some(access),
+                        Some(check) => check,
                         None => return,
                     },
-                    _ = tokio::time::sleep(Duration::from_millis(180)), if !initial => None,
+                    _ = tokio::time::sleep(Duration::from_millis(180)), if !initial => GrantCheck::Watch,
                 };
-                let current = QuotaAccess::read(&ctx);
-                if initial || current != result.access || reveal.is_some() {
-                    let show_emails = reveal == Some(current) && result.access == current;
-                    initial = false;
-                    result.restrict_to(current);
-                    let update = QuotaUpdate {
-                        show_emails,
-                        report: result.outcome.report.clone(),
-                        view: QuotaView {
-                            hints: result.presentation.clone(),
-                            access: Some(current),
-                            sources: current
-                                .providers()
-                                .filter_map(|(name, _)| {
-                                    result
-                                        .observation(name)
-                                        .map(|(at, cached)| (name, at, cached))
-                                })
-                                .collect(),
-                        },
-                    };
-                    tokio::select! {
-                        _ = cancel.cancelled() => return,
-                        sent = tx.send((request, Some(update))) => if sent.is_err() { return },
-                    }
+                initial = false;
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => return,
+                    next = publisher.publish(&ctx, check, result) => match next {
+                        Some(next) => result = next,
+                        None => return,
+                    },
                 }
             }
         });
@@ -135,11 +208,25 @@ impl QuotaController {
             if request != self.request {
                 continue;
             }
+            let mut check = GrantCheck::Present;
             if let Some(update) = update {
-                self.fetching = false;
-                latest = Some(update);
-            } else if let Some(checks) = &self.checks {
-                let _ = checks.try_send(GrantCheck::Present);
+                if update.accept.try_send(()).is_ok() {
+                    self.fetching = false;
+                    latest = Some(update);
+                    continue;
+                }
+                // Expiry is not authorization. Mask the page and retry only
+                // after this stale offer has actually left the queue.
+                self.fetching = true;
+                latest = None;
+                if update.show_emails
+                    && let Some(access) = update.view.access
+                {
+                    check = GrantCheck::Reveal(access);
+                }
+            }
+            if let Some(checks) = &self.checks {
+                let _ = checks.try_send(check);
             }
         }
         latest
@@ -178,6 +265,7 @@ impl Drop for QuotaController {
 }
 
 pub(super) struct QuotaUpdate {
+    accept: std::sync::mpsc::SyncSender<()>,
     pub show_emails: bool,
     pub report: UsageFetchReport,
     pub view: QuotaView,
@@ -443,70 +531,150 @@ mod tests {
         assert!(metric_hint(metric).is_none());
     }
 
+    enum Pending {
+        Readiness,
+        Reading,
+        Disclosure,
+    }
+
+    enum Edit {
+        Disable,
+        Unrelated,
+    }
+
     #[tokio::test]
     async fn quota_first_frame_after_queued_revocation_omits_old_readings() -> anyhow::Result<()> {
+        replay_queued_quota(Pending::Readiness, Edit::Disable).await
+    }
+
+    #[tokio::test]
+    async fn quota_revoke_before_accepting_queued_reading() -> anyhow::Result<()> {
+        replay_queued_quota(Pending::Reading, Edit::Disable).await
+    }
+
+    #[tokio::test]
+    async fn quota_revoke_before_accepting_queued_disclosure() -> anyhow::Result<()> {
+        replay_queued_quota(Pending::Disclosure, Edit::Disable).await
+    }
+
+    #[tokio::test]
+    async fn quota_delayed_terminal_retries_reading_and_disclosure_after_unrelated_save()
+    -> anyhow::Result<()> {
+        replay_queued_quota(Pending::Reading, Edit::Unrelated).await?;
+        replay_queued_quota(Pending::Disclosure, Edit::Unrelated).await
+    }
+
+    async fn replay_queued_quota(pending: Pending, edit: Edit) -> anyhow::Result<()> {
         use crate::runtime::policy::{PolicyChange, SharedPolicy};
-        use crate::tui::{app::AppState, app::Panel, apply_quota_updates, draw};
+        use crate::tui::{TuiEvent, app::AppState, app::Panel, apply_quota_updates, draw};
         use ratatui::{Terminal, backend::TestBackend};
 
         let root = tempfile::tempdir()?;
         let paths = crate::AppPaths::with_root(root.path().to_owned())?;
         std::fs::create_dir_all(&paths.cache_dir)?;
-        let cache = paths.subscription_cache_path();
         std::fs::write(
-            &cache,
+            paths.subscription_cache_path(),
             serde_json::to_vec(&serde_json::json!({
                 "fetched_at": chrono::Utc::now().timestamp(),
-                "report": {"outputs": [{"provider": "Codex", "plan": "OldPlan", "metrics": []}],
-                           "diagnostics": []}
+                "report": {"outputs": [{"provider": "Codex", "plan": "OldPlan",
+                    "email": "private@example.invalid", "metrics": []}], "diagnostics": []}
             }))?,
         )?;
+        let policy = SharedPolicy::load(&paths)?;
         let mut controller = QuotaController::new()?;
-        controller.fetch_if_needed(isolated_context(&paths));
-        // Revoke after enqueue. The next tick must be safe even before the watcher runs.
-        tokio::time::timeout(Duration::from_secs(2), async {
-            while controller.rx.is_empty() {
-                tokio::task::yield_now().await;
-            }
-            SharedPolicy::load(&paths)?.save(
-                &["claude", "kimi", "grok", "codex"]
-                    .map(|key| PolicyChange::QuotaEnabled(key.into(), false)),
-            )?;
-            Ok::<_, anyhow::Error>(())
-        })
-        .await??;
         let mut state = AppState::new();
         state.active_panel = Panel::Trends;
+        state.quota_fetching = true;
         let mut view = None;
+        let (wake, events) = std::sync::mpsc::channel();
+        controller.wake_on_update(wake);
+        let notified = || async {
+            while !matches!(events.try_recv(), Ok(TuiEvent::Tick)) {
+                tokio::task::yield_now().await;
+            }
+        };
+        controller.fetch_if_needed(isolated_context(&paths));
         tokio::time::timeout(Duration::from_secs(2), async {
-            while controller.is_fetching() {
+            notified().await;
+            if !matches!(pending, Pending::Readiness) {
                 apply_quota_updates(&mut controller, &mut state, &mut view);
+                notified().await;
+            }
+            if matches!(pending, Pending::Disclosure) {
+                while controller.is_fetching() {
+                    apply_quota_updates(&mut controller, &mut state, &mut view);
+                    if controller.is_fetching() {
+                        notified().await;
+                    }
+                }
+                assert!(state.hide_usage_emails);
+                assert_eq!(state.quota_report.as_ref().unwrap().outputs.len(), 1);
+                controller.reveal(view.as_ref().unwrap());
+                notified().await;
+            }
+        })
+        .await?;
+
+        // Pause this single-thread runtime until a writer has committed.
+        // Neither the writer nor the UI may need the other to keep polling.
+        let changes = match edit {
+            Edit::Disable => ["claude", "kimi", "grok", "codex"]
+                .map(|key| PolicyChange::QuotaEnabled(key.into(), false))
+                .into(),
+            Edit::Unrelated => vec![PolicyChange::Parallelism(Some(2))],
+        };
+        let (saved, wait) = std::sync::mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            let _ = saved.send(policy.save(&changes));
+        });
+        wait.recv_timeout(Duration::from_secs(1))??;
+        writer.join().unwrap();
+
+        // An input-driven redraw can precede the next periodic tick.
+        state.handle_resize(158, 44);
+        state.scroll[Panel::Trends as usize].scroll_down();
+        let mut terminal = Terminal::new(TestBackend::new(158, 44))?;
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                assert!(controller.has_update());
+                apply_quota_updates(&mut controller, &mut state, &mut view);
+                terminal.draw(|frame| {
+                    with_presentation(state.quota_report.as_ref(), view.as_ref(), || {
+                        draw::draw(frame, &state)
+                    });
+                })?;
+                let text: String = terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect();
+                if !controller.is_fetching() && matches!(edit, Edit::Unrelated) {
+                    assert!(text.contains("OldPlan"));
+                    assert_eq!(
+                        text.contains("private@"),
+                        matches!(pending, Pending::Disclosure)
+                    );
+                    break;
+                }
+                assert!(state.hide_usage_emails);
                 assert!(
                     state
                         .quota_report
                         .as_ref()
                         .is_none_or(|r| r.outputs.is_empty())
                 );
-                tokio::task::yield_now().await;
+                assert!(!text.contains("OldPlan") && !text.contains("private@"));
+                if !controller.is_fetching() {
+                    assert!(text.contains("All disabled") || text.contains("全部停用"));
+                    break;
+                }
+                notified().await;
             }
+            Ok::<_, anyhow::Error>(())
         })
-        .await?;
-        let mut terminal = Terminal::new(TestBackend::new(158, 44))?;
-        terminal.draw(|frame| {
-            with_presentation(state.quota_report.as_ref(), view.as_ref(), || {
-                draw::draw(frame, &state)
-            });
-        })?;
-        let text: String = terminal
-            .backend()
-            .buffer()
-            .content()
-            .iter()
-            .map(|cell| cell.symbol())
-            .collect();
-        assert!(text.contains("All disabled") || text.contains("全部停用"));
-        assert!(!text.contains("OldPlan"));
-        Ok(())
+        .await?
     }
 
     #[tokio::test]
@@ -577,11 +745,13 @@ mod tests {
         let mut controller = QuotaController::new().unwrap();
         let (report, presentation) = fixture();
         let old_request = controller.request;
+        let (accept, _receipt) = std::sync::mpsc::sync_channel(1);
         controller
             .tx
             .try_send((
                 old_request,
                 Some(QuotaUpdate {
+                    accept: accept.clone(),
                     show_emails: false,
                     report: report.clone(),
                     view: QuotaView {
@@ -600,6 +770,7 @@ mod tests {
             .try_send((
                 controller.request,
                 Some(QuotaUpdate {
+                    accept: accept.clone(),
                     show_emails: false,
                     report: report.clone(),
                     view: QuotaView {
@@ -619,6 +790,7 @@ mod tests {
             .try_send((
                 controller.request,
                 Some(QuotaUpdate {
+                    accept: accept.clone(),
                     show_emails: false,
                     report,
                     view: QuotaView {

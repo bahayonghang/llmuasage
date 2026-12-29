@@ -25,6 +25,20 @@ impl QuotaAccess {
         }
     }
 
+    /// Run the bounded terminal handoff under the shared policy lock.
+    /// A busy writer needs a retry. A failed read can only publish denial.
+    pub(crate) fn try_present(ctx: &FetchContext, present: impl FnOnce(Self)) -> bool {
+        match ctx
+            .paths()
+            .map(|paths| SharedPolicy::try_quota_snapshot(&paths))
+        {
+            Some(Ok(Some((policy, _lock)))) => present(Self::from_policy(&policy)),
+            Some(Ok(None)) => return false,
+            Some(Err(_)) | None => present(Self::denied()),
+        }
+        true
+    }
+
     pub(super) fn denied() -> Self {
         Self {
             enabled: [false; 4],

@@ -44,6 +44,23 @@ impl SharedPolicy {
         Ok(file)
     }
 
+    /// Serialize a terminal presentation with policy saves, including the
+    /// first save in a profile that has only a legacy quota cache.
+    pub(crate) fn try_quota_snapshot(paths: &AppPaths) -> Result<Option<(Self, fs::File)>> {
+        let file = match fs::File::open(paths.root_dir.join("sync-policy.lock")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Self::writer_file(&paths.root_dir)
+            }
+            opened => opened,
+        }
+        .map_err(|_| anyhow::anyhow!(INVALID))?;
+        match file.try_lock_shared() {
+            Ok(()) => Ok(Some((Self::read_snapshot(paths)?, file))),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(_) => anyhow::bail!(INVALID),
+        }
+    }
+
     /// Quota workers must be cancellable while another client holds the lock.
     pub(crate) async fn quota_writer_lock(root: &std::path::Path) -> Result<fs::File> {
         let file = Self::writer_file(root).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;

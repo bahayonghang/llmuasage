@@ -17,6 +17,10 @@ pub struct EventHandler {
 
 impl EventHandler {
     pub fn new(tick_rate: Duration) -> Self {
+        Self::with_waker(tick_rate).0
+    }
+
+    pub(super) fn with_waker(tick_rate: Duration) -> (Self, mpsc::Sender<TuiEvent>) {
         let (tx, rx) = mpsc::channel();
         let event_tx = tx.clone();
 
@@ -51,8 +55,7 @@ impl EventHandler {
             }
         });
 
-        drop(tx);
-        Self { rx, pending: None }
+        (Self { rx, pending: None }, tx)
     }
 
     pub fn recv(&mut self) -> Result<TuiEvent> {

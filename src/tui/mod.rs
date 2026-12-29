@@ -133,7 +133,8 @@ fn event_loop(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, store: &Sto
     let mut quota_presentation = None;
     let size = terminal.size()?;
     state.handle_resize(size.width, size.height);
-    let mut events = EventHandler::new(std::time::Duration::from_millis(250));
+    let (mut events, wake) = EventHandler::with_waker(std::time::Duration::from_millis(250));
+    quota.wake_on_update(wake);
 
     // Load overview data initially (default panel)
     request_panel_data(&mut loader, &mut state, Panel::Overview, false);
@@ -177,7 +178,9 @@ fn event_loop(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, store: &Sto
             TuiEvent::Tick => {
                 let mut tick_dirty = apply_panel_results(&mut loader, &mut state);
                 tick_dirty |= apply_sync_updates(&mut sync, &mut loader, &mut state);
-                tick_dirty |= apply_quota_updates(&mut quota, &mut state, &mut quota_presentation);
+                // Accept only at the pre-draw boundary, including draws
+                // triggered by a resize or key before the notification.
+                tick_dirty |= state.active_panel == Panel::Trends && quota.has_update();
                 state.sync_active = sync.is_active();
                 let animation_active = state.background_active();
                 tick_dirty |= state.on_tick(animation_active);
@@ -445,6 +448,13 @@ fn apply_quota_updates(
         let fetching = quota.is_fetching();
         if state.quota_fetching != fetching {
             state.quota_fetching = fetching;
+            if fetching {
+                // An elapsed disclosure offer cannot keep a prior report visible.
+                state.hide_usage_emails = true;
+                state.quota_report = None;
+                *presentation = None;
+                update_scroll_total(state, Panel::Trends);
+            }
             return true;
         }
         return false;
@@ -983,8 +993,9 @@ mod tests {
         presentation: &mut Option<quota::QuotaView>,
     ) -> Result<String> {
         tokio::time::timeout(Duration::from_secs(2), async {
-            while !apply_quota_updates(controller, state, presentation) {
-                tokio::time::sleep(Duration::from_millis(20)).await;
+            while !apply_quota_updates(controller, state, presentation) || controller.is_fetching()
+            {
+                tokio::time::sleep(Duration::from_millis(1)).await;
             }
         })
         .await?;
