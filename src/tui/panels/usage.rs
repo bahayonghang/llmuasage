@@ -38,6 +38,13 @@ pub fn render(
     }
 
     let content = render_action_bar(frame, inner, hide_emails, fetching);
+    let content = if let Some(report) = report
+        && !fetching
+    {
+        render_provider_statuses(frame, content, report)
+    } else {
+        content
+    };
     match report {
         None if fetching => render_message(frame, content, q(Msg::Fetching)),
         None => render_message(frame, content, q(Msg::NotLoaded)),
@@ -96,6 +103,51 @@ fn render_message(frame: &mut Frame, area: Rect, message: &str) {
     );
 }
 
+// Each missing provider uses the space its account row would have taken.
+// Keep these lines outside the optional summary, even in the 80×24 layout.
+fn render_provider_statuses(frame: &mut Frame, area: Rect, report: &UsageFetchReport) -> Rect {
+    let mut lines = Vec::new();
+    for diagnostic in &report.diagnostics {
+        lines.push(diagnostic_line(diagnostic, usize::from(area.width)));
+    }
+    if let Some(access) = quota::access().filter(|a| a.valid()) {
+        for (name, enabled) in access.providers() {
+            if report.outputs.iter().any(|r| r.provider == name)
+                || report.diagnostics.iter().any(|r| r.provider == name)
+            {
+                continue;
+            }
+            let status = if !enabled {
+                text("Disabled", "已停用")
+            } else if quota::source(name).is_none() {
+                text("Refresh to check (r)", "请刷新以查询（r）")
+            } else {
+                text("Not signed in", "未登录")
+            };
+            lines.push(Line::styled(
+                format!("  {name} · {status}"),
+                theme::muted_style(),
+            ));
+        }
+    }
+    if lines.is_empty() {
+        return area;
+    }
+    let rows = area.height.min(lines.len() as u16);
+    frame.render_widget(
+        Paragraph::new(lines),
+        Rect {
+            height: rows,
+            ..area
+        },
+    );
+    Rect {
+        y: area.y + rows,
+        height: area.height - rows,
+        ..area
+    }
+}
+
 fn render_empty(frame: &mut Frame, area: Rect, report: &UsageFetchReport) {
     if let Some(access) = quota::access()
         && !access.providers().any(|(_, enabled)| enabled)
@@ -113,22 +165,8 @@ fn render_empty(frame: &mut Frame, area: Rect, report: &UsageFetchReport) {
         };
         return render_message(frame, area, message);
     }
-    if report.diagnostics.is_empty()
-        && let Some(hint) = quota::refresh_hint()
-    {
-        return render_message(frame, area, &hint);
-    }
     let mut lines = vec![Line::from(Span::styled(q(Msg::Empty), theme::bold_style()))];
-    if let Some(diagnostic) = report.diagnostics.first() {
-        lines.push(Line::from(Span::styled(
-            format!(
-                "{}: {}",
-                diagnostic.display_name(),
-                diagnostic_message(diagnostic)
-            ),
-            theme::error_style(),
-        )));
-    } else {
+    if report.diagnostics.is_empty() && quota::refresh_hint().is_none() {
         lines.push(Line::from(Span::styled(
             q(Msg::LoginHint),
             theme::muted_style(),
@@ -227,14 +265,6 @@ fn render_summary(frame: &mut Frame, area: Rect, report: &UsageFetchReport, hide
         overall_action(outputs),
         readiness_style(overall_readiness(outputs)),
     );
-
-    if !report.diagnostics.is_empty() && lines.len() + 2 < inner.height as usize {
-        lines.push(Line::from(""));
-        lines.push(section(q(Msg::Diagnostics)));
-        for diagnostic in report.diagnostics.iter().take(2) {
-            lines.push(diagnostic_line(diagnostic, inner.width as usize));
-        }
-    }
 
     if lines.len() + 2 < inner.height as usize {
         lines.push(Line::from(""));
@@ -514,7 +544,8 @@ fn section(label: &str) -> Line<'static> {
 
 fn diagnostic_line(diagnostic: &UsageFetchDiagnostic, width: usize) -> Line<'static> {
     let text = format!(
-        "  {}: {}",
+        "  {} · {} · {}",
+        q(Msg::Diagnostics),
         diagnostic.display_name(),
         diagnostic_message(diagnostic)
     );
@@ -584,12 +615,21 @@ fn plan_label(output: &UsageOutput) -> &str {
 }
 
 fn diagnostic_message(diagnostic: &UsageFetchDiagnostic) -> String {
-    if !public_text(&diagnostic.message) {
-        return text("Quota unavailable", "额度不可用").to_owned();
+    if let Some(hint) = quota::diagnostic_hint(diagnostic) {
+        return copy::diagnostic(&hint);
     }
-    quota::diagnostic_hint(diagnostic)
-        .map(|hint| copy::diagnostic(&diagnostic.provider, &hint, &diagnostic.message))
-        .unwrap_or_else(|| copy::original(&diagnostic.message))
+    // Preserve the exact canonical legacy rate-limit message only. No
+    // parsing or interpolation of an arbitrary cached error into the UI.
+    if crate::subscription::PROVIDER_NAMES.contains(&diagnostic.provider.as_str())
+        && diagnostic.message
+            == format!(
+                "{} usage request failed (HTTP 429 Too Many Requests)",
+                diagnostic.provider
+            )
+    {
+        return copy::original("HTTP 429 Too Many Requests");
+    }
+    text("Quota unavailable", "额度不可用").to_owned()
 }
 
 fn display_metric(output: &UsageOutput) -> Option<&UsageMetric> {
@@ -1198,6 +1238,87 @@ mod tests {
             assert_eq!(format_reset_time("2000-01-01T00:00:00Z"), "即将重置");
             assert_eq!(truncate("中文abc", 5), "中文…");
         });
+    }
+
+    #[test]
+    fn quota_mixed_and_failed_providers_keep_all_statuses_on_screen() -> anyhow::Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        use crate::tui::{
+            app::{AppState, Panel},
+            draw,
+        };
+        let root = tempfile::tempdir()?;
+        let paths = crate::AppPaths::with_root(root.path().to_owned())?;
+        SharedPolicy::load(&paths)?.save(&[PolicyChange::QuotaEnabled("grok".into(), false)])?;
+        let (mut report, mut hints) = fixture();
+        for failed in [false, true] {
+            if failed {
+                report.outputs.clear();
+                hints.metrics.clear();
+                report
+                    .diagnostics
+                    .push(UsageFetchDiagnostic::error("Kimi", "synthetic-private"));
+                hints
+                    .diagnostics
+                    .push(Some(DiagnosticHint::Http { status: 401 }));
+                hints.bind(&report);
+            }
+            let mut state = AppState::new();
+            state.active_panel = Panel::Trends;
+            state.quota_report = Some(report.clone());
+            let view = quota::QuotaView {
+                hints: hints.clone(),
+                access: Some(crate::subscription::QuotaAccess::load(&paths)),
+                sources: vec![
+                    ("Codex", 100, true),
+                    ("Kimi", 100, false),
+                    ("Claude", 100, false),
+                ],
+            };
+            for (width, height) in [(80, 24), (124, 38), (158, 44)] {
+                let mut terminal = Terminal::new(TestBackend::new(width, height))?;
+                with_language(Language::English, || {
+                    quota::with_presentation(state.quota_report.as_ref(), Some(&view), || {
+                        terminal.draw(|frame| draw::draw(frame, &state)).unwrap();
+                    });
+                });
+                let shown = terminal_text(&terminal);
+                for item in [
+                    "Claude",
+                    "HTTP 429",
+                    "Rate limited",
+                    "Grok Build",
+                    "Disabled",
+                    "Codex",
+                    "Not signed in",
+                    "Kimi",
+                    if failed { "HTTP 401" } else { "101/100" },
+                ] {
+                    assert!(shown.contains(item), "Missing {item} in {shown}");
+                }
+                assert!(!shown.contains("synthetic-private"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn quota_legacy_errors_never_display_raw_diagnostics() {
+        let (mut report, mut hints) = fixture();
+        report.diagnostics[0].message = "synthetic-private".into();
+        hints.bind(&report);
+        for metadata in [None, Some(&hints)] {
+            let text = draw(
+                Some(report.clone()),
+                metadata,
+                Language::English,
+                158,
+                44,
+                false,
+                true,
+            );
+            assert!(!text.contains("synthetic-private"));
+        }
     }
 
     #[test]
