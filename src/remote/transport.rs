@@ -1,9 +1,12 @@
 use std::{
     collections::BTreeMap,
     io::{BufRead, BufReader, Read},
-    process::{Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     thread,
+    time::Duration,
 };
+
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     error::{LlmusageError, Result},
@@ -143,8 +146,60 @@ impl Default for SshShardSource {
     }
 }
 
+// read_line can block indefinitely before the first shard or after the trailer.
+// Keep ownership of the actual process off the reader thread so cancellation
+// can close the pipe. The reader joins the process before returning a result.
+struct SshChild {
+    stop: CancellationToken,
+    waiter: Option<thread::JoinHandle<std::io::Result<ExitStatus>>>,
+}
+
+impl SshChild {
+    fn new(mut child: Child, stop: CancellationToken) -> Self {
+        let cancel = stop.clone();
+        let waiter = thread::spawn(move || {
+            while !cancel.is_cancelled() {
+                match child.try_wait() {
+                    Ok(Some(status)) => return Ok(status),
+                    Ok(None) => thread::sleep(Duration::from_millis(20)),
+                    Err(error) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(error);
+                    }
+                }
+            }
+            let _ = child.kill();
+            child.wait()
+        });
+        Self {
+            stop,
+            waiter: Some(waiter),
+        }
+    }
+
+    fn wait(mut self) -> std::io::Result<ExitStatus> {
+        self.waiter
+            .take()
+            .expect("owned ssh process")
+            .join()
+            .map_err(|_| std::io::Error::other("ssh wait thread stopped"))?
+    }
+}
+
+impl Drop for SshChild {
+    fn drop(&mut self) {
+        // A decoder error also closes the session. Stop this process only,
+        // without cancelling the parent job or its remaining hosts.
+        if let Some(waiter) = self.waiter.take() {
+            self.stop.cancel();
+            let _ = waiter.join();
+        }
+    }
+}
+
 struct SshShardSession {
-    child: std::process::Child,
+    child: SshChild,
     stdout: BufReader<std::process::ChildStdout>,
     stderr: thread::JoinHandle<String>,
 }
@@ -154,7 +209,7 @@ impl ShardSession for SshShardSession {
         &mut self.stdout
     }
 
-    fn finish(mut self: Box<Self>) -> Result<CommandOutput> {
+    fn finish(self: Box<Self>) -> Result<CommandOutput> {
         drop(self.stdout);
         let status = self.child.wait().map_err(LlmusageError::from)?;
         let stderr = self.stderr.join().unwrap_or_default();
@@ -166,8 +221,27 @@ impl ShardSession for SshShardSession {
     }
 }
 
+pub(crate) struct JobSshSource<'a>(pub(crate) &'a CancellationToken);
+
+impl ShardSource for JobSshSource<'_> {
+    fn open(&self, host: &Host, since: Option<&str>) -> Result<Box<dyn ShardSession>> {
+        SshShardSource::default().open_stream(host, since, self.0.child_token())
+    }
+}
+
 impl ShardSource for SshShardSource {
     fn open(&self, host: &Host, since: Option<&str>) -> Result<Box<dyn ShardSession>> {
+        self.open_stream(host, since, CancellationToken::new())
+    }
+}
+
+impl SshShardSource {
+    fn open_stream(
+        &self,
+        host: &Host,
+        since: Option<&str>,
+        stop: CancellationToken,
+    ) -> Result<Box<dyn ShardSession>> {
         let ssh_target =
             host.ssh_target
                 .as_deref()
@@ -213,7 +287,7 @@ impl ShardSource for SshShardSource {
             read_truncated(&mut reader, STDERR_LIMIT)
         });
         Ok(Box::new(SshShardSession {
-            child,
+            child: SshChild::new(child, stop),
             stdout: BufReader::new(stdout),
             stderr,
         }))

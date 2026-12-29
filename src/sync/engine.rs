@@ -19,7 +19,7 @@ use crate::{
     models::SourceKind,
     parsers::{SourceSyncStats, SyncEvent, driver},
     registry,
-    remote::{RemoteImporter, ShardSource, SshShardSource},
+    remote::{RemoteImporter, ShardSource, SshShardSource, transport::JobSshSource},
     store::{HolderKind, LOCAL_HOST_ID, SourceSyncStatus, Store, SyncStatusStore},
     sync::types::{SyncRunOptions, SyncSummary},
 };
@@ -185,7 +185,7 @@ pub(crate) async fn run_once_with_feedback(
             &resolved,
             sender,
             cancel,
-            &SshShardSource::default(),
+            &JobSshSource(cancel),
             feedback,
         )),
     )
@@ -228,7 +228,7 @@ pub(super) async fn run_once_locked_with_feedback(
         options,
         sender,
         cancel,
-        &SshShardSource::default(),
+        &JobSshSource(cancel),
         feedback,
     )
     .await
@@ -1159,7 +1159,8 @@ async fn import_registered_remotes(
             },
         )
         .await?;
-        match RemoteImporter::import_with_facts(&host, store, writer, remote_source) {
+        match RemoteImporter::import_for_job(&host, store, writer, remote_source, cancel) {
+            Err(_) if cancel.is_cancelled() => break,
             Ok(imported) => {
                 let imported = imported.outcome;
                 for warning in &imported.warnings {

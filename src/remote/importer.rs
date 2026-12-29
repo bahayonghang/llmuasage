@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     domain::source_diagnostics::SourceIssues,
@@ -53,6 +54,27 @@ impl RemoteImporter {
         writer: &mut SyncRunWriter,
         source: &dyn ShardSource,
     ) -> ImportResult<ImportWithFacts> {
+        Self::import_for_job(host, store, writer, source, &CancellationToken::new())
+    }
+
+    pub(crate) fn import_for_job(
+        host: &Host,
+        store: &Store,
+        writer: &mut SyncRunWriter,
+        source: &dyn ShardSource,
+        cancel: &CancellationToken,
+    ) -> ImportResult<ImportWithFacts> {
+        let check = || -> Result<()> {
+            if cancel.is_cancelled() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::Interrupted,
+                    "remote import cancelled",
+                )
+                .into());
+            }
+            Ok(())
+        };
+        check()?;
         let since = since_from_watermark(host.import_watermark.as_deref());
         let mut session = source.open(host, since.as_deref())?;
         let mut max_event_at: Option<DateTime<Utc>> = None;
@@ -72,6 +94,7 @@ impl RemoteImporter {
                 .meta_value(&format!("omp_split_migrated.{}", host.host_id))?
                 .is_some();
             while let Some(record) = decoder.next_record_with_facts()? {
+                check()?;
                 match record {
                     ShardRecord::Header {
                         source_accounting_versions,
@@ -133,6 +156,7 @@ impl RemoteImporter {
                                 pi_awaiting_omp_reset = false;
                             }
                             for pi_shard in deferred_pi.drain(..) {
+                                check()?;
                                 writer.commit_shard(pi_shard)?;
                                 shards_committed += 1;
                             }
@@ -152,6 +176,7 @@ impl RemoteImporter {
                 ));
             }
             for pi_shard in deferred_pi {
+                check()?;
                 writer.commit_shard(pi_shard)?;
                 shards_committed += 1;
             }
@@ -161,6 +186,9 @@ impl RemoteImporter {
             source_issues = decoder.source_issues().clone();
         }
         let exit = session.finish()?;
+        // A trailer may already be buffered when cancellation stops ssh.
+        // Keep committed shards but do not certify or advance this stream.
+        check()?;
         if !saw_header {
             return Err(ImportFailure::config(
                 format!(

@@ -179,6 +179,154 @@ fn shard_stream(host_id: &str, key: &str) -> Result<String> {
     Ok(stdout)
 }
 
+#[test]
+fn confirmed_remote_cancel_preserves_commits_and_retry_advances_watermark() -> Result<()> {
+    use llmusage::{AppPaths, Dashboard, JobRegistry, JobStatus, sync::SyncPreview};
+    use std::{env, process::Command, time::Duration};
+
+    // The child test has a synthetic home and only our fixture on PATH.
+    // Never modify PATH in the test runner or invoke a real SSH program.
+    const CHILD: &str = "LLMUSAGE_REMOTE_CANCEL_TEST";
+    let binary = format!("ssh{}", env::consts::EXE_SUFFIX);
+    if env::var_os(CHILD).is_none() {
+        let folder = TempDir::new()?;
+        let root = folder.path().canonicalize()?;
+        let fake = root.join(&binary);
+        let build = Command::new("rustc")
+            .arg("tests/fixtures/remote/pending_ssh.rs")
+            .arg("-o")
+            .arg(&fake)
+            .status()?;
+        anyhow::ensure!(build.success() && fake.is_file());
+        fs::write(
+            root.join("stream"),
+            shard_stream("bench", "codex:remote:keep")?,
+        )?;
+        let mut command = Command::new(env::current_exe()?);
+        command
+            .args([
+                "--exact",
+                "lifecycle::confirmed_remote_cancel_preserves_commits_and_retry_advances_watermark",
+                "--nocapture",
+            ])
+            .current_dir(&root)
+            .env_clear()
+            .env(CHILD, "1")
+            .env("LLMUSAGE_PRICING_REFRESH", "off")
+            .env("PATH", &root)
+            .env("USERPROFILE", &root)
+            .env("HOME", &root);
+        #[cfg(windows)]
+        command.env("SystemRoot", env::var_os("SystemRoot").unwrap());
+        anyhow::ensure!(command.status()?.success() && root.join("verified").is_file());
+        return Ok(());
+    }
+    let root = env::current_dir()?;
+    anyhow::ensure!(
+        PathBuf::from(env::var_os("PATH").unwrap()).canonicalize()? == root.canonicalize()?
+    );
+    anyhow::ensure!(root.join(&binary).is_file() && root.join("stream").is_file());
+    for certified in [false, true] {
+        let profile = if certified {
+            "certified"
+        } else {
+            "first-import"
+        };
+        let paths = AppPaths::with_root(root.join(profile))?;
+        let store = Store::new(&paths)?;
+        store.bootstrap()?;
+        fs::write(
+            paths.root_dir.join("sync-policy.json"),
+            r#"{"version":1,"sources":{"enabled":[]}}"#,
+        )?;
+        store.hosts().upsert(&ssh_host("bench", "test.invalid"))?;
+        // ADR 0014 forbids mixing fresh data into unmarked historical rows.
+        // A cancelled first stream must leave that guard in place.
+        if certified {
+            store.mark_current_token_accounting_for_host("bench", SourceKind::Codex)?;
+        }
+        let marker = store.token_accounting_version_for_host("bench", SourceKind::Codex)?;
+        fs::write(root.join("mode"), b"pending")?;
+        let preview = SyncPreview::load(&store)?;
+        assert_eq!(preview.sources().count(), 0);
+        assert_eq!(preview.hosts().collect::<Vec<_>>(), ["test.invalid"]);
+        let jobs = JobRegistry::with_source_outcomes();
+        let count = || -> Result<i64> {
+            Ok(Dashboard::open(&store)?
+                .statistics_summary(&Default::default())?
+                .event_count)
+        };
+        let host = || {
+            store
+                .hosts()
+                .get_by_label("test.invalid")
+                .map(|h| h.unwrap())
+        };
+        tokio::runtime::Runtime::new()?.block_on(async {
+            let (first, mut events) = preview.start(&jobs, &store)?;
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while !matches!(
+                    events.recv().await.context("remote never started")?,
+                    SyncEvent::RemoteHostStarted { .. }
+                ) {}
+                while count()? == 0 {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Ok::<_, anyhow::Error>(())
+            })
+            .await??;
+            assert!(jobs.cancel(&first));
+            tokio::time::timeout(Duration::from_secs(2), async {
+                assert!(matches!(events.recv().await, Some(SyncEvent::Cancelled)));
+                assert!(events.recv().await.is_none());
+            })
+            .await
+            .context("cancel did not stop the pending remote stream")?;
+            assert_eq!(jobs.snapshot(&first).unwrap().status, JobStatus::Cancelled);
+            assert!(store.current_worker_lock()?.is_none());
+            assert!(host()?.import_watermark.is_none());
+            assert!(host()?.last_error.is_none());
+            assert_eq!(count()?, 1);
+            assert_eq!(
+                store.token_accounting_version_for_host("bench", SourceKind::Codex)?,
+                marker
+            );
+            fs::write(root.join("mode"), b"finish")?;
+            let (retry, mut events) = preview.start(&jobs, &store)?;
+            assert_ne!(first, retry);
+            let mut outcome = Vec::new();
+            while let Some(event) = events.recv().await {
+                match event {
+                    SyncEvent::RemoteHostFinished { .. } => outcome.push("finished"),
+                    SyncEvent::RemoteHostSkipped { .. } => outcome.push("skipped"),
+                    _ => {}
+                }
+            }
+            assert_eq!(jobs.snapshot(&retry).unwrap().status, JobStatus::Completed);
+            if certified {
+                assert_eq!(outcome, ["finished"]);
+                assert_eq!(
+                    host()?.import_watermark.as_deref(),
+                    Some("2026-08-20T01:00:00Z")
+                );
+            } else {
+                assert_eq!(outcome, ["skipped"]);
+                assert!(host()?.import_watermark.is_none());
+                assert!(
+                    store
+                        .token_accounting_version_for_host("bench", SourceKind::Codex)?
+                        .is_none()
+                );
+            }
+            assert_eq!(count()?, 1);
+            assert!(!root.join("not-stopped").exists());
+            Ok::<_, anyhow::Error>(())
+        })?;
+    }
+    fs::write(root.join("verified"), b"")?;
+    Ok(())
+}
+
 fn unreachable_source() -> ScriptedShardSource {
     ScriptedShardSource {
         hosts: BTreeMap::new(),
