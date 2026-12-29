@@ -100,6 +100,7 @@ impl From<std::io::Error> for LoadError {
 
 #[derive(Debug, Default)]
 pub struct Options {
+    pub revision: String,
     pub sources: Vec<(String, String)>,
     pub models: Vec<(String, String)>,
     pub hosts: Vec<(String, String)>,
@@ -445,23 +446,24 @@ impl Reader {
                 .collect();
             read.task.check()?;
             let models = dashboard
-                .model_breakdown(&filter)?
+                .model_options(&filter)?
                 .into_iter()
-                .map(|row| (row.model.clone(), row.model))
+                .map(|name| (name.clone(), name))
                 .collect();
             read.task.check()?;
             let hosts = dashboard
-                .host_breakdown(&filter)?
+                .host_options(&filter)?
                 .into_iter()
-                .map(|row| option(row.host_id, row.label))
+                .map(|(key, label)| option(key, label))
                 .collect();
             read.task.check()?;
             let projects = dashboard
-                .project_breakdown(&filter)?
+                .project_options(&filter)?
                 .into_iter()
-                .map(|row| option(row.project_hash, row.project_label))
+                .map(|(key, label)| option(key, label))
                 .collect();
             Ok(Options {
+                revision: read.revision.to_owned(),
                 sources,
                 models,
                 hosts,
