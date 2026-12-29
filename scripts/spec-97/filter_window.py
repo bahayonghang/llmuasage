@@ -10,10 +10,11 @@ from time import monotonic, sleep
 
 import win32con as wc
 import win32gui as gui
+from PIL import Image
 
 from fixtures import kimi_inputs
-from sessions_window import open_large
-from shell_window import USER, assert_private, check_exe, digest, fixture, private_desktop, require, save
+from sessions_window import ContrastWindow, open_large
+from shell_window import USER, assert_private, check_exe, digest, fixture, launch, private_desktop, require, save
 
 
 def clear_input(win):
@@ -359,13 +360,117 @@ def dates(args, env, db, receipt):
         win.see("cancelled", "3,028")
 
 
+def composition(args, env, db, receipt):
+    """Use the diagnostic archive's GPUI input handler, without reading the clipboard."""
+    receipt["simulated_composition"] = True
+    seed_projects(db, args.count)
+    save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid"))
+    with open_large(args, env, receipt, "dark", args.count * (args.count + 1) // 2) as win:
+        open_filter(win, "项目")
+        win.enter("项目 tE")
+        rows(win, "before composition", args.count)
+        win.ctrl("A")
+        win.key(wc.VK_F8)  # Replace and mark the selected text.
+        win.focus("composing", "edit-value", "没有匹配项")
+        win.key(wc.VK_F7)  # Read the public UTF-16 selection and mark.
+        win.key(wc.VK_RETURN)
+        win.key(wc.VK_ESCAPE)
+        win.focus("still composing", "edit-value", "没有匹配项")
+        win.key(wc.VK_F7)
+        ranges = (db.parent / "ranges.txt").read_text("utf8").splitlines()
+        receipt["selection_and_mark"] = ranges
+        require(ranges == ["无匹配项|0..4|false|Some(0..4)"] * 2, f"Lost composition: {ranges}")
+        win.key(wc.VK_F9)  # Commit through the input handler.
+        nodes = win.focus("committed", "edit-value", f"找到 {args.count} 项")
+        require(any(n["id"] == "edit-value" and n["value"] == "项目 TEAM" for n in nodes),
+                "Commit lost the search text")
+        win.key(wc.VK_ESCAPE)
+        win.focus("escape after commit", "filter-project", "项目 · 不限")
+
+
+def contrast(args, env, db, receipt):
+    # Only the isolated diagnostic archive maps this variable to injected system colours.
+    env = dict(env, FILTER_TWO_COLOURS="1")
+    receipt["simulated_contrast"] = True
+    failures = []
+
+    def inspect(win, shot, mode, key, *, highlighted=False, focus=False, hover=False):
+        node = shot[key]
+        x, y = gui.ScreenToClient(win.hwnd, (round(node["left"]), round(node["y"] - node["height"] / 2)))
+        width, height = round(node["width"]), round(node["height"])
+        proof = receipt["images"][-1]
+        with Image.open(win.out / proof["file"]) as image:
+            area = image.crop((x, y, x + width, y + height)).convert("L")
+        background = 0 if mode == "dark" else 255
+        text = 255 - background
+        ink, fill = (background, text) if highlighted else (text, background)
+        labels = area.crop((10, 7, width - 10, height - 7)).histogram()
+        sample = dict(id=key, ink=labels[ink], fill=labels[fill], edges=[])
+        proof.setdefault("zones", []).append(sample)
+        if labels[ink] < 10 or labels[fill] < width * height / 3:
+            failures.append((mode, key, "unreadable"))
+        # Sample both sides of the outline away from the rounded corners.
+        for line, inset in [(1, 4), (height - 2, height - 5)]:
+            edge = area.crop((20, line, width - 20, line + 1)).histogram()
+            backing = area.crop((20, inset, width - 20, inset + 1)).histogram()
+            sample["edges"].append(dict(ink=edge[text], gaps=edge[background], backing=backing[background]))
+            if focus and (min(edge[text], edge[background]) < 10 or backing[background] < (width - 40) * .8):
+                failures.append((mode, key, line, "missing dashed focus or backing"))
+            if hover and edge[text] < (width - 40) * .8:
+                failures.append((mode, key, line, "missing solid hover"))
+
+    seed_projects(db, args.count)
+    for mode in ("dark", "light"):
+        save(db.parent / "desktop.json", dict(locale="zh", theme=mode, backdrop="solid"))
+        with launch(args.exe, env) as pid:
+            win = ContrastWindow(pid, env, args.out, receipt)
+            with win.observer():
+                win.layout(1280)
+                receipt["dpi"] = win.dpi
+                win.see("overview", f"{args.count * (args.count + 1) // 2:,}", timeout=30)
+                win.private_input(args.desktop, mode, "solid")
+                win.click("筛选")
+                win.click("自定义")
+                win.click("开始日期 · 不限")
+                win.enter("2026-02-29")
+                win.key(wc.VK_RETURN)
+                win.click("应用")
+                win.focus("invalid", "filter-since", "请使用有效日期 YYYY-MM-DD。")
+                inspect(win, win.shot("invalid", 1280, mode), mode, "filter-since", highlighted=True, focus=True)
+                win.click("清除筛选")
+                win.click("项目 · 不限")
+                rows(win, "initial", args.count)
+                win.key(wc.VK_DOWN)
+                a, b = rows(win, "selected", args.count)[:2]
+                require(a["focused"] and a["selected"], "First option should be selected")
+                win.hover(b["id"])
+                shot = win.shot("selection-hover", 1280, mode)
+                require(not shot[b["id"]]["selected"] and shot[a["id"]]["focused"], "Hover stole focus")
+                inspect(win, shot, mode, a["id"], highlighted=True, focus=True)
+                inspect(win, shot, mode, b["id"], hover=True)
+                win.hover(a["id"])
+                inspect(win, win.shot("selection-focus", 1280, mode), mode, a["id"], highlighted=True, focus=True)
+                win.click(b["name"])
+                trigger = "项目 · " + b["name"]
+                win.focus("click second", "filter-project", trigger)
+                win.click(trigger)
+                selected, = rows(win, "reopened", 1)
+                require(selected["selected"] and not selected["focused"], "Unexpected focus on reopen")
+                inspect(win, win.shot("selection", 1280, mode), mode, selected["id"], highlighted=True)
+                win.key(wc.VK_ESCAPE)
+                win.focus("return to trigger", "filter-project", trigger)
+                win.close()
+    require(not failures, f"Contrast failures: {failures}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     scenarios = dict(wide=wide, dates=dates, projects=projects, revisit=revisit, english=english,
-                     passive=passive, wheel=wheel_refresh)
-    parser.add_argument("--case", choices=scenarios, default="wide")
+                     passive=passive, wheel=wheel_refresh, contrast=contrast, composition=composition)
+    parser.add_argument("--case", choices=scenarios, default="wide",
+                        help="composition and contrast require the separate diagnostic build")
     parser.add_argument("--count", type=int, choices=(1440, 14400), default=1440)
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
