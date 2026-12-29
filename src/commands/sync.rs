@@ -1488,6 +1488,93 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn windowed_terminal_notice_matches_both_human_reports() -> Result<()> {
+        use crate::common::i18n::{self, Language};
+
+        let temp = tempfile::TempDir::new()?;
+        let _gemini = EnvGuard::set("GEMINI_CLI_HOME", temp.path().join("gemini"));
+        let app = AppContext::with_cli_home(Some(temp.path().join("profile")))?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        seed_promptable_antigravity(&store)?;
+        for inherited in [false, true] {
+            if inherited {
+                std::fs::write(
+                    app.paths.root_dir.join("sync-policy.json"),
+                    r#"{"version":1,"sync":{"recent_days":7}}"#,
+                )?;
+            }
+            for terminal in [true, false] {
+                let streams = SyncStreamCapabilities {
+                    stdin_is_terminal: true,
+                    stdout_is_terminal: terminal,
+                    stderr_is_terminal: true,
+                };
+                let mut options = SyncRunOptions {
+                    source: Some(SourceKind::Antigravity),
+                    recent_days: (!inherited).then_some(7),
+                    recovery_prompt: Some(Arc::new(|_, _| panic!("read stdin"))),
+                    ..Default::default()
+                };
+                options.interactive_terminal = streams.interactive_terminal(&options);
+                let notices = Mutex::new(Vec::new());
+                let capture = |notice| notices.lock().unwrap().push(notice);
+                let summary = crate::sync::engine::run_once_with_feedback(
+                    &app,
+                    &store,
+                    0,
+                    &options,
+                    None,
+                    &CancellationToken::new(),
+                    Some(&capture),
+                )
+                .await?;
+                assert_eq!(
+                    store.token_accounting_version(SourceKind::Antigravity)?,
+                    Some(2)
+                );
+                for language in [Language::English, Language::Chinese] {
+                    for detail in [SummaryDetail::Pipeline, SummaryDetail::Usage] {
+                        let report = i18n::with_language(language, || {
+                            sync_summary::format_sync_report(
+                                &summary,
+                                false,
+                                false,
+                                160,
+                                &HashMap::new(),
+                                &notices.lock().unwrap(),
+                                detail,
+                                None,
+                            )
+                            .join("\n")
+                        });
+                        assert!(report.contains("--recent-days"), "{report}");
+                        assert_eq!(report.contains("sync.recent_days"), terminal, "{report}");
+                        assert_eq!(
+                            report.contains(
+                                "llmusage sync --rebuild --source antigravity --allow-lossy-rebuild"
+                            ),
+                            !terminal,
+                            "{report}"
+                        );
+                        assert_eq!(
+                            report.contains("--allow-lossy-rebuild"),
+                            !terminal,
+                            "{report}"
+                        );
+                        assert_eq!(
+                            report.contains(language.select("choose recovery", "选择恢复")),
+                            terminal,
+                            "{report}"
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn windowed_terminal_notice_does_not_read_stdin() -> Result<()> {
         let temp = tempfile::TempDir::new()?;
         let home = temp.path().join("home");
