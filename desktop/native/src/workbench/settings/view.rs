@@ -424,7 +424,7 @@ impl Workbench {
         } else {
             summary.clone()
         };
-        let below = stack || matches!(row, Row::Family | Row::Sources | Row::Sync);
+        let below = stack || matches!(row, Row::Family | Row::Sources | Row::Ssh | Row::Sync);
         let header = div()
             .id(id)
             .group("setting-row")
@@ -500,6 +500,9 @@ impl Workbench {
             })
             .child(header)
             .when(expanded, |el| {
+                if row == Row::Ssh {
+                    return el.child(self.ssh_list(pane, sky, stack, cx));
+                }
                 if row == Row::Sync {
                     return el.child(self.sync_form(pane, sky, cx));
                 }

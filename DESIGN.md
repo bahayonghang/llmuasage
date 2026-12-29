@@ -271,6 +271,11 @@ from the header target. Search includes collapsed choices in both languages.
 Return one level at a time, preserving report state and clearing quota identity
 on exit. Statistics refresh belongs to General and pauses in Settings.
 
+In SSH settings, **Test connection** checks the current draft. **Save host**
+rechecks and registers it. Report each completed change in the existing
+status line. If the list cannot refresh after a successful write, say it was
+saved, hide stale actions and offer **Reload** without repeating the change.
+
 ### Reading preferences
 
 Keep the default 14/24 type rhythm, 100% app scale and standard density.

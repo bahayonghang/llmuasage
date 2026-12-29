@@ -252,6 +252,10 @@ impl SharedPolicy {
         PROVIDERS.contains(&id) && self.raw["quota"]["providers"][id].as_bool().unwrap_or(true)
     }
 
+    pub(crate) fn has_host_map(&self) -> bool {
+        self.raw["ssh"].get("hosts").is_some()
+    }
+
     /// Legacy profiles contact all registered SSH hosts. An explicit map
     /// requires a matching registration and opt-in, even after a label is reused.
     pub fn host_enabled(&self, host: &Host) -> bool {

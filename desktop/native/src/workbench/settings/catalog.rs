@@ -7,15 +7,17 @@ pub(super) enum Category {
     Appearance,
     Reading,
     Sources,
+    Ssh,
     Sync,
 }
 
 impl Category {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::General,
         Self::Appearance,
         Self::Reading,
         Self::Sources,
+        Self::Ssh,
         Self::Sync,
     ];
 
@@ -25,6 +27,7 @@ impl Category {
             Self::Appearance => p.tr("外观", "Appearance"),
             Self::Reading => p.tr("阅读", "Reading"),
             Self::Sources => p.tr("数据来源", "Data sources"),
+            Self::Ssh => "SSH",
             Self::Sync => p.tr("同步", "Sync"),
         }
     }
@@ -35,6 +38,7 @@ impl Category {
             Self::Appearance => ("appearance", Icon::Theme),
             Self::Reading => ("reading", Icon::Reading),
             Self::Sources => ("sources", Icon::Sources),
+            Self::Ssh => ("ssh", Icon::Host),
             Self::Sync => ("sync", Icon::Sync),
         }
     }
@@ -51,6 +55,7 @@ pub(super) enum Row {
     Scale,
     Density,
     Sources,
+    Ssh,
     Sync,
 }
 
@@ -58,7 +63,7 @@ pub(super) const SIZES: [u8; 7] = [12, 13, 14, 15, 16, 17, 18];
 pub(super) const SCALES: [u8; 9] = [80, 90, 100, 110, 120, 125, 130, 140, 150];
 
 impl Row {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Language,
         Self::Refresh,
         Self::Theme,
@@ -68,6 +73,7 @@ impl Row {
         Self::Scale,
         Self::Density,
         Self::Sources,
+        Self::Ssh,
         Self::Sync,
     ];
 
@@ -75,6 +81,7 @@ impl Row {
         match self {
             Self::Language | Self::Refresh => Category::General,
             Self::Sources => Category::Sources,
+            Self::Ssh => Category::Ssh,
             Self::Sync => Category::Sync,
             Self::Theme | Self::Material => Category::Appearance,
             Self::Family | Self::Size | Self::Scale | Self::Density => Category::Reading,
@@ -103,7 +110,8 @@ impl Row {
             Self::Size => ("text-size", Icon::Size),
             Self::Scale => ("ui-scale", Icon::Scale),
             Self::Density => ("density", Icon::Density),
-            Self::Sources => ("local-sources", Icon::Sync),
+            Self::Sources => ("local-sources", Icon::Sources),
+            Self::Ssh => ("remote-hosts", Icon::Host),
             Self::Sync => ("sync-defaults", Icon::Sync),
         }
     }
@@ -127,12 +135,17 @@ impl Row {
             Self::Scale => p.tr("应用缩放", "App scale"),
             Self::Density => p.tr("密度", "Density"),
             Self::Sources => p.tr("本地同步来源", "Local sync sources"),
+            Self::Ssh => p.tr("SSH 主机", "SSH hosts"),
             Self::Sync => p.tr("同步范围与并发", "Sync window and concurrency"),
         }
     }
 
     pub fn description(self, p: Preferences) -> &'static str {
         match self {
+            Self::Ssh => p.tr(
+                "同步仅联系已启用的主机。远端按主机水位续传，不受本地最近天数限制。",
+                "Sync contacts enabled hosts only. Each uses its own watermark, independent of local recent days.",
+            ),
             Self::Sync => p.tr(
                 "仅影响下次普通同步。报表筛选不再限制导入，统计刷新只读。",
                 "Applies to the next ordinary sync. Report filters no longer limit imports. Refresh only reads statistics.",
@@ -195,6 +208,7 @@ impl Row {
                 p.tr("宽松", "Relaxed"),
             ],
             Self::Sources => super::sources::action_labels(p),
+            Self::Ssh => super::ssh::action_labels(p),
             Self::Sync => super::sync::labels(p),
             Self::Family => vec![],
         }
@@ -205,7 +219,7 @@ impl Row {
 
     pub fn summary(self, p: Preferences, interval: u64, reading: &crate::prefs::Reading) -> String {
         let index = match self {
-            Self::Sources | Self::Sync => {
+            Self::Sources | Self::Ssh | Self::Sync => {
                 return p
                     .tr(
                         "桌面 · CLI · TUI · 本地 Web",
@@ -245,6 +259,9 @@ impl Row {
             Self::Size => "text_size font size 正文 文字大小",
             Self::Scale => "ui_scale zoom 界面缩放 放大 缩小",
             Self::Density => "density spacing 行高 间距",
+            Self::Ssh => {
+                "ssh remote host label target handshake version protocol watermark enable disable remove add register 远端 远程 标识 目标 连接 测试 握手 协议 启用 停用 登记 移除 水位"
+            }
             Self::Sync => {
                 "sync.recent_days parallelism auto unlimited days threads 自动 不限 并发 线程 天数"
             }

@@ -3,6 +3,7 @@
 mod catalog;
 mod reading;
 mod sources;
+mod ssh;
 mod sync;
 mod view;
 
@@ -34,6 +35,7 @@ pub(super) struct Pane {
     expanded: Option<Row>,
     font_page: usize,
     sources: sources::SourcePane,
+    ssh: ssh::SshPane,
     sync: sync::SyncPane,
     reset: FocusHandle,
     actions: super::controls::CommandStops,
@@ -138,6 +140,7 @@ impl Workbench {
             rows,
             font_page: 0,
             sources: Default::default(),
+            ssh: ssh::SshPane::new(p, cx),
             sync: Default::default(),
             reset,
             actions: Default::default(),
@@ -173,12 +176,17 @@ impl Workbench {
         };
         pane.clear(window, cx);
         pane.category = category;
+        pane.ssh.dismiss();
         pane.expanded = match category {
             Category::Sources => Some(Row::Sources),
+            Category::Ssh => Some(Row::Ssh),
             Category::Sync => Some(Row::Sync),
             _ => None,
         };
         window.focus(&pane.categories[category as usize], cx);
+        if category == Category::Ssh {
+            self.load_ssh(cx);
+        }
         cx.notify();
     }
 
@@ -208,11 +216,22 @@ impl Workbench {
         pane.font_page = 0;
         pane.scroll[pane.category as usize].scroll_to_top_of_item(row.position());
         window.focus(&pane.rows[row as usize], cx);
+        if pane.expanded == Some(Row::Ssh) {
+            self.load_ssh(cx);
+        } else {
+            pane.ssh.dismiss();
+        }
         cx.notify();
     }
 
     pub(super) fn back_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let narrow = self.reading.metrics().narrow(window.viewport_size().width);
+        let Some(pane) = &mut self.settings else {
+            return;
+        };
+        if pane.expanded == Some(Row::Ssh) && !pane.searching(cx) && self.back_ssh(window, cx) {
+            return;
+        }
         let Some(pane) = &mut self.settings else {
             return;
         };
@@ -340,6 +359,7 @@ impl Workbench {
     fn localize_search(&self, cx: &mut Context<Self>) {
         self.localize_picker(cx);
         if let Some(pane) = &self.settings {
+            pane.ssh.localize(self.prefs, cx);
             pane.sync.translate(self.prefs, cx);
             pane.search.update(cx, |field, _| {
                 field.set_labels(search_label(self.prefs), search_hint(self.prefs))
@@ -380,7 +400,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let change = match row {
-            Row::Sources | Row::Sync => return,
+            Row::Sources | Row::Ssh | Row::Sync => return,
             Row::Language => return self.change_locale(index == 1, cx),
             Row::Theme => {
                 self.prefs.follow_system = index == 0;

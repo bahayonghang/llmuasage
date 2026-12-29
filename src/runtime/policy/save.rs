@@ -38,6 +38,37 @@ pub enum PolicyChange {
     QuotaTtl(u32),
 }
 
+/// Kept alive through the SQLite commit. A competing settings writer cannot
+/// observe an uncommitted grant or change its identity between the two writes.
+pub(crate) struct HostWriter<'a> {
+    policy: &'a SharedPolicy,
+    _lock: fs::File,
+}
+
+impl HostWriter<'_> {
+    pub(crate) fn publish_host(
+        &self,
+        registrations: &[Host],
+        host: &Host,
+        enabled: Option<bool>,
+    ) -> Result<()> {
+        let mut changes = Vec::new();
+        if !self.policy.has_host_map() {
+            // First edit of a legacy profile must preserve the other active hosts.
+            for other in registrations {
+                if other.host_id != host.host_id && self.policy.host_enabled(other) {
+                    changes.push(PolicyChange::Host(other.clone(), true));
+                }
+            }
+        }
+        changes.push(match enabled {
+            Some(value) => PolicyChange::Host(host.clone(), value),
+            None => PolicyChange::ForgetHost(host.host_id.clone()),
+        });
+        self.policy.save_locked(&changes).map(|_| ())
+    }
+}
+
 impl SharedPolicy {
     fn writer_file(root: &std::path::Path) -> std::io::Result<fs::File> {
         fs::create_dir_all(root)?;
@@ -53,6 +84,15 @@ impl SharedPolicy {
         let file = Self::writer_file(root).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
         FileExt::lock(&file).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
         Ok(file)
+    }
+
+    pub(crate) fn try_host_writer(&self) -> std::io::Result<HostWriter<'_>> {
+        let file = Self::writer_file(&self.root)?;
+        file.try_lock()?;
+        Ok(HostWriter {
+            policy: self,
+            _lock: file,
+        })
     }
 
     /// Re-read under the same cross-process writer lock. Merge unrelated
@@ -74,6 +114,12 @@ impl SharedPolicy {
     fn save_locked(&self, changes: &[PolicyChange]) -> Result<Self> {
         let current = Self::read_snapshot(&AppPaths::with_root(self.root.clone())?)?;
         ensure!(!self.existed || current.existed, CONFLICT);
+        if changes
+            .iter()
+            .any(|change| matches!(change, PolicyChange::Host(..) | PolicyChange::ForgetHost(_)))
+        {
+            ensure!(self.has_host_map() == current.has_host_map(), CONFLICT);
+        }
         let mut draft = current.raw.clone();
         for change in changes {
             change.apply(&self.raw, &current.raw, &mut draft)?;

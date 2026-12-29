@@ -195,15 +195,14 @@ impl Workbench {
                             cx.new(|cx| {
                                 let value = values[i].map(|n| n.to_string()).unwrap_or_default();
                                 let (title, hint) = titles[i];
-                                let mut field = Field::new(
+                                Field::new(
                                     value,
                                     title,
                                     hint,
                                     Row::Sync.order() + 1 + i as isize,
                                     cx,
-                                );
-                                field.id = ["sync-days", "sync-workers"][i];
-                                field
+                                )
+                                .named(["sync-days", "sync-workers"][i], false)
                             })
                         })
                     });

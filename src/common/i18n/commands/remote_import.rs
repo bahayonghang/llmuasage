@@ -42,12 +42,30 @@ impl DiagnosticFacts {
                 English => format!("remote host {host} emitted a shard before a validated header"),
                 Chinese => format!("远程主机 {host} 在 header 验证完成前发送了分片"),
             },
-            Self::NoHeader { host, stderr } => match language {
-                English => {
-                    format!("remote shard stream from host {host} had no header record: {stderr}")
+            Self::NoHeader {
+                host,
+                status: Some(code),
+                ..
+            } => {
+                let hint = super::ssh_hint(language);
+                match language {
+                    English => format!(
+                        "remote shard stream from host {host} had no header record (exit {code}). {hint}"
+                    ),
+                    Chinese => {
+                        format!("主机 {host} 的远程分片流没有 header 记录（退出码 {code}）。{hint}")
+                    }
                 }
-                Chinese => format!("主机 {host} 的远程分片流没有 header 记录；原始详情：{stderr}"),
-            },
+            }
+            Self::NoHeader { host, stderr, .. } => {
+                let suffix = original_suffix(stderr, language);
+                match language {
+                    English => {
+                        format!("remote shard stream from host {host} had no header record{suffix}")
+                    }
+                    Chinese => format!("主机 {host} 的远程分片流没有 header 记录{suffix}"),
+                }
+            }
             Self::NoTrailer { host, stderr } => {
                 let suffix = original_suffix(stderr, language);
                 match language {
@@ -170,6 +188,7 @@ mod tests {
             DiagnosticFacts::NoHeader {
                 host: "devbox".into(),
                 stderr: "SSH_DETAIL".into(),
+                status: None,
             },
             DiagnosticFacts::NoTrailer {
                 host: "devbox".into(),

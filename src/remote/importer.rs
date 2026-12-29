@@ -37,15 +37,19 @@ pub(crate) struct ImportWithFacts {
 }
 
 impl RemoteImporter {
+    /// Import only the requested SSH registration. A caller's snapshot may
+    /// predate another sync, so resume from the current stored watermark.
     pub fn import(
         host: &Host,
         store: &Store,
         writer: &mut SyncRunWriter,
         source: &dyn ShardSource,
     ) -> Result<ImportOutcome> {
-        Self::import_with_facts(host, store, writer, source)
-            .map(|result| result.outcome)
-            .map_err(|failure| failure.error)
+        writer.with_import_store(store, |store, writer| {
+            Self::import_with_facts(host, store, writer, source)
+                .map(|result| result.outcome)
+                .map_err(|failure| failure.error)
+        })
     }
 
     pub(crate) fn import_with_facts(
@@ -82,6 +86,11 @@ impl RemoteImporter {
             }
             Ok(())
         };
+        check()?;
+        // Use the current watermark and recheck registration under the worker
+        // lease for both the public importer and background sync jobs.
+        let current = store.hosts().current_ssh(host)?;
+        let host = &current;
         check()?;
         let since = since_from_watermark(host.import_watermark.as_deref());
         let mut session = source.open(host, since.as_deref())?;
@@ -197,15 +206,18 @@ impl RemoteImporter {
         // Keep committed shards but do not certify or advance this stream.
         check()?;
         if !saw_header {
+            let status = (exit.status != 0 && exit.stderr.trim().is_empty()).then_some(exit.status);
+            let suffix =
+                status.map_or_else(|| exit.stderr_suffix(), |code| format!(" (exit {code})"));
             return Err(ImportFailure::config(
                 format!(
-                    "remote shard stream from host {} had no header record: {}",
-                    host.host_id,
-                    exit.stderr.trim()
+                    "remote shard stream from host {} had no header record{suffix}",
+                    host.host_id
                 ),
                 Fact::NoHeader {
                     host: host.host_id.clone(),
                     stderr: exit.stderr.trim().to_string(),
+                    status,
                 },
             ));
         }
@@ -214,7 +226,7 @@ impl RemoteImporter {
                 format!(
                     "remote shard stream from host {} ended without a trailer; imported events were kept but the host watermark was not advanced{}",
                     host.host_id,
-                    format_stderr_suffix(&exit.stderr)
+                    exit.stderr_suffix()
                 ),
                 Fact::NoTrailer {
                     host: host.host_id.clone(),
@@ -500,15 +512,6 @@ fn unlisted_shard_source_error(host_id: &str, source: SourceKind) -> ImportFailu
             source,
         },
     )
-}
-
-fn format_stderr_suffix(stderr: &str) -> String {
-    let trimmed = stderr.trim();
-    if trimmed.is_empty() {
-        String::new()
-    } else {
-        format!(": {trimmed}")
-    }
 }
 
 #[cfg(test)]

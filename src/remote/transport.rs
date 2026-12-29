@@ -1,9 +1,10 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     io::{BufRead, BufReader, Read},
     process::{Child, Command, ExitStatus, Stdio},
+    sync::atomic::{AtomicU8, Ordering},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use tokio_util::sync::CancellationToken;
@@ -15,6 +16,7 @@ use crate::{
 
 const DEFAULT_SSH_CONNECT_TIMEOUT_SECS: u64 = 15;
 const STDERR_LIMIT: usize = 4096;
+const PROBE_STDOUT_LIMIT: usize = 4096;
 
 /// Split a configured remote command on whitespace. Not passed through a shell.
 pub fn split_remote_command(command: &str) -> Vec<String> {
@@ -25,10 +27,28 @@ pub fn split_remote_command(command: &str) -> Vec<String> {
 pub fn validate_ssh_target(ssh_target: &str) -> Result<()> {
     if ssh_target.starts_with('-') {
         return Err(LlmusageError::ConfigInvalid {
-            detail: format!(
-                "ssh_target {ssh_target:?} must not start with '-'; \
-                 OpenSSH would treat it as an option"
-            ),
+            detail: "ssh_target must not start with '-'. OpenSSH would treat it as an option"
+                .into(),
+        });
+    }
+    let value = ssh_target.strip_prefix("ssh://").unwrap_or(ssh_target);
+    let (user, host) = value
+        .split_once('@')
+        .map_or((None, value), |(user, host)| (Some(user), host));
+    if ssh_target.len() > 512
+        || host.is_empty()
+        || host.starts_with('-')
+        || user.is_some_and(|user| user.is_empty() || user.contains(':'))
+        || host.contains('@')
+        || value.contains(['/', '\\'])
+        || value.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(c, ';' | '|' | '&' | '`' | '$' | '"' | '\'')
+        })
+    {
+        return Err(LlmusageError::ConfigInvalid {
+            detail: "Use an SSH alias or user@host without a password.".into(),
         });
     }
     Ok(())
@@ -60,6 +80,15 @@ pub struct CommandOutput {
     pub stderr: String,
 }
 
+impl CommandOutput {
+    pub(super) fn stderr_suffix(&self) -> String {
+        match self.stderr.trim() {
+            "" => String::new(),
+            detail => format!(": {detail}"),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct RemoteCommandRequest {
     pub ssh_target: String,
@@ -89,18 +118,117 @@ impl RemoteCommandRunner for SshCommandRunner {
             &request.ssh_target,
             &request.argv,
         )?;
-        let output = Command::new("ssh")
-            .args(&args)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|source| LlmusageError::ConfigInvalid {
-                detail: format!("failed to spawn ssh: {source}"),
-            })?;
-        Ok(CommandOutput {
-            status: output.status.code().unwrap_or(1),
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: truncate_stderr(&String::from_utf8_lossy(&output.stderr)),
-        })
+        run_command(&args, &SshOperation::default())
+    }
+}
+
+fn ssh_command(args: &[String]) -> Command {
+    let mut command = Command::new("ssh");
+    // Use existing trust and credentials. Do not prompt, learn a new key,
+    // open a terminal or start configured port forwards for these requests.
+    command
+        .args([
+            "-o",
+            "StrictHostKeyChecking=yes",
+            "-o",
+            "UpdateHostKeys=no",
+            "-o",
+            "ClearAllForwardings=yes",
+            "-T",
+        ])
+        .args(args)
+        .stdin(Stdio::null())
+        // SSH diagnostics may include the destination, usernames and local key paths.
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    command
+}
+
+const PENDING: u8 = 0;
+const CANCELLED: u8 = 1;
+const COMMITTING: u8 = 2;
+
+/// One bounded SSH operation. Cancellation and entry into the commit phase
+/// race on the same state so a successful cancellation cannot publish a grant.
+pub struct SshOperation {
+    state: AtomicU8,
+    deadline: Instant,
+}
+
+impl Default for SshOperation {
+    fn default() -> Self {
+        Self {
+            state: AtomicU8::new(PENDING),
+            deadline: Instant::now() + Duration::from_secs(20),
+        }
+    }
+}
+
+impl SshOperation {
+    pub fn cancel(&self) -> bool {
+        self.state
+            .compare_exchange(PENDING, CANCELLED, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    pub(super) fn check(&self) -> Result<()> {
+        if self.state.load(Ordering::Acquire) != PENDING {
+            return Err(std::io::Error::from(std::io::ErrorKind::Interrupted).into());
+        }
+        if Instant::now() >= self.deadline {
+            return Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(&self) -> Result<()> {
+        self.check()?;
+        self.state
+            .compare_exchange(PENDING, COMMITTING, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::Interrupted))?;
+        Ok(())
+    }
+}
+
+impl RemoteCommandRunner for SshOperation {
+    fn run(&self, request: &RemoteCommandRequest) -> Result<CommandOutput> {
+        let args = ssh_args(
+            DEFAULT_SSH_CONNECT_TIMEOUT_SECS,
+            &request.ssh_target,
+            &request.argv,
+        )?;
+        run_command(&args, self)
+    }
+}
+
+fn run_command(args: &[String], operation: &SshOperation) -> Result<CommandOutput> {
+    operation.check()?;
+    let mut child = ssh_command(args).stdout(Stdio::piped()).spawn()?;
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    let out = thread::spawn(move || read_probe_stdout(&mut stdout));
+    loop {
+        let status = operation
+            .check()
+            .and_then(|()| child.try_wait().map_err(Into::into));
+        match status {
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+            Ok(Some(status)) if out.is_finished() => {
+                return Ok(CommandOutput {
+                    status: status.code().unwrap_or(1),
+                    stdout: out.join().unwrap_or_default(),
+                    stderr: String::new(),
+                });
+            }
+            _ => thread::sleep(Duration::from_millis(20)),
+        }
     }
 }
 
@@ -152,11 +280,10 @@ impl Default for SshShardSource {
 struct SshChild {
     stop: CancellationToken,
     waiter: Option<thread::JoinHandle<std::io::Result<ExitStatus>>>,
-    stderr: Option<thread::JoinHandle<String>>,
 }
 
 impl SshChild {
-    fn new(mut child: Child, stop: CancellationToken, stderr: thread::JoinHandle<String>) -> Self {
+    fn new(mut child: Child, stop: CancellationToken) -> Self {
         let cancel = stop.clone();
         let waiter = thread::spawn(move || {
             while !cancel.is_cancelled() {
@@ -176,24 +303,15 @@ impl SshChild {
         Self {
             stop,
             waiter: Some(waiter),
-            stderr: Some(stderr),
         }
     }
 
-    fn wait(mut self) -> std::io::Result<(ExitStatus, String)> {
-        let status = self
-            .waiter
+    fn wait(mut self) -> std::io::Result<ExitStatus> {
+        self.waiter
             .take()
             .expect("owned ssh process")
             .join()
-            .map_err(|_| std::io::Error::other("ssh wait thread stopped"))??;
-        let stderr = self
-            .stderr
-            .take()
-            .expect("owned stderr reader")
-            .join()
-            .unwrap_or_default();
-        Ok((status, stderr))
+            .map_err(|_| std::io::Error::other("ssh wait thread stopped"))?
     }
 }
 
@@ -204,11 +322,6 @@ impl Drop for SshChild {
         if let Some(waiter) = self.waiter.take() {
             self.stop.cancel();
             let _ = waiter.join();
-        }
-        // Early cancellation and decode errors can bypass finish(). Reap
-        // the process first so its stderr pipe reaches EOF before joining.
-        if let Some(stderr) = self.stderr.take() {
-            let _ = stderr.join();
         }
     }
 }
@@ -225,11 +338,11 @@ impl ShardSession for SshShardSession {
 
     fn finish(self: Box<Self>) -> Result<CommandOutput> {
         drop(self.stdout);
-        let (status, stderr) = self.child.wait().map_err(LlmusageError::from)?;
+        let status = self.child.wait().map_err(LlmusageError::from)?;
         Ok(CommandOutput {
             status: status.code().unwrap_or(1),
             stdout: String::new(),
-            stderr,
+            stderr: String::new(),
         })
     }
 }
@@ -274,11 +387,8 @@ impl SshShardSource {
             remote_argv.push(since.to_string());
         }
         let args = ssh_args(self.connect_timeout_secs, ssh_target, &remote_argv)?;
-        let mut child = Command::new("ssh")
-            .args(&args)
-            .stdin(Stdio::null())
+        let mut child = ssh_command(&args)
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
             .spawn()
             .map_err(|source| LlmusageError::ConfigInvalid {
                 detail: format!("failed to spawn ssh: {source}"),
@@ -289,18 +399,8 @@ impl SshShardSource {
             .ok_or_else(|| LlmusageError::ConfigInvalid {
                 detail: "ssh stdout was not piped".to_string(),
             })?;
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| LlmusageError::ConfigInvalid {
-                detail: "ssh stderr was not piped".to_string(),
-            })?;
-        let stderr = thread::spawn(move || {
-            let mut reader = stderr;
-            read_truncated(&mut reader, STDERR_LIMIT)
-        });
         Ok(Box::new(SshShardSession {
-            child: SshChild::new(child, stop, stderr),
+            child: SshChild::new(child, stop),
             stdout: BufReader::new(stdout),
         }))
     }
@@ -387,22 +487,31 @@ fn truncate_stderr(stderr: &str) -> String {
     text
 }
 
-fn read_truncated(reader: &mut impl Read, limit: usize) -> String {
-    let mut buf = Vec::new();
+// A login banner can be arbitrarily long. Keep a bounded tail while
+// draining the pipe, and never parse the suffix of a line as a new record.
+fn read_probe_stdout(reader: &mut impl Read) -> String {
+    let mut buf = VecDeque::<u8>::with_capacity(PROBE_STDOUT_LIMIT);
+    let mut partial_line = false;
     let mut tmp = [0u8; 2048];
-    loop {
-        match reader.read(&mut tmp) {
-            Ok(0) => break,
-            Ok(n) => {
-                if buf.len() < limit {
-                    let take = n.min(limit - buf.len());
-                    buf.extend_from_slice(&tmp[..take]);
-                }
-            }
-            Err(_) => break,
+    while let Ok(n) = reader.read(&mut tmp) {
+        if n == 0 {
+            break;
         }
+        let discard = (buf.len() + n).saturating_sub(PROBE_STDOUT_LIMIT);
+        if discard != 0 {
+            partial_line = buf[discard - 1] != b'\n';
+            buf.drain(..discard);
+        }
+        buf.extend(&tmp[..n]);
     }
-    truncate_stderr(&String::from_utf8_lossy(&buf))
+    let mut bytes: &[u8] = buf.make_contiguous();
+    if partial_line {
+        bytes = bytes
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .map_or(&[][..], |i| &bytes[i + 1..]);
+    }
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 #[cfg(test)]

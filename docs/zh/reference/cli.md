@@ -233,6 +233,10 @@ llmusage remote sync --host <label>
 
 注册、列出、移除或导入 SSH 远端主机。`add` 会先探测 `ssh <target> <command> --version` 和 `remote handshake`，通过后才写入 host 行。`remote sync` 只走 importer，不跑本地 parser。`llmusage sync` 在本地 driver 之后包含策略允许的已注册 SSH 主机。
 
+`remote list` 显示启停、最近成功联系、水位和状态。两种批量同步都会跳过停用主机。`remote sync --host <label>` 仅在本次联系指定主机。SSH 按每台主机自己的水位续传，本地最近天数不限制远端。
+
+可以在 [SSH 设置](./sync-policy#管理-ssh-主机)中测试和启停主机。`remote add` 登记成功即启用。`remote remove` 保留已导入的历史，原标识下有历史时，更换目标请使用新标识。只有在移除时明确同时指定 `--delete-usage --yes` 才会删除该主机已导入的记录。
+
 ## 状态与诊断
 
 ### `llmusage status`
