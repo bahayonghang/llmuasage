@@ -17,11 +17,25 @@ def reference(path, models):
     origin = "''" if models else "source"
     priced = "pricing_status IN ('static','snapshot','source_reported')"
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-        return [list(r) for r in db.execute(f"""
+        events = {row[:2]: list(row) for row in db.execute(f"""
             SELECT {origin},model,SUM(total_tokens),COUNT(*),
                    COUNT(*) FILTER (WHERE {priced}),
                    SUM(cost_with_cache_usd) FILTER (WHERE {priced})
-            FROM usage_event GROUP BY {group} ORDER BY 3 DESC,1,2""")]
+            FROM usage_event GROUP BY {group}""")}
+        # Reproduce the old status branches, including homogeneous model
+        # buckets whose static price can differ from the original event.
+        rows = []
+        for src, model, tokens, count, low, high, usd in db.execute(f"""
+                SELECT {origin},model,SUM(total_tokens),SUM(event_count),MIN(pricing_status),
+                       MAX(pricing_status),SUM(cost_with_cache_usd)
+                FROM usage_bucket_30m GROUP BY {group} ORDER BY 3 DESC,1,2"""):
+            row = events.pop((src, model))
+            require(row[2:4] == [tokens, count], "Bucket totals")
+            if models and low == high and low != "mixed":
+                row[4:] = [0, None] if low == "unpriced" else [count, usd]
+            rows.append(row)
+        require(not events, "Missing groups")
+        return rows
 
 
 def main():
@@ -60,6 +74,8 @@ def main():
                 measure.READS = ["rust.costs"]
             else:
                 measure.READS = ["new.costs"]
+                if profile != "wide":
+                    measure.READS.extend(["old.models", "new.models"])
                 if profile == "wide":
                     pair = ("new", "old") if reverse_pairs else ("old", "new")
                     for group in ("costs", "models", "health"):
@@ -72,7 +88,9 @@ def main():
         full = run("candidate", all_rows=True)
         for key, row in full.items():
             expected = reference(root / DB, "models" in key)
-            require(row["output"] == expected, f"{profile}: all rows {key}")
+            if row["output"] != expected:
+                save(args.out / profile / "mismatch.json", dict(key=key, actual=row["output"], expected=expected))
+                raise ValueError(f"{profile}: all rows {key}")
             row["count"] = len(expected)
             row["sha256"] = fingerprint(expected)
         save(args.out / profile / "all.json", full)
