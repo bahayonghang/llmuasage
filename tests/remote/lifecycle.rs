@@ -922,6 +922,35 @@ fn host_store_removal_revokes_policy() -> Result<()> {
 }
 
 #[test]
+fn public_removal_waiting_for_a_worker_leaves_policy_available_to_that_worker() -> Result<()> {
+    use llmusage::runtime::policy::SharedPolicy;
+    use std::time::Duration;
+    let fixture = Fixture::new()?;
+    let app = fixture.app()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    store.hosts().upsert(&ssh_host("lab", "lab"))?;
+    let lock = store.acquire_worker_lock_with(Duration::ZERO, llmusage::store::HolderKind::Cli)?;
+    let waiting = store.clone();
+    let removal = std::thread::spawn(move || waiting.hosts().remove("lab"));
+    std::thread::sleep(Duration::from_millis(400));
+    let added = llmusage::remote::register_remote_host(
+        &lock.fenced_store(),
+        "other",
+        "other.invalid",
+        "llmusage",
+        &accepted(),
+    );
+    drop(lock);
+    let removed = removal.join().unwrap();
+    let other = added.context("active worker must still be able to publish policy")?;
+    removed?;
+    assert!(store.hosts().get_by_label("lab")?.is_none());
+    assert!(SharedPolicy::load(&app.paths)?.host_enabled(&other));
+    Ok(())
+}
+
+#[test]
 fn destructive_removal_rolls_back_history_on_policy_failure() -> Result<()> {
     use llmusage::runtime::policy::{MAX_POLICY_BYTES, SharedPolicy};
     let fixture = Fixture::new()?;
@@ -1189,6 +1218,20 @@ fn public_upsert_never_revives_a_replaced_or_retired_registration() -> Result<()
         assert!(current.import_watermark.is_none());
         assert!(current.last_contacted_at.is_none());
         assert_eq!(old.remove(a), Err(HostIssue::Changed));
+        // A retry from the old registration now has the same destination.
+        hosts.upsert(a)?;
+        assert_eq!(hosts.get_by_label("lab")?.as_ref(), Some(&current));
+        let updated = Host {
+            import_watermark: Some("2026-08-23T10:00:00Z".into()),
+            last_contacted_at: Some("2026-08-23T11:00:00Z".into()),
+            ..current
+        };
+        hosts.upsert(&updated)?;
+        hosts.upsert(&Host {
+            last_error: Some("old error".into()),
+            ..a.clone()
+        })?;
+        assert_eq!(hosts.get_by_label("lab")?, Some(updated));
     }
     Ok(())
 }

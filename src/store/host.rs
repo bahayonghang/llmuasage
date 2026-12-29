@@ -14,6 +14,15 @@ use crate::util::now_utc;
 /// Stable host_id written by v23 for this machine's own usage rows.
 pub const LOCAL_HOST_ID: &str = "local";
 
+// A legacy v25 failed attempt can look like a successful contact. Apply
+// the same evidence check to listings, job snapshots and label lookups.
+const HOST_SELECT: &str = r#"
+    SELECT host_id, label, transport, ssh_target, command, added_at,
+        CASE WHEN coalesce(last_error, '') = '' OR EXISTS (
+            SELECT 1 FROM meta WHERE key = 'ssh_success.' || host_id AND value = last_contacted_at
+        ) THEN last_contacted_at END, last_error, import_watermark
+    FROM host"#;
+
 /// One row from the `host` table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Host {
@@ -75,17 +84,7 @@ impl<'a> HostStore<'a> {
     }
 
     fn list_in(conn: &rusqlite::Connection) -> Result<Vec<Host>> {
-        let mut stmt = conn.prepare(
-            r#"
-            SELECT
-                host_id, label, transport, ssh_target, command, added_at,
-                CASE WHEN coalesce(last_error, '') = '' OR EXISTS (
-                    SELECT 1 FROM meta WHERE key = 'ssh_success.' || host_id AND value = last_contacted_at
-                ) THEN last_contacted_at END, last_error, import_watermark
-            FROM host
-            ORDER BY label ASC
-            "#,
-        )?;
+        let mut stmt = conn.prepare(&format!("{HOST_SELECT} ORDER BY label ASC"))?;
         let rows = stmt.query_map([], map_host_row)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
@@ -95,15 +94,7 @@ impl<'a> HostStore<'a> {
         let conn = self.store.open_connection()?;
         let row = conn
             .query_row(
-                r#"
-                SELECT
-                    host_id, label, transport, ssh_target, command, added_at,
-                    CASE WHEN coalesce(last_error, '') = '' OR EXISTS (
-                        SELECT 1 FROM meta WHERE key = 'ssh_success.' || host_id AND value = last_contacted_at
-                    ) THEN last_contacted_at END, last_error, import_watermark
-                FROM host
-                WHERE label = ?1
-                "#,
+                &format!("{HOST_SELECT} WHERE label = ?1"),
                 [label],
                 map_host_row,
             )
@@ -111,7 +102,8 @@ impl<'a> HostStore<'a> {
         Ok(row)
     }
 
-    /// An update of the same registration keeps its insertion time. Replacing
+    /// Ignore retries for an active SSH destination from an older registration
+    /// (a different insertion time), including its progress and errors. Replacing
     /// an empty destination or re-registering a retired one starts a new
     /// identity without inheriting the caller's contact status or watermark.
     /// Read back the stored host before granting access or importing shards.
@@ -119,6 +111,11 @@ impl<'a> HostStore<'a> {
         self.store.write_transaction(|tx| {
             let mut host = host.clone();
             match prepare_destination(tx, &host)? {
+                Registration::Current(added_at)
+                    if host.transport == "ssh" && host.added_at != added_at =>
+                {
+                    return Ok(());
+                }
                 Registration::Current(added_at) => host.added_at = added_at,
                 Registration::Empty(None) => {}
                 Registration::Empty(Some(previous)) | Registration::Restored(previous) => {
@@ -203,8 +200,11 @@ impl<'a> HostStore<'a> {
         let Some(host) = self.list()?.into_iter().find(|h| h.host_id == host_id) else {
             return Ok(());
         };
-        let policy = SharedPolicy::try_load(&self.store.paths).map_err(policy_error)?;
-        self.retire_ssh(&host, &policy, false)
+        // Bind the requested identity before waiting, but let the active
+        // worker finish publishing policy before we acquire its writer lock.
+        let operation = self.store.write_operation(super::HolderKind::Library)?;
+        let policy = SharedPolicy::try_load(&operation.store.paths).map_err(policy_error)?;
+        operation.store.hosts().retire_ssh(&host, &policy, false)
     }
 
     pub(crate) fn retire_ssh(
