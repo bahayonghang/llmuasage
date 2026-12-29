@@ -266,6 +266,17 @@ def return_paths(args, env, db, receipt):
     require(not failures, f"Lost revision or focus: {failures}")
 
 
+def refresh_interval_saved(prefs, interval):
+    try:
+        raw = prefs.read_bytes()
+    except FileNotFoundError:
+        # A replacement can briefly leave no name. Keep the original deadline.
+        return False
+    value = json.loads(raw)["auto_refresh_ms"]
+    require(type(value) is int and value in (0, 30_000, 60_000), "Invalid refresh interval")
+    return value == interval
+
+
 def exercise(args, env, db, receipt):
     prefs = db.parent / "desktop.json"
     cache = db.parent / "cache" / "subscription-usage.json"
@@ -338,7 +349,7 @@ def exercise(args, env, db, receipt):
         for name, interval in (("60 秒", 60_000), ("关", 0), ("30 秒", 30_000)):
             win.click(name)
             until(f"{name} interval not saved",
-                  lambda: json.loads(prefs.read_bytes())["auto_refresh_ms"] == interval)
+                  lambda: refresh_interval_saved(prefs, interval))
             receipt.setdefault("intervals", []).append(interval)
         win.capture(720, "dark", "refresh")
         win.key(wc.VK_ESCAPE)
