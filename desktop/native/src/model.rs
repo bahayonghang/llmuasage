@@ -36,6 +36,8 @@ const SUMMARY_TTL: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
 pub struct Summary {
+    pub scope: Scope,
+    pub cutoff: DateTime<Utc>,
     pub events: u64,
     pub sessions: u64,
     pub active_days: u64,
@@ -127,8 +129,6 @@ struct SummaryCache {
 
 struct CachedSummary {
     saved: Instant,
-    scope: Scope,
-    cutoff: DateTime<Utc>,
     value: Summary,
 }
 
@@ -156,14 +156,17 @@ impl SummaryCache {
                 continue;
             }
             legacy = Some(entry.value.legacy);
-            if entry.scope == *scope && entry.cutoff == cutoff && entry.value.timezone == timezone {
+            if entry.value.scope == *scope
+                && entry.value.cutoff == cutoff
+                && entry.value.timezone == timezone
+            {
                 return (Some(&entry.value), legacy);
             }
         }
         (None, legacy)
     }
 
-    fn publish(&mut self, generation: u64, scope: &Scope, cutoff: DateTime<Utc>, value: &Summary) {
+    fn publish(&mut self, generation: u64, value: &Summary) {
         if generation != self.generation {
             return;
         }
@@ -172,8 +175,6 @@ impl SummaryCache {
         }
         self.entries.push_back(CachedSummary {
             saved: Instant::now(),
-            scope: scope.clone(),
-            cutoff,
             value: value.clone(),
         });
     }
@@ -364,7 +365,15 @@ impl Reader {
             let dashboard = Dashboard::open_with_busy_timeout(&store, BUSY_TIMEOUT)?
                 .with_statistics_window(resolved.window);
             task.register(dashboard.interrupt_handle())?;
-            let summary = summarize(&dashboard, &resolved.filter, resolved.timezone, None, None)?;
+            let summary = summarize(
+                &dashboard,
+                &resolved.filter,
+                scope,
+                cutoff,
+                resolved.timezone,
+                None,
+                None,
+            )?;
             if store.paths.db_path != paths.db_path.canonicalize()? {
                 return Err(LoadError::Changed);
             }
@@ -412,6 +421,8 @@ impl Reader {
             let summary = summarize(
                 &dashboard,
                 &resolved.filter,
+                requested.clone(),
+                cutoff,
                 resolved.timezone,
                 legacy,
                 Some(read.revision),
@@ -423,7 +434,7 @@ impl Reader {
         // and observed the same database revision at both ends of the read.
         if let Some(generation) = miss {
             let mut cache = self.state.summaries.lock().map_err(|_| LoadError::Failed)?;
-            cache.publish(generation, scope, cutoff, &summary);
+            cache.publish(generation, &summary);
         }
         Ok(summary)
     }
@@ -482,6 +493,8 @@ fn option(key: String, label: String) -> (String, String) {
 fn summarize(
     dashboard: &Dashboard,
     filter: &QueryFilter,
+    scope: Scope,
+    cutoff: DateTime<Utc>,
     timezone: String,
     legacy: Option<bool>,
     revision: Option<&str>,
@@ -492,6 +505,8 @@ fn summarize(
     };
     let count = |value| u64::try_from(value).map_err(|_| LoadError::Failed);
     Ok(Summary {
+        scope,
+        cutoff,
         events: count(totals.event_count)?,
         sessions: count(totals.session_count)?,
         active_days: count(totals.active_days)?,

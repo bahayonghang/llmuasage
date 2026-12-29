@@ -39,6 +39,10 @@ impl Reader {
         summary: Summary,
         cancel: &Cancel,
     ) -> Result<Insights, LoadError> {
+        // Equal sums do not prove equal scopes, even within a single revision.
+        if scope != summary.scope || cutoff != summary.cutoff || summary.revision.is_none() {
+            return Err(LoadError::Changed);
+        }
         self.read(paths, cancel, move |read| {
             let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
             if summary.revision.as_deref() != Some(read.revision)
