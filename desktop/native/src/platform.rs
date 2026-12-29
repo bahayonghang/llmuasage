@@ -1,4 +1,5 @@
 pub(crate) mod csv;
+pub(crate) mod initial_size;
 pub(crate) mod source_picker;
 
 use std::cell::{Cell, RefCell};
