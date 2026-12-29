@@ -54,7 +54,6 @@ pub async fn fetch(
 ) -> Result<PresentedOutput> {
     let path = credentials_path(user_home);
     let content = std::fs::read_to_string(&path)?;
-    let before = content.clone();
     let creds: Credentials = serde_json::from_str(&content)?;
     let oauth = creds.claude_ai_oauth.ok_or_else(|| {
         presentation::error(
@@ -85,21 +84,19 @@ pub async fn fetch(
         .send()
         .await?;
     let status = response.status();
-    if !status.is_success() {
-        let after = std::fs::read_to_string(&path).unwrap_or_default();
-        debug_assert_eq!(before, after);
-        return Err(status_error("Claude", status));
-    }
-    let body: UsageResponse = response.json().await?;
-    let after = std::fs::read_to_string(&path).unwrap_or_default();
-    if after != before {
+    let body = if status.is_success() {
+        Ok(response.json::<UsageResponse>().await?)
+    } else {
+        Err(status_error("Claude", status))
+    };
+    if std::fs::read_to_string(&path).as_ref().ok() != Some(&content) {
         return Err(presentation::error(
             "Claude credentials were modified during fetch",
             DiagnosticHint::CredentialsModified,
         ));
     }
 
-    let (metrics, hints) = usage_metrics(&body);
+    let (metrics, hints) = usage_metrics(&body?);
     Ok((
         UsageOutput {
             provider: "Claude".into(),

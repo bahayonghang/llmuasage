@@ -684,6 +684,78 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn quota_grok_reports_http_failure_unless_one_endpoint_has_data() -> anyhow::Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+
+        let _lock = ENV_LOCK.lock().await;
+        let _env = isolate_credential_env();
+        let home = tempfile::tempdir()?;
+        write_creds(home.path());
+        let paths = crate::AppPaths::with_root(home.path().to_owned())?;
+        SharedPolicy::load(&paths)?.save(
+            &["claude", "kimi", "codex"].map(|id| PolicyChange::QuotaEnabled(id.into(), false)),
+        )?;
+        for status in [401, 429, 503] {
+            let (base, hits, server) = spawn_server(StatusCode::from_u16(status)?).await;
+            let mut context = ctx(home.path(), &base);
+            let api = &mut context.endpoints;
+            let tasks = std::mem::replace(&mut api.grok_task_usage, api.claude_usage.clone());
+            api.grok_subscriptions = api.claude_usage.clone();
+            for cached in [false, true] {
+                let failed = fetch_all_with_presentation(&context, !cached).await;
+                assert_eq!(failed.outcome.cache_hit, cached);
+                assert_eq!(failed.diagnostic(0), Some(&DiagnosticHint::Http { status }));
+                assert_eq!(hits.load(Ordering::SeqCst), 2);
+            }
+            context.endpoints.grok_task_usage = tasks;
+            let partial = fetch_all(&context, true).await;
+            assert!(!partial.report.outputs[0].metrics.is_empty());
+            server.abort();
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quota_changed_claude_login_on_error_never_prints_file_contents() -> anyhow::Result<()>
+    {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+
+        let home = tempfile::tempdir()?;
+        let paths = crate::AppPaths::with_root(home.path().to_owned())?;
+        SharedPolicy::load(&paths)?.save(
+            &["grok", "kimi", "codex"].map(|id| PolicyChange::QuotaEnabled(id.into(), false)),
+        )?;
+        let path = claude::credentials_path(home.path());
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        std::fs::write(
+            &path,
+            r#"{"claudeAiOauth":{"accessToken":"synthetic-before"}}"#,
+        )?;
+        let app = axum::Router::new().route(
+            "/oauth/usage",
+            get(move || async move {
+                std::fs::write(path, "synthetic-after").unwrap();
+                StatusCode::UNAUTHORIZED
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let context = ctx(home.path(), &format!("http://{}", listener.local_addr()?));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let failed = fetch_all_with_presentation(&context, true).await;
+        server.abort();
+        assert_eq!(
+            failed.diagnostic(0),
+            Some(&DiagnosticHint::CredentialsModified)
+        );
+        assert!(
+            !failed.outcome.report.diagnostics[0]
+                .message
+                .contains("synthetic-")
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn quota_partial_legacy_cache_preserves_new_limit_errors_and_units() -> anyhow::Result<()>
     {
         use crate::runtime::policy::{PolicyChange, SharedPolicy};
