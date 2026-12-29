@@ -88,7 +88,8 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
             .arg("../../tests/fixtures/remote/pending_ssh.rs")
             .arg("-o")
             .arg(&fake)
-            .status()?;
+            .status()
+            .context("starting rustc to compile the pending_ssh.rs fixture")?;
         anyhow::ensure!(built.success() && fake.is_file());
     }
     child.current_dir(home).env_clear().args([

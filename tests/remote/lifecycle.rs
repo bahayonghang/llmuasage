@@ -200,13 +200,16 @@ fn confirmed_remote_cancel_preserves_commits_and_retry_advances_watermark() -> R
             .arg("tests/fixtures/remote/pending_ssh.rs")
             .arg("-o")
             .arg(&fake)
-            .status()?;
+            .status()
+            .context("starting rustc to compile the pending_ssh.rs fixture")?;
         anyhow::ensure!(build.success() && fake.is_file());
         fs::write(
             root.join("stream"),
             shard_stream("bench", "codex:remote:keep")?,
         )?;
-        let mut command = Command::new(env::current_exe()?);
+        let exe = env::current_exe()?;
+        anyhow::ensure!(exe.is_file(), "missing remote lifecycle test binary");
+        let mut command = Command::new(&exe);
         command
             .args([
                 "--exact",
@@ -222,7 +225,13 @@ fn confirmed_remote_cancel_preserves_commits_and_retry_advances_watermark() -> R
             .env("HOME", &root);
         #[cfg(windows)]
         command.env("SystemRoot", env::var_os("SystemRoot").unwrap());
-        anyhow::ensure!(command.status()?.success() && root.join("verified").is_file());
+        let status = command.status().with_context(|| {
+            format!(
+                "starting the remote cancellation fixture with {}",
+                exe.display()
+            )
+        })?;
+        anyhow::ensure!(status.success() && root.join("verified").is_file());
         return Ok(());
     }
     let root = env::current_dir()?;
