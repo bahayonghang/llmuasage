@@ -857,7 +857,8 @@ async fn run_with_discovery(
         stored_queries,
         "stored_events queries finished"
     );
-    if !cancel.is_cancelled() {
+    let interrupted = cancel.is_cancelled();
+    if !interrupted {
         for source in &source_stats {
             // Record-level faults (malformed/oversized lines) skip single lines;
             // every row this run wrote still follows the current contract.
@@ -893,7 +894,11 @@ async fn run_with_discovery(
         &sync_statuses,
         &source_issues,
     )?;
-    if recent_cutoff.is_some() && !cancel.is_cancelled() {
+    let recent_pending = recent_cutoff.is_some() && !interrupted;
+    if recent_pending && cancel.is_cancelled() {
+        // Cancellation during status persistence still withholds RecentReady.
+        notices::emit(feedback, RunNotice::Cancelled);
+    } else if recent_pending {
         for source in &source_stats {
             if skipped_legacy.contains(&source.source) {
                 continue;
