@@ -152,10 +152,11 @@ impl Default for SshShardSource {
 struct SshChild {
     stop: CancellationToken,
     waiter: Option<thread::JoinHandle<std::io::Result<ExitStatus>>>,
+    stderr: Option<thread::JoinHandle<String>>,
 }
 
 impl SshChild {
-    fn new(mut child: Child, stop: CancellationToken) -> Self {
+    fn new(mut child: Child, stop: CancellationToken, stderr: thread::JoinHandle<String>) -> Self {
         let cancel = stop.clone();
         let waiter = thread::spawn(move || {
             while !cancel.is_cancelled() {
@@ -175,15 +176,24 @@ impl SshChild {
         Self {
             stop,
             waiter: Some(waiter),
+            stderr: Some(stderr),
         }
     }
 
-    fn wait(mut self) -> std::io::Result<ExitStatus> {
-        self.waiter
+    fn wait(mut self) -> std::io::Result<(ExitStatus, String)> {
+        let status = self
+            .waiter
             .take()
             .expect("owned ssh process")
             .join()
-            .map_err(|_| std::io::Error::other("ssh wait thread stopped"))?
+            .map_err(|_| std::io::Error::other("ssh wait thread stopped"))??;
+        let stderr = self
+            .stderr
+            .take()
+            .expect("owned stderr reader")
+            .join()
+            .unwrap_or_default();
+        Ok((status, stderr))
     }
 }
 
@@ -195,13 +205,17 @@ impl Drop for SshChild {
             self.stop.cancel();
             let _ = waiter.join();
         }
+        // Early cancellation and decode errors can bypass finish(). Reap
+        // the process first so its stderr pipe reaches EOF before joining.
+        if let Some(stderr) = self.stderr.take() {
+            let _ = stderr.join();
+        }
     }
 }
 
 struct SshShardSession {
     child: SshChild,
     stdout: BufReader<std::process::ChildStdout>,
-    stderr: thread::JoinHandle<String>,
 }
 
 impl ShardSession for SshShardSession {
@@ -211,8 +225,7 @@ impl ShardSession for SshShardSession {
 
     fn finish(self: Box<Self>) -> Result<CommandOutput> {
         drop(self.stdout);
-        let status = self.child.wait().map_err(LlmusageError::from)?;
-        let stderr = self.stderr.join().unwrap_or_default();
+        let (status, stderr) = self.child.wait().map_err(LlmusageError::from)?;
         Ok(CommandOutput {
             status: status.code().unwrap_or(1),
             stdout: String::new(),
@@ -287,9 +300,8 @@ impl SshShardSource {
             read_truncated(&mut reader, STDERR_LIMIT)
         });
         Ok(Box::new(SshShardSession {
-            child: SshChild::new(child, stop),
+            child: SshChild::new(child, stop, stderr),
             stdout: BufReader::new(stdout),
-            stderr,
         }))
     }
 }
