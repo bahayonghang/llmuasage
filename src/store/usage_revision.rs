@@ -5,6 +5,34 @@ use rusqlite::{Connection, OpenFlags};
 use super::Store;
 use crate::error::Result;
 
+/// A restored backup can have the same v25 database nonce and event counter as
+/// the original. Unlike a content fingerprint, this key survives WAL checkpoints
+/// and writes unrelated to the current page.
+#[cfg(unix)]
+pub(crate) fn database_file_key(path: &std::path::Path) -> std::io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+
+    let file = std::fs::metadata(path)?;
+    Ok((file.dev(), file.ino()))
+}
+
+#[cfg(windows)]
+pub(crate) fn database_file_key(path: &std::path::Path) -> std::io::Result<(u64, u64)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+
+    let file = std::fs::File::open(path)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the file owns the handle for the whole call, and info is writable.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let index = u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow);
+    Ok((u64::from(info.dwVolumeSerialNumber), index))
+}
+
 pub(crate) fn read_usage_revision(conn: &Connection) -> rusqlite::Result<(String, i64)> {
     conn.query_row(
         "SELECT database_id, revision FROM usage_revision WHERE id=1",

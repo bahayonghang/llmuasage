@@ -96,8 +96,9 @@ impl Dashboard {
         cursor: Option<&str>,
     ) -> Result<Cursor> {
         let provided = cursor.map(Cursor::decode).transpose()?;
+        let file = crate::store::database_file_key(&self.store.paths.db_path)?;
         let scope = URL_SAFE_NO_PAD.encode(Sha256::digest(format!(
-            "utc-instants-v2|{:?}|{:?}",
+            "utc-instants-v3|{file:?}|{:?}|{:?}",
             filter.timezone, selection
         )));
         let (database, revision) = crate::store::read_usage_revision(&self.conn)?;

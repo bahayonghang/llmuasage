@@ -527,3 +527,60 @@ fn record_series_match_top_five_and_priced_remainders_for_each_metric() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn recent_sessions_reject_cursors_after_restoring_a_fork_at_the_same_revision() -> Result<()> {
+    use llmusage::{LlmusageError, query::RecordScope};
+
+    let temp = tempfile::tempdir()?;
+    let paths = AppPaths::with_root(temp.path().to_owned())?;
+    let store = Store::new(&paths)?;
+    store.bootstrap()?;
+    let backup = temp.path().join("restored.db");
+    {
+        let writer = store.open_connection()?;
+        writer.execute_batch(
+            "INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,
+                cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,
+                total_tokens,session_id,created_at) VALUES
+                ('a','codex','A','2026-11-01T12:00:00Z','',0,0,0,0,0,1,'a',''),
+                ('b','codex','A','2026-11-01T11:00:00Z','',0,0,0,0,0,2,'b','')",
+        )?;
+        writer.execute("VACUUM INTO ?1", [backup.to_str().unwrap()])?;
+        writer.execute(
+            "UPDATE usage_event SET total_tokens=3 WHERE event_key='b'",
+            [],
+        )?;
+    }
+    let page = |cursor: Option<&str>| {
+        Dashboard::open(&store)?.recent_sessions(
+            &QueryFilter::default(),
+            &RecordScope::default(),
+            1,
+            cursor,
+        )
+    };
+    let first = page(None)?;
+    let next = first.next_cursor.as_deref().unwrap();
+    assert_eq!(page(Some(next))?.rows[0].total_tokens, 3);
+
+    // Both branches have one additional commit, hence identical v25 nonce and revision.
+    std::fs::rename(&paths.db_path, temp.path().join("original.db"))?;
+    std::fs::rename(backup, &paths.db_path)?;
+    store.open_connection()?.execute(
+        "UPDATE usage_event SET total_tokens=4 WHERE event_key='b'",
+        [],
+    )?;
+    for old in [first.first_cursor.as_deref().unwrap(), next] {
+        assert!(matches!(
+            page(Some(old)),
+            Err(LlmusageError::StaleSessionCursor)
+        ));
+    }
+    let restarted = page(None)?;
+    assert_eq!(
+        page(restarted.next_cursor.as_deref())?.rows[0].total_tokens,
+        4
+    );
+    Ok(())
+}
