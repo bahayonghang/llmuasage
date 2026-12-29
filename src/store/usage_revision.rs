@@ -210,20 +210,7 @@ mod tests {
         let second = Fixture::new()?;
         let temp = tempfile::tempdir()?;
         let alias = temp.path().join("runtime");
-        let point_to = |target: &std::path::Path| -> anyhow::Result<()> {
-            let output = std::process::Command::new("cmd")
-                .args(["/d", "/c", "mklink", "/J"])
-                .arg(&alias)
-                .arg(target)
-                .output()?;
-            anyhow::ensure!(
-                output.status.success(),
-                "creating fixture junction failed: {:?}",
-                output
-            );
-            Ok(())
-        };
-        point_to(&first.store().paths.root_dir)?;
+        crate::testing::fixture_junction(&alias, &first.store().paths.root_dir)?;
         let mut paths = first.store().paths.clone();
         paths.db_path = alias.join("llmusage.db");
         let store = Store::new(&paths)?;
@@ -231,7 +218,7 @@ mod tests {
         let initial = observer.observe(&store)?;
         let fence = observer.database_fence(&store)?;
         std::fs::remove_dir(&alias)?;
-        point_to(&second.store().paths.root_dir)?;
+        crate::testing::fixture_junction(&alias, &second.store().paths.root_dir)?;
         assert!(observer.follow_fence(&store, &fence)?.is_none());
         let next = observer.observe(&store)?;
         std::fs::remove_dir(&alias)?;
