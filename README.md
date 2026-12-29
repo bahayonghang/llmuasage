@@ -137,6 +137,8 @@ The browser dashboard includes behavior panels and a local usage-analysis workbe
 
 The native GPUI app shares the CLI's `llmusage.db`. It opens **Overview** without starting `llmusage serve`, binding a dashboard port or loading WebView2. **Usage records** and **Sessions** keep your filters. In **Sessions**, rank the top ten by tokens, cost or active minutes. Open **Recent sessions** to find any matching session. Select a row to see its records and press `Esc` to return to that row.
 
+In **Overview**, check **Total tokens**, the scope and price coverage before reading the trend. Use the arrow keys to inspect periods and press `Enter` on a ranked source or model to filter the report. **Refresh** advances the **Last 24 h** cutoff. Automatic updates keep it fixed.
+
 Open **Usage analysis** to compare a ranking with its time series. Choose **Sessions** to count distinct sessions across the full range. One session can appear under several models. **Page filters** apply only to this analysis.
 
 In **Behavior analysis**, switch between Activity, Tools, Suggestions and Compare. Each section shows its evidence status. Retry a failed section while keeping other results from the same report version.
