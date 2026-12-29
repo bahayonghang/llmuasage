@@ -54,6 +54,7 @@ enum Notice {
     Saved,
     Removed,
     Updated,
+    SavedRefreshPending,
     Failed(HostIssue),
 }
 
@@ -66,6 +67,7 @@ impl Notice {
             Self::Saved => p.tr("已登记并启用。","Registered and enabled."),
             Self::Removed => p.tr("已移除，历史用量已保留。","Removed. Usage history kept."),
             Self::Updated => p.tr("已保存，下次同步生效。","Saved for the next sync."),
+            Self::SavedRefreshPending => p.tr("已保存。请重新加载主机列表查看更改。","Saved. Reload the list to see your changes."),
             Self::Failed(Invalid) => p.tr("检查主机标识和目标。请勿使用来源名称或输入口令。","Check the label and target. Avoid source names and passwords."),
             Self::Failed(Duplicate) => p.tr("该标识已登记或由本机保留，请换用其他标识。","This label is registered or reserved for this computer. Choose another."),
             Self::Failed(History) => p.tr("该标识已有其他目标的历史，请使用新标识。","Usage history belongs to another destination. Use a new label."),
@@ -232,7 +234,7 @@ impl Workbench {
         let work = cx.background_spawn(async move {
             let load = || ManagedHosts::load(&paths).map(Arc::new);
             if action == Action::Reload {
-                return load().map(|hosts| (hosts, None, Notice::Initial));
+                return load().map(|hosts| (Some(hosts), None, Notice::Initial));
             }
             let hosts = snapshot.ok_or(HostIssue::Storage)?;
             let entry = |i: usize| hosts.list().get(i).ok_or(HostIssue::Changed);
@@ -240,7 +242,7 @@ impl Workbench {
                 Action::Test => {
                     let checked = hosts.test(&label, &target, task.as_ref())?;
                     let protocol = checked.protocol();
-                    return Ok((hosts, Some(checked), Notice::Tested(protocol)));
+                    return Ok((Some(hosts), Some(checked), Notice::Tested(protocol)));
                 }
                 Action::Save => {
                     hosts.register(&previous.ok_or(HostIssue::Changed)?, &label, &target, &task)?;
@@ -257,7 +259,12 @@ impl Workbench {
                 }
                 _ => return Err(HostIssue::Changed),
             };
-            load().map(|hosts| (hosts, None, notice))
+            // The mutation has committed. A failed read must not invite
+            // another write or leave controls bound to the old snapshot.
+            Ok(match load() {
+                Ok(hosts) => (Some(hosts), None, notice),
+                Err(_) => (None, None, Notice::SavedRefreshPending),
+            })
         });
         cx.spawn(async move |this, cx| {
             let result = work.await;
@@ -280,7 +287,7 @@ impl Workbench {
                         if action == Action::Save {
                             *state = SshPane::new(view.prefs, cx);
                         }
-                        state.hosts = Some(hosts);
+                        state.hosts = hosts;
                         state.tested = tested;
                         state.notice = notice;
                     }

@@ -200,6 +200,38 @@ def run(args, env, receipt, db):
         no_writes("success")
         require(calls(env) == ["llmusage --version", "llmusage remote handshake"], "Extra commands")
         win.shot("ssh-tested", 1280, "light")
+        if args.reload_busy:
+            # Widen the interval after COMMIT and before the worker returns
+            # to Settings. Only this disposable copy contains the delay.
+            with closing(sqlite3.connect(db, isolation_level=None)) as con:
+                con.execute("""
+                    CREATE TRIGGER slow_release BEFORE DELETE ON worker_lock BEGIN
+                        SELECT sum(n) FROM (
+                            WITH RECURSIVE ticks(n) AS (
+                                VALUES(0) UNION ALL SELECT n+1 FROM ticks WHERE n<800000
+                            ) SELECT n FROM ticks
+                        );
+                    END
+                """)
+                win.choose_id("ssh-save")
+                until("Registration did not commit", lambda: con.execute(
+                    "SELECT 1 FROM host WHERE host_id='deskprobe'").fetchone())
+                with exclusive_policy(db.parent):
+                    receipt["committed"] = snapshot(db)
+                    visible(win, "refresh busy", "Saved. Reload the list")
+                    win.shot("ssh-refresh", 1280, "light")
+                    disabled(win)
+                    require(not any(n["id"] == "ssh-0-toggle"
+                                    or "Enabled for sync" in (n["name"] or "")
+                                    for n in win.snapshot()), "Stale host list still visible")
+                con.execute("DROP TRIGGER slow_release")
+            click_control(win, "ssh-reload")
+            visible(win, "refresh recovered", "deskprobe · Enabled")
+            win.shot("ssh-saved", 1280, "light", "deskprobe · Enabled")
+            require("deskprobe" in invoke(env, "remote", "list"), "CLI missing host")
+            require(snapshot(db) == receipt["committed"] and len(calls(env)) == 4,
+                    "Reload repeated the write or opened SSH")
+            return
         if args.expiry:
             started = monotonic()
             sleep(301)
@@ -394,6 +426,8 @@ def main():
     for key in ("exe", "cli", "ssh", "db", "out"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
+    parser.add_argument("--reload-busy", action="store_true",
+                        help="Only test a busy reload after a successful registration")
     parser.add_argument("--expiry", action="store_true",
                         help="Also wait through the five-minute test validity period")
     args = parser.parse_args()
@@ -421,7 +455,8 @@ def main():
             finally:
                 gui.DestroyWindow(anchor)
         verify_panel(args.out, receipt, "ssh-saved", INK, BLUE, None)
-        verify_panel(args.out, receipt, "ssh-impact", (231, 237, 243), (130, 192, 255), "ssh-keep")
+        if not args.reload_busy:
+            verify_panel(args.out, receipt, "ssh-impact", (231, 237, 243), (130, 192, 255), "ssh-keep")
         images = receipt["images"]
         require(images and len({img["file"] for img in images}) == len(images)
                 and all(img["sha256"] == digest(args.out / img["file"]) for img in images),
