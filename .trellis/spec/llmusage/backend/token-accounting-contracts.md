@@ -23,12 +23,12 @@ is the compatibility baseline when reference implementations disagree.
   contract.
 - Legacy repair: explicit `llmusage sync --rebuild --source <source>`. Ordinary
   `llmusage sync` does not rebuild, with exactly one interactive exception: when
-  stdin, stdout, and stderr are all terminals, the command is not
-  `--json-events`, does not specify `--rebuild`, and does not specify
-  `--recent-days`, and the user explicitly accepts data loss for `antigravity` or
+  stdin, stdout, and stderr are all terminals, neither `--json-events` nor
+  `--rebuild` is present, no effective window is set by `--recent-days` or
+  shared `sync.recent_days`, and the user explicitly accepts loss for `antigravity` or
   `antigravity_ide`. In that case only, the confirmed product is rebuilt using
   the unbounded lossy Antigravity family snapshot in the same process and worker
-  lock. Unconfirmed products, runs with `--recent-days`, non-interactive runs,
+  lock. Unconfirmed products, runs with either kind of window, non-interactive runs,
   `serve`, and every other legacy source keep the existing skip/warn behavior.
   Claude Code, Codex, Grok Build, Kimi Code, and Oh My Pi (OMP) must treat
   ordinary sync and explicit rebuild as different commands.
@@ -158,7 +158,7 @@ is the compatibility baseline when reference implementations disagree.
   Cancel after legacy detect still preserves the skip/keep invariants.
   The sole exception to skipping legacy repair during ordinary sync is
   confirmed interactive acceptance: when stdin, stdout, and stderr are all
-  terminals, without `--json-events`, `--rebuild`, or `--recent-days`, the user
+  terminals, without `--json-events`, `--rebuild` or any effective window, the user
   may explicitly accept data loss for `antigravity` or `antigravity_ide`. Only
   confirmed products are rebuilt via staged unbounded snapshot in the same
   process, without pre-resetting any source.
@@ -207,7 +207,7 @@ is the compatibility baseline when reference implementations disagree.
 | Condition | Required behavior |
 | --- | --- |
 | Source has rows and its expected source-specific marker | Normal incremental writes are allowed |
-| Source has rows and no/currently different marker; ordinary sync (unconfirmed, non-terminal, with `--recent-days`, or non-Antigravity source) | Keep existing data, skip that source's writes, warn for explicit `llmusage sync --rebuild --source <source>`, do not advance the marker |
+| Source has rows and no/currently different marker; ordinary sync (unconfirmed, non-terminal, with explicit `--recent-days` or inherited `sync.recent_days`, or non-Antigravity source) | Keep existing data, skip that source's writes, warn for explicit `llmusage sync --rebuild --source <source>`, do not advance the marker |
 | Confirmed no-window interactive Antigravity CLI/IDE acceptance during ordinary sync | Rebuild confirmed product via lossy unbounded staged snapshot; on failure rollback events, cursors, inventory, and marker; advance marker only on success |
 | Ordinary sync caller sets `allow_lossy_rebuild=true` | Ignore it; still skip+warn and do not rebuild unless interactively confirmed for Antigravity or explicit `--rebuild` |
 | Source has no rows and no marker | Allow first sync; write marker only after success |
@@ -257,7 +257,7 @@ Never enable `--allow-lossy-rebuild` automatically.
 - Good: ordinary sync with a missing marker and an unparseable source fixture
   leaves event/raw/bucket/turn/tool/cursor/source_file content unchanged.
 - Good: confirmed interactive ordinary sync accepts Antigravity CLI loss, rebuilding only Antigravity CLI via staged snapshot while preserving skipped Codex.
-- Bad: ordinary sync with `--recent-days` prompts or drops its window to perform a rebuild.
+- Bad: either a bare run with `sync.recent_days = 7` or `llmusage sync --recent-days 7` prompts or drops the window to rebuild.
 - Bad: ordinary sync prompts or rebuilds Codex/Grok/Pi or rebuilds when stdout, stderr, or stdin is redirected.
 - Bad: ordinary sync resets a legacy source, parses it, or emits
   TokenAccountingRepairFinished as success.
@@ -314,6 +314,11 @@ Never enable `--allow-lossy-rebuild` automatically.
   idempotence, lossy opt-in isolation, and no repair-finished claim.
 - `tests/sync/lifecycle.rs` plus `tests/sync/sources/` keep hot sync, append,
   replacement, and rebuild behavior idempotent.
+- For #112, `windowed_terminal_notice_does_not_read_stdin` in `src/commands/sync.rs`
+  covers the CLI stream guard. In `tests/sync/accounting.rs`,
+  `inherited_window_keeps_both_legacy_products_without_prompting` and
+  `windowed_ordinary_sync_never_prompts_or_rebuilds_legacy` check both paths
+  through the engine. Explicit rebuild does not inherit shared days (ADR 0019).
 - Interactive recovery tests assert that only confirmed Antigravity CLI/IDE products rebuild, direct enter keeps all, rebuild failure rolls back events and marker together, other legacy sources (e.g. Codex) are not prompted, windowed sync never prompts, and redirected streams or stdin pipes do not read stdin.
 - Serve repair tests assert no reset, query-visible old totals, visible
   warning, lossy and safe history preserved, and unparseable legacy not
