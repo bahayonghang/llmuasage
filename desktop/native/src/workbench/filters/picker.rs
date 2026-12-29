@@ -221,9 +221,23 @@ impl Picker {
                             .when(selected, |el| {
                                 el.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
                             })
-                            .when(selected && focused, |el| el.border_color(rgb(sky.focus)))
-                            .hover(move |s| s.border_color(rgb(sky.focus)))
-                            .active(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+                            .when(selected && focused, |el| sky.focus_outline(el))
+                            .hover(move |s| {
+                                let s = s.rounded(sky.metrics.gap(12.));
+                                if selected {
+                                    s
+                                } else {
+                                    s.border_color(rgb(sky.focus))
+                                }
+                            })
+                            .active(move |s| {
+                                let s = s.rounded(sky.metrics.gap(2.));
+                                if sky.high_contrast {
+                                    s
+                                } else {
+                                    s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
+                                }
+                            })
                             .child(div().min_w_0().truncate().child(row.label.clone()))
                             .when(row.label != row.key, |el| {
                                 el.child(

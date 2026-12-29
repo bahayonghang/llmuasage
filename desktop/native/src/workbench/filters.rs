@@ -597,6 +597,7 @@ fn dimension_button(
                 editor.invalid.and_then(Dimension::invalid) == Some(dim),
                 |el| {
                     el.bg(rgb(sky.input_wash))
+                        .text_color(rgb(sky.input))
                         .border_color(rgb(sky.input))
                         .aria_description(p.tr("请修正此项", "Correct this field"))
                 },
