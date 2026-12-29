@@ -229,20 +229,10 @@ mod tests {
         let store = Store::new(&paths)?;
         let observer = UsageRevisionObserver::default();
         let initial = observer.observe(&store)?;
-        let dashboard = crate::Dashboard::open_record_first(
-            &store,
-            &observer,
-            std::time::Duration::from_secs(1),
-            Default::default(),
-        )?
-        .unwrap();
+        let fence = observer.database_fence(&store)?;
         std::fs::remove_dir(&alias)?;
         point_to(&second.store().paths.root_dir)?;
-        let stale = dashboard.read(&Default::default(), &Default::default(), 20)?;
-        assert!(
-            stale.is_none(),
-            "a different database cannot relabel an open connection"
-        );
+        assert!(observer.follow_fence(&store, &fence)?.is_none());
         let next = observer.observe(&store)?;
         std::fs::remove_dir(&alias)?;
         assert_ne!(initial, next);

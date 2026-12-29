@@ -163,13 +163,14 @@ fn record_first_snapshot_cannot_create_or_switch_journal_at_a_replaced_path() ->
         point(&alias, &original.store().paths.root_dir);
         let mut store = original.store().clone();
         store.paths.db_path = alias.join("llmusage.db");
+        let observer = crate::store::UsageRevisionObserver::default();
+        let pending = open_import_page(&store, &observer)?;
         let junction = alias.clone();
         let destination = other.path().to_owned();
         super::snapshot::BEFORE_RECORD_OPEN.set(Some(Box::new(move || {
             fs::remove_dir(&junction).unwrap();
             point(&junction, &destination);
         })));
-        let observer = crate::store::UsageRevisionObserver::default();
         let result = Dashboard::open_record_first(
             &store,
             &observer,
@@ -177,6 +178,10 @@ fn record_first_snapshot_cannot_create_or_switch_journal_at_a_replaced_path() ->
             Default::default(),
         );
         assert!(!matches!(result, Ok(Some(_))));
+        if exists {
+            let stale = pending.read(&Default::default(), &Default::default(), 20)?;
+            assert!(stale.is_none(), "a replacement relabeled an open read");
+        }
         fs::remove_dir(&alias)?;
         assert!(
             before == fs::read(&db).ok(),
