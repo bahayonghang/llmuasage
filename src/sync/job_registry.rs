@@ -113,6 +113,9 @@ pub struct JobSourceCounts {
     pub available: usize,
     /// Sources reporting an error or skipped to protect history.
     pub unavailable: usize,
+    /// Subset of unavailable sources explicitly skipped to protect history.
+    /// Populated by [`JobRegistry::with_source_outcomes`] from engine notices.
+    pub protected: usize,
     /// Available parsers that reported malformed or oversized input.
     pub warnings: usize,
 }
@@ -173,10 +176,18 @@ impl fmt::Debug for JobRegistry {
 
 impl JobRegistry {
     pub(crate) fn with_presentation_observer(observer: JobPresentationObserver) -> Self {
-        let mut registry = Self::new(Arc::new(crate::sync::default::DefaultSyncExecutor));
-        registry.executor = JobExecutor::PresentationDefault;
+        let mut registry = Self::with_source_outcomes();
         registry.observer = Some(observer);
         registry
+    }
+
+    /// Runs the default engine with typed source notices for local status displays.
+    /// The public event stream and serialized snapshots stay unchanged.
+    pub fn with_source_outcomes() -> Self {
+        Self {
+            executor: JobExecutor::PresentationDefault,
+            ..Self::default()
+        }
     }
 
     /// Creates a `JobRegistry` with a caller-provided executor.
@@ -456,7 +467,10 @@ struct JobContext {
 enum JobRunOutcome {
     CancelledBeforeStart,
     Cancelled(SyncSummary),
-    Completed(SyncSummary),
+    Completed {
+        summary: SyncSummary,
+        protected: usize,
+    },
     Failed(anyhow::Error),
 }
 
@@ -549,7 +563,17 @@ async fn run_job(
                         Ok(_) if cancel.is_cancelled() => JobRunOutcome::CancelledBeforeStart,
                         Ok(_) => match run_log.record_run_start(command_name) {
                             Ok(run_id) => {
+                                // Exactly one LegacySkipped per protected source. Both
+                                // skips and failures carry last_error, not a typed reason.
+                                let protected = std::sync::atomic::AtomicUsize::new(0);
                                 let notice = |notice| {
+                                    if matches!(
+                                        notice,
+                                        super::notices::RunNotice::LegacySkipped { .. }
+                                    ) {
+                                        protected
+                                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    }
                                     if let Some(observer) = &ctx.observer {
                                         observer(&job_id, JobPresentation::Notice(&notice));
                                     }
@@ -590,7 +614,10 @@ async fn run_job(
                                         "success",
                                         Some(summary.summary_text()),
                                         None,
-                                        JobRunOutcome::Completed(summary),
+                                        JobRunOutcome::Completed {
+                                            summary,
+                                            protected: protected.into_inner(),
+                                        },
                                     ),
                                     Err(err) => {
                                         let message = format!("{err:#}");
@@ -676,9 +703,12 @@ async fn finish_job(
                 None,
             );
         }
-        JobRunOutcome::Completed(summary) => {
+        JobRunOutcome::Completed { summary, protected } => {
             if let Ok(mut state) = state.lock() {
-                state.source_counts = Some(JobSourceCounts::from(&summary));
+                state.source_counts = Some(JobSourceCounts {
+                    protected,
+                    ..JobSourceCounts::from(&summary)
+                });
             }
             let event = SyncEvent::Finished {
                 summary: SyncSummaryEvent {

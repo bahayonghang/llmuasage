@@ -117,7 +117,10 @@ impl Phase {
             Phase::Completed { .. } => (p.tr("同步完成", "Sync complete"), Icon::Done),
             Phase::Partial { .. } => (p.tr("部分成功", "Partial success"), Icon::Status),
             Phase::Skipped => (p.tr("已跳过同步", "Sync skipped"), Icon::Next),
-            Phase::Failed(_) => (p.tr("同步出错", "Sync error"), Icon::Warning),
+            Phase::Protected => (p.tr("已保护旧账", "History protected"), Icon::Next),
+            Phase::SourceFailed | Phase::Failed(_) => {
+                (p.tr("同步出错", "Sync error"), Icon::Warning)
+            }
             Phase::Cancelled => (p.tr("同步已取消", "Sync cancelled"), Icon::Close),
             _ => (p.tr("正在同步", "Sync running"), Icon::Sync),
         }
@@ -141,7 +144,9 @@ impl Phase {
             Self::Cancelling => tr("正在取消，等待已启动的读取结束…", "Cancelling · Waiting for readers to stop…").into(),
             Self::Completed { seen, inserted, stored } => format!("{} · {} {seen} · {} {inserted} · {} {stored}", tr("同步完成", "Sync complete"), tr("发现", "Seen"), tr("新增", "Added"), tr("已存", "Stored")),
             Self::Partial { seen, inserted, stored, affected } => format!("{} · {} {seen} · {} {inserted} · {} {stored} · {affected} {}", tr("部分成功", "Partial success"), tr("发现", "Seen"), tr("新增", "Added"), tr("已存", "Stored"), tr("个来源需要检查", "sources need attention")),
-            Self::Skipped => tr("已跳过同步。没有可用的来源，请检查来源设置。", "Sync skipped. No sources available. Check source settings.").into(),
+            Self::Skipped => tr("已跳过同步。未找到可用输入，请检查来源设置和文件位置。", "Sync skipped. No inputs found. Check source settings and file locations.").into(),
+            Self::Protected => tr("已跳过旧口径来源并保留历史。修复前请核对文件诊断。", "Legacy sources skipped. History kept. Check file diagnostics before repair.").into(),
+            Self::SourceFailed => tr("来源读取失败。请检查来源文件和读取权限后重试。", "Could not read source data. Check the files and read permissions, then retry.").into(),
             Self::Cancelled => tr("同步已取消，已提交记录保留。", "Sync cancelled. Committed records were kept.").into(),
             Self::Failed(LoadError::Failed) => tr("同步失败。请检查来源状态、诊断和目录权限后重试。", "Sync failed. Check source status, diagnostics and folder permissions before retrying.").into(),
             Self::Failed(error) => format!("{} · {}", tr("同步失败", "Sync failed"), error.message(p)),
@@ -185,7 +190,9 @@ impl Workbench {
         match self.status.task.phase {
             Phase::Cancelling => p.tr("取消中", "Stopping"),
             _ if self.syncing() => p.tr("取消", "Cancel"),
-            Phase::Partial { .. } | Phase::Failed(_) => p.tr("重试同步", "Retry sync"),
+            Phase::Partial { .. } | Phase::SourceFailed | Phase::Failed(_) => {
+                p.tr("重试同步", "Retry sync")
+            }
             Phase::Cancelled => p.tr("继续同步", "Resume"),
             Phase::Completed { .. } => p.tr("再次同步", "Sync again"),
             _ => p.tr("同步", "Sync"),

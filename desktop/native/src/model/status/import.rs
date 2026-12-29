@@ -56,6 +56,8 @@ pub(crate) enum Phase {
         affected: usize,
     },
     Skipped,
+    Protected,
+    SourceFailed,
     Cancelled,
     Failed(LoadError),
 }
@@ -70,7 +72,13 @@ impl Phase {
         let stored = summary.stored_events;
         let affected = counts.unavailable + counts.warnings;
         if seen == 0 && counts.available == 0 {
-            Self::Skipped
+            if counts.unavailable > counts.protected {
+                Self::SourceFailed
+            } else if counts.protected > 0 {
+                Self::Protected
+            } else {
+                Self::Skipped
+            }
         } else if affected > 0 {
             Self::Partial {
                 seen,
@@ -93,6 +101,8 @@ impl Phase {
             Self::Completed { .. }
                 | Self::Partial { .. }
                 | Self::Skipped
+                | Self::Protected
+                | Self::SourceFailed
                 | Self::Cancelled
                 | Self::Failed(_)
         )
@@ -125,10 +135,19 @@ struct Active {
 // The application retains a clone beyond the GPUI event loop. Window teardown
 // only signals cancellation. Joining here, *after* the loop, lets blocking
 // parsers finish and the registry retire its own fenced lease before exit.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct SyncLife {
     registry: JobRegistry,
     worker: Arc<Mutex<Option<Active>>>,
+}
+
+impl Default for SyncLife {
+    fn default() -> Self {
+        Self {
+            registry: JobRegistry::with_source_outcomes(),
+            worker: Default::default(),
+        }
+    }
 }
 
 impl SyncLife {
