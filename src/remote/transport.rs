@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     io::{BufRead, BufReader, Read},
     process::{Command, Stdio},
     sync::atomic::{AtomicU8, Ordering},
@@ -14,6 +14,7 @@ use crate::{
 
 const DEFAULT_SSH_CONNECT_TIMEOUT_SECS: u64 = 15;
 const STDERR_LIMIT: usize = 4096;
+const PROBE_STDOUT_LIMIT: usize = 4096;
 
 /// Split a configured remote command on whitespace. Not passed through a shell.
 pub fn split_remote_command(command: &str) -> Vec<String> {
@@ -205,7 +206,7 @@ fn run_command(args: &[String], operation: &SshOperation) -> Result<CommandOutpu
     operation.check()?;
     let mut child = ssh_command(args).stdout(Stdio::piped()).spawn()?;
     let mut stdout = child.stdout.take().expect("piped stdout");
-    let out = thread::spawn(move || read_truncated(&mut stdout, STDERR_LIMIT));
+    let out = thread::spawn(move || read_probe_stdout(&mut stdout));
     loop {
         let status = operation
             .check()
@@ -412,22 +413,31 @@ fn truncate_stderr(stderr: &str) -> String {
     text
 }
 
-fn read_truncated(reader: &mut impl Read, limit: usize) -> String {
-    let mut buf = Vec::new();
+// A login banner can be arbitrarily long. Keep a bounded tail while
+// draining the pipe, and never parse the suffix of a line as a new record.
+fn read_probe_stdout(reader: &mut impl Read) -> String {
+    let mut buf = VecDeque::<u8>::with_capacity(PROBE_STDOUT_LIMIT);
+    let mut partial_line = false;
     let mut tmp = [0u8; 2048];
-    loop {
-        match reader.read(&mut tmp) {
-            Ok(0) => break,
-            Ok(n) => {
-                if buf.len() < limit {
-                    let take = n.min(limit - buf.len());
-                    buf.extend_from_slice(&tmp[..take]);
-                }
-            }
-            Err(_) => break,
+    while let Ok(n) = reader.read(&mut tmp) {
+        if n == 0 {
+            break;
         }
+        let discard = (buf.len() + n).saturating_sub(PROBE_STDOUT_LIMIT);
+        if discard != 0 {
+            partial_line = buf[discard - 1] != b'\n';
+            buf.drain(..discard);
+        }
+        buf.extend(&tmp[..n]);
     }
-    truncate_stderr(&String::from_utf8_lossy(&buf))
+    let mut bytes: &[u8] = buf.make_contiguous();
+    if partial_line {
+        bytes = bytes
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .map_or(&[][..], |i| &bytes[i + 1..]);
+    }
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 #[cfg(test)]

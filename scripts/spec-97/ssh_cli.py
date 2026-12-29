@@ -164,10 +164,16 @@ def trial(args):
         prepare(root, args.cli, args.ssh, env)
         policy = home / "sync-policy.json"
         policy.write_text('{"version":1,"sources":{"enabled":[]},"ssh":{"hosts":{}}}')
+        if args.banner:
+            (root / "mode").write_text("banner")
         added = invoke(env, "remote", "add", "lab", "hidden@target.invalid")
+        (root / "mode").write_text("ok")
         listing = invoke(env, "remote", "list")
         require("hidden@target.invalid" not in added + listing, "registration output exposes target")
         require("enabled=true" in listing or "启用=true" in listing, "missing active status")
+        if args.banner:
+            require((root / "banner-size").read_text() == "4096", "missing 4096-byte login banner")
+            print("handshake after a 4096-byte banner verified")
         require(calls(env) == ["llmusage --version", "llmusage remote handshake"], "add probes")
         saved = policy.read_text()
         policy.write_text('{"version":1,"sources":{"enabled":[]},"ssh":{"hosts":{}}}')
@@ -230,6 +236,7 @@ def trial(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--banner", action="store_true", help="test a long SSH login banner")
     for flag in ("--cli", "--ssh", "--out"):
         parser.add_argument(flag, type=Path, required=True)
     trial(parser.parse_args())

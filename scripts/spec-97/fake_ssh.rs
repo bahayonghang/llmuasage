@@ -34,6 +34,11 @@ fn main() {
         .unwrap();
     let remote = args[pos + 2..].join(" ");
     writeln!(log, "{remote}").unwrap();
+    if mode.trim() == "banner" && remote == "llmusage remote handshake" {
+        let banner = "x".repeat(4096);
+        println!("{banner}");
+        fs::write(home.join("banner-size"), banner.len().to_string()).unwrap();
+    }
     drop(log);
     match mode.trim() {
         "slow" => thread::sleep(Duration::from_secs(60)),
