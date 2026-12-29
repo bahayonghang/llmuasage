@@ -1,0 +1,378 @@
+{
+  "scope": "rust",
+  "paired": true,
+  "hotspot": [
+    "stress",
+    "rust.duration"
+  ],
+  "rust": {
+    "edge": {
+      "rust.summary": {
+        "base": {
+          "query_ms": 0.5,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 0.4642,
+          "n": 120
+        }
+      },
+      "rust.trend": {
+        "base": {
+          "query_ms": 0.4683,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 0.49529999999999996,
+          "n": 120
+        }
+      },
+      "rust.models": {
+        "base": {
+          "query_ms": 0.1587,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 0.1484,
+          "n": 120
+        }
+      },
+      "rust.duration": {
+        "base": {
+          "query_ms": 1.0011,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 0.4718,
+          "n": 120
+        }
+      },
+      "rust.explorer": {
+        "base": {
+          "query_ms": 0.4632,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 0.45199999999999996,
+          "n": 120
+        }
+      },
+      "rust.options": {
+        "base": {
+          "query_ms": 11.0563,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 10.9391,
+          "n": 120
+        }
+      },
+      "rust.costs": {
+        "base": {
+          "query_ms": 1.1467,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 1.3897,
+          "n": 120
+        }
+      },
+      "rust.records": {
+        "base": {
+          "query_ms": 1.0338,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 1.0656999999999999,
+          "n": 120
+        }
+      },
+      "rust.activity": {
+        "base": {
+          "query_ms": 0.0313,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 0.0383,
+          "n": 120
+        }
+      }
+    },
+    "main": {
+      "rust.summary": {
+        "base": {
+          "query_ms": 21.713199999999997,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 20.5852,
+          "n": 120
+        }
+      },
+      "rust.trend": {
+        "base": {
+          "query_ms": 22.787200000000002,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 21.8749,
+          "n": 120
+        }
+      },
+      "rust.models": {
+        "base": {
+          "query_ms": 2.7729999999999997,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 2.6799,
+          "n": 120
+        }
+      },
+      "rust.duration": {
+        "base": {
+          "query_ms": 50.1249,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 38.6801,
+          "n": 120
+        }
+      },
+      "rust.explorer": {
+        "base": {
+          "query_ms": 39.761199999999995,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 40.304899999999996,
+          "n": 120
+        }
+      },
+      "rust.options": {
+        "base": {
+          "query_ms": 20.1583,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 20.5386,
+          "n": 120
+        }
+      },
+      "rust.costs": {
+        "base": {
+          "query_ms": 34.1064,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 32.9565,
+          "n": 120
+        }
+      },
+      "rust.records": {
+        "base": {
+          "query_ms": 2.3013999999999997,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 2.3522,
+          "n": 120
+        }
+      },
+      "rust.activity": {
+        "base": {
+          "query_ms": 0.0293,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 0.035800000000000005,
+          "n": 120
+        }
+      }
+    },
+    "stress": {
+      "rust.summary": {
+        "base": {
+          "query_ms": 221.3695,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 212.14749999999998,
+          "n": 120
+        }
+      },
+      "rust.trend": {
+        "base": {
+          "query_ms": 244.1535,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 243.97160000000002,
+          "n": 120
+        }
+      },
+      "rust.models": {
+        "base": {
+          "query_ms": 2.6749,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 2.6757999999999997,
+          "n": 120
+        }
+      },
+      "rust.duration": {
+        "base": {
+          "query_ms": 492.5185,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 377.9797,
+          "n": 120
+        }
+      },
+      "rust.explorer": {
+        "base": {
+          "query_ms": 407.5743,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 406.7249,
+          "n": 120
+        }
+      },
+      "rust.options": {
+        "base": {
+          "query_ms": 70.4001,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 71.5412,
+          "n": 120
+        }
+      },
+      "rust.costs": {
+        "base": {
+          "query_ms": 332.3877,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 319.0307,
+          "n": 120
+        }
+      },
+      "rust.records": {
+        "base": {
+          "query_ms": 17.9261,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 18.116400000000002,
+          "n": 120
+        }
+      },
+      "rust.activity": {
+        "base": {
+          "query_ms": 0.04,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 0.0408,
+          "n": 120
+        }
+      }
+    },
+    "wide": {
+      "rust.summary": {
+        "base": {
+          "query_ms": 39.6178,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 39.0928,
+          "n": 120
+        }
+      },
+      "rust.trend": {
+        "base": {
+          "query_ms": 47.8322,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 45.943999999999996,
+          "n": 120
+        }
+      },
+      "rust.models": {
+        "base": {
+          "query_ms": 4.2421999999999995,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 4.2249,
+          "n": 120
+        }
+      },
+      "rust.duration": {
+        "base": {
+          "query_ms": 89.7511,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 74.5874,
+          "n": 120
+        }
+      },
+      "rust.explorer": {
+        "base": {
+          "query_ms": 70.7368,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 70.2901,
+          "n": 120
+        }
+      },
+      "rust.options": {
+        "base": {
+          "query_ms": 23.7742,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 23.509,
+          "n": 120
+        }
+      },
+      "rust.costs": {
+        "base": {
+          "query_ms": 176.224,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 66.0207,
+          "n": 120
+        }
+      },
+      "rust.records": {
+        "base": {
+          "query_ms": 4.3259,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 4.4677,
+          "n": 120
+        }
+      },
+      "rust.activity": {
+        "base": {
+          "query_ms": 0.0329,
+          "n": 120
+        },
+        "candidate": {
+          "query_ms": 0.0301,
+          "n": 120
+        }
+      }
+    }
+  }
+}

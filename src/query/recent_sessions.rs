@@ -81,8 +81,10 @@ impl Dashboard {
         cursor: &str,
     ) -> Result<()> {
         let selection = self.recent_selection(filter, record_scope);
-        self.recent_cursor(filter, &selection, Some(cursor))?;
-        Ok(())
+        self.with_read_snapshot(|| {
+            self.recent_cursor(filter, &selection, Some(cursor))?;
+            Ok(())
+        })
     }
 
     fn recent_selection(&self, filter: &QueryFilter, record_scope: &RecordScope) -> SqlFilter {
@@ -96,8 +98,15 @@ impl Dashboard {
         cursor: Option<&str>,
     ) -> Result<Cursor> {
         let provided = cursor.map(Cursor::decode).transpose()?;
+        let file = crate::store::database_file_key(&self.conn, &self.store.paths.db_path)?;
+        // SQLite increments the destination schema cookie on online restore,
+        // even if the same file, v25 nonce and event counter are reused.
+        // Read it in the same snapshot as usage_revision and the page.
+        let schema: i64 = self
+            .conn
+            .query_row("PRAGMA main.schema_version", [], |r| r.get(0))?;
         let scope = URL_SAFE_NO_PAD.encode(Sha256::digest(format!(
-            "utc-instants-v2|{:?}|{:?}",
+            "utc-instants-v4|{file:?}|{schema}|{:?}|{:?}",
             filter.timezone, selection
         )));
         let (database, revision) = crate::store::read_usage_revision(&self.conn)?;

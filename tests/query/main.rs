@@ -1,3 +1,6 @@
+#[path = "../support/process.rs"]
+mod test_process;
+
 mod hour_of_week;
 mod logs;
 mod options;

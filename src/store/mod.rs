@@ -39,7 +39,7 @@ mod sync_writer;
 mod usage_revision;
 #[cfg(test)]
 pub(crate) use sync_writer::profiling as writer_test_support;
-pub(crate) use usage_revision::{DatabaseFence, read_usage_revision};
+pub(crate) use usage_revision::{DatabaseFence, database_file_key, read_usage_revision};
 pub use usage_revision::{UsageRevisionObserver, UsageRuntimeObservation};
 
 pub use cursor::CursorStore;
