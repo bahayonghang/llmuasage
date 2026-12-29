@@ -515,3 +515,94 @@ fn top_sessions_keeps_complete_serialized_row_and_identity_fallbacks() -> Result
     assert!(ids.contains(&"opencode:event:fallback".to_string()));
     Ok(())
 }
+
+#[test]
+fn ranked_duration_keeps_exact_totals_cost_coverage_and_order_after_writes() -> Result<()> {
+    let (_temp, store) = fixture()?;
+    let writer = store.open_connection()?;
+    writer.execute_batch(
+        "INSERT INTO usage_event(event_key,source,model,session_id,event_at,hour_start,
+         input_tokens,cache_creation_tokens,cache_read_tokens,output_tokens,
+         reasoning_output_tokens,total_tokens,created_at,session_label,project_label,
+         pricing_status,cost_with_cache_usd) VALUES
+         ('b','codex','m','beta','2026-01-01T00:00:00Z','',0,0,0,1,1,1,'','','','unpriced',7),
+         ('c','codex','m','beta','2026-01-01T00:20:00Z','',0,0,0,1,1,1,'','','','unpriced',7),
+         ('a1','codex','m','alpha','2026-01-01T00:20:00Z','',0,0,0,2,1,2,'','Z','','source_reported',-1e18),
+         ('a2','codex','m','alpha','2026-01-01T00:00:00Z','',0,0,0,3,2,9007199254740993,'','','Z','static',1e18),
+         ('a3','codex','m','alpha','2026-01-01T01:10:00+01:00','',0,0,0,5,3,5,'','A','A','snapshot',0.125),
+         ('a4','codex','m','alpha','2026-01-01T00:10:00Z','',0,0,0,7,3,7,'','','','source_reported',0)",
+    )?;
+    let db = Dashboard::open(&store)?;
+    let query = TopSessionsQuery {
+        sort: TopSessionsSort::Duration,
+        limit: 1,
+        ..Default::default()
+    };
+    let rows = db.ranked_sessions(&query)?;
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.session_id, "codex:alpha");
+    assert_eq!(row.session_label.as_deref(), Some("A"));
+    assert_eq!(row.project_label.as_deref(), Some("A"));
+    assert_eq!(
+        (row.total_tokens, row.output_tokens),
+        (9_007_199_254_741_007, 17)
+    );
+    assert_eq!((row.active_minutes, row.span_minutes), (20, 20));
+    assert_eq!((row.priced_records, row.cost_usd), (Some(4), 0.125));
+
+    writer.execute(
+        "UPDATE usage_event SET event_at='2026-01-01T00:21:00Z' WHERE event_key='c'",
+        [],
+    )?;
+    let rows = db.ranked_sessions(&query)?;
+    assert_eq!(rows[0].session_id, "codex:beta");
+    assert_eq!((rows[0].priced_records, rows[0].cost_usd), (Some(0), 0.0));
+
+    // The scan still validates a session falling outside the returned top row.
+    writer.execute(
+        "UPDATE usage_event SET total_tokens=9223372036854775807 WHERE event_key='a2'",
+        [],
+    )?;
+    assert!(matches!(
+        db.ranked_sessions(&query),
+        Err(llmusage::LlmusageError::Db(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn ranked_duration_keeps_non_epoch_instants_as_adjacency_breaks() -> Result<()> {
+    let (_temp, store) = fixture()?;
+    for time in [
+        "2016-12-31T23:50:00Z",
+        "2016-12-31T23:59:60Z",
+        "2017-01-01T00:10:00Z",
+    ] {
+        insert_edge_event(
+            &store,
+            time,
+            "codex",
+            "m",
+            time,
+            Some("clock"),
+            None,
+            None,
+            None,
+            None,
+            "local",
+            1,
+            0,
+            0,
+            0.0,
+        )?;
+    }
+    let rows = Dashboard::open(&store)?.ranked_sessions(&TopSessionsQuery {
+        sort: TopSessionsSort::Duration,
+        ..Default::default()
+    })?;
+    // SQLite unixepoch cannot represent second 60. Both adjacent gaps are absent.
+    assert_eq!((rows[0].active_minutes, rows[0].span_minutes), (0, 20));
+    assert_eq!(rows[0].event_count, 3);
+    Ok(())
+}
