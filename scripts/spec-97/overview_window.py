@@ -181,7 +181,7 @@ def startup(args, work, receipt):
                         VALUES(0) UNION ALL SELECT n+1 FROM slow WHERE n<20000000
                     ) SELECT sum(n) FROM slow);
                 END;
-                CREATE TRIGGER fail_again AFTER INSERT ON meta
+                CREATE TRIGGER fail_again BEFORE UPDATE OF value ON meta
                     WHEN NEW.key='schema_version' AND NEW.value='2'
                 BEGIN SELECT raise(ABORT,'retry'); END;
             """)
@@ -333,12 +333,67 @@ def stale_range(args, work, receipt):
                 absent=[*anchors] if rolling else [period])
 
 
+def long_rank(args, work, receipt):
+    env, db = fixture(args.db, work)
+    historical = args.case == "rank-history"
+    name = ("past-" if historical else "model-") + "M" * 110 + "-visible-end"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        if historical:
+            conn.execute("UPDATE usage_event SET source=? WHERE source='codex'", (name,))
+        else:
+            conn.execute("UPDATE usage_event SET model=? WHERE model='ties'", (name,))
+    save(db.parent / "desktop.json", dict(locale="en", theme="light", text_size=18,
+                                         ui_scale=150, density="relaxed", filter={"timezone": "UTC"}))
+    with opened(args, env, receipt, "light") as win:
+        win.layout(720)
+        title = "Token trend"
+        win.see("long identifier", "3,028", title, contains=["-visible-end"])
+        win.click(title, reveal(win, title))
+        win.key(wc.VK_HOME)
+        win.focus("trend before rank", "overview-trend", title)
+        target = "overview-source-0" if historical else "overview-model-0"
+        win.tab_to(target, "reading-sheet")
+        first = win.focus("long rank focused", target, name)
+        row, = [n for n in first if n["id"] == target]
+        role = "ControlType.Group" if historical else "ControlType.Button"
+        require(row["role"] == role, "Wrong filter availability")
+
+        def bounds(nodes):
+            text, = [n for n in nodes if n["name"] == name and n["role"] == "ControlType.Text"]
+            return text["left"], text["right"]
+
+        start, end = bounds(first)
+        win.capture(720, "light", "rank-start")
+        win.key(wc.VK_END)
+        tail = win.focus("end of name", target, name)
+        left, raw_right = bounds(tail)
+        win.capture(720, "light", "rank-end")
+        # When the text starts off the display, UIA can report the width
+        # using another monitor's DPI. Reuse the unscrolled glyph span.
+        right = left + (end - start)
+        receipt["name_bounds"] = dict(initial=[start, end], end=[left, raw_right],
+                                      suffix=right, row=[row["left"], row["right"]])
+        require(left < start and row["left"] < right <= row["right"] < end, "Suffix still clipped")
+        win.key(wc.VK_LEFT)
+        require(bounds(win.focus("move back", target, name))[0] > left, "Left arrow did not scroll")
+        win.key(wc.VK_RIGHT)
+        require(bounds(win.focus("move forward", target, name))[0] == left, "Right arrow did not scroll")
+        win.key(wc.VK_HOME)
+        require(bounds(win.focus("home", target, name))[0] == start, "Home did not restore prefix")
+        win.key(wc.VK_RETURN)
+        if historical:
+            win.focus("history is read-only", target, "3,028", title, name)
+        else:
+            win.see("keyboard applies exact long identifier", "Clear model · " + name, "2,860")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     cases = {"matrix": matrix, "startup": startup, "retry": retry, "refresh": refresh, "zoom": zoom,
-             "stale-custom": stale_range, "stale-rolling": stale_range}
+             "stale-custom": stale_range, "stale-rolling": stale_range,
+             "rank-history": long_rank, "rank-model": long_rank}
     parser.add_argument("--case", choices=cases, required=True)
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()

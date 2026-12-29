@@ -63,6 +63,7 @@ impl State {
 struct Target {
     focus: FocusHandle,
     anchor: ScrollAnchor,
+    name_scroll: ScrollHandle,
     _reveal: Subscription,
 }
 
@@ -79,7 +80,10 @@ impl Target {
             .tab_stop(true);
         let anchor = ScrollAnchor::for_handle(scroll.clone());
         let reveal = anchor.clone();
+        let name_scroll = ScrollHandle::new();
+        let reset = name_scroll.clone();
         let subscription = cx.on_focus(&focus, window, move |_, window, cx| {
+            reset.set_offset(Default::default());
             if window.last_input_was_keyboard() {
                 reveal.scroll_to(window, cx);
                 window.on_next_frame(|window, _| window.refresh());
@@ -88,6 +92,7 @@ impl Target {
         Self {
             focus,
             anchor,
+            name_scroll,
             _reveal: subscription,
         }
     }
@@ -266,8 +271,8 @@ impl Workbench {
                         .gap(sky.metrics.gap(16.))
                         .min_w_0()
                         .when(!stack, |col| col.w(gpui::relative(0.4)))
-                        .child(self.ranking(Dimension::Source, &data.sources, sky, cx))
-                        .child(self.ranking(Dimension::Model, &data.models, sky, cx));
+                        .child(self.ranking(Dimension::Source, &data.sources, sky, window, cx))
+                        .child(self.ranking(Dimension::Model, &data.models, sky, window, cx));
                     content
                         .flex()
                         .gap(sky.metrics.gap(24.))
@@ -326,6 +331,7 @@ impl Workbench {
         dimension: Dimension,
         rows: &[StatisticsRank],
         sky: Sky,
+        window: &Window,
         cx: &Context<Self>,
     ) -> gpui::Stateful<Div> {
         let p = self.prefs;
@@ -364,53 +370,58 @@ impl Workbench {
                 .gap(sky.metrics.gap(8.))
                 .min_h(sky.metrics.target())
                 .px(sky.metrics.gap(8.));
-            let Some(name) = row.name.as_ref().filter(|name| {
-                !name.is_empty()
-                    && name.trim() == *name
-                    && (matches!(dimension, Dimension::Model)
-                        || SourceKind::parse_id(name).is_some())
-            }) else {
-                // Historical identifiers outside today's source registry and the
-                // synthetic remainder cannot be applied as an exact Scope.
-                let label = match row.name.as_deref() {
-                    None => other,
-                    Some("") => p.tr("未命名", "Unnamed"),
-                    Some(name) => name,
+            let Some(name) = row.name.as_ref().filter(|name| !name.is_empty()) else {
+                // The synthetic remainder has no sixth focus slot.
+                let label = if row.name.is_none() {
+                    other
+                } else {
+                    p.tr("未命名", "Unnamed")
                 };
                 list = list.child(
                     line.text_color(rgb(sky.secondary))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .child(text!(label.to_owned())),
-                        )
+                        .child(div().flex_1().min_w_0().child(text!(label)))
                         .child(value),
                 );
                 continue;
             };
-            let active = current == name;
-            let label = format!("{} · {name}", dimension.label(active, p));
             let target = &controls[start + index];
-            let key = name.clone();
+            let scroll = target.name_scroll.clone();
             let id = match dimension {
                 Dimension::Source => format!("overview-source-{index}"),
                 Dimension::Model => format!("overview-model-{index}"),
             };
-            list = list.child(
-                line.accessibility_id(id)
-                    .track_focus(&target.focus)
-                    .anchor_scroll(Some(target.anchor.clone()))
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .aria_value(format!(
-                        "{} Token",
-                        grouped(row.metrics.total_tokens as u64)
-                    ))
-                    .border_2()
-                    .border_color(gpui::transparent_black())
-                    .rounded(px(8.))
+            let line = line
+                .accessibility_id(id)
+                .track_focus(&target.focus)
+                .anchor_scroll(Some(target.anchor.clone()))
+                .aria_keyshortcuts("ArrowLeft ArrowRight Home End")
+                .aria_description(p.tr(
+                    "左右方向键滚动名称，Home 和 End 查看首尾",
+                    "Use Left and Right to scroll the name, Home and End for either end",
+                ))
+                .aria_value(format!(
+                    "{} Token",
+                    grouped(row.metrics.total_tokens as u64)
+                ))
+                .border_2()
+                .border_color(gpui::transparent_black())
+                .rounded(px(8.))
+                .focus(move |s| sky.focus_outline(s))
+                .on_key_down(cx.listener(move |_, event: &gpui::KeyDownEvent, _, cx| {
+                    if super::controls::scroll_identifier(&scroll, &event.keystroke.key) {
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }));
+            // Historical IDs remain readable even though applying them would
+            // fail validation or silently trim a different filter value.
+            let selectable = name.trim() == name
+                && (matches!(dimension, Dimension::Model) || SourceKind::parse_id(name).is_some());
+            let line = if selectable {
+                let active = current == name;
+                let key = name.clone();
+                line.role(Role::Button)
+                    .aria_label(format!("{} · {name}", dimension.label(active, p)))
                     .cursor_pointer()
                     .when(active, |row| {
                         row.bg(rgb(sky.input_wash))
@@ -419,7 +430,6 @@ impl Workbench {
                     })
                     .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
                     .active(move |s| s.bg(rgb(sky.rail)).text_color(rgb(sky.ink)))
-                    .focus(move |s| sky.focus_outline(s))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         let mut scope = view.scope.clone();
                         let selected = dimension.key(&mut scope);
@@ -432,15 +442,31 @@ impl Workbench {
                         view.apply(scope, cx);
                         view.insights.restore = Some((dimension, key.clone(), start + index));
                     }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(text!(name.clone())),
-                    )
-                    .child(value),
-            );
+            } else {
+                line.role(Role::Group)
+                    .aria_label(format!(
+                        "{} · {name}",
+                        p.tr("历史标识，只读", "Historical ID, read only")
+                    ))
+                    .text_color(rgb(sky.secondary))
+            };
+            let label = div().flex_1().min_w_0();
+            let label = if target.focus.is_focused(window) {
+                label
+                    .id("rank-name")
+                    .track_scroll(&target.name_scroll)
+                    .overflow_x_scroll()
+                    .whitespace_nowrap()
+                    .flex()
+                    .child(div().flex_shrink_0().child(text!(name.clone())))
+                    .into_any_element()
+            } else {
+                label
+                    .truncate()
+                    .child(text!(name.clone()))
+                    .into_any_element()
+            };
+            list = list.child(line.child(label).child(value));
         }
         // 按维度隔离标题和所有行；第六行“其余”没有对应的焦点槽位。
         list.id(("ranking", dimension as usize))

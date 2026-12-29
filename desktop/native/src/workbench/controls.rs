@@ -7,6 +7,20 @@ use gpui::{
 
 use super::Sky;
 
+/// Pan a long identifier without moving its row's value or changing the filter.
+pub(super) fn scroll_identifier(scroll: &gpui::ScrollHandle, key: &str) -> bool {
+    let mut offset = scroll.offset();
+    match key {
+        "left" => offset.x += px(80.),
+        "right" => offset.x -= px(80.),
+        "home" => offset.x = px(0.),
+        "end" => offset.x = -scroll.max_offset().x,
+        _ => return false,
+    }
+    scroll.set_offset(offset);
+    true
+}
+
 /// Reveal a nested control when focus or layout changes. Keep wheel/trackpad
 /// scrolling free while focus stays on the same item. GPUI's scroll_to_item
 /// covers direct children only, so use the measured bounds of wrapped options.

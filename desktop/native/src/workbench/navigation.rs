@@ -335,18 +335,10 @@ impl Workbench {
             .overflow_x_scroll()
             .track_scroll(&self.scope_scroll)
             .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| {
-                let scroll = &view.scope_scroll;
-                let mut offset = scroll.offset();
-                match event.keystroke.key.as_str() {
-                    "left" => offset.x += px(80.),
-                    "right" => offset.x -= px(80.),
-                    "home" => offset.x = px(0.),
-                    "end" => offset.x = -scroll.max_offset().x,
-                    _ => return,
+                if super::controls::scroll_identifier(&view.scope_scroll, &event.keystroke.key) {
+                    cx.stop_propagation();
+                    cx.notify();
                 }
-                scroll.set_offset(offset);
-                cx.stop_propagation();
-                cx.notify();
             }))
             .whitespace_nowrap()
             .text_color(rgb(sky.secondary))
