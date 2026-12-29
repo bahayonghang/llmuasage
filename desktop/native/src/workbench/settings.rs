@@ -99,7 +99,9 @@ impl Workbench {
         self.timer = None;
         self.validation = None;
         self.hint = None;
-        if self.page == Page::Quota {
+        if self.page == Page::Overview {
+            self.suspend_overview();
+        } else if self.page == Page::Quota {
             self.leave_quota();
         }
         let p = self.prefs;
@@ -248,7 +250,9 @@ impl Workbench {
                 Page::Status => self.status.revision(),
                 Page::Quota => None,
             };
-            if let Some(revision) = pinned {
+            if self.page == Page::Overview && self.resume_overview() {
+                self.load(cx);
+            } else if let Some(revision) = pinned {
                 let reader = self.reader.clone();
                 let paths = self.paths.clone();
                 let check = cx.background_spawn(async move {

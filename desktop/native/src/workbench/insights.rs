@@ -1,4 +1,6 @@
 mod trend;
+mod update;
+pub(super) use update::Update;
 
 use std::sync::Arc;
 
@@ -22,6 +24,7 @@ use crate::{
 pub(super) struct State {
     pending: Option<Arc<Cancel>>,
     data: Option<Result<Insights, LoadError>>,
+    resume: bool,
     cursor: usize,
     scroll: ScrollHandle,
     controls: Option<Box<[Target; 11]>>,
@@ -30,9 +33,28 @@ pub(super) struct State {
 
 impl Drop for State {
     fn drop(&mut self) {
-        if let Some(cancel) = &self.pending {
+        self.stop();
+    }
+}
+
+impl State {
+    pub(super) fn stop(&mut self) {
+        if let Some(cancel) = self.pending.take() {
             cancel.cancel();
         }
+    }
+
+    pub(super) fn pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(super) fn complete(&self) -> bool {
+        matches!(self.data, Some(Ok(_)))
+    }
+
+    pub(super) fn reset_distribution(&mut self) {
+        self.stop();
+        self.data = None;
     }
 }
 
@@ -98,20 +120,33 @@ impl Dimension {
 impl Workbench {
     pub(super) fn leave_insights(&mut self) {
         self.insights.restore = None;
-        if let Some(cancel) = self.insights.pending.take() {
-            cancel.cancel();
-        }
-        self.insights.data = None;
+        self.insights.resume = false;
+        self.insights.reset_distribution();
+    }
+
+    pub(super) fn suspend_overview(&mut self) {
+        // Settings retains visible readings, never outstanding consumers.
+        self.insights.resume = self.pending.take().is_some() || self.insights.pending();
+        self.generation += 1;
+        self.insights.stop();
+    }
+
+    pub(super) fn resume_overview(&mut self) -> bool {
+        std::mem::take(&mut self.insights.resume)
     }
 
     pub(super) fn load_insights(&mut self, manual: bool, cx: &mut Context<Self>) {
         if manual {
+            if self.pending.is_some() || self.stale.is_some() {
+                return;
+            }
+            self.timer = None;
             self.leave_insights();
         }
         let Some(Ok(summary)) = &self.summary else {
             return;
         };
-        if summary.events == 0 {
+        if summary.events == 0 || summary.revision.is_none() {
             return;
         }
         let reader = self.reader.clone();
@@ -141,7 +176,11 @@ impl Workbench {
                 if let Ok(data) = &result {
                     state.cursor = state.cursor.min(data.bands.len() - 1);
                 }
+                if matches!(result, Err(LoadError::Changed)) {
+                    view.stale = Some(LoadError::Changed);
+                }
                 state.data = Some(result);
+                view.schedule(cx);
                 cx.notify();
             });
         })

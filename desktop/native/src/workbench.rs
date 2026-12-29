@@ -289,6 +289,7 @@ impl Workbench {
             || self.page == Page::Quota
             || self.auto_refresh_ms == 0
             || self.pending.is_some()
+            || self.insights.pending()
         {
             return;
         }
@@ -310,7 +311,11 @@ impl Workbench {
             self.prepare_profile(cx);
             return;
         }
-        self.leave_insights();
+        if self.summary.is_none() {
+            self.leave_insights();
+        } else {
+            self.insights.stop();
+        }
         self.generation += 1;
         let generation = self.generation;
         let cancel = Cancel::default();
@@ -345,23 +350,37 @@ impl Workbench {
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |view, cx| {
-                if generation != view.generation {
+                use insights::Update;
+                let update = Update::plan(
+                    view.generation,
+                    generation,
+                    &view.scope,
+                    view.cutoff,
+                    view.summary.as_ref().and_then(|s| s.as_ref().ok()),
+                    &result,
+                );
+                if update == Update::Discard {
                     return;
                 }
                 view.pending = None;
-                if let Err(error) = &result
-                    && matches!(view.summary, Some(Ok(_)))
-                {
-                    view.stale = Some(*error);
+                if let Update::Stale(error) = update {
+                    if matches!(view.summary, Some(Ok(_))) {
+                        view.stale = Some(error);
+                    } else {
+                        view.summary = Some(Err(error));
+                    }
                 } else {
                     view.stale = None;
                     view.summary = Some(result);
+                    if update == Update::Replace || !view.insights.complete() {
+                        view.insights.reset_distribution();
+                        if !importing {
+                            view.load_insights(false, cx);
+                        }
+                    }
                 }
                 view.schedule(cx);
                 cx.notify();
-                if !importing && view.stale.is_none() && matches!(view.summary, Some(Ok(_))) {
-                    view.load_insights(false, cx);
-                }
             });
         })
         .detach();
