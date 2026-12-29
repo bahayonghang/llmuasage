@@ -71,6 +71,11 @@ impl Task {
         self.remaining().map(|_| ())
     }
 
+    #[cfg(test)]
+    pub(super) fn retry_state(&self) -> (Instant, bool) {
+        (self.deadline, self.interrupt.get().is_some())
+    }
+
     pub(super) fn register(&self, handle: InterruptHandle) -> Result<(), LoadError> {
         self.interrupt.set(handle).map_err(|_| LoadError::Failed)?;
         // Also covers cancellation before the connection was ready.
