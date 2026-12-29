@@ -606,3 +606,38 @@ fn ranked_duration_keeps_non_epoch_instants_as_adjacency_breaks() -> Result<()> 
     assert_eq!(rows[0].event_count, 3);
     Ok(())
 }
+
+#[test]
+fn duration_matches_session_report_and_terminal_projection() -> Result<()> {
+    use llmusage::{query::reports::load_session_report, tui::report_table::render_session_table};
+
+    let (_temp, store) = fixture()?;
+    seed(&store)?;
+    let ranked = Dashboard::open(&store)?.ranked_sessions(&TopSessionsQuery {
+        sort: TopSessionsSort::Duration,
+        ..Default::default()
+    })?;
+    let report = load_session_report(&store.open_connection()?, &Default::default(), None)?;
+    assert_eq!(ranked.len(), 3);
+    assert_eq!(report.sessions.len(), 3);
+    let text = render_session_table(&report.sessions, Some(&report.totals), false);
+    for row in ranked {
+        let session = report
+            .sessions
+            .iter()
+            .find(|s| s.session_id == row.session_id)
+            .unwrap();
+        assert_eq!(row.active_minutes, session.active_minutes);
+        assert_eq!(row.span_minutes, session.span_minutes);
+        assert_eq!(row.total_tokens, session.totals.total_tokens);
+    }
+    // Session labels may be shortened at the current terminal width. Numeric
+    // cells stay intact, with active/span omitted in the compact projection.
+    assert_eq!(text.matches("$1.00").count(), 2, "{text}");
+    assert!(text.contains("$6.00"), "{text}");
+    if text.contains("Active/Span") {
+        assert_eq!(text.matches("10m/10m").count(), 2, "{text}");
+        assert!(text.contains("30m/30m"), "{text}");
+    }
+    Ok(())
+}
