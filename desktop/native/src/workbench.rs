@@ -13,6 +13,7 @@ mod sessions;
 mod settings;
 mod shell;
 mod slots;
+mod startup;
 pub(crate) mod status;
 mod usage;
 
@@ -140,6 +141,7 @@ pub struct Workbench {
     timer: Option<Task<()>>,
     editor: Option<Editor>,
     reader: Reader,
+    startup: startup::Startup,
     generation: u64,
     pending: Option<PendingSummary>,
     summary: Option<Result<Summary, LoadError>>,
@@ -219,6 +221,7 @@ impl Workbench {
             timer: None,
             editor: None,
             reader: Reader::default(),
+            startup: startup::Startup::Ready,
             generation: 0,
             pending: None,
             summary: None,
@@ -266,7 +269,7 @@ impl Workbench {
             }
         })
         .detach();
-        view.load(cx);
+        view.prepare_profile(cx);
         view
     }
 
@@ -281,6 +284,7 @@ impl Workbench {
     fn schedule(&mut self, cx: &mut Context<Self>) {
         self.timer = None;
         if self.settings.is_some()
+            || !matches!(self.startup, startup::Startup::Ready)
             || self.expired
             || self.page == Page::Quota
             || self.auto_refresh_ms == 0
@@ -302,6 +306,10 @@ impl Workbench {
     }
 
     fn load_summary(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.startup, startup::Startup::Ready) {
+            self.prepare_profile(cx);
+            return;
+        }
         self.leave_insights();
         self.generation += 1;
         let generation = self.generation;
@@ -379,6 +387,9 @@ impl Workbench {
     }
 
     fn activate(&mut self, control: Control, window: &mut Window, cx: &mut Context<Self>) {
+        if self.startup.waiting() {
+            return;
+        }
         match control {
             Control::Settings => self.open_settings(window, cx),
             Control::Filters if self.settings.is_some() => self.search_settings(window, cx),
@@ -433,7 +444,9 @@ impl Workbench {
             .on_action(cx.listener(|view, _: &Filters, window, cx| {
                 view.activate(Control::Filters, window, cx)
             }))
-            .on_action(cx.listener(|view, _: &Settings, window, cx| view.open_settings(window, cx)))
+            .on_action(cx.listener(|view, _: &Settings, window, cx| {
+                view.activate(Control::Settings, window, cx)
+            }))
             .on_action(cx.listener(|view, _: &Back, window, cx| {
                 if view.settings.is_some() {
                     view.back_settings(window, cx);
@@ -515,6 +528,9 @@ impl Render for Workbench {
         self.recover_preview_focus(window, cx);
         self.reveal.update(window, cx, metrics);
         let root = self.root_element(chrome, window, cx);
+        if let Some(panel) = self.startup.panel(prefs, sky) {
+            return root.child(panel);
+        }
         if self.settings.is_some() {
             return root.child(self.settings_panel(chrome, appearance, window, cx));
         }
@@ -614,7 +630,9 @@ impl Render for Workbench {
                         })
                         .child(panel);
                 }
-                let notice = if self.pending.as_ref().is_some_and(|pending| pending.slow) {
+                let notice = if let Some(message) = self.startup.failure(prefs) {
+                    Some(message)
+                } else if self.pending.as_ref().is_some_and(|pending| pending.slow) {
                     Some(
                         prefs
                             .tr(

@@ -7,12 +7,12 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use llmusage::{
-    AppPaths, Dashboard, HolderKind, LlmusageError, QueryFilter, Store,
+    AppPaths, Dashboard, LlmusageError, QueryFilter, Store,
     query::StatisticsWindow,
     sources::registered_source_descriptors,
-    store::{UsageRevisionObserver, latest_schema_version, read_schema_version},
+    store::{UsageRevisionObserver, latest_schema_version},
 };
-use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
+use rusqlite::ErrorCode;
 
 use crate::scope::Scope;
 
@@ -22,6 +22,7 @@ pub(crate) mod insights;
 pub(crate) mod quota;
 pub(crate) mod records;
 pub(crate) mod sessions;
+pub(crate) mod startup;
 pub(crate) mod status;
 pub(crate) mod usage;
 mod worker;
@@ -181,49 +182,6 @@ impl SummaryCache {
 }
 
 impl State {
-    fn prepare(&self, store: &mut Store, task: &Task) -> Result<(), LoadError> {
-        // Serialize first contact only. Once initialized, reads must not take
-        // the writer lease or invalidate the cache by updating worker_lock.
-        let mut initialized = self.initialized.lock().map_err(|_| LoadError::Failed)?;
-        task.check()?;
-        let _probe = if store.paths.db_path.try_exists()? {
-            // Pin the junction target before probing. An alias redirected mid-read
-            // must not send a subsequent WAL open to a different, newer database.
-            store.paths.db_path = store.paths.db_path.canonicalize()?;
-            let probe = Connection::open_with_flags(
-                &store.paths.db_path,
-                OpenFlags::SQLITE_OPEN_READ_ONLY,
-            )?;
-            probe.busy_timeout(BUSY_TIMEOUT)?;
-            let version = read_schema_version(&probe)?;
-            if version > latest_schema_version() {
-                return Err(LoadError::TooNew);
-            }
-            if version == latest_schema_version()
-                && initialized.as_ref() == Some(&store.paths.db_path)
-            {
-                return Ok(());
-            }
-
-            // The Store lock normally waits up to 30s for SQLite contention.
-            task.check()?;
-            let mut db = store.open_connection_with_busy_timeout(BUSY_TIMEOUT)?;
-            db.transaction_with_behavior(TransactionBehavior::Immediate)?
-                .rollback()?;
-            Some(probe)
-        } else {
-            None
-        };
-
-        task.check()?;
-        let lock = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Library)?;
-        task.check()?;
-        let _heartbeat = lock.start_default_heartbeat();
-        lock.fenced_store().bootstrap()?;
-        *initialized = Some(store.paths.db_path.canonicalize()?);
-        Ok(())
-    }
-
     fn revision(&self, store: &Store) -> Result<String, LoadError> {
         // Keep one observer alive: SQLite data_version is connection-local.
         // Its token also covers file replacement and the persisted usage ID.
@@ -534,7 +492,7 @@ mod scenarios;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use llmusage::{ReportTimezone, SourceKind};
+    use llmusage::{HolderKind, ReportTimezone, SourceKind};
 
     fn overview(paths: &AppPaths) -> Result<Summary, LoadError> {
         Reader::default().summary(

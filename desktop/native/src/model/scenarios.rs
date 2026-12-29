@@ -2,7 +2,7 @@ use std::{sync::mpsc, thread};
 
 use super::*;
 use llmusage::{Fixture, SeedEvent};
-use rusqlite::ffi;
+use rusqlite::{Connection, ffi};
 
 fn cutoff() -> DateTime<Utc> {
     "2026-05-08T01:00:00Z".parse().unwrap()
