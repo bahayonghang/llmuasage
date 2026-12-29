@@ -215,7 +215,7 @@ def run(args, env, receipt, prefs):
         change(win, "sync-days", "8")
         save(policy, {**read(), "sync": {"recent_days": 10}})
         win.choose_id("sync-save")
-        win.see("edit conflict", contains=["Not saved. Reload"])
+        win.see("edit conflict", "Not saved. Settings changed in another client. Reload and retry.")
         require(read()["sync"]["recent_days"] == 10, "Concurrent edit was lost")
         win.choose_id("sync-reload")
         win.see("external reload", "Shared by clients in this runtime directory.")
