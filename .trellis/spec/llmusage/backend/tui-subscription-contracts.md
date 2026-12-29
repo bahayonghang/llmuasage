@@ -11,6 +11,7 @@ quota surface, or the Usage sync overlay.
 FetchContext { endpoints, user_home, cache_path, timeout }
 fetch_all(&ctx, bypass_cache) -> UsageFetchOutcome
 fetch_all_with_provider_deadline(&ctx, bypass_cache, deadline: Instant) -> QuotaFetchOutcome
+fetch_all_cancellable(&ctx, bypass_cache, deadline: Option<Instant>, cancelled) -> QuotaFetchOutcome
 UsageFetchOutcome { report, cache_hit }
 UsageFetchReport { outputs, diagnostics }
 ```
@@ -23,7 +24,9 @@ UsageFetchReport { outputs, diagnostics }
   blocks all four. Check the provider's switch and grant revision before
   credential discovery under `user_home` or its documented overrides.
   Only a provider with credentials can make requests. Settings and policy
-  watchers never make requests or discover credentials.
+  watchers never make requests or discover credentials. Selecting the current
+  cache lifetime or restoring the default when already at 300 seconds has
+  no dirty field. Neither action should save the policy.
 - Credential files are read-only. Fetchers must not refresh tokens or rewrite
   Claude, Codex, Grok, or Kimi credential documents.
 - Entering either quota page may use
@@ -42,7 +45,9 @@ UsageFetchReport { outputs, diagnostics }
   keeps the grant. Recheck permissions before resuming a request, merging
   and publishing. Under the profile writer lock, reload the policy and
   cache and keep each newer observation. Never hold the lock across HTTP.
-  A forced check may lose to a newer concurrent cache entry.
+  A forced check may lose to a newer concurrent cache entry. A cancelled
+  check waiting for that lock must yield and leave the previous cache
+  untouched. Check cancellation again before replacing the snapshot.
 - `UsageFetchOutcome.cache_hit` means the retained result came entirely
   from cache. It is false when no provider was eligible. Recompute after
   `QuotaFetchOutcome::restrict_to`. A fresh legacy report can satisfy the
@@ -58,8 +63,9 @@ UsageFetchReport { outputs, diagnostics }
   a compatibility wrapper. Version preparation does not authorize publishing.
 - Public `UsageFetchReport`, output/metric/diagnostic structs and
   `UsageFetchOutcome` retain their existing fields, values and signatures.
-  The TUI's crate-private `fetch_all_with_presentation` and the desktop's public
-  `fetch_all_with_provider_deadline` share the same core. The independent GPUI
+  Both UIs and the public fetch functions share `fetch_all_cancellable`.
+  The UI drops its future on cancellation and supplies a callback for the
+  final cancellation check before cache replacement. The independent GPUI
   crate needs public `QuotaFetchOutcome` accessors `metric` and `diagnostic` for
   localization; the hints collection and its cache representation stay private.
 - Desktop sets one absolute monotonic deadline before worker admission:
@@ -83,8 +89,14 @@ UsageFetchReport { outputs, diagnostics }
 - TUI holds hints in its private session, accepts them with the same quota
   report/request tag and uses a fingerprint-checked frame scope. No required
   public AppState field or global last-hint buffer is added. The private quota
-  request tag drops cancelled and superseded responses. Apply the latest
-  queued policy update before rendering a result from that request.
+  request tag drops cancelled and superseded responses. Both clients must
+  recheck policy off the UI thread before presenting a queued result or
+  revealing identity. An already visible page observes external edits on
+  its next policy check. Do not promise immediate cross-process invalidation.
+  In both narrow and wide layouts show each provider failure alongside
+  successful readings. Keep disabled, unchecked and signed-out states distinct.
+  Never display arbitrary cached diagnostic text, including in English. Display
+  only a known-safe original or a localized status from the neutral hint.
 - Tests inject `UsageEndpoints` to a local listener. CI must not contact public
   quota hosts.
 - Emails default to the localized hidden-email label. TUI `m` and the
@@ -113,7 +125,10 @@ UsageFetchReport { outputs, diagnostics }
   a live HTTP 429, a new reading with absolute units and a legacy row
   together, then reloads the same result from cache. Cancel before the
   TUI worker starts and between desktop timer ticks. Neither response
-  may overwrite the previous cache.
+  may overwrite the previous cache. Also cover cancellation while a reader
+  holds the profile lock with `quota_cancel_during_writer_wait_does_not_replace_cache`.
+  Exercise HTTP 401, 429 and 503 on both Grok endpoints and retain the
+  remaining measurement when only one endpoint fails.
 - TestBackend covers quota titles/columns, hidden email, overlay Source Sync,
   and NoColor.
 - Pair live/fresh-cache rendering and preserve report numbers, exact absolute
