@@ -111,12 +111,23 @@ impl<'a> HostStore<'a> {
         Ok(row)
     }
 
-    /// Inserts or updates a host row by `host_id`. `added_at` is kept on conflict.
-    /// Retained rows belong to their original destination, even on this
-    /// lower-level write path. Changing an empty registration is allowed.
+    /// An update of the same registration keeps its insertion time. Replacing
+    /// an empty destination or re-registering a retired one starts a new
+    /// identity without inheriting the caller's contact status or watermark.
+    /// Read back the stored host before granting access or importing shards.
     pub fn upsert(&self, host: &Host) -> Result<()> {
         self.store.write_transaction(|tx| {
-            prepare_destination(tx, host)?;
+            let mut host = host.clone();
+            match prepare_destination(tx, &host)? {
+                Registration::Current(added_at) => host.added_at = added_at,
+                Registration::Empty(None) => {}
+                Registration::Empty(Some(previous)) | Registration::Restored(previous) => {
+                    host.added_at = next_registration_time(&previous);
+                    host.last_contacted_at = None;
+                    host.last_error = None;
+                    host.import_watermark = None;
+                }
+            }
             tx.execute(
                 r#"
                 INSERT INTO host(
@@ -128,6 +139,7 @@ impl<'a> HostStore<'a> {
                     transport = excluded.transport,
                     ssh_target = excluded.ssh_target,
                     command = excluded.command,
+                    added_at = excluded.added_at,
                     last_contacted_at = excluded.last_contacted_at,
                     last_error = excluded.last_error,
                     import_watermark = excluded.import_watermark
@@ -219,6 +231,9 @@ impl<'a> HostStore<'a> {
             } else {
                 tx.execute("DELETE FROM meta WHERE key = ?1", [retired_key(host_id)])?;
             }
+            // Even an empty registration can still be referenced by a
+            // queued job or an old policy. Keep no destination in this marker.
+            super::schema::write_meta_value(tx, &retired_time_key(host_id), &selected.added_at)?;
             tx.execute("DELETE FROM meta WHERE key = ?1", [success_key(host_id)])?;
             tx.execute("DELETE FROM host WHERE host_id = ?1", [host_id])?;
             writer.publish_host(&hosts, selected, None).map_err(policy_error)?;
@@ -283,52 +298,86 @@ fn has_history(conn: &rusqlite::Connection, host_id: &str) -> Result<bool> {
     )?)
 }
 
+enum Registration {
+    /// Keep the live registration's timestamp.
+    Current(String),
+    /// No ledger. Only a first insert lacks a previous registration time.
+    Empty(Option<String>),
+    /// Owned history survives, but the registration does not.
+    Restored(String),
+}
+
+fn next_registration_time(previous: &str) -> String {
+    let now = chrono::Utc::now();
+    let next = previous
+        .parse::<chrono::DateTime<chrono::Utc>>()
+        .ok()
+        .and_then(|time| time.checked_add_signed(chrono::Duration::nanoseconds(1)))
+        .map_or(now, |time| time.max(now));
+    next.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true)
+}
+
 /// An active registration takes precedence over any proof left by older
 /// clients. A proof for retired data is valid only until the next registration.
-fn validate_destination(conn: &rusqlite::Connection, host: &Host) -> Result<bool> {
+fn validate_destination(conn: &rusqlite::Connection, host: &Host) -> Result<Registration> {
+    let active = HostStore::list_in(conn)?
+        .into_iter()
+        .find(|h| h.host_id == host.host_id);
     if host.host_id == LOCAL_HOST_ID {
         if host.transport != "local" || host.ssh_target.is_some() {
             return Err(LlmusageError::ConfigInvalid {
                 detail: "cannot replace the local host".into(),
             });
         }
-        return Ok(true);
+        return Ok(Registration::Current(
+            active.map_or_else(|| host.added_at.clone(), |h| h.added_at),
+        ));
     }
-    let active = HostStore::list_in(conn)?
-        .into_iter()
-        .find(|h| h.host_id == host.host_id);
-    if active
-        .as_ref()
-        .is_some_and(|h| h.transport == host.transport && destination(h) == destination(host))
+    if let Some(current) = &active
+        && current.transport == host.transport
+        && destination(current) == destination(host)
     {
-        return Ok(true);
+        return Ok(Registration::Current(current.added_at.clone()));
     }
+    let retired = super::schema::read_meta_value(conn, &retired_key(&host.host_id))?;
+    let previous = match &active {
+        Some(h) => Some(h.added_at.clone()),
+        None => super::schema::read_meta_value(conn, &retired_time_key(&host.host_id))?,
+    };
     if !has_history(conn, &host.host_id)? {
-        return Ok(false);
+        // Older versions kept only a digest for a retired destination.
+        return Ok(Registration::Empty(
+            previous.or_else(|| retired.map(|_| host.added_at.clone())),
+        ));
     }
-    if active.is_none()
-        && host.transport == "ssh"
-        && super::schema::read_meta_value(conn, &retired_key(&host.host_id))?
-            == Some(destination(host))
-    {
-        return Ok(true);
+    if active.is_none() && host.transport == "ssh" && retired == Some(destination(host)) {
+        return Ok(Registration::Restored(
+            previous.unwrap_or_else(|| host.added_at.clone()),
+        ));
     }
     Err(LlmusageError::ConfigInvalid {
         detail: "This label has retained history. Use a new label for a different destination. / 该标识存在保留的历史，更换目标请使用新标识。".into(),
     })
 }
 
-fn prepare_destination(tx: &rusqlite::Transaction<'_>, host: &Host) -> Result<()> {
-    if !validate_destination(tx, host)? {
+fn prepare_destination(tx: &rusqlite::Transaction<'_>, host: &Host) -> Result<Registration> {
+    let registration = validate_destination(tx, host)?;
+    if matches!(registration, Registration::Empty(_)) {
         // Older destructive removals could leave certificates without facts.
         // Those cannot vouch for the new destination's first partial import.
         clear_accounting(tx, &host.host_id)?;
     }
+    if !matches!(registration, Registration::Current(_)) {
+        tx.execute(
+            "DELETE FROM meta WHERE key = ?1",
+            [success_key(&host.host_id)],
+        )?;
+    }
     tx.execute(
         "DELETE FROM meta WHERE key IN (?1, ?2)",
-        [retired_key(&host.host_id), success_key(&host.host_id)],
+        [retired_key(&host.host_id), retired_time_key(&host.host_id)],
     )?;
-    Ok(())
+    Ok(registration)
 }
 
 fn clear_accounting(tx: &rusqlite::Transaction<'_>, host_id: &str) -> Result<()> {
@@ -356,6 +405,10 @@ fn policy_error(error: anyhow::Error) -> LlmusageError {
 
 fn success_key(id: &str) -> String {
     format!("ssh_success.{id}")
+}
+
+fn retired_time_key(id: &str) -> String {
+    format!("retired_ssh_added_at.{id}")
 }
 
 fn retired_key(id: &str) -> String {

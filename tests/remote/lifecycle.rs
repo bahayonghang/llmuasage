@@ -1013,6 +1013,11 @@ fn cli_removal_does_not_follow_a_label_reassigned_while_waiting() -> Result<()> 
         let mut target = ssh_host("lab", "lab");
         target.ssh_target = Some("replacement.invalid".into());
         writer.hosts().upsert(&target)?;
+        let stored = writer.hosts().get_by_label("lab")?.unwrap();
+        if present {
+            assert_ne!(stored.added_at, target.added_at);
+            target.added_at = stored.added_at;
+        }
         drop(lock);
         let result = child.wait_with_output()?;
         assert!(!result.status.success(), "removed replacement: {result:?}");
@@ -1098,7 +1103,7 @@ fn public_upsert_guards_live_and_retired_history_but_accepts_empty_replacement()
     let store = Store::new(&app.paths)?;
     store.bootstrap()?;
     assert!(store.hosts().upsert(&ssh_host("local", "local")).is_err());
-    let same = ssh_host("lab", "lab");
+    let mut same = ssh_host("lab", "lab");
     let different = Host {
         ssh_target: Some("other.invalid".into()),
         ..same.clone()
@@ -1107,6 +1112,8 @@ fn public_upsert_guards_live_and_retired_history_but_accepts_empty_replacement()
     seed_remote_codex(&store, "lab", "/remote/file", "codex:r:1")?;
     store.mark_current_token_accounting_for_host("lab", SourceKind::Codex)?;
     assert!(store.hosts().upsert(&different).is_err());
+    same.added_at = store.hosts().get_by_label("lab")?.unwrap().added_at;
+    assert_ne!(same.added_at, different.added_at);
     assert_eq!(store.hosts().get_by_label("lab")?, Some(same.clone()));
     store.hosts().remove("lab")?;
     assert!(store.hosts().upsert(&different).is_err());
@@ -1124,5 +1131,54 @@ fn public_upsert_guards_live_and_retired_history_but_accepts_empty_replacement()
         |r| r.get(0),
     )?;
     assert!(!pending);
+    Ok(())
+}
+
+#[test]
+fn public_upsert_never_revives_a_replaced_or_retired_registration() -> Result<()> {
+    use llmusage::remote::{HostIssue, ManagedHosts, register_remote_host};
+    use llmusage::runtime::policy::{SharedPolicy, host_identity};
+    for retire in [false, true] {
+        let fixture = Fixture::new()?;
+        let app = fixture.app()?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        let hosts = store.hosts();
+        register_remote_host(&store, "lab", "a.invalid", "llmusage", &accepted())?;
+        hosts.set_watermark("lab", Some("2026-08-20T01:00:00Z"))?;
+        hosts.record_contact("lab", None)?;
+        let old = ManagedHosts::load(&app.paths).unwrap();
+        let a = &old.list()[0];
+        let grant = SharedPolicy::load(&app.paths)?;
+        assert!(grant.host_enabled(a));
+        hosts.upsert(&Host {
+            added_at: "2026-08-20T02:00:00Z".into(),
+            ..a.clone()
+        })?;
+        assert_eq!(hosts.get_by_label("lab")?.as_ref(), Some(a));
+
+        if retire {
+            hosts.remove("lab")?;
+        } else {
+            hosts.upsert(&Host {
+                ssh_target: Some("b.invalid".into()),
+                last_error: Some("old error".into()),
+                ..a.clone()
+            })?;
+            let b = hosts.get_by_label("lab")?.unwrap();
+            assert_ne!(b.added_at, a.added_at);
+            assert!(b.import_watermark.is_none());
+            assert!(b.last_contacted_at.is_none());
+            assert!(b.last_error.is_none());
+        }
+        hosts.upsert(a)?;
+        let current = hosts.get_by_label("lab")?.unwrap();
+        assert_ne!(host_identity(a), host_identity(&current));
+        assert!(!grant.host_enabled(&current));
+        assert!(!SharedPolicy::load(&app.paths)?.host_enabled(&current));
+        assert!(current.import_watermark.is_none());
+        assert!(current.last_contacted_at.is_none());
+        assert_eq!(old.remove(a), Err(HostIssue::Changed));
+    }
     Ok(())
 }
