@@ -1,4 +1,4 @@
-use gpui::{Div, Role, div, prelude::*, px, rgb, text};
+use gpui::{Div, FontWeight, Role, div, prelude::*, px, rgb, text};
 
 use crate::{
     model::{LoadError, Summary},
@@ -11,6 +11,8 @@ use crate::{
 fn reading(sky: Sky, value: String, size: f32) -> Div {
     div()
         .font_family(sky.numbers)
+        .font_weight(FontWeight::NORMAL)
+        .whitespace_nowrap()
         .text_size(crate::theme::type_size(size))
         .line_height(crate::theme::type_size(size + 8.))
         .child(text!(value))
@@ -30,12 +32,13 @@ fn metric(label: &'static str, value: String, sky: Sky) -> impl IntoElement {
 fn series(sky: Sky, label: &'static str, value: u64, ink: u32, wash: u32) -> impl IntoElement {
     div()
         .id(label)
-        .flex_1()
+        .flex_grow(1.)
+        .min_w_0()
         .flex()
         .flex_col()
         .rounded(px(8.))
-        .px(px(12.))
-        .py(px(8.))
+        .px(sky.metrics.gap(12.))
+        .py(sky.metrics.gap(8.))
         .bg(rgb(wash))
         .text_color(rgb(ink))
         .child(text!(label))
@@ -73,7 +76,7 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
                 .id("coverage")
                 .flex()
                 .flex_wrap()
-                .gap(px(8.))
+                .gap(sky.metrics.gap(8.))
                 .child(text!(tr("已计价记录", "Priced records")))
                 .child(reading(
                     sky,
@@ -83,13 +86,19 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
         );
     let counts = div()
         .flex()
-        .gap(px(24.))
+        .gap(sky.metrics.gap(24.))
         .child(metric(tr("记录", "Records"), grouped(data.events), sky))
         .child(metric(tr("会话", "Sessions"), grouped(data.sessions), sky));
     let channels = div()
         .flex()
-        .gap(px(8.))
-        .flex_1()
+        .gap(sky.metrics.gap(8.))
+        .flex_grow(1.)
+        .when(
+            compact
+                && (sky.metrics.text(14.) > px(18.)
+                    || data.input.max(data.output) >= 1_000_000_000_000),
+            |row| row.flex_col(),
+        )
         .child(series(
             sky,
             tr("非缓存输入 · Token", "Non-cached input · Token"),
@@ -109,7 +118,7 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
         .flex_wrap()
         .justify_between()
         .items_center()
-        .gap(px(16.))
+        .gap(sky.metrics.gap(16.))
         .child(metric(
             tr("缓存读取 · Token", "Cache read · Token"),
             grouped(data.cache_read),
@@ -131,7 +140,7 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
     let diagnostics = div()
         .flex()
         .flex_wrap()
-        .gap(px(12.))
+        .gap(sky.metrics.gap(12.))
         .child(text!(format!(
             "{} · {} Token",
             tr(
@@ -167,13 +176,13 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(16.))
+        .gap(sky.metrics.gap(16.))
         .child(
             div()
                 .flex()
                 .flex_wrap()
                 .justify_between()
-                .gap(px(16.))
+                .gap(sky.metrics.gap(16.))
                 .child(total)
                 .child(fees)
                 .child(counts),
@@ -182,7 +191,7 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
             div()
                 .flex()
                 .when(compact, |row| row.flex_col())
-                .gap(px(16.))
+                .gap(sky.metrics.gap(16.))
                 .child(channels)
                 .child(cache),
         )
@@ -199,12 +208,22 @@ fn message(message: &'static str) -> Div {
     )
 }
 
+pub(crate) fn rolling_anchor(data: &Summary, p: Preferences) -> Option<String> {
+    (data.scope.preset == "rolling24h").then(|| {
+        format!(
+            "{} {}",
+            p.tr("截止", "Through"),
+            data.cutoff.format("%F %T UTC")
+        )
+    })
+}
+
 fn scope_summary(data: &Summary, applied: &Scope, prefs: Preferences, sky: Sky) -> Div {
     div()
         .flex()
         .flex_wrap()
         .items_center()
-        .gap(px(16.))
+        .gap(sky.metrics.gap(16.))
         .text_color(rgb(sky.secondary))
         .child(text!(if applied.source.is_empty() {
             prefs.tr("全部来源", "All sources").to_owned()
@@ -212,6 +231,9 @@ fn scope_summary(data: &Summary, applied: &Scope, prefs: Preferences, sky: Sky) 
             applied.source.clone()
         }))
         .child(text!(applied.period_label(prefs)))
+        .when_some(rolling_anchor(data, prefs), |row, label| {
+            row.child(text!(label))
+        })
         .children(
             [
                 (prefs.tr("模型", "Model"), &applied.model),
@@ -237,31 +259,18 @@ fn scope_summary(data: &Summary, applied: &Scope, prefs: Preferences, sky: Sky) 
         )))
 }
 
-fn body(
-    data: &Summary,
-    applied: &Scope,
-    prefs: Preferences,
-    sky: Sky,
-    compact: bool,
-    show_scope: bool,
-) -> Div {
+fn body(data: &Summary, prefs: Preferences, sky: Sky, compact: bool, show_scope: bool) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(12.))
+        .gap(sky.metrics.gap(12.))
         .when(show_scope, |column| {
             column
-                .child(scope_summary(data, applied, prefs, sky))
+                .child(scope_summary(data, &data.scope, prefs, sky))
                 .child(div().h(px(1.)).bg(rgb(sky.divider)))
         })
-        .when(data.legacy, |column| {
-            column.child(text!(prefs.tr(
-                "包含旧口径历史。数据已保留，未执行重建。",
-                "Includes history using earlier token accounting. No data was rebuilt.",
-            )))
-        })
         .child(if data.events == 0 {
-            message(if applied.has_constraints() {
+            message(if data.scope.has_constraints() {
                 prefs.tr(
                     "没有符合筛选条件的记录。",
                     "No records match these filters.",
@@ -275,11 +284,16 @@ fn body(
         } else {
             totals(data, prefs, sky, compact)
         })
+        .when(data.legacy, |column| {
+            column.child(div().text_color(rgb(sky.secondary)).child(text!(prefs.tr(
+                "包含旧口径历史。数据已保留，未执行重建。",
+                "Includes history using earlier token accounting. No data was rebuilt.",
+            ))))
+        })
 }
 
 pub fn render(
     data: Option<&Result<Summary, LoadError>>,
-    applied: &Scope,
     prefs: Preferences,
     sky: Sky,
     compact: bool,
@@ -287,7 +301,7 @@ pub fn render(
 ) -> gpui::Stateful<Div> {
     let content = match data {
         None => message(prefs.tr("正在读取本地用量…", "Reading local usage…")),
-        Some(Ok(data)) => body(data, applied, prefs, sky, compact, show_scope),
+        Some(Ok(data)) => body(data, prefs, sky, compact, show_scope),
         Some(Err(error)) => message(error.message(prefs)),
     };
     div()

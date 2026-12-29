@@ -30,6 +30,35 @@ pub(crate) fn trace_statements(
         .expect("set SQLite statement trace");
 }
 
+/// Link two test-owned directories to simulate replacement on Windows.
+#[cfg(all(test, windows))]
+pub(crate) fn fixture_junction(
+    alias: &std::path::Path,
+    target: &std::path::Path,
+) -> anyhow::Result<()> {
+    use anyhow::{Context, ensure};
+    use std::{path::PathBuf, process::Command};
+
+    let root = std::env::var_os("SystemRoot").context("locating Windows for fixture junction")?;
+    let cmd = PathBuf::from(root).join("System32").join("cmd.exe");
+    ensure!(
+        cmd.is_absolute() && cmd.is_file(),
+        "missing absolute system command interpreter: {}",
+        cmd.display()
+    );
+    let result = Command::new(&cmd)
+        .args(["/d", "/c", "mklink", "/J"])
+        .arg(alias)
+        .arg(target)
+        .output()
+        .with_context(|| format!("starting {} to create a fixture junction", cmd.display()))?;
+    ensure!(
+        result.status.success(),
+        "fixture junction failed: {result:?}"
+    );
+    Ok(())
+}
+
 /// Isolated llmusage test runtime.
 pub struct Fixture {
     _tempdir: TempDir,

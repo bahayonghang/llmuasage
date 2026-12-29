@@ -52,14 +52,11 @@ pub(crate) enum Phase {
     },
     Remote,
     Cancelling,
-    Completed {
-        remote: RemoteReport,
-        issues: u64,
-        seen: usize,
-        inserted: usize,
-        stored: usize,
-        partial: bool,
-    },
+    Completed(Receipt),
+    Partial(Receipt),
+    Skipped,
+    Protected,
+    SourceFailed,
     Cancelled,
     Failed(LoadError),
 }
@@ -70,6 +67,16 @@ pub(crate) struct RemoteReport {
     pub finished: usize,
     /// Trailer totals come from the remote parser, before local deduplication.
     pub seen: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Receipt {
+    pub seen: usize,
+    pub inserted: usize,
+    pub stored: usize,
+    pub affected: usize,
+    pub remote: RemoteReport,
+    pub issues: u64,
 }
 
 #[derive(Default)]
@@ -111,26 +118,62 @@ impl<'a> Outcome<'a> {
         }
     }
 
-    fn finish(&self, summary: llmusage::parsers::SyncSummaryEvent) -> Phase {
-        Phase::Completed {
+    fn finish(
+        &self,
+        summary: llmusage::parsers::SyncSummaryEvent,
+        counts: llmusage::sync::JobSourceCounts,
+    ) -> Phase {
+        // The registry knows about history protection decided after parsing.
+        // A remote-only job, however, can succeed with no local parser at all.
+        if summary.total_seen == 0 && counts.available == 0 && self.remote.expected == 0 {
+            return if counts.unavailable > counts.protected {
+                Phase::SourceFailed
+            } else if counts.protected > 0 {
+                Phase::Protected
+            } else {
+                Phase::Skipped
+            };
+        }
+        let receipt = Receipt {
             seen: summary.total_seen,
             inserted: summary.total_inserted,
             stored: summary.stored_events,
+            affected: counts.unavailable + counts.warnings,
             issues: self.issues,
             remote: self.remote.clone(),
-            partial: self.partial
-                || self.issues != 0
-                || !self.sources.is_empty()
-                || !self.hosts.is_empty(),
+        };
+        if self.partial
+            || receipt.affected != 0
+            || receipt.issues != 0
+            || !self.sources.is_empty()
+            || !self.hosts.is_empty()
+        {
+            Phase::Partial(receipt)
+        } else {
+            Phase::Completed(receipt)
         }
     }
 }
 
 impl Phase {
+    #[cfg(test)]
+    pub(crate) fn finish(
+        summary: &llmusage::parsers::SyncSummaryEvent,
+        counts: llmusage::sync::JobSourceCounts,
+    ) -> Self {
+        Outcome::default().finish(summary.clone(), counts)
+    }
+
     pub(crate) fn terminal(&self) -> bool {
         matches!(
             self,
-            Self::Completed { .. } | Self::Cancelled | Self::Failed(_)
+            Self::Completed(_)
+                | Self::Partial(_)
+                | Self::Skipped
+                | Self::Protected
+                | Self::SourceFailed
+                | Self::Cancelled
+                | Self::Failed(_)
         )
     }
 }
@@ -161,10 +204,19 @@ struct Active {
 // The application retains a clone beyond the GPUI event loop. Window teardown
 // only signals cancellation. Joining here, *after* the loop, lets blocking
 // parsers finish and the registry retire its own fenced lease before exit.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct SyncLife {
     registry: JobRegistry,
     worker: Arc<Mutex<Option<Active>>>,
+}
+
+impl Default for SyncLife {
+    fn default() -> Self {
+        Self {
+            registry: JobRegistry::with_source_outcomes(),
+            worker: Default::default(),
+        }
+    }
 }
 
 impl SyncLife {
@@ -326,7 +378,7 @@ fn run(
                     continue;
                 }
                 JobEvent::Finished { summary } => {
-                    completion = Some(outcome.finish(summary));
+                    completion = Some(summary);
                     continue;
                 }
                 _ => continue,
@@ -336,7 +388,12 @@ fn run(
             }
         }
         match registry.snapshot(id).map(|s| s.status) {
-            Some(JobStatus::Completed) => completion.ok_or(LoadError::Failed),
+            Some(JobStatus::Completed) => Ok(outcome.finish(
+                completion.ok_or(LoadError::Failed)?,
+                registry
+                    .completed_source_counts(id)
+                    .ok_or(LoadError::Failed)?,
+            )),
             Some(JobStatus::Cancelled) => Ok(Phase::Cancelled),
             Some(JobStatus::Failed) if store.current_worker_lock()?.is_some() => {
                 Err(LoadError::Locked)
@@ -376,28 +433,27 @@ mod tests {
             stored_events: 1,
         };
         assert!(matches!(
-            receipt.finish(summary.clone()),
-            Phase::Completed {
+            receipt.finish(summary.clone(), Default::default()),
+            Phase::Completed(Receipt {
                 seen: 0,
                 inserted: 0,
                 stored: 1,
                 issues: 0,
-                partial: false,
+                affected: 0,
                 remote: RemoteReport {
                     expected: 1,
                     finished: 1,
                     seen: 1
                 }
-            }
+            })
         ));
         receipt.host("bench", &[]);
         assert!(matches!(
-            receipt.finish(summary),
-            Phase::Completed {
-                partial: true,
+            receipt.finish(summary, Default::default()),
+            Phase::Partial(Receipt {
                 remote: RemoteReport { finished: 1, .. },
                 ..
-            }
+            })
         ));
     }
 }

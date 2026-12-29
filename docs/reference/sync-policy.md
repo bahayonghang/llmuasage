@@ -2,7 +2,7 @@
 
 Open **Settings → Data sources** in the Windows app. Search for a tool with **Ctrl+F**. Use **Check paths** to test whether the app can open the expected directory or file and to check for protected legacy history. A directory can be readable even when it has no usage. Monitor-only tools have no parser and cannot be selected.
 
-Source selections save automatically. The next ordinary CLI sync, **Sync now** on Windows, **x** in the terminal dashboard and **Sync** on the local web dashboard all use the same settings when pointed at the same runtime directory. Running jobs keep their original selection. Filters change reports only. Disabling a source preserves its records and cursors. A new location changes discovery for future imports. It leaves login, quota and third-party settings alone.
+Source selections save automatically. The next ordinary CLI sync, **Sync** on Windows, **x** in the terminal dashboard and **Sync** on the local web dashboard all use the same settings when pointed at the same runtime directory. Running jobs keep their original selection. Filters change reports only. Disabling a source preserves its records and cursors. A new location changes discovery for future imports. It leaves login, quota and third-party settings alone.
 
 ## Set the import window
 

@@ -25,9 +25,10 @@ pub(crate) mod timezone;
 mod top_sessions;
 
 pub use explorer::{
-    ExplorerCoverage, ExplorerDimension, ExplorerFilters, ExplorerGranularity, ExplorerMetric,
-    ExplorerPayload, ExplorerPricing, ExplorerQuery, ExplorerReport, ExplorerRow,
-    ExplorerSeriesPoint, ExplorerSupport, ExplorerTokenType, ExplorerTotals,
+    ExplorerAnalysis, ExplorerCount, ExplorerCounts, ExplorerCoverage, ExplorerDimension,
+    ExplorerFilters, ExplorerGranularity, ExplorerMetric, ExplorerPayload, ExplorerPricing,
+    ExplorerQuery, ExplorerReport, ExplorerRow, ExplorerSeriesPoint, ExplorerSupport,
+    ExplorerTokenType, ExplorerTotals,
 };
 use filter::WindowFilter;
 pub use filter::{QueryFilter, RecordScope, ReportTimezone, StatisticsWindow};
@@ -58,10 +59,12 @@ mod session_analysis;
 pub use session_analysis::{SessionAnalysis, SessionDay, SessionGroup};
 mod snapshot;
 mod statistics;
+mod status;
 pub use statistics::{
     StatisticsDistribution, StatisticsMetric, StatisticsMetrics, StatisticsPeriod, StatisticsRank,
     StatisticsSplit, StatisticsSummary,
 };
+pub use status::{PricingGroup, PricingPage, PricingRow};
 mod tools;
 
 pub use activity::{ActivityBreakdown, ActivityPayload, BehaviorSupport};

@@ -1,18 +1,17 @@
 use std::{
     collections::VecDeque,
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use chrono::{DateTime, Utc};
 use llmusage::{
-    AppPaths, Dashboard, HolderKind, LlmusageError, QueryFilter, Store,
+    AppPaths, Dashboard, LlmusageError, QueryFilter, Store,
     query::StatisticsWindow,
     sources::registered_source_descriptors,
-    store::{UsageRevisionObserver, latest_schema_version, read_schema_version},
+    store::{UsageRevisionObserver, latest_schema_version},
 };
-use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
+use rusqlite::ErrorCode;
 
 use crate::scope::Scope;
 
@@ -22,6 +21,7 @@ pub(crate) mod insights;
 pub(crate) mod quota;
 pub(crate) mod records;
 pub(crate) mod sessions;
+pub(crate) mod startup;
 pub(crate) mod status;
 pub(crate) mod usage;
 mod worker;
@@ -36,6 +36,8 @@ const SUMMARY_TTL: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
 pub struct Summary {
+    pub scope: Scope,
+    pub cutoff: DateTime<Utc>,
     pub events: u64,
     pub sessions: u64,
     pub active_days: u64,
@@ -100,6 +102,7 @@ impl From<std::io::Error> for LoadError {
 
 #[derive(Debug, Default)]
 pub struct Options {
+    pub revision: String,
     pub sources: Vec<(String, String)>,
     pub models: Vec<(String, String)>,
     pub hosts: Vec<(String, String)>,
@@ -119,7 +122,7 @@ type BeforePin = Box<dyn Fn(&Store, &Task) + Send + Sync>;
 struct State {
     #[cfg(test)]
     before_pin: std::sync::OnceLock<BeforePin>,
-    initialized: Mutex<Option<PathBuf>>,
+    preparation: Mutex<startup::Preparation>,
     observer: UsageRevisionObserver,
     summaries: Mutex<SummaryCache>,
 }
@@ -132,8 +135,6 @@ struct SummaryCache {
 
 struct CachedSummary {
     saved: Instant,
-    scope: Scope,
-    cutoff: DateTime<Utc>,
     value: Summary,
 }
 
@@ -161,14 +162,17 @@ impl SummaryCache {
                 continue;
             }
             legacy = Some(entry.value.legacy);
-            if entry.scope == *scope && entry.cutoff == cutoff && entry.value.timezone == timezone {
+            if entry.value.scope == *scope
+                && entry.value.cutoff == cutoff
+                && entry.value.timezone == timezone
+            {
                 return (Some(&entry.value), legacy);
             }
         }
         (None, legacy)
     }
 
-    fn publish(&mut self, generation: u64, scope: &Scope, cutoff: DateTime<Utc>, value: &Summary) {
+    fn publish(&mut self, generation: u64, value: &Summary) {
         if generation != self.generation {
             return;
         }
@@ -177,57 +181,12 @@ impl SummaryCache {
         }
         self.entries.push_back(CachedSummary {
             saved: Instant::now(),
-            scope: scope.clone(),
-            cutoff,
             value: value.clone(),
         });
     }
 }
 
 impl State {
-    fn prepare(&self, store: &mut Store, task: &Task) -> Result<(), LoadError> {
-        // Serialize first contact only. Once initialized, reads must not take
-        // the writer lease or invalidate the cache by updating worker_lock.
-        let mut initialized = self.initialized.lock().map_err(|_| LoadError::Failed)?;
-        task.check()?;
-        let _probe = if store.paths.db_path.try_exists()? {
-            // Pin the junction target before probing. An alias redirected mid-read
-            // must not send a subsequent WAL open to a different, newer database.
-            store.paths.db_path = store.paths.db_path.canonicalize()?;
-            let probe = Connection::open_with_flags(
-                &store.paths.db_path,
-                OpenFlags::SQLITE_OPEN_READ_ONLY,
-            )?;
-            probe.busy_timeout(BUSY_TIMEOUT)?;
-            let version = read_schema_version(&probe)?;
-            if version > latest_schema_version() {
-                return Err(LoadError::TooNew);
-            }
-            if version == latest_schema_version()
-                && initialized.as_ref() == Some(&store.paths.db_path)
-            {
-                return Ok(());
-            }
-
-            // The Store lock normally waits up to 30s for SQLite contention.
-            task.check()?;
-            let mut db = store.open_connection_with_busy_timeout(BUSY_TIMEOUT)?;
-            db.transaction_with_behavior(TransactionBehavior::Immediate)?
-                .rollback()?;
-            Some(probe)
-        } else {
-            None
-        };
-
-        task.check()?;
-        let lock = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Library)?;
-        task.check()?;
-        let _heartbeat = lock.start_default_heartbeat();
-        lock.fenced_store().bootstrap()?;
-        *initialized = Some(store.paths.db_path.canonicalize()?);
-        Ok(())
-    }
-
     fn revision(&self, store: &Store) -> Result<String, LoadError> {
         // Keep one observer alive: SQLite data_version is connection-local.
         // Its token also covers file replacement and the persisted usage ID.
@@ -246,12 +205,27 @@ impl State {
         &self,
         paths: AppPaths,
         task: &Task,
+        required: Option<&str>,
         query: impl FnOnce(&Read<'_>) -> Result<T, LoadError>,
     ) -> Result<Option<T>, LoadError> {
         let mut store = Store::new(&paths)?;
-        self.prepare(&mut store, task)?;
+        if required.is_some() {
+            // A summary already prepared this exact snapshot. Its chart may
+            // observe the pinned file but must never initialize a replacement.
+            task.check()?;
+            store.paths.db_path = match paths.db_path.canonicalize() {
+                Ok(path) => path,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error.into()),
+            };
+        } else {
+            self.prepare(&mut store, task)?;
+        }
         task.check()?;
         let revision = self.revision(&store)?;
+        if required.is_some_and(|expected| expected != revision) {
+            return Ok(None);
+        }
         task.check()?;
         let result = query(&Read {
             store: &store,
@@ -316,11 +290,22 @@ impl Reader {
         budget: Budget,
         query: impl FnOnce(&Read<'_>) -> Result<T, LoadError> + Send + 'static,
     ) -> Result<T, LoadError> {
+        self.read_at(paths, cancel, budget, None, query)
+    }
+
+    fn read_at<T: Send + 'static>(
+        &self,
+        paths: &AppPaths,
+        cancel: &Cancel,
+        budget: Budget,
+        required: Option<String>,
+        query: impl FnOnce(&Read<'_>) -> Result<T, LoadError> + Send + 'static,
+    ) -> Result<T, LoadError> {
         let paths = paths.clone();
         let state = self.state.clone();
         self.workers.run_with(cancel, budget, move |task| {
             state
-                .validated(paths, task, query)?
+                .validated(paths, task, required.as_deref(), query)?
                 .ok_or(LoadError::Changed)
         })
     }
@@ -338,7 +323,7 @@ impl Reader {
             let paths = paths.clone();
             let state = self.state.clone();
             let (result, retry) = self.workers.run_with(cancel, budget, move |task| {
-                let result = state.validated(paths, task, &mut query)?;
+                let result = state.validated(paths, task, None, &mut query)?;
                 Ok((result, query))
             })?;
             if let Some(value) = result {
@@ -369,7 +354,15 @@ impl Reader {
             let dashboard = Dashboard::open_with_busy_timeout(&store, BUSY_TIMEOUT)?
                 .with_statistics_window(resolved.window);
             task.register(dashboard.interrupt_handle())?;
-            let summary = summarize(&dashboard, &resolved.filter, resolved.timezone, None, None)?;
+            let summary = summarize(
+                &dashboard,
+                &resolved.filter,
+                scope,
+                cutoff,
+                resolved.timezone,
+                None,
+                None,
+            )?;
             if store.paths.db_path != paths.db_path.canonicalize()? {
                 return Err(LoadError::Changed);
             }
@@ -417,6 +410,8 @@ impl Reader {
             let summary = summarize(
                 &dashboard,
                 &resolved.filter,
+                requested.clone(),
+                cutoff,
                 resolved.timezone,
                 legacy,
                 Some(read.revision),
@@ -428,7 +423,7 @@ impl Reader {
         // and observed the same database revision at both ends of the read.
         if let Some(generation) = miss {
             let mut cache = self.state.summaries.lock().map_err(|_| LoadError::Failed)?;
-            cache.publish(generation, scope, cutoff, &summary);
+            cache.publish(generation, &summary);
         }
         Ok(summary)
     }
@@ -450,23 +445,24 @@ impl Reader {
                 .collect();
             read.task.check()?;
             let models = dashboard
-                .model_breakdown(&filter)?
+                .model_options(&filter)?
                 .into_iter()
-                .map(|row| (row.model.clone(), row.model))
+                .map(|name| (name.clone(), name))
                 .collect();
             read.task.check()?;
             let hosts = dashboard
-                .host_breakdown(&filter)?
+                .host_options(&filter)?
                 .into_iter()
-                .map(|row| option(row.host_id, row.label))
+                .map(|(key, label)| option(key, label))
                 .collect();
             read.task.check()?;
             let projects = dashboard
-                .project_breakdown(&filter)?
+                .project_options(&filter)?
                 .into_iter()
-                .map(|row| option(row.project_hash, row.project_label))
+                .map(|(key, label)| option(key, label))
                 .collect();
             Ok(Options {
+                revision: read.revision.to_owned(),
                 sources,
                 models,
                 hosts,
@@ -487,6 +483,8 @@ fn option(key: String, label: String) -> (String, String) {
 fn summarize(
     dashboard: &Dashboard,
     filter: &QueryFilter,
+    scope: Scope,
+    cutoff: DateTime<Utc>,
     timezone: String,
     legacy: Option<bool>,
     revision: Option<&str>,
@@ -497,6 +495,8 @@ fn summarize(
     };
     let count = |value| u64::try_from(value).map_err(|_| LoadError::Failed);
     Ok(Summary {
+        scope,
+        cutoff,
         events: count(totals.event_count)?,
         sessions: count(totals.session_count)?,
         active_days: count(totals.active_days)?,
@@ -524,7 +524,7 @@ mod scenarios;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use llmusage::{ReportTimezone, SourceKind};
+    use llmusage::{HolderKind, ReportTimezone, SourceKind};
 
     fn overview(paths: &AppPaths) -> Result<Summary, LoadError> {
         Reader::default().summary(

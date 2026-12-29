@@ -1,0 +1,2460 @@
+{
+  "hotspot": [
+    "stress",
+    "rust.duration"
+  ],
+  "eligible": [
+    "rust.summary",
+    "rust.trend",
+    "rust.models",
+    "rust.duration",
+    "rust.explorer"
+  ],
+  "selection": "Highest baseline nearest-rank p95 among eligible direct reads on stress",
+  "hotspot_plan": [
+    {
+      "sql_sha256": "935d224d4ca71e9fc4a2ddd8412e882f2ade960b1dad630760f2b1dc0c5e0dbb",
+      "plan": [
+        [
+          2,
+          0,
+          "CO-ROUTINE ordered"
+        ],
+        [
+          6,
+          2,
+          "SCAN e USING INDEX idx_usage_event_top_sessions_cover"
+        ],
+        [
+          38,
+          2,
+          "CORRELATED SCALAR SUBQUERY 1"
+        ],
+        [
+          43,
+          38,
+          "SEARCH meta USING INDEX sqlite_autoindex_meta_1 (key=?)"
+        ],
+        [
+          183,
+          2,
+          "USE TEMP B-TREE FOR ORDER BY"
+        ],
+        [
+          207,
+          0,
+          "SCAN e"
+        ],
+        [
+          357,
+          0,
+          "USE TEMP B-TREE FOR llmusage_active_minutes(ORDER BY)"
+        ],
+        [
+          360,
+          0,
+          "USE TEMP B-TREE FOR ORDER BY"
+        ]
+      ]
+    }
+  ],
+  "reads": {
+    "edge": {
+      "rust.summary": {
+        "base": {
+          "query_ms": 0.8274,
+          "n": 20
+        }
+      },
+      "rust.trend": {
+        "base": {
+          "query_ms": 0.9483999999999999,
+          "n": 20
+        }
+      },
+      "rust.models": {
+        "base": {
+          "query_ms": 0.2884,
+          "n": 20
+        }
+      },
+      "rust.duration": {
+        "base": {
+          "query_ms": 1.6387,
+          "n": 20
+        }
+      },
+      "rust.explorer": {
+        "base": {
+          "query_ms": 0.9504,
+          "n": 20
+        }
+      },
+      "rust.options": {
+        "base": {
+          "query_ms": 23.7018,
+          "n": 20
+        }
+      },
+      "rust.costs": {
+        "base": {
+          "query_ms": 2.2721999999999998,
+          "n": 20
+        }
+      },
+      "rust.records": {
+        "base": {
+          "query_ms": 2.2455000000000003,
+          "n": 20
+        }
+      },
+      "rust.activity": {
+        "base": {
+          "query_ms": 0.08990000000000001,
+          "n": 20
+        }
+      }
+    },
+    "main": {
+      "rust.summary": {
+        "base": {
+          "query_ms": 47.592000000000006,
+          "n": 20
+        }
+      },
+      "rust.trend": {
+        "base": {
+          "query_ms": 46.8143,
+          "n": 20
+        }
+      },
+      "rust.models": {
+        "base": {
+          "query_ms": 4.7895,
+          "n": 20
+        }
+      },
+      "rust.duration": {
+        "base": {
+          "query_ms": 91.14559999999999,
+          "n": 20
+        }
+      },
+      "rust.explorer": {
+        "base": {
+          "query_ms": 89.1538,
+          "n": 20
+        }
+      },
+      "rust.options": {
+        "base": {
+          "query_ms": 35.0977,
+          "n": 20
+        }
+      },
+      "rust.costs": {
+        "base": {
+          "query_ms": 70.5787,
+          "n": 20
+        }
+      },
+      "rust.records": {
+        "base": {
+          "query_ms": 3.7827,
+          "n": 20
+        }
+      },
+      "rust.activity": {
+        "base": {
+          "query_ms": 0.06830000000000001,
+          "n": 20
+        }
+      }
+    },
+    "stress": {
+      "rust.summary": {
+        "base": {
+          "query_ms": 380.1072,
+          "n": 20
+        }
+      },
+      "rust.trend": {
+        "base": {
+          "query_ms": 445.76189999999997,
+          "n": 20
+        }
+      },
+      "rust.models": {
+        "base": {
+          "query_ms": 5.7938,
+          "n": 20
+        }
+      },
+      "rust.duration": {
+        "base": {
+          "query_ms": 809.3517999999999,
+          "n": 20
+        }
+      },
+      "rust.explorer": {
+        "base": {
+          "query_ms": 788.329,
+          "n": 20
+        }
+      },
+      "rust.options": {
+        "base": {
+          "query_ms": 122.9374,
+          "n": 20
+        }
+      },
+      "rust.costs": {
+        "base": {
+          "query_ms": 648.6741000000001,
+          "n": 20
+        }
+      },
+      "rust.records": {
+        "base": {
+          "query_ms": 31.1191,
+          "n": 20
+        }
+      },
+      "rust.activity": {
+        "base": {
+          "query_ms": 0.0664,
+          "n": 20
+        }
+      }
+    },
+    "wide": {
+      "rust.summary": {
+        "base": {
+          "query_ms": 88.5206,
+          "n": 20
+        }
+      },
+      "rust.trend": {
+        "base": {
+          "query_ms": 95.22,
+          "n": 20
+        }
+      },
+      "rust.models": {
+        "base": {
+          "query_ms": 6.7703,
+          "n": 20
+        }
+      },
+      "rust.duration": {
+        "base": {
+          "query_ms": 174.3312,
+          "n": 20
+        }
+      },
+      "rust.explorer": {
+        "base": {
+          "query_ms": 158.862,
+          "n": 20
+        }
+      },
+      "rust.options": {
+        "base": {
+          "query_ms": 43.627,
+          "n": 20
+        }
+      },
+      "rust.costs": {
+        "base": {
+          "query_ms": 404.7686,
+          "n": 20
+        }
+      },
+      "rust.records": {
+        "base": {
+          "query_ms": 7.6304,
+          "n": 20
+        }
+      },
+      "rust.activity": {
+        "base": {
+          "query_ms": 0.0662,
+          "n": 20
+        }
+      }
+    }
+  },
+  "oracles": {
+    "edge": {
+      "rust.summary": "3175635942cf19350ee5b56216250ca72ba92a78aa23f08ecbdf1e8d1cdac281",
+      "rust.trend": "459ba3e7a185bbf0b794cb87a6c4f30ba4b25660280bda82987e09ec283c9050",
+      "rust.models": "01116ee36568e5d2d9ee77305cd18ce32e111b18905037004f9f849cb1b5085c",
+      "rust.duration": "864f248d1de359217b86854d68633c46b850a523f0d4177582e38da905ca70d1",
+      "rust.explorer": "84edd5743716d0075e861fbadf54c19abd7e8f1e2142269a7a004166c0ac0b2d",
+      "rust.options": "4b29d39402d1efbae9016424de108f6f63955b169bca209d8addb2c811e61f87",
+      "rust.costs": "34f85eeb2b2ce0491712a39c5d35f9a3d05093389af3d6db7e219f484553869e",
+      "rust.records": "6132440236d0e23357507c358665ca04b9371fe50947022072a4ec7e211fa821",
+      "rust.activity": "74aee3b8b18a9badb018445ce192448305f45cefb8d45e544102252511100f53"
+    },
+    "main": {
+      "rust.summary": "15706dae024c473b2dc1fa9117e704170210f00b9d22d07a499724eefa1d8b4b",
+      "rust.trend": "1ffcd677333d572b833db92a2674f0b38c4cbb39a40c0b70914fc70c36032875",
+      "rust.models": "a776d4cc2c40c80415ca514e1c7f30e547b339639ceda3fe430da3af0ff78f02",
+      "rust.duration": "e696dc37d67fc4b00c28790d25990c8b746ab57d69140bfed32e8a5f1d29a352",
+      "rust.explorer": "d5283f6bf6be5193e0965350e26e42ca943b5a895f8a6ec3d97302a5852b4e6c",
+      "rust.options": "f9ba197a363a8ee6a6dcc1452c05c5e0dbc1e8a0ecd0ef1057232bd118000a1a",
+      "rust.costs": "cc04d59e1ef7ab01fe088f10950933f24035d1041c75e29d9f7c179f732d57ad",
+      "rust.records": "d862b9dd47f4bb92ca723ccf3f4c9a660066014f1e860c76da78e6569e768782",
+      "rust.activity": "74aee3b8b18a9badb018445ce192448305f45cefb8d45e544102252511100f53"
+    },
+    "stress": {
+      "rust.summary": "ecbb66b6883a1ee43c47320b0687a2a717b0abc891f1272332fe17e969e3c011",
+      "rust.trend": "e17db64d107e1bf8602dce0e65f15eaecd1e4c27d26266f1fc7d8e87554bd3a1",
+      "rust.models": "2c709a62af9ac7bf96c538779b031c14e7c341b9fc1fa48876e30eb4fb72b6de",
+      "rust.duration": "2a75bc1a5cb76bb481f26a84021cdf703d9c70046e8982d3185d2ec82d13246c",
+      "rust.explorer": "cbcfb8c60ebd77b12354c0d6e098b2148c178d2c48aa77c3534f147d085342f6",
+      "rust.options": "f9ba197a363a8ee6a6dcc1452c05c5e0dbc1e8a0ecd0ef1057232bd118000a1a",
+      "rust.costs": "6a1be6e7cb7ba021b537d78b4ad742632c5b0211190fc1d88f2ba11257f9efff",
+      "rust.records": "faba69a43193ab24fd00d3f8d0fe84bac0dbac2720239310b6d09aef10a3d8ea",
+      "rust.activity": "74aee3b8b18a9badb018445ce192448305f45cefb8d45e544102252511100f53"
+    },
+    "wide": {
+      "rust.summary": "e715428ef7f6d8385c89d48c7fb59e8c85b04957e4f211c281e70b4899fc6c64",
+      "rust.trend": "9f9d3ef69887c18a24e7688c1b423bf791c3d4ce1a015845c281f78894dddee6",
+      "rust.models": "b2351cf9ac3ef7232f42032672f22369ce3835e0cdb6b1f1b6cbde7c36a00572",
+      "rust.duration": "366d7b95dc35fc231f2771beaa07cb428335ddb65348b088f7627589964d1c23",
+      "rust.explorer": "2a878521fd1b8af8f6a8bb7f3ba377a8980ebd84fe28fb6cfe542500c6e27fec",
+      "rust.options": "787f429d7f5ecbace76dad157f6a79689630fb8a4657f14809b31818c70815da",
+      "rust.costs": "3307da62d13a29276d252b048f4fc95221c2dc79a0b388343e7038e016141cb1",
+      "rust.records": "263ad665666d17454f65e381783bd200a18908a56cb92f93eb4a048d20fa519a",
+      "rust.activity": "74aee3b8b18a9badb018445ce192448305f45cefb8d45e544102252511100f53"
+    }
+  },
+  "sql": {
+    "edge": {
+      "rust.summary": {
+        "statements": 2,
+        "fullscan_steps": 95,
+        "sorts": 0,
+        "vm_steps": 9294,
+        "calls": {}
+      },
+      "rust.trend": {
+        "statements": 2,
+        "fullscan_steps": 95,
+        "sorts": 1,
+        "vm_steps": 7351,
+        "calls": {}
+      },
+      "rust.models": {
+        "statements": 1,
+        "fullscan_steps": 13,
+        "sorts": 2,
+        "vm_steps": 1502,
+        "calls": {}
+      },
+      "rust.duration": {
+        "statements": 1,
+        "fullscan_steps": 95,
+        "sorts": 2,
+        "vm_steps": 14640,
+        "calls": {}
+      },
+      "rust.explorer": {
+        "statements": 3,
+        "fullscan_steps": 190,
+        "sorts": 3,
+        "vm_steps": 8481,
+        "calls": {}
+      },
+      "rust.options": {
+        "statements": 5,
+        "fullscan_steps": 147,
+        "sorts": 7,
+        "vm_steps": 4619,
+        "calls": {
+          "model_breakdown": 1
+        }
+      },
+      "rust.costs": {
+        "statements": 13,
+        "fullscan_steps": 13,
+        "sorts": 2,
+        "vm_steps": 12494,
+        "calls": {
+          "cost_breakdown": 1,
+          "statistics_summary": 6
+        }
+      },
+      "rust.records": {
+        "statements": 2,
+        "fullscan_steps": 20,
+        "sorts": 2,
+        "vm_steps": 12439,
+        "calls": {}
+      },
+      "rust.activity": {
+        "statements": 1,
+        "fullscan_steps": 0,
+        "sorts": 0,
+        "vm_steps": 12,
+        "calls": {}
+      }
+    },
+    "main": {
+      "rust.summary": {
+        "statements": 2,
+        "fullscan_steps": 23039,
+        "sorts": 0,
+        "vm_steps": 2101297,
+        "calls": {}
+      },
+      "rust.trend": {
+        "statements": 2,
+        "fullscan_steps": 23039,
+        "sorts": 1,
+        "vm_steps": 1266402,
+        "calls": {}
+      },
+      "rust.models": {
+        "statements": 1,
+        "fullscan_steps": 1439,
+        "sorts": 2,
+        "vm_steps": 93943,
+        "calls": {}
+      },
+      "rust.duration": {
+        "statements": 1,
+        "fullscan_steps": 23039,
+        "sorts": 2,
+        "vm_steps": 3025865,
+        "calls": {}
+      },
+      "rust.explorer": {
+        "statements": 3,
+        "fullscan_steps": 46078,
+        "sorts": 3,
+        "vm_steps": 1874901,
+        "calls": {}
+      },
+      "rust.options": {
+        "statements": 5,
+        "fullscan_steps": 28795,
+        "sorts": 7,
+        "vm_steps": 661181,
+        "calls": {
+          "model_breakdown": 1
+        }
+      },
+      "rust.costs": {
+        "statements": 7,
+        "fullscan_steps": 1439,
+        "sorts": 2,
+        "vm_steps": 2250442,
+        "calls": {
+          "cost_breakdown": 1,
+          "statistics_summary": 3
+        }
+      },
+      "rust.records": {
+        "statements": 2,
+        "fullscan_steps": 20,
+        "sorts": 2,
+        "vm_steps": 91053,
+        "calls": {}
+      },
+      "rust.activity": {
+        "statements": 1,
+        "fullscan_steps": 0,
+        "sorts": 0,
+        "vm_steps": 12,
+        "calls": {}
+      }
+    },
+    "stress": {
+      "rust.summary": {
+        "statements": 2,
+        "fullscan_steps": 230399,
+        "sorts": 0,
+        "vm_steps": 21009937,
+        "calls": {}
+      },
+      "rust.trend": {
+        "statements": 2,
+        "fullscan_steps": 230399,
+        "sorts": 1,
+        "vm_steps": 12660834,
+        "calls": {}
+      },
+      "rust.models": {
+        "statements": 1,
+        "fullscan_steps": 1439,
+        "sorts": 2,
+        "vm_steps": 93943,
+        "calls": {}
+      },
+      "rust.duration": {
+        "statements": 1,
+        "fullscan_steps": 230399,
+        "sorts": 2,
+        "vm_steps": 30254825,
+        "calls": {}
+      },
+      "rust.explorer": {
+        "statements": 3,
+        "fullscan_steps": 460798,
+        "sorts": 3,
+        "vm_steps": 18671061,
+        "calls": {}
+      },
+      "rust.options": {
+        "statements": 5,
+        "fullscan_steps": 236155,
+        "sorts": 7,
+        "vm_steps": 4808381,
+        "calls": {
+          "model_breakdown": 1
+        }
+      },
+      "rust.costs": {
+        "statements": 7,
+        "fullscan_steps": 1439,
+        "sorts": 2,
+        "vm_steps": 21988522,
+        "calls": {
+          "cost_breakdown": 1,
+          "statistics_summary": 3
+        }
+      },
+      "rust.records": {
+        "statements": 2,
+        "fullscan_steps": 20,
+        "sorts": 2,
+        "vm_steps": 866223,
+        "calls": {}
+      },
+      "rust.activity": {
+        "statements": 1,
+        "fullscan_steps": 0,
+        "sorts": 0,
+        "vm_steps": 12,
+        "calls": {}
+      }
+    },
+    "wide": {
+      "rust.summary": {
+        "statements": 2,
+        "fullscan_steps": 23039,
+        "sorts": 0,
+        "vm_steps": 2156017,
+        "calls": {}
+      },
+      "rust.trend": {
+        "statements": 2,
+        "fullscan_steps": 23039,
+        "sorts": 1,
+        "vm_steps": 1343964,
+        "calls": {}
+      },
+      "rust.models": {
+        "statements": 1,
+        "fullscan_steps": 1439,
+        "sorts": 2,
+        "vm_steps": 203068,
+        "calls": {}
+      },
+      "rust.duration": {
+        "statements": 1,
+        "fullscan_steps": 23039,
+        "sorts": 2,
+        "vm_steps": 3129535,
+        "calls": {}
+      },
+      "rust.explorer": {
+        "statements": 3,
+        "fullscan_steps": 46078,
+        "sorts": 3,
+        "vm_steps": 1961328,
+        "calls": {}
+      },
+      "rust.options": {
+        "statements": 5,
+        "fullscan_steps": 28795,
+        "sorts": 7,
+        "vm_steps": 845472,
+        "calls": {
+          "model_breakdown": 1
+        }
+      },
+      "rust.costs": {
+        "statements": 13,
+        "fullscan_steps": 1439,
+        "sorts": 2,
+        "vm_steps": 811973,
+        "calls": {
+          "cost_breakdown": 1,
+          "statistics_summary": 6
+        }
+      },
+      "rust.records": {
+        "statements": 2,
+        "fullscan_steps": 20,
+        "sorts": 2,
+        "vm_steps": 91053,
+        "calls": {}
+      },
+      "rust.activity": {
+        "statements": 1,
+        "fullscan_steps": 0,
+        "sorts": 0,
+        "vm_steps": 12,
+        "calls": {}
+      }
+    }
+  },
+  "revision": "22f0ef8dcc6e771af838dcc1ff44a2c94aa38ae9",
+  "clock": "2026-12-03T12:00:00Z",
+  "timezone": "UTC",
+  "range": "all",
+  "budget": {
+    "min_valid": 20,
+    "p95": "ceil(0.95*n)",
+    "feedback_ms": 100,
+    "hotspot_ratio": 0.85,
+    "other_ratio": 1.05,
+    "other_floor_ms": 5,
+    "private_ratio": 1.05,
+    "idle_seconds": 60,
+    "max_extra_presents": 1
+  },
+  "device": {
+    "windows": "10.0.26300",
+    "arch": "AMD64",
+    "logical_cpu": 24,
+    "processor": "Intel64 Family 6 Model 198 Stepping 2, GenuineIntel",
+    "id": "376c52d3ba17f7a5653232c552c80f421ccaf34899ad5f9464393e036e2bf14a"
+  },
+  "release": {
+    "root": {
+      "revision": "22f0ef8dcc6e771af838dcc1ff44a2c94aa38ae9",
+      "profile": "release",
+      "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)",
+      "sha256": "6e24ef01205aac5efea259fc5526f9102d3275384eff2fa4d53d79b94a6151d6",
+      "lock": "658532755609dcc9544df3442d200c617e8d827397e03cecf15057bc8d6d9911",
+      "inputs": {
+        "serde_json": "c78a1f37f5986760d288c1d99eebf25a2af35269ae06fc24d9234acf7503fd47",
+        "rusqlite": "04a5196fd9af1590b1c9a4e4178322a44d673be6e98d8c320ca8f439ee0a356f",
+        "llmusage": "0c6c0fc2bf6abb2c888b345d131dd39042c0a94b91f26a36dc5c8313c017a65c"
+      },
+      "sources": {
+        "probe.rs": "4406b2dd1adca851ea0e6b95153ed61912838f95a305170b2cd57712ad8405ff",
+        "trace.rs": "604da115a6d09ef851602faccc3e9b683d36bca776664106a6312b710f30e15e"
+      }
+    },
+    "desktop_rust": "1.100.1",
+    "desktop_lock": "623bf7aa9637aa6cda3373243b3946af3b81895249a91b209ed30dafa28315af",
+    "desktop": "f21021b89eac6559194d1f1ac75efc13a65114fc0c4cdd6d4a3de09e21a65944",
+    "cli": "8c1a6dbf98c25a112c8baedc81bc8045f7c92b32114e82f86c770dcfb0105f0b",
+    "example": "f900540cd02a0c53249ece769b59cb5724e14498e2fd7fb428f868917f544f47",
+    "sqlite_fixture": "3.50.4",
+    "python": "3.14.7"
+  },
+  "scripts_sha256_lf": {
+    "docs/reports/spec-69/baseline-receipt/drivers/knownfolders.py": "c5f30324b0ac2ddfade20d27d9496595fd13e139ea9ee4c0399f304ca8d73fe9",
+    "scripts/spec-77/first_window.py": "fee7d14e96a9b750d8d1d5dc0ef68ceb0ade508c4db230e32566fe46cae7e424",
+    "scripts/spec-77/scope_window.py": "838e1807c2ec0b03d90820a34f6041c8ec9c612083a492ae0edc7464d12fa5e6",
+    "scripts/spec-77/workload.py": "804d63172e79ec6ef21379d01b1407c83ec16bfc277c13093e2fc881191e6afe",
+    "scripts/spec-97/check_sync.py": "b418f957778d7df8b8aadcf625c8c8711918105e9f4a1a36fdbcdf1553686006",
+    "scripts/spec-97/compare.py": "3f35d93f549b77f42051536f3cf7fc337e4289d60b545e1c66238641d554b212",
+    "scripts/spec-97/fixtures.py": "e61ee15d22d0704430e836b6b790a25675d26dcf763d18d8a2c2a34a5366f384",
+    "scripts/spec-97/freeze.py": "849be743bd0d99dca112b8d204329d8971bf40998054400612cc1529192d56bd",
+    "scripts/spec-97/link.py": "4c7afca4c429da2d9b30bebc3283adb8d8bbc9e870645c343dacfee1d770be97",
+    "scripts/spec-97/measure.py": "ed1f2f7659ea0b0dbebdc353a2191b1331a5a63451d9d462fa8391758a7de614",
+    "scripts/spec-97/probe.rs": "4406b2dd1adca851ea0e6b95153ed61912838f95a305170b2cd57712ad8405ff",
+    "scripts/spec-97/scenarios.py": "7f1ce66ffeb1dfe7187e764aa839b316fc6b1fc535781913710972ec468b7977",
+    "scripts/spec-97/test_baseline.py": "f8b34e9dfbdefceeecb94255aad891d6b5d76d7e72279a67254235e85b6ac3ea",
+    "scripts/spec-97/test_compare.py": "4f9d96e64f7d85d97c35050e2fcd62f98c26e26392d43c82b32edbd16b1b7693",
+    "scripts/spec-97/test_replay.py": "cf68f4cc9d912180f6cbd7a1231f537728bacfbc2d009a635586faa01a00c7cf",
+    "scripts/spec-97/test_windows.py": "52c4fdb17382ce2043c17c42cf0fc3a9e3a6a92102e359b36fbef0a2ed6d201d",
+    "scripts/spec-97/trace.rs": "604da115a6d09ef851602faccc3e9b683d36bca776664106a6312b710f30e15e",
+    "tests/fixtures/spec-63-ranges.py": "fe01ecf71edf1ed1b32decbc53e72522ef67dca62ff9cfcfd87e2d26b9d78704",
+    "tests/fixtures/spec-69-accounting.py": "b367b1963027f42c109fcc251c91f5a81e6ca7a8e7f86336621e050f325f04b8"
+  },
+  "inputs": {
+    "edge": {
+      "sha256": "b883ce1836b8665785c7df74938f0bccc78d0078b337fd5614b8bbbe58cecd53",
+      "totals": {
+        "events": 96,
+        "tokens": 3028,
+        "sessions": 63,
+        "priced": 3,
+        "cost": 0.375
+      },
+      "channels": {
+        "input_tokens": 2945,
+        "cache_read_tokens": 42,
+        "cache_creation_tokens": 6,
+        "output_tokens": 34,
+        "reasoning_output_tokens": 10,
+        "source_reported_records": 1
+      },
+      "sync_input": "kimi_code"
+    },
+    "main": {
+      "sha256": "a9d62e4e6e01954428ffbb3d8aaeee207c036dc1426a598ee4cb673229bfe6e1",
+      "totals": {
+        "events": 23040,
+        "tokens": 528240,
+        "sessions": 1440,
+        "priced": 0,
+        "cost": null
+      },
+      "channels": {
+        "input_tokens": 298320,
+        "cache_read_tokens": 23040,
+        "cache_creation_tokens": 34560,
+        "output_tokens": 160800,
+        "reasoning_output_tokens": 11520,
+        "source_reported_records": 0
+      },
+      "sync_input": "claude"
+    },
+    "stress": {
+      "sha256": "4405f676ff0445324527b4b89a73e4bfc002266bf4652c81939f40b447c2c865",
+      "totals": {
+        "events": 230400,
+        "tokens": 5282400,
+        "sessions": 14400,
+        "priced": 0,
+        "cost": null
+      },
+      "channels": {
+        "input_tokens": 2983200,
+        "cache_read_tokens": 230400,
+        "cache_creation_tokens": 345600,
+        "output_tokens": 1608000,
+        "reasoning_output_tokens": 115200,
+        "source_reported_records": 0
+      },
+      "sync_input": "claude"
+    },
+    "wide": {
+      "sha256": "404109625f22800796ef1fc315d0a51655b6b78e0e15f2ba44b9f5987513a5b8",
+      "totals": {
+        "events": 23040,
+        "tokens": 9007199255144168,
+        "sessions": 1440,
+        "priced": 11520,
+        "cost": 1080.0
+      },
+      "channels": {
+        "input_tokens": 9007199255028968,
+        "cache_read_tokens": 23040,
+        "cache_creation_tokens": 23040,
+        "output_tokens": 69120,
+        "reasoning_output_tokens": 23040,
+        "source_reported_records": 8640
+      },
+      "sync_input": "claude"
+    }
+  },
+  "entries": {
+    "rust.summary": "Dashboard::statistics_summary",
+    "rust.trend": "Dashboard::statistics_distribution(Tokens)",
+    "rust.models": "Dashboard::model_breakdown (all output fields)",
+    "rust.duration": "Dashboard::ranked_sessions(Duration, 10)",
+    "rust.explorer": "Dashboard::explorer_with_coverage(default, by source)",
+    "rust.options": "source_options + model_breakdown + host_breakdown + project_breakdown",
+    "rust.costs": "cost_breakdown + statistics_summary per visible source/model, first six",
+    "rust.records": "record_logs first 20 then second 20 by cursor",
+    "rust.activity": "activity_breakdown"
+  },
+  "read_protocol": {
+    "unit": "ms",
+    "clock": "Rust Instant / QPC",
+    "begin": "before public read",
+    "end": "materialized return before JSON and hashing",
+    "warmup": "one traced plan pass and one untimed pass, fresh process per round",
+    "caches": "OS warm, new Dashboard per scenario, no application result reuse",
+    "pairing": "AB on odd rounds, BA on even rounds; same machine and fixture"
+  },
+  "window": {
+    "edge": {
+      "cold.overview": {
+        "start": "new process creation",
+        "assertion": "First correct all-time overview, UTC",
+        "reference": {
+          "events": 96,
+          "tokens": 3028,
+          "sessions": 63,
+          "priced": 3,
+          "cost": 0.375
+        },
+        "metrics": [
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "7e21bb04e6601ec08d2e4b8f81ee68445aa437b8ef4e1829877a7f17ee056d3e",
+        "candidate_only": false
+      },
+      "overview.trend": {
+        "start": "new process creation",
+        "assertion": "Complete trend including rankings for the same launch",
+        "reference": {
+          "events": 96,
+          "tokens": 3028,
+          "sessions": 63,
+          "priced": 3,
+          "cost": 0.375
+        },
+        "metrics": [
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "bcd2c9c1ebcac10dad9b4547c768f5f32ca2d5fb39ec868dc356ba878399ac75",
+        "candidate_only": false
+      },
+      "filter.open": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Open the unfiltered selection list",
+        "reference": {
+          "models": 7,
+          "projects": 2
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "d49031f443f290d515db48ebb1b8162cf4b9e94dfdc213f9306e5891407fe5d9",
+        "candidate_only": false
+      },
+      "filter.type": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Search models to one exact matching name",
+        "reference": "gpt-5",
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "112da12048df118789fce2d095e4d7e871fcff39185e4e72084538c5b392422b",
+        "candidate_only": false
+      },
+      "filter.clear": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Clear search and restore full list",
+        "reference": {
+          "models": 7,
+          "projects": 2
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "754cfde85a88bdcd2be1eee0e8fdb1471e87455200d523bfeef30d9af6daa814",
+        "candidate_only": false
+      },
+      "records.next": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Advance to the second page of 20 events",
+        "reference": [
+          "codex:tied:38:00",
+          "codex:tied:37:00",
+          "codex:tied:36:00",
+          "codex:tied:35:00",
+          "codex:tied:34:00",
+          "codex:tied:33:00",
+          "codex:tied:32:00",
+          "codex:tied:31:00",
+          "codex:tied:30:00",
+          "codex:tied:29:00",
+          "codex:tied:28:00",
+          "codex:tied:27:00",
+          "codex:tied:26:00",
+          "codex:tied:25:00",
+          "codex:tied:24:00",
+          "codex:tied:23:00",
+          "codex:tied:22:00",
+          "codex:tied:21:00",
+          "codex:tied:20:00",
+          "codex:tied:19:00"
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "f2e943f77a62986a450e35e73ef9d68ad2a1b60540769347d39f21b406716ac2",
+        "candidate_only": false
+      },
+      "records.prev": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Return to first page in original order",
+        "reference": [
+          "codex:boundary:3",
+          "codex:boundary:2",
+          "codex:cross:3",
+          "codex:cross:2",
+          "codex:tied:54:00",
+          "codex:tied:53:00",
+          "codex:tied:52:00",
+          "codex:tied:51:00",
+          "codex:tied:50:00",
+          "codex:tied:49:00",
+          "codex:tied:48:00",
+          "codex:tied:47:00",
+          "codex:tied:46:00",
+          "codex:tied:45:00",
+          "codex:tied:44:00",
+          "codex:tied:43:00",
+          "codex:tied:42:00",
+          "codex:tied:41:00",
+          "codex:tied:40:00",
+          "codex:tied:39:00"
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "d13b130f45535934a2ec512b9f52b426c06a51c2c3badf43864daafaef610f52",
+        "candidate_only": false
+      },
+      "sessions.duration": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Sort top 10 by duration then session ID",
+        "reference": [
+          [
+            "codex:cross",
+            10,
+            4
+          ],
+          [
+            "claude:archive:run",
+            1,
+            2
+          ],
+          [
+            "codex:archive:run",
+            1,
+            2
+          ],
+          [
+            "claude:shared",
+            0,
+            0
+          ],
+          [
+            "codex:boundary",
+            0,
+            15
+          ],
+          [
+            "codex:shared",
+            0,
+            135
+          ],
+          [
+            "codex:tied-00",
+            0,
+            1375
+          ],
+          [
+            "codex:tied-01",
+            0,
+            54
+          ],
+          [
+            "codex:tied-02",
+            0,
+            53
+          ],
+          [
+            "codex:tied-03",
+            0,
+            52
+          ]
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "37ff7fedcc9aabbc9b6667370223a135b50a0c6de980100d3ad1c22610171003",
+        "candidate_only": false
+      },
+      "status.costs": {
+        "start": "correlated input delivered to the window",
+        "assertion": "First visible source/model costs with pricing coverage",
+        "reference": [
+          [
+            "codex",
+            "ties",
+            2860,
+            79,
+            0,
+            null
+          ],
+          [
+            "codex",
+            "gpt-5",
+            139,
+            6,
+            1,
+            0.125
+          ],
+          [
+            "codex",
+            "bounds",
+            15,
+            4,
+            0,
+            null
+          ],
+          [
+            "omp",
+            "=synthetic,\"routed\"",
+            9,
+            1,
+            1,
+            0.25
+          ],
+          [
+            "claude",
+            "legacy",
+            2,
+            2,
+            0,
+            null
+          ],
+          [
+            "codex",
+            "legacy",
+            2,
+            2,
+            0,
+            null
+          ]
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "8fd50b72dc5555f9fc5e2e32de3e39146139ed893cc7c9747a76ee87b8a24ff2",
+        "candidate_only": false
+      },
+      "range.burst": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Apply 7d, 30d, all in succession. Only all may win",
+        "reference": {
+          "events": 96,
+          "tokens": 3028,
+          "sessions": 63,
+          "priced": 3,
+          "cost": 0.375
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "f1beb91946a733b382d3f617758a2650a872acb9ac5bf6b19fb38263cece61a4",
+        "candidate_only": false
+      },
+      "sync.browse": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Browse committed data during active nonempty passive import",
+        "reference": {
+          "events": 96,
+          "tokens": 3028,
+          "until": "2026-11-14"
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "b05a34a290e9d6e0fa6bca79496ffc967059e9947aef9dccf4b195a93a3d0751",
+        "candidate_only": false
+      },
+      "sync.finish": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Terminal publication after nonempty passive import",
+        "reference": {
+          "events_added": 32768,
+          "tokens_added": 425984
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "0f2bdfe27ff1d5bd0af33ff2a1bef91a389def8dc0d55ef3f1c3e896aa5c95b9",
+        "candidate_only": false
+      },
+      "behavior.activity": {
+        "start": "correlated input delivered to the window",
+        "assertion": "No synthetic behavior turns, show insufficient evidence",
+        "reference": 0,
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "abe5e4d2bd2d62f6eedd063886b6a9bdc822b015fd26c1201f792706fc8c8140",
+        "candidate_only": false
+      },
+      "usage.explorer": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Show attributed cost by source and pricing coverage",
+        "reference": {
+          "events": 96,
+          "tokens": 3028,
+          "sessions": 63,
+          "priced": 3,
+          "cost": 0.375
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "976320ee7dfb1a40fbf64b5fccfd2143bd49cba820af7a09771df36c324786b1",
+        "candidate_only": false
+      },
+      "quota.offline": {
+        "start": "correlated input delivered to the window",
+        "assertion": "No login in isolated home, no live provider requests",
+        "reference": 0,
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "9c2e76c131567bf60a3413ea0b4802796d5a7232f233725b1c64af6b4df4e666",
+        "candidate_only": false
+      },
+      "settings.open": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Open independent settings at defaults",
+        "reference": [
+          "zh",
+          "dark",
+          "refresh off"
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "7336eea37a4b5e52064f0b50376ac87c1b00db12671b48d677e47ba5c1c1ac22",
+        "candidate_only": true
+      },
+      "idle": {
+        "start": "stable window after five seconds",
+        "assertion": "Unobscured, stable, no refresh, jobs, timers, input or UIA polls",
+        "reference": {
+          "events": 96,
+          "tokens": 3028,
+          "sessions": 63,
+          "priced": 3,
+          "cost": 0.375
+        },
+        "metrics": [
+          "idle_s",
+          "extra_presents",
+          "peak_bytes",
+          "cpu_ms"
+        ],
+        "oracle": "66b42067679b39fdcb873e21cb4b2a4dfded4c40132c474496e93b4edc0db23e",
+        "candidate_only": false
+      }
+    },
+    "main": {
+      "cold.overview": {
+        "start": "new process creation",
+        "assertion": "First correct all-time overview, UTC",
+        "reference": {
+          "events": 23040,
+          "tokens": 528240,
+          "sessions": 1440,
+          "priced": 0,
+          "cost": null
+        },
+        "metrics": [
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "9ee1e4730b2671e51d93a64e5e7c79159de9985f6bbeb9b4dcd1f61a37cd0f7b",
+        "candidate_only": false
+      },
+      "overview.trend": {
+        "start": "new process creation",
+        "assertion": "Complete trend including rankings for the same launch",
+        "reference": {
+          "events": 23040,
+          "tokens": 528240,
+          "sessions": 1440,
+          "priced": 0,
+          "cost": null
+        },
+        "metrics": [
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "4388eadd86eccf2ebf02ff40a63bce3be145999a78255f33710f6713c11772bd",
+        "candidate_only": false
+      },
+      "filter.open": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Open the unfiltered selection list",
+        "reference": {
+          "models": 3,
+          "projects": 4
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "8a3803540919dcc93236afa0e0f2eac147623543cf835ab1da3a9cf3d7280b1a",
+        "candidate_only": false
+      },
+      "filter.type": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Search models to one exact matching name",
+        "reference": "gpt-5",
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "444741bde7b0acf0832b2fa11f94c1f5d23e7ebacb31d8eba847013c6c281c7b",
+        "candidate_only": false
+      },
+      "filter.clear": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Clear search and restore full list",
+        "reference": {
+          "models": 3,
+          "projects": 4
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "68d698b5ba5e10db0210fc193a76d26133dbcbac6ae3da12a466b6070ca8b7af",
+        "candidate_only": false
+      },
+      "records.next": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Advance to the second page of 20 events",
+        "reference": [
+          "claude:range-fixture:59:22:11",
+          "claude:range-fixture:59:22:10",
+          "claude:range-fixture:59:22:9",
+          "claude:range-fixture:59:22:8",
+          "claude:range-fixture:59:22:7",
+          "claude:range-fixture:59:22:6",
+          "claude:range-fixture:59:22:5",
+          "claude:range-fixture:59:22:4",
+          "claude:range-fixture:59:22:3",
+          "claude:range-fixture:59:22:2",
+          "claude:range-fixture:59:22:1",
+          "claude:range-fixture:59:22:0",
+          "codex:range-fixture:59:21:15",
+          "codex:range-fixture:59:21:14",
+          "codex:range-fixture:59:21:13",
+          "codex:range-fixture:59:21:12",
+          "codex:range-fixture:59:21:11",
+          "codex:range-fixture:59:21:10",
+          "codex:range-fixture:59:21:9",
+          "codex:range-fixture:59:21:8"
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "d533254692266c02f944aa6f74b76dfe73d0b3d0ef73f0db5c76b491cceb6d83",
+        "candidate_only": false
+      },
+      "records.prev": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Return to first page in original order",
+        "reference": [
+          "opencode:range-fixture:59:23:15",
+          "opencode:range-fixture:59:23:14",
+          "opencode:range-fixture:59:23:13",
+          "opencode:range-fixture:59:23:12",
+          "opencode:range-fixture:59:23:11",
+          "opencode:range-fixture:59:23:10",
+          "opencode:range-fixture:59:23:9",
+          "opencode:range-fixture:59:23:8",
+          "opencode:range-fixture:59:23:7",
+          "opencode:range-fixture:59:23:6",
+          "opencode:range-fixture:59:23:5",
+          "opencode:range-fixture:59:23:4",
+          "opencode:range-fixture:59:23:3",
+          "opencode:range-fixture:59:23:2",
+          "opencode:range-fixture:59:23:1",
+          "opencode:range-fixture:59:23:0",
+          "claude:range-fixture:59:22:15",
+          "claude:range-fixture:59:22:14",
+          "claude:range-fixture:59:22:13",
+          "claude:range-fixture:59:22:12"
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "fac450be39a336fcff3c2620c2717f91bac87db98505dc434a3f2dac7fd5cac9",
+        "candidate_only": false
+      },
+      "sessions.duration": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Sort top 10 by duration then session ID",
+        "reference": [
+          [
+            "claude:range-0-1",
+            15,
+            320
+          ],
+          [
+            "claude:range-0-10",
+            15,
+            336
+          ],
+          [
+            "claude:range-0-13",
+            15,
+            432
+          ],
+          [
+            "claude:range-0-16",
+            15,
+            304
+          ],
+          [
+            "claude:range-0-19",
+            15,
+            464
+          ],
+          [
+            "claude:range-0-22",
+            15,
+            336
+          ],
+          [
+            "claude:range-0-4",
+            15,
+            384
+          ],
+          [
+            "claude:range-0-7",
+            15,
+            352
+          ],
+          [
+            "claude:range-1-1",
+            15,
+            352
+          ],
+          [
+            "claude:range-1-10",
+            15,
+            448
+          ]
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "340f025275c9d02349088261ea38dcebfc53106a0bd2d06e3c6fc794e76d41bf",
+        "candidate_only": false
+      },
+      "status.costs": {
+        "start": "correlated input delivered to the window",
+        "assertion": "First visible source/model costs with pricing coverage",
+        "reference": [
+          [
+            "opencode",
+            "o3",
+            183840,
+            7680,
+            0,
+            null
+          ],
+          [
+            "claude",
+            "claude-sonnet-4",
+            175920,
+            7680,
+            0,
+            null
+          ],
+          [
+            "codex",
+            "gpt-5",
+            168480,
+            7680,
+            0,
+            null
+          ]
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "fd9e248229adc1c5eda4010cb94130ca6521ef86500c7a060f745fdc66d5568d",
+        "candidate_only": false
+      },
+      "range.burst": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Apply 7d, 30d, all in succession. Only all may win",
+        "reference": {
+          "events": 23040,
+          "tokens": 528240,
+          "sessions": 1440,
+          "priced": 0,
+          "cost": null
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "f061ad72398f28f6714bf718ed8fa4eff98a8b2eee1c580387b7d306bb6c6691",
+        "candidate_only": false
+      },
+      "sync.browse": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Browse committed data during active nonempty passive import",
+        "reference": {
+          "events": 15744,
+          "tokens": 360864,
+          "until": "2026-11-14"
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "02f52fc3f9cd1a270407ea45401e71b805c5941ba2687e1fea5e996bec74368f",
+        "candidate_only": false
+      },
+      "sync.finish": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Terminal publication after nonempty passive import",
+        "reference": {
+          "events_added": 32768,
+          "tokens_added": 425984
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "c3e79f2b3240dae73f5a7e21d9386ee469798d97dc9ccd5cd20dcde7cda829b7",
+        "candidate_only": false
+      },
+      "behavior.activity": {
+        "start": "correlated input delivered to the window",
+        "assertion": "No synthetic behavior turns, show insufficient evidence",
+        "reference": 0,
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "2961cdfa065a9a88d9795d9976f48d5c15c10df008543c5445748a60c7a8a400",
+        "candidate_only": false
+      },
+      "usage.explorer": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Show attributed cost by source and pricing coverage",
+        "reference": {
+          "events": 23040,
+          "tokens": 528240,
+          "sessions": 1440,
+          "priced": 0,
+          "cost": null
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "7d380b89facc431b0aa9a3ad46883e5e591f651806ff34a7a845b56a9a864276",
+        "candidate_only": false
+      },
+      "quota.offline": {
+        "start": "correlated input delivered to the window",
+        "assertion": "No login in isolated home, no live provider requests",
+        "reference": 0,
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "7b2af808915b57345527fb78c4920d3563fd79c61de6d1ba075b5a2e20d661cd",
+        "candidate_only": false
+      },
+      "settings.open": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Open independent settings at defaults",
+        "reference": [
+          "zh",
+          "dark",
+          "refresh off"
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "659ce84c6bd9190f2e19aadf654f9abd75637e47d5d67963c9b29f57e95e36f9",
+        "candidate_only": true
+      },
+      "idle": {
+        "start": "stable window after five seconds",
+        "assertion": "Unobscured, stable, no refresh, jobs, timers, input or UIA polls",
+        "reference": {
+          "events": 23040,
+          "tokens": 528240,
+          "sessions": 1440,
+          "priced": 0,
+          "cost": null
+        },
+        "metrics": [
+          "idle_s",
+          "extra_presents",
+          "peak_bytes",
+          "cpu_ms"
+        ],
+        "oracle": "a9915f775a406d54a369c24ef1e902fde4740823dcebfd05983ef573fecc5f0f",
+        "candidate_only": false
+      }
+    },
+    "stress": {
+      "cold.overview": {
+        "start": "new process creation",
+        "assertion": "First correct all-time overview, UTC",
+        "reference": {
+          "events": 230400,
+          "tokens": 5282400,
+          "sessions": 14400,
+          "priced": 0,
+          "cost": null
+        },
+        "metrics": [
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "f51481571ac08427cfa1dc6d5bef7c428ea0a29abfd03c3c134df82657fbed9d",
+        "candidate_only": false
+      },
+      "overview.trend": {
+        "start": "new process creation",
+        "assertion": "Complete trend including rankings for the same launch",
+        "reference": {
+          "events": 230400,
+          "tokens": 5282400,
+          "sessions": 14400,
+          "priced": 0,
+          "cost": null
+        },
+        "metrics": [
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "fd364cc89c5c925c64adf85e069e3769cce5e5d6b77919a257f5963b8201f0ba",
+        "candidate_only": false
+      },
+      "filter.open": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Open the unfiltered selection list",
+        "reference": {
+          "models": 3,
+          "projects": 4
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "4a4c794efb5b1c94f1f96b4e46a6250b4bb6475092c7e1f87b05b0582b932c4c",
+        "candidate_only": false
+      },
+      "filter.type": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Search models to one exact matching name",
+        "reference": "gpt-5",
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "67278cd30ffb27b3d4c2ed3a5479fc676e2842b663319fce3f0b3a26f8134ff2",
+        "candidate_only": false
+      },
+      "filter.clear": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Clear search and restore full list",
+        "reference": {
+          "models": 3,
+          "projects": 4
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "a94249442160316a8ac84d54f638bc0eb194bbfe0240471c5d2f6a94c24cd3d3",
+        "candidate_only": false
+      },
+      "records.next": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Advance to the second page of 20 events",
+        "reference": [
+          "opencode:range-fixture:59:23:13-9",
+          "opencode:range-fixture:59:23:13-8",
+          "opencode:range-fixture:59:23:13-7",
+          "opencode:range-fixture:59:23:13-6",
+          "opencode:range-fixture:59:23:13-5",
+          "opencode:range-fixture:59:23:13-4",
+          "opencode:range-fixture:59:23:13-3",
+          "opencode:range-fixture:59:23:13-2",
+          "opencode:range-fixture:59:23:13-1",
+          "opencode:range-fixture:59:23:13",
+          "opencode:range-fixture:59:23:12-9",
+          "opencode:range-fixture:59:23:12-8",
+          "opencode:range-fixture:59:23:12-7",
+          "opencode:range-fixture:59:23:12-6",
+          "opencode:range-fixture:59:23:12-5",
+          "opencode:range-fixture:59:23:12-4",
+          "opencode:range-fixture:59:23:12-3",
+          "opencode:range-fixture:59:23:12-2",
+          "opencode:range-fixture:59:23:12-1",
+          "opencode:range-fixture:59:23:12"
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "b05252cfc174c3acd8e6b9d5ff66336cb77ebfe5421909aee63313b8eca921d4",
+        "candidate_only": false
+      },
+      "records.prev": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Return to first page in original order",
+        "reference": [
+          "opencode:range-fixture:59:23:15-9",
+          "opencode:range-fixture:59:23:15-8",
+          "opencode:range-fixture:59:23:15-7",
+          "opencode:range-fixture:59:23:15-6",
+          "opencode:range-fixture:59:23:15-5",
+          "opencode:range-fixture:59:23:15-4",
+          "opencode:range-fixture:59:23:15-3",
+          "opencode:range-fixture:59:23:15-2",
+          "opencode:range-fixture:59:23:15-1",
+          "opencode:range-fixture:59:23:15",
+          "opencode:range-fixture:59:23:14-9",
+          "opencode:range-fixture:59:23:14-8",
+          "opencode:range-fixture:59:23:14-7",
+          "opencode:range-fixture:59:23:14-6",
+          "opencode:range-fixture:59:23:14-5",
+          "opencode:range-fixture:59:23:14-4",
+          "opencode:range-fixture:59:23:14-3",
+          "opencode:range-fixture:59:23:14-2",
+          "opencode:range-fixture:59:23:14-1",
+          "opencode:range-fixture:59:23:14"
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "9fd48bbcf469a6451f0781ec2eabed963c71469351cbc62b91597f28def951d6",
+        "candidate_only": false
+      },
+      "sessions.duration": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Sort top 10 by duration then session ID",
+        "reference": [
+          [
+            "claude:range-0-1",
+            15,
+            320
+          ],
+          [
+            "claude:range-0-1-1",
+            15,
+            320
+          ],
+          [
+            "claude:range-0-1-2",
+            15,
+            320
+          ],
+          [
+            "claude:range-0-1-3",
+            15,
+            320
+          ],
+          [
+            "claude:range-0-1-4",
+            15,
+            320
+          ],
+          [
+            "claude:range-0-1-5",
+            15,
+            320
+          ],
+          [
+            "claude:range-0-1-6",
+            15,
+            320
+          ],
+          [
+            "claude:range-0-1-7",
+            15,
+            320
+          ],
+          [
+            "claude:range-0-1-8",
+            15,
+            320
+          ],
+          [
+            "claude:range-0-1-9",
+            15,
+            320
+          ]
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "97c41923778d59ac5bc8731faa9065175689ea76545d7285d40a346a2ecd0ce5",
+        "candidate_only": false
+      },
+      "status.costs": {
+        "start": "correlated input delivered to the window",
+        "assertion": "First visible source/model costs with pricing coverage",
+        "reference": [
+          [
+            "opencode",
+            "o3",
+            1838400,
+            76800,
+            0,
+            null
+          ],
+          [
+            "claude",
+            "claude-sonnet-4",
+            1759200,
+            76800,
+            0,
+            null
+          ],
+          [
+            "codex",
+            "gpt-5",
+            1684800,
+            76800,
+            0,
+            null
+          ]
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "5ec10ed2d3274fdec1d8fd97cbd8325fe870078d8506644ee6a9017cf729995e",
+        "candidate_only": false
+      },
+      "range.burst": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Apply 7d, 30d, all in succession. Only all may win",
+        "reference": {
+          "events": 230400,
+          "tokens": 5282400,
+          "sessions": 14400,
+          "priced": 0,
+          "cost": null
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "13da48c7399ab648981f604c3eb72ee91a4ac3848d72e3c56363c556f76bbf0f",
+        "candidate_only": false
+      },
+      "sync.browse": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Browse committed data during active nonempty passive import",
+        "reference": {
+          "events": 157440,
+          "tokens": 3608640,
+          "until": "2026-11-14"
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "08c642502fb9dda016cc4a4d28a8fc6b2f9a24424d4f40b24bbb6eb97f465e15",
+        "candidate_only": false
+      },
+      "sync.finish": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Terminal publication after nonempty passive import",
+        "reference": {
+          "events_added": 32768,
+          "tokens_added": 425984
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "9a22a1513618d0125c89ea9cdb67201fb8e0f56c2f368fa6c6d79fd77ea0544d",
+        "candidate_only": false
+      },
+      "behavior.activity": {
+        "start": "correlated input delivered to the window",
+        "assertion": "No synthetic behavior turns, show insufficient evidence",
+        "reference": 0,
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "3a293156576bf7d320a3a105896d1235dc265f5894ac801b05e7a7c6d37bad34",
+        "candidate_only": false
+      },
+      "usage.explorer": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Show attributed cost by source and pricing coverage",
+        "reference": {
+          "events": 230400,
+          "tokens": 5282400,
+          "sessions": 14400,
+          "priced": 0,
+          "cost": null
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "cd2e3a30fea0a856467f2731cb9addf2f5bf585955e0288b5bb575f039f0d56f",
+        "candidate_only": false
+      },
+      "quota.offline": {
+        "start": "correlated input delivered to the window",
+        "assertion": "No login in isolated home, no live provider requests",
+        "reference": 0,
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "f90f9f649d5fba4fd37ea9859da1a28c546215230f4ea530fab3e897dc9eb230",
+        "candidate_only": false
+      },
+      "settings.open": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Open independent settings at defaults",
+        "reference": [
+          "zh",
+          "dark",
+          "refresh off"
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "3826b9dbd7625e1977c4979acdbe10392ffa67085b71c4ee8a3832d2dd3a2f93",
+        "candidate_only": true
+      },
+      "idle": {
+        "start": "stable window after five seconds",
+        "assertion": "Unobscured, stable, no refresh, jobs, timers, input or UIA polls",
+        "reference": {
+          "events": 230400,
+          "tokens": 5282400,
+          "sessions": 14400,
+          "priced": 0,
+          "cost": null
+        },
+        "metrics": [
+          "idle_s",
+          "extra_presents",
+          "peak_bytes",
+          "cpu_ms"
+        ],
+        "oracle": "88d4d396d2ef5055e150d053733885bc7b0e0d2e3b4be120646e9a7aa97683a6",
+        "candidate_only": false
+      }
+    },
+    "wide": {
+      "cold.overview": {
+        "start": "new process creation",
+        "assertion": "First correct all-time overview, UTC",
+        "reference": {
+          "events": 23040,
+          "tokens": 9007199255144168,
+          "sessions": 1440,
+          "priced": 11520,
+          "cost": 1080.0
+        },
+        "metrics": [
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "459d923cf14a1305b2e1fe141f4dfb5941137d5e38444b449f08b31543141517",
+        "candidate_only": false
+      },
+      "overview.trend": {
+        "start": "new process creation",
+        "assertion": "Complete trend including rankings for the same launch",
+        "reference": {
+          "events": 23040,
+          "tokens": 9007199255144168,
+          "sessions": 1440,
+          "priced": 11520,
+          "cost": 1080.0
+        },
+        "metrics": [
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "39a34f963a91700a7484c3636f82c9e608f9c1a0da2b571a46b47fe23631aca6",
+        "candidate_only": false
+      },
+      "filter.open": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Open the unfiltered selection list",
+        "reference": {
+          "models": 1440,
+          "projects": 1440
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "5c44eb01a0b84019d8bdc7dbf10b8780f5fee627c985dd8670b0a4ad1ef9ba60",
+        "candidate_only": false
+      },
+      "filter.type": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Search models to one exact matching name",
+        "reference": "model-1439",
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "c9bedf36e971d8f74d5f91a2a55cfe4c79b3e7b05f459b7bf372789fc424eb6f",
+        "candidate_only": false
+      },
+      "filter.clear": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Clear search and restore full list",
+        "reference": {
+          "models": 1440,
+          "projects": 1440
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "4ca2999892f079b1242c7e75dc99d1f10a278cc7b5de47a65969ffd431bf1e91",
+        "candidate_only": false
+      },
+      "records.next": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Advance to the second page of 20 events",
+        "reference": [
+          "omp:wide:1438:11",
+          "omp:wide:1438:10",
+          "omp:wide:1438:9",
+          "omp:wide:1438:8",
+          "omp:wide:1438:7",
+          "omp:wide:1438:6",
+          "omp:wide:1438:5",
+          "omp:wide:1438:4",
+          "omp:wide:1438:3",
+          "omp:wide:1438:2",
+          "omp:wide:1438:1",
+          "omp:wide:1438:0",
+          "omp:wide:1437:15",
+          "omp:wide:1437:14",
+          "omp:wide:1437:13",
+          "omp:wide:1437:12",
+          "omp:wide:1437:11",
+          "omp:wide:1437:10",
+          "omp:wide:1437:9",
+          "omp:wide:1437:8"
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "0cf6457e20963f1c2d3a79372a61a7f0b8ca8c2d209559312bf8a5fdad76b9e4",
+        "candidate_only": false
+      },
+      "records.prev": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Return to first page in original order",
+        "reference": [
+          "omp:wide:1439:15",
+          "omp:wide:1439:14",
+          "omp:wide:1439:13",
+          "omp:wide:1439:12",
+          "omp:wide:1439:11",
+          "omp:wide:1439:10",
+          "omp:wide:1439:9",
+          "omp:wide:1439:8",
+          "omp:wide:1439:7",
+          "omp:wide:1439:6",
+          "omp:wide:1439:5",
+          "omp:wide:1439:4",
+          "omp:wide:1439:3",
+          "omp:wide:1439:2",
+          "omp:wide:1439:1",
+          "omp:wide:1439:0",
+          "omp:wide:1438:15",
+          "omp:wide:1438:14",
+          "omp:wide:1438:13",
+          "omp:wide:1438:12"
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "dd5653731994217878e19f7bf4416cff4ceb6911bf0b4bb86d38fe339da38934",
+        "candidate_only": false
+      },
+      "sessions.duration": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Sort top 10 by duration then session ID",
+        "reference": [
+          [
+            "omp:session-0000",
+            15,
+            280
+          ],
+          [
+            "omp:session-0001",
+            15,
+            280
+          ],
+          [
+            "omp:session-0002",
+            15,
+            280
+          ],
+          [
+            "omp:session-0003",
+            15,
+            280
+          ],
+          [
+            "omp:session-0004",
+            15,
+            280
+          ],
+          [
+            "omp:session-0005",
+            15,
+            280
+          ],
+          [
+            "omp:session-0006",
+            15,
+            280
+          ],
+          [
+            "omp:session-0007",
+            15,
+            280
+          ],
+          [
+            "omp:session-0008",
+            15,
+            280
+          ],
+          [
+            "omp:session-0009",
+            15,
+            280
+          ]
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "f544e59b0c8eb949eb76946ed3749a4d22bd8a482505b0d3a2241a3785825c61",
+        "candidate_only": false
+      },
+      "status.costs": {
+        "start": "correlated input delivered to the window",
+        "assertion": "First visible source/model costs with pricing coverage",
+        "reference": [
+          [
+            "omp",
+            "model-1439-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-",
+            9007199254741248,
+            16,
+            8,
+            0.75
+          ],
+          [
+            "omp",
+            "model-0000-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-",
+            280,
+            16,
+            8,
+            0.75
+          ],
+          [
+            "omp",
+            "model-0001-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-",
+            280,
+            16,
+            8,
+            0.75
+          ],
+          [
+            "omp",
+            "model-0002-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-",
+            280,
+            16,
+            8,
+            0.75
+          ],
+          [
+            "omp",
+            "model-0003-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-",
+            280,
+            16,
+            8,
+            0.75
+          ],
+          [
+            "omp",
+            "model-0004-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-中英文长名称-LongModelName-",
+            280,
+            16,
+            8,
+            0.75
+          ]
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "8afb93b9b4249d1279b527122de803ef2901a35b9907738dde8459787d42ef9a",
+        "candidate_only": false
+      },
+      "range.burst": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Apply 7d, 30d, all in succession. Only all may win",
+        "reference": {
+          "events": 23040,
+          "tokens": 9007199255144168,
+          "sessions": 1440,
+          "priced": 11520,
+          "cost": 1080.0
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "9e9b9b56f09d58e0bcfdbf983b90e8ec8d4053030f22c146ad2528fcb91486c6",
+        "candidate_only": false
+      },
+      "sync.browse": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Browse committed data during active nonempty passive import",
+        "reference": {
+          "events": 15744,
+          "tokens": 275520,
+          "until": "2026-11-14"
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "cd500e42ed5d82b5685cdec2222fa4dbdc0590e04c9cc465ffe1f4f361b6033f",
+        "candidate_only": false
+      },
+      "sync.finish": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Terminal publication after nonempty passive import",
+        "reference": {
+          "events_added": 32768,
+          "tokens_added": 425984
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "0c2171f5fad93b52f4bee0767f5fa0cc793c43561d6577cac1acf3c22c7610a2",
+        "candidate_only": false
+      },
+      "behavior.activity": {
+        "start": "correlated input delivered to the window",
+        "assertion": "No synthetic behavior turns, show insufficient evidence",
+        "reference": 0,
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "518f75ecc0796f2cbb8838c304f3daf5dfb5bfaf463ef1dd142461b33adfc6fb",
+        "candidate_only": false
+      },
+      "usage.explorer": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Show attributed cost by source and pricing coverage",
+        "reference": {
+          "events": 23040,
+          "tokens": 9007199255144168,
+          "sessions": 1440,
+          "priced": 11520,
+          "cost": 1080.0
+        },
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "query_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "f57f1c7df3fdc6d4166a08267a4b13db0c9626c578d4abfa6b3a14401d8cb00c",
+        "candidate_only": false
+      },
+      "quota.offline": {
+        "start": "correlated input delivered to the window",
+        "assertion": "No login in isolated home, no live provider requests",
+        "reference": 0,
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "8899c3cf45f19fee8e4ae6c6e827e67a4711f276b950e61096053a2a2eec9923",
+        "candidate_only": false
+      },
+      "settings.open": {
+        "start": "correlated input delivered to the window",
+        "assertion": "Open independent settings at defaults",
+        "reference": [
+          "zh",
+          "dark",
+          "refresh off"
+        ],
+        "metrics": [
+          "feedback_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "oracle": "3e76b0fe77786fc25ef63eae97098273549a148316105ad8d7f850e12784b488",
+        "candidate_only": true
+      },
+      "idle": {
+        "start": "stable window after five seconds",
+        "assertion": "Unobscured, stable, no refresh, jobs, timers, input or UIA polls",
+        "reference": {
+          "events": 23040,
+          "tokens": 9007199255144168,
+          "sessions": 1440,
+          "priced": 11520,
+          "cost": 1080.0
+        },
+        "metrics": [
+          "idle_s",
+          "extra_presents",
+          "peak_bytes",
+          "cpu_ms"
+        ],
+        "oracle": "6e6f9a8c46e9698aa0d4420ba72d698ba6af578436d38d000fc81fd235474206",
+        "candidate_only": false
+      }
+    },
+    "fresh": {
+      "startup.migrate": {
+        "start": "new process creation",
+        "assertion": "First creation through v0 migrations to empty overview, no previous DB",
+        "reference": 0,
+        "oracle": "41cd860101a204c4b870176785f324084893f3e6136c2655b566c69b22449688",
+        "metrics": [
+          "migration_ms",
+          "content_ms",
+          "layout_paint_ms",
+          "present_ms"
+        ],
+        "candidate_only": false
+      }
+    }
+  },
+  "client_dip": [
+    1280,
+    800
+  ],
+  "stop_events": {
+    "feedback_ms": "first displayed frame acknowledging that input",
+    "content_ms": "first displayed frame with correct latest content",
+    "query_ms": "begin shared read to correct result returned to caller",
+    "layout_paint_ms": "begin layout of result to paint complete",
+    "present_ms": "paint complete to displayed client frame"
+  },
+  "raw_sha256": {
+    "98/fixtures/manifest.json": "df2b853f0e0ad8ad61b4287ef4b02fc6fd21fefc90a1e73d53173a6a23af509a",
+    "98/sync/counts.json": "205c54213d547fce2d4a35d02434c1d739cb6099789884b175bb99e38b732eab",
+    "98/base/samples.jsonl": "9e11877da60d120e8c55cb398132ecea12516456d1d2e439b36f94317866d1ab",
+    "98/base/builds.json": "583daa4e30951f4f546558b280f54d4bc46cd341a5c99126f8c6c827705565e8",
+    "98/smoke/samples.jsonl": "aa6b1897bdf630244cd8ea30a0e1c89ae11ec14a87702197b3ebe56caa8f1051",
+    "98/base/edge/base/plans.json": "b8e542346da221f4aba3b74f6beab4016c1ff429d5b941ffd7e907f5d25eb533",
+    "98/base/main/base/plans.json": "22912c9ccdee13a786c0e04504660973f846b3a4fb9050b3de8d8971a72686bb",
+    "98/base/stress/base/plans.json": "83a1dc48888c2988d65fc6dbfa3ee6fb6a53f9739fabf88ed03f42ea5aac9910",
+    "98/base/wide/base/plans.json": "a8241133670558cccdc44660f317b5f1d997c46d687d327cd6de2f997941f368"
+  }
+}

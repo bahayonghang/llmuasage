@@ -139,16 +139,9 @@ fn record_first_snapshot_refuses_observer_reconnection_and_invalid_schema() -> R
 #[test]
 fn record_first_snapshot_cannot_create_or_switch_journal_at_a_replaced_path() -> anyhow::Result<()>
 {
-    use std::{fs, path::Path, process::Command};
-    fn point(alias: &Path, target: &Path) {
-        let result = Command::new("cmd")
-            .args(["/d", "/c", "mklink", "/J"])
-            .arg(alias)
-            .arg(target)
-            .output()
-            .unwrap();
-        assert!(result.status.success());
-    }
+    use crate::testing::fixture_junction;
+    use std::fs;
+
     let original = Fixture::new()?;
     let temp = tempfile::tempdir()?;
     for exists in [true, false] {
@@ -160,16 +153,17 @@ fn record_first_snapshot_cannot_create_or_switch_journal_at_a_replaced_path() ->
             conn.execute_batch("PRAGMA journal_mode=DELETE; CREATE TABLE meta(key TEXT, value TEXT); INSERT INTO meta VALUES('schema_version','99999');")?;
         }
         let before = fs::read(&db).ok();
-        point(&alias, &original.store().paths.root_dir);
+        fixture_junction(&alias, &original.store().paths.root_dir)?;
         let mut store = original.store().clone();
         store.paths.db_path = alias.join("llmusage.db");
+        let observer = crate::store::UsageRevisionObserver::default();
+        let pending = open_import_page(&store, &observer)?;
         let junction = alias.clone();
         let destination = other.path().to_owned();
         super::snapshot::BEFORE_RECORD_OPEN.set(Some(Box::new(move || {
             fs::remove_dir(&junction).unwrap();
-            point(&junction, &destination);
+            fixture_junction(&junction, &destination).expect("repoint fixture during snapshot");
         })));
-        let observer = crate::store::UsageRevisionObserver::default();
         let result = Dashboard::open_record_first(
             &store,
             &observer,
@@ -177,6 +171,10 @@ fn record_first_snapshot_cannot_create_or_switch_journal_at_a_replaced_path() ->
             Default::default(),
         );
         assert!(!matches!(result, Ok(Some(_))));
+        if exists {
+            let stale = pending.read(&Default::default(), &Default::default(), 20)?;
+            assert!(stale.is_none(), "a replacement relabeled an open read");
+        }
         fs::remove_dir(&alias)?;
         assert!(
             before == fs::read(&db).ok(),

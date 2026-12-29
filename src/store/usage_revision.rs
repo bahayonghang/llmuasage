@@ -1,9 +1,126 @@
-use std::sync::Mutex;
+use std::{path::Path, sync::Mutex};
 
 use rusqlite::{Connection, OpenFlags};
 
 use super::Store;
 use crate::error::Result;
+
+// Closing any unrelated descriptor for this inode drops the process's POSIX
+// record locks, including locks SQLite still needs for another read. Use stat
+// for *both* identity checks on Unix. SQLite owns all opens of the database.
+#[cfg(unix)]
+type PhysicalDatabase = (u64, u64);
+
+#[cfg(unix)]
+fn physical_database(path: &Path) -> std::io::Result<PhysicalDatabase> {
+    use std::os::unix::fs::MetadataExt;
+    let file = std::fs::metadata(path)?;
+    Ok((file.dev(), file.ino()))
+}
+
+#[cfg(unix)]
+fn revision_fingerprint(path: &Path) -> std::io::Result<u64> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    use std::os::unix::fs::MetadataExt;
+
+    let file = std::fs::metadata(path)?;
+    let mut hasher = DefaultHasher::new();
+    // Preserve invalidation for in-place changes and WAL checkpoints even if
+    // a replacement has the same logical database id or restores its mtime.
+    (
+        file.dev(),
+        file.ino(),
+        file.len(),
+        file.mtime(),
+        file.mtime_nsec(),
+        file.ctime(),
+        file.ctime_nsec(),
+    )
+        .hash(&mut hasher);
+    Ok(hasher.finish() & i64::MAX as u64)
+}
+
+#[cfg(windows)]
+type PhysicalDatabase = same_file::Handle;
+
+#[cfg(windows)]
+fn physical_database(path: &Path) -> std::io::Result<PhysicalDatabase> {
+    same_file::Handle::from_path(path)
+}
+
+#[cfg(windows)]
+use crate::util::file_identity as revision_fingerprint;
+
+/// A redirected runtime can name a different copy of the same v25 database.
+/// Never issue a cursor for one file with the identity of the other.
+pub(crate) fn database_file_key(conn: &Connection, path: &std::path::Path) -> Result<(u64, u64)> {
+    use crate::error::LlmusageError::StaleSessionCursor;
+    use rusqlite::ffi;
+
+    #[cfg(unix)]
+    let (opened, current) = {
+        use std::os::unix::fs::MetadataExt;
+        // Opening and closing another descriptor can release SQLite's POSIX
+        // locks. Stat the VFS-resolved name and the configured alias first,
+        // then let SQLite verify that the resolved name still refers to main.
+        let key = |file: std::fs::Metadata| (file.dev(), file.ino());
+        let resolved = conn.path().ok_or(StaleSessionCursor)?;
+        (
+            key(std::fs::metadata(resolved)?),
+            key(std::fs::metadata(path)?),
+        )
+    };
+    #[cfg(windows)]
+    let (op, mut value) = (
+        ffi::SQLITE_FCNTL_WIN32_GET_HANDLE,
+        std::ptr::null_mut::<std::ffi::c_void>(),
+    );
+    #[cfg(unix)]
+    let (op, mut value) = (ffi::SQLITE_FCNTL_HAS_MOVED, 0_i32);
+    // SAFETY: the live connection owns main. SQLite writes a borrowed HANDLE
+    // on Windows or a C int on Unix into the corresponding stack variable.
+    let rc = unsafe {
+        ffi::sqlite3_file_control(
+            conn.handle(),
+            c"main".as_ptr(),
+            op,
+            std::ptr::from_mut(&mut value).cast(),
+        )
+    };
+    if rc != ffi::SQLITE_OK {
+        return Err(rusqlite::Error::SqliteFailure(ffi::Error::new(rc), None).into());
+    }
+    #[cfg(windows)]
+    let (opened, current) = {
+        use std::os::windows::io::AsRawHandle;
+
+        let file = std::fs::File::open(path)?;
+        (windows_key(value)?, windows_key(file.as_raw_handle())?)
+    };
+    #[cfg(unix)]
+    if value != 0 {
+        return Err(StaleSessionCursor);
+    }
+    if current != opened {
+        return Err(StaleSessionCursor);
+    }
+    Ok(opened)
+}
+
+#[cfg(windows)]
+fn windows_key(handle: std::os::windows::io::RawHandle) -> std::io::Result<(u64, u64)> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: SQLite or File owns the handle for the call, and info is writable.
+    if unsafe { GetFileInformationByHandle(handle, &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let index = u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow);
+    Ok((u64::from(info.dwVolumeSerialNumber), index))
+}
 
 pub(crate) fn read_usage_revision(conn: &Connection) -> rusqlite::Result<(String, i64)> {
     conn.query_row(
@@ -22,7 +139,7 @@ struct ObservedDatabase {
     file: u64,
     generation: u64,
     connection: Connection,
-    physical: same_file::Handle,
+    physical: PhysicalDatabase,
 }
 
 /// Runtime fields read together on the statistics revision observer's connection.
@@ -110,7 +227,7 @@ impl UsageRevisionObserver {
         let path = store.paths.db_path.canonicalize()?;
         if reader.generation != before.generation
             || path != reader.path
-            || same_file::Handle::from_path(&path)? != reader.physical
+            || physical_database(&path)? != reader.physical
         {
             return Ok(None);
         }
@@ -144,7 +261,7 @@ impl UsageRevisionObserver {
             .lock()
             .map_err(|_| std::io::Error::other("usage revision observer unavailable"))?;
         let path = store.paths.db_path.canonicalize()?;
-        let file = crate::util::file_identity(&path)?;
+        let file = revision_fingerprint(&path)?;
         if let Some(old) = guard.as_ref()
             && old.file == file
             && old.path == path
@@ -152,7 +269,7 @@ impl UsageRevisionObserver {
         {
             return Ok(value);
         }
-        let physical = same_file::Handle::from_path(&path)?;
+        let physical = physical_database(&path)?;
         let connection = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         // SQLite data_version values are comparable only on the same connection.
         let fresh = ObservedDatabase {
@@ -201,6 +318,68 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn observer_preserves_another_readers_process_lock() -> anyhow::Result<()> {
+        use anyhow::{Context, ensure};
+        use std::{process::Command, time::Duration};
+
+        // A second connection in this process shares SQLite's own lock table.
+        // Only a different process can detect a dropped POSIX file lock.
+        const CHILD_DB: &str = "LLMUSAGE_TEST_OBSERVER_LOCK_DB";
+        if let Some(path) = std::env::var_os(CHILD_DB) {
+            let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+            db.busy_timeout(Duration::ZERO)?;
+            match db.execute_batch("BEGIN EXCLUSIVE; ROLLBACK") {
+                Ok(()) => println!("exclusive lock acquired"),
+                Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => {
+                    println!("exclusive lock denied")
+                }
+                Err(e) => return Err(e.into()),
+            }
+            return Ok(());
+        }
+
+        let fixture = Fixture::new()?;
+        let store = fixture.store();
+        let path = &store.paths.db_path;
+        let binary = std::env::current_exe().context("locating observer test binary")?;
+        ensure!(
+            binary.is_absolute() && binary.is_file(),
+            "missing observer test binary"
+        );
+        let probe = |expected: &str| -> anyhow::Result<()> {
+            let output = Command::new(&binary)
+                .args([
+                    "observer_preserves_another_readers_process_lock",
+                    "--nocapture",
+                ])
+                .env(CHILD_DB, path)
+                .output()
+                .context("starting independent SQLite lock probe")?;
+            ensure!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains(expected),
+                "expected {expected}, got {output:?}"
+            );
+            Ok(())
+        };
+
+        // Rollback mode protects the main database, unlike a WAL's shared memory.
+        let reader = Connection::open(path)?;
+        let mode: String = reader.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))?;
+        assert_eq!(mode, "delete");
+        let observer = UsageRevisionObserver::default();
+        let fence = observer.database_fence(store)?;
+        let tx = reader.unchecked_transaction()?;
+        read_usage_revision(&tx)?;
+        assert!(observer.follow_fence(store, &fence)?.is_some());
+        probe("exclusive lock denied")?;
+        observer.observe_runtime(store)?;
+        probe("exclusive lock denied")?;
+        tx.rollback()?;
+        probe("exclusive lock acquired")
+    }
+
     // Windows locks an open SQLite file against unlink. Repoint its directory
     // junction to exercise replacement at the same configured database path.
     #[cfg(windows)]
@@ -210,39 +389,16 @@ mod tests {
         let second = Fixture::new()?;
         let temp = tempfile::tempdir()?;
         let alias = temp.path().join("runtime");
-        let point_to = |target: &std::path::Path| -> anyhow::Result<()> {
-            let output = std::process::Command::new("cmd")
-                .args(["/d", "/c", "mklink", "/J"])
-                .arg(&alias)
-                .arg(target)
-                .output()?;
-            anyhow::ensure!(
-                output.status.success(),
-                "creating fixture junction failed: {:?}",
-                output
-            );
-            Ok(())
-        };
-        point_to(&first.store().paths.root_dir)?;
+        crate::testing::fixture_junction(&alias, &first.store().paths.root_dir)?;
         let mut paths = first.store().paths.clone();
         paths.db_path = alias.join("llmusage.db");
         let store = Store::new(&paths)?;
         let observer = UsageRevisionObserver::default();
         let initial = observer.observe(&store)?;
-        let dashboard = crate::Dashboard::open_record_first(
-            &store,
-            &observer,
-            std::time::Duration::from_secs(1),
-            Default::default(),
-        )?
-        .unwrap();
+        let fence = observer.database_fence(&store)?;
         std::fs::remove_dir(&alias)?;
-        point_to(&second.store().paths.root_dir)?;
-        let stale = dashboard.read(&Default::default(), &Default::default(), 20)?;
-        assert!(
-            stale.is_none(),
-            "a different database cannot relabel an open connection"
-        );
+        crate::testing::fixture_junction(&alias, &second.store().paths.root_dir)?;
+        assert!(observer.follow_fence(&store, &fence)?.is_none());
         let next = observer.observe(&store)?;
         std::fs::remove_dir(&alias)?;
         assert_ne!(initial, next);

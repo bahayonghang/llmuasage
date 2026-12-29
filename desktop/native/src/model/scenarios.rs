@@ -2,7 +2,7 @@ use std::{sync::mpsc, thread};
 
 use super::*;
 use llmusage::{Fixture, SeedEvent};
-use rusqlite::ffi;
+use rusqlite::{Connection, ffi};
 
 fn cutoff() -> DateTime<Utc> {
     "2026-05-08T01:00:00Z".parse().unwrap()
@@ -202,7 +202,13 @@ fn summary_reuse_expires_without_sliding_and_rejects_late_publication() -> anyho
 
     let at = |n| cutoff() + chrono::Duration::seconds(n);
     for n in 0..=32 {
-        cache.publish(generation, &scope, at(n), &summary);
+        cache.publish(
+            generation,
+            &Summary {
+                cutoff: at(n),
+                ..summary.clone()
+            },
+        );
     }
     let now = Instant::now();
     let mut retained = |n| {
@@ -218,7 +224,7 @@ fn summary_reuse_expires_without_sliding_and_rejects_late_publication() -> anyho
 
     reader.invalidate_summaries();
     let mut cache = reader.state.summaries.lock().unwrap();
-    cache.publish(generation, &scope, cutoff(), &summary);
+    cache.publish(generation, &summary);
     for instant in [cutoff(), at(32)] {
         assert!(matches!(
             cache.lookup(revision, &scope, instant, &summary.timezone, Instant::now()),
@@ -408,8 +414,12 @@ fn online_restore_with_the_same_database_id_and_revision_invalidates_results() -
     let mut image = Connection::open(fixture.paths().backups_dir.join("image.db"))?;
     backup(&db, &mut image);
     // Two histories branching at the same revision, with one update each.
-    db.execute_batch("UPDATE usage_event SET total_tokens=8")?;
-    image.execute_batch("UPDATE usage_event SET total_tokens=42")?;
+    db.execute_batch(
+        "UPDATE usage_event SET total_tokens=8; UPDATE usage_bucket_30m SET model='gpt-5'",
+    )?;
+    image.execute_batch(
+        "UPDATE usage_event SET total_tokens=42; UPDATE usage_bucket_30m SET model='restored'",
+    )?;
     let reader = Reader::default();
     let read = || {
         reader
@@ -422,9 +432,17 @@ fn online_restore_with_the_same_database_id_and_revision_invalidates_results() -
             .unwrap()
             .tokens
     };
+    let models = || {
+        reader
+            .options(fixture.paths(), &Cancel::default())
+            .unwrap()
+            .models
+    };
     assert_eq!(read(), 8);
+    assert_eq!(models(), [("gpt-5".into(), "gpt-5".into())]);
     backup(&image, &mut db);
     assert_eq!(read(), 42);
+    assert_eq!(models(), [("restored".into(), "restored".into())]);
     Ok(())
 }
 
@@ -436,17 +454,18 @@ fn replacing_the_profile_at_the_same_path_cannot_reuse_a_summary() -> anyhow::Re
     let replacement = Fixture::new()?;
     let mut second = replacement.store().open_connection()?;
     backup(&first.store().open_connection()?, &mut second);
-    first
-        .store()
-        .open_connection()?
-        .execute_batch("UPDATE usage_event SET total_tokens=17")?;
-    second.execute_batch("UPDATE usage_event SET total_tokens=26")?;
+    first.store().open_connection()?.execute_batch(
+        "UPDATE usage_event SET total_tokens=17; UPDATE usage_bucket_30m SET model='gpt-5'",
+    )?;
+    second.execute_batch(
+        "UPDATE usage_event SET total_tokens=26; UPDATE usage_bucket_30m SET model='other'",
+    )?;
     // Windows denies unlinking an open SQLite file. Retarget its directory
     // junction instead, as in the shared UsageRevisionObserver contract.
     let temp = tempfile::tempdir()?;
     let paths = AppPaths::with_root(temp.path().join("profile"))?;
     let reader = Reader::default();
-    for (fixture, expected) in [(&first, 17), (&replacement, 26)] {
+    for (fixture, expected, model) in [(&first, 17, "gpt-5"), (&replacement, 26, "other")] {
         let output = std::process::Command::new("cmd")
             .args(["/d", "/c", "mklink", "/J"])
             .arg(&paths.root_dir)
@@ -454,8 +473,10 @@ fn replacing_the_profile_at_the_same_path_cannot_reuse_a_summary() -> anyhow::Re
             .output()?;
         anyhow::ensure!(output.status.success(), "fixture junction: {output:?}");
         let result = reader.summary(&paths, &Scope::default(), cutoff(), &Cancel::default());
+        let options = reader.options(&paths, &Cancel::default());
         std::fs::remove_dir(&paths.root_dir)?;
         assert_eq!(result.unwrap().tokens, expected);
+        assert_eq!(options.unwrap().models, [(model.into(), model.into())]);
     }
     Ok(())
 }

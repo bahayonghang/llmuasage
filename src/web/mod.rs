@@ -2605,6 +2605,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn duration_response_preserves_priced_and_machine_projections() -> anyhow::Result<()> {
+        let (_temp, store) = make_store()?;
+        store.open_connection()?.execute_batch(
+            "INSERT INTO usage_event(event_key,source,model,session_id,event_at,hour_start,
+             input_tokens,cache_creation_tokens,cache_read_tokens,output_tokens,
+             reasoning_output_tokens,total_tokens,created_at,pricing_status,cost_with_cache_usd)
+             VALUES ('a','codex','m','same','2026-11-01T05:00:00Z','',0,0,0,2,1,2,'','source_reported',0.25),
+                    ('b','codex','m','same','2026-11-01T05:25:00Z','',0,0,0,2,1,2,'','unpriced',5)",
+        )?;
+        for pricing in [true, false] {
+            let response = api_sessions(super::StatisticsRequest {
+                state: WebState::new(store.clone()),
+                params: HashMap::from([
+                    ("sort".into(), "duration".into()),
+                    ("limit".into(), "10".into()),
+                    ("include_pricing".into(), pricing.to_string()),
+                ]),
+            })
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = to_bytes(response.into_body(), 4096).await?;
+            let payload: serde_json::Value = serde_json::from_slice(&body)?;
+            let row = &payload["rows"][0];
+            assert_eq!(row["session_id"], "codex:same");
+            assert_eq!(row["active_minutes"], 25);
+            assert_eq!(row["total_tokens"], 4);
+            if pricing {
+                assert_eq!(row["output_tokens"], 4);
+                assert_eq!(row["cost_usd"], 0.25);
+                assert_eq!(row["priced_records"], 1);
+            } else {
+                assert_eq!(row["output_tokens"], 6);
+                assert_eq!(row["cost_usd"], 5.25);
+                assert!(row.get("priced_records").is_none());
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn sessions_response_exposes_server_query_timing() -> anyhow::Result<()> {
         let (_temp, store) = make_store()?;
         let response = api_sessions(super::StatisticsRequest {

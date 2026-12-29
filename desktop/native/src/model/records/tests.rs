@@ -115,7 +115,7 @@ fn first(scope: Scope) -> Request {
 fn import_pin_race_uses_a_fresh_interrupt_under_the_original_deadline() -> anyhow::Result<()> {
     use std::sync::Mutex;
 
-    for cancel_retry in [false, true] {
+    for (writes, cancel_retry) in [(1, false), (1, true), (2, false)] {
         let (_home, paths) = edge()?;
         let reader = Reader::default();
         let cancel = Cancel::default();
@@ -125,7 +125,7 @@ fn import_pin_race_uses_a_fresh_interrupt_under_the_original_deadline() -> anyho
         let probe = move |store: &llmusage::Store, task: &super::super::Task| {
             let mut trace = seen.lock().unwrap();
             trace.push(task.retry_state());
-            if trace.len() == 1 {
+            if trace.len() <= writes {
                 // A different connection commits after the initial observation,
                 // before the first page pins its WAL snapshot.
                 let db = store.open_connection().unwrap();
@@ -149,12 +149,47 @@ fn import_pin_race_uses_a_fresh_interrupt_under_the_original_deadline() -> anyho
         );
         if cancel_retry {
             assert!(matches!(result, Err(LoadError::Cancelled)));
+        } else if writes == 2 {
+            assert!(matches!(result, Err(LoadError::Changed)));
         } else {
             let page = result.unwrap();
             assert_eq!(page.rows.len(), PAGE_SIZE as usize);
             assert!(page.next().is_some());
         }
     }
+    Ok(())
+}
+
+#[test]
+fn both_first_pages_keep_the_filter_and_ignore_uncommitted_rows() -> anyhow::Result<()> {
+    let (_home, paths) = edge()?;
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let request = || {
+        first(Scope {
+            model: "bounds".into(),
+            source: "codex".into(),
+            project_hash: "north".into(),
+            host_id: "local".into(),
+            ..Scope::default()
+        })
+    };
+    reader.records(&paths, request(), &cancel).unwrap();
+    let db = llmusage::Store::new(&paths)?.open_connection()?;
+    db.execute_batch("BEGIN IMMEDIATE; DELETE FROM usage_event WHERE model='bounds'")?;
+    let blocked = Reader::default().import_records(&paths, request(), &cancel);
+    assert!(matches!(blocked, Err(LoadError::Locked)));
+    for page in [
+        reader.records(&paths, request(), &cancel).unwrap(),
+        reader.import_records(&paths, request(), &cancel).unwrap(),
+    ] {
+        let totals = &page.position.selection.totals;
+        assert_eq!((totals.event_count, totals.total_tokens), (4, 15));
+        assert_eq!(page.rows.len(), 4);
+        assert_eq!(page.rows[0].event_key, "codex:boundary:3");
+        assert!(page.next().is_none());
+    }
+    db.execute_batch("ROLLBACK")?;
     Ok(())
 }
 

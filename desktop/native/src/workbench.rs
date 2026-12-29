@@ -13,6 +13,7 @@ mod sessions;
 mod settings;
 mod shell;
 mod slots;
+mod startup;
 pub(crate) mod status;
 mod usage;
 
@@ -140,6 +141,7 @@ pub struct Workbench {
     timer: Option<Task<()>>,
     editor: Option<Editor>,
     reader: Reader,
+    startup: startup::Startup,
     generation: u64,
     pending: Option<PendingSummary>,
     summary: Option<Result<Summary, LoadError>>,
@@ -219,6 +221,7 @@ impl Workbench {
             timer: None,
             editor: None,
             reader: Reader::default(),
+            startup: startup::Startup::Ready,
             generation: 0,
             pending: None,
             summary: None,
@@ -266,7 +269,7 @@ impl Workbench {
             }
         })
         .detach();
-        view.load(cx);
+        view.prepare_profile(cx);
         view
     }
 
@@ -282,10 +285,12 @@ impl Workbench {
         self.timer = None;
         if self.settings.is_some()
             || self.reviewing_sync()
+            || !matches!(self.startup, startup::Startup::Ready)
             || self.expired
             || self.page == Page::Quota
             || self.auto_refresh_ms == 0
             || self.pending.is_some()
+            || self.insights.pending()
         {
             return;
         }
@@ -303,7 +308,11 @@ impl Workbench {
     }
 
     fn load_summary(&mut self, cx: &mut Context<Self>) {
-        self.leave_insights();
+        if self.summary.is_none() {
+            self.leave_insights();
+        } else {
+            self.insights.stop();
+        }
         self.generation += 1;
         let generation = self.generation;
         let cancel = Cancel::default();
@@ -338,23 +347,37 @@ impl Workbench {
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |view, cx| {
-                if generation != view.generation {
+                use insights::Update;
+                let update = Update::plan(
+                    view.generation,
+                    generation,
+                    &view.scope,
+                    view.cutoff,
+                    view.summary.as_ref().and_then(|s| s.as_ref().ok()),
+                    &result,
+                );
+                if update == Update::Discard {
                     return;
                 }
                 view.pending = None;
-                if let Err(error) = &result
-                    && matches!(view.summary, Some(Ok(_)))
-                {
-                    view.stale = Some(*error);
+                if let Update::Stale(error) = update {
+                    if matches!(view.summary, Some(Ok(_))) {
+                        view.stale = Some(error);
+                    } else {
+                        view.summary = Some(Err(error));
+                    }
                 } else {
                     view.stale = None;
                     view.summary = Some(result);
+                    if update == Update::Replace || !view.insights.complete() {
+                        view.insights.reset_distribution();
+                        if !importing {
+                            view.load_insights(false, cx);
+                        }
+                    }
                 }
                 view.schedule(cx);
                 cx.notify();
-                if !importing && view.stale.is_none() && matches!(view.summary, Some(Ok(_))) {
-                    view.load_insights(false, cx);
-                }
             });
         })
         .detach();
@@ -383,6 +406,13 @@ impl Workbench {
         if self.reviewing_sync() {
             return;
         }
+        if !matches!(self.startup, startup::Startup::Ready) {
+            if control == Control::Refresh && matches!(self.startup, startup::Startup::Failed(..)) {
+                window.focus(&self.focus[Control::Refresh as usize], cx);
+                self.prepare_profile(cx);
+            }
+            return;
+        }
         match control {
             Control::Settings => self.open_settings(window, cx),
             Control::Filters if self.settings.is_some() => self.search_settings(window, cx),
@@ -402,14 +432,42 @@ impl Workbench {
             Control::Refresh if self.page == Page::Quota => self.load_quota(true, cx),
             Control::Refresh => {
                 self.export.clear();
-                self.cutoff = Utc::now();
-                if self.scope.preset != "all" {
-                    self.summary = None;
-                    self.stale = None;
+                // A refresh keeps the complete old pair until Update::plan
+                // accepts a new summary. Only relative dates need a new anchor.
+                if self.page != Page::Overview
+                    || !matches!(self.scope.preset.as_str(), "all" | "custom")
+                {
+                    self.cutoff = Utc::now();
                 }
                 self.reload(true, cx);
             }
         }
+    }
+
+    fn refresh_notice(&self) -> Option<String> {
+        let p = self.prefs;
+        let previous = self.summary.as_ref().and_then(|s| s.as_ref().ok());
+        let message = match &self.pending {
+            Some(pending) if pending.slow => p.tr(
+                "读取总览比平时慢，仍在等待数据…",
+                "Overview is taking longer than usual…",
+            ),
+            Some(_) if previous.is_some() => p.tr("正在更新…", "Updating…"),
+            Some(_) => return None,
+            None => self.stale?.message(p),
+        };
+        let Some(previous) = previous else {
+            return Some(message.to_owned());
+        };
+        let stale = p.tr("显示上次结果", "Showing stale results");
+        if previous.cutoff != self.cutoff {
+            return Some(format!(
+                "{stale} · {} {} · {message}",
+                p.tr("上次截止", "Previous cutoff"),
+                previous.cutoff.format("%F %T UTC"),
+            ));
+        }
+        Some(format!("{stale} · {message}"))
     }
 
     fn root_element(
@@ -525,6 +583,15 @@ impl Render for Workbench {
         self.recover_preview_focus(window, cx);
         self.reveal.update(window, cx, metrics);
         let root = self.root_element(chrome, window, cx);
+        if let Some(panel) = self.startup.panel(prefs, sky) {
+            return root.child(panel);
+        }
+        if let Some(failure) = self.setup_failure(sky, cx) {
+            if window.focused(cx).is_none() || self.tabs[0].is_focused(window) {
+                window.focus(&self.focus[Control::Refresh as usize], cx);
+            }
+            return root.child(failure);
+        }
         if self.reviewing_sync() {
             return root.child(self.sync_review(chrome, window, cx));
         }
@@ -627,28 +694,9 @@ impl Render for Workbench {
                         })
                         .child(panel);
                 }
-                let notice = if self.pending.as_ref().is_some_and(|pending| pending.slow) {
-                    Some(
-                        prefs
-                            .tr(
-                                "读取总览比平时慢，仍在等待数据…",
-                                "Overview is taking longer than usual…",
-                            )
-                            .to_owned(),
-                    )
-                } else if self.pending.is_some() && self.summary.is_some() {
-                    Some(prefs.tr("正在更新…", "Updating…").to_owned())
-                } else {
-                    self.stale.map(|error| {
-                        format!(
-                            "{} · {}",
-                            prefs.tr("显示上次结果", "Showing stale results"),
-                            error.message(prefs)
-                        )
-                    })
-                };
+                let notice = self.refresh_notice();
                 body.when_some(notice, |body, msg| {
-                    body.child(live_status("refresh-status", msg))
+                    body.child(live_status("refresh-status", msg).text_color(rgb(sky.secondary)))
                 })
                 .child(self.render_insights(sky, compact, window, cx))
             });

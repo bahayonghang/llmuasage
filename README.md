@@ -137,11 +137,17 @@ The browser dashboard includes behavior panels and a local usage-analysis workbe
 
 The native GPUI app shares the CLI's `llmusage.db`. It opens **Overview** without starting `llmusage serve`, binding a dashboard port or loading WebView2. **Usage records** and **Sessions** keep your filters. In **Sessions**, rank the top ten by tokens, cost or active minutes. Open **Recent sessions** to find any matching session. Select a row to see its records and press `Esc` to return to that row.
 
+In **Overview**, check **Total tokens**, the scope and price coverage before reading the trend. Use the arrow keys to inspect periods. Press `Tab` to focus a ranked source or model, then use the left and right arrows to read its full name. Press `Enter` to filter on a selectable row. **Refresh** advances the **Last 24 h** cutoff. Automatic updates keep it fixed.
+
+Open **Usage analysis** to compare a ranking with its time series. Choose **Sessions** to count distinct sessions across the full range. One session can appear under several models. **Page filters** apply only to this analysis.
+
 In **Behavior analysis**, switch between Activity, Tools, Suggestions and Compare. Each section shows its evidence status. Retry a failed section while keeping other results from the same report version.
 
-Use the top-left navigation button to keep a compact icon rail. Hover over an icon or tab to it to see its name beside the app title. The footer shows the same sync state as **Status**. Use **Sync** below it to start a job. In **Usage records**, press `Enter` on a row for the full time, model, session, project and exact known cost. Press `Esc` to return to that row.
+Use the top-left navigation button to keep a compact icon rail. Hover over an icon or tab to it to see its name beside the app title. The footer shows the same sync state as **Status**. Use **Sync** below it to start a job or cancel one from any report. In **Status**, check **Diagnostics** for missing files and open **Cost details** to see how many records have a known price. In **Usage records**, press `Enter` on a row for the full time, model, session, project and exact known cost. Press `Esc` to return to that row.
 
 Select a period, ranked model or active date in **Usage records** to inspect its events. Use **Undo drill-down** or `Esc` to go back one step. **Export CSV** on Overview, Usage records and Sessions previews the full applied scope and its price coverage. Choose **Save As…** to save all six sections. A drill-down leaves the exported range unchanged.
+
+Press `Ctrl+F` on a report to open **Filters**. Search by model, source, host or project name or ID. Press `↓` to enter the list, `End` to reach the last match and `Enter` to update the draft. Choose **Apply** to change the report. Press `Esc` to back out one level at a time and discard unapplied changes.
 
 Open **Settings** at the bottom of the sidebar or press `Ctrl+,`. Search in English or Chinese to change the app language, theme, window material or statistics refresh interval. Under **Reading**, preview a local font and adjust text size, app scale and density independently. Use `Esc` to return to your report.
 
