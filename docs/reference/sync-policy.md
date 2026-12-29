@@ -42,7 +42,9 @@ When you switch OpenCode or ZCode databases, sync rereads the selected window an
 
 ## Quota
 
-Windows **Settings → Quota** and the terminal **Usage** panel share this profile. Claude, Kimi, Grok Build and Codex start enabled. Each switch controls credential discovery, network requests and whether a reading can appear. Viewing settings never checks credentials. Turning a provider back on requires a fresh check on the quota page. Leave the page to hide a temporarily revealed address.
+Windows **Settings → Quota** and the terminal **Usage** panel share this profile. Claude, Kimi, Grok Build and Codex start enabled. Each switch controls credential discovery, network requests and whether a reading can appear. Viewing settings never checks credentials.
+
+Turning off a provider removes its displayed readings and hides any revealed address. A late response cannot restore them. If you turn the provider back on while Quota is open, choose **Refresh** or press `r` in **Usage** to check again. Reopening the page also checks newly enabled providers. Each reading keeps its own source and update time. Leaving the page hides addresses.
 
 Choose 1, 5, 10 or 30 minutes, 1 hour or 24 hours. **Restore default** resets just the lifetime to 5 minutes. The shared `quota.ttl_seconds` accepts whole seconds from 60 through 86400. An age equal to the limit is a hit. Future, invalid and older timestamps miss. `quota.providers` uses boolean keys `claude`, `kimi`, `grok` and `codex`. Use the switches to update the corresponding `quota.revisions` counters safely.
 
