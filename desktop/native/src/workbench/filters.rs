@@ -1,8 +1,10 @@
+mod picker;
+use picker::{Catalog, Picker};
 use std::sync::Arc;
 
 use gpui::{
-    App, Context, Div, Entity, FocusHandle, FontWeight, Role, SharedString, Subscription,
-    WeakFocusHandle, Window, div, prelude::*, px, rgb, text,
+    App, Context, Div, FocusHandle, FontWeight, Role, SharedString, WeakFocusHandle, Window, div,
+    prelude::*, px, rgb, text,
 };
 
 use super::{Control, Slot, Workbench, field::Field};
@@ -140,23 +142,6 @@ impl Dimension {
             Self::Zone => |s| &mut s.timezone,
         }
     }
-    fn options(self, o: &Options) -> &[(String, String)] {
-        match self {
-            Self::Source => &o.sources,
-            Self::Model => &o.models,
-            Self::Host => &o.hosts,
-            Self::Project => &o.projects,
-            _ => &[],
-        }
-    }
-}
-
-struct Picker {
-    actions: super::controls::CommandStops,
-    scroll: gpui::ScrollHandle,
-    dimension: Dimension,
-    field: Entity<Field>,
-    _observe: Subscription,
 }
 
 pub(super) struct Editor {
@@ -166,7 +151,7 @@ pub(super) struct Editor {
     actions: [FocusHandle; 3],
     draft: Scope,
     loading: Arc<Cancel>,
-    options: Option<Result<Options, LoadError>>,
+    options: Option<Result<Catalog, LoadError>>,
     picker: Option<Picker>,
     invalid: Option<InvalidFilter>,
 }
@@ -237,7 +222,6 @@ impl Workbench {
 
     fn start_editor(&mut self, invoker: WeakFocusHandle, cx: &mut Context<Self>) {
         self.export.clear();
-        let loading = Arc::new(Cancel::default());
         self.editor = Some(Editor {
             scroll: gpui::ScrollHandle::default(),
             invoker,
@@ -245,15 +229,29 @@ impl Workbench {
                 .map(|dim| cx.focus_handle().tab_index(dim.order()).tab_stop(true)),
             actions: [40, 41, 42].map(|order| cx.focus_handle().tab_index(order).tab_stop(true)),
             draft: self.scope.clone(),
-            loading: loading.clone(),
+            loading: Default::default(),
             options: None,
             picker: None,
             invalid: None,
         });
+        self.reload_options(cx);
+    }
+
+    // The editor owns the draft, independently of each bounded history read.
+    // A superseded completion may belong to the very same open editor.
+    pub(super) fn reload_options(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = &mut self.editor else {
+            return;
+        };
+        editor.loading.cancel();
+        let loading = Arc::new(Cancel::default());
+        editor.loading = loading.clone();
+        editor.options = None;
         let paths = self.paths.clone();
         let reader = self.reader.clone();
         let task = loading.clone();
-        let read = cx.background_spawn(async move { reader.options(&paths, &task) });
+        let read =
+            cx.background_spawn(async move { reader.options(&paths, &task).map(Catalog::from) });
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |view, cx| {
@@ -261,6 +259,7 @@ impl Workbench {
                     && Arc::ptr_eq(&loading, &editor.loading)
                 {
                     editor.options = Some(result);
+                    editor.update_picker(cx);
                     cx.notify();
                 }
             });
@@ -331,33 +330,6 @@ impl Workbench {
         )
     }
 
-    fn edit_value(&mut self, dimension: Dimension, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = &mut self.editor else {
-            return;
-        };
-        let hint = match dimension {
-            Dimension::Since | Dimension::Until => "YYYY-MM-DD",
-            Dimension::Zone => "local, UTC, America/New_York…",
-            _ => self
-                .prefs
-                .tr("搜索或输入精确值", "Search or enter exact value"),
-        };
-        let value = dimension.key()(&mut editor.draft).clone();
-        let label = dimension.label(self.prefs);
-        let field = cx.new(|cx| Field::new(value, label, hint, first_body(), cx));
-        let observe = cx.observe(&field, |_, _, cx| cx.notify());
-        let focus = field.read(cx).focus.clone();
-        window.focus(&focus, cx);
-        editor.picker = Some(Picker {
-            actions: Default::default(),
-            scroll: gpui::ScrollHandle::default(),
-            dimension,
-            field,
-            _observe: observe,
-        });
-        cx.notify();
-    }
-
     fn close_picker(&mut self, value: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(editor) = &mut self.editor
             && let Some(picker) = editor.picker.take()
@@ -369,121 +341,6 @@ impl Workbench {
             window.focus(&editor.triggers[picker.dimension as usize], cx);
             cx.notify();
         }
-    }
-
-    fn render_picker(
-        p: Preferences,
-        picker: &Picker,
-        options: Option<&Options>,
-        sky: Sky,
-        cx: &Context<Self>,
-    ) -> Div {
-        let dimension = picker.dimension;
-        let input = picker.field.read(cx).value.trim().to_owned();
-        let search = input.to_lowercase();
-        let choices = options.map(|o| dimension.options(o)).unwrap_or_default();
-        let list = div()
-            .id("values")
-            .track_scroll(&picker.scroll)
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .children(
-                choices
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, (key, label))| {
-                        search.is_empty()
-                            || key.to_lowercase().contains(&search)
-                            || label.to_lowercase().contains(&search)
-                    })
-                    .map(|(idx, (key, label))| {
-                        let value = key.clone();
-                        let name = if label == key {
-                            label.clone()
-                        } else {
-                            format!("{label} · {key}")
-                        };
-                        picker
-                            .actions
-                            .button(
-                                cx,
-                                ("choice", idx),
-                                name,
-                                first_body() + 4 + idx as isize,
-                                input == *key,
-                                sky,
-                            )
-                            .w_full()
-                            .justify_start()
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.close_picker(Some(&value), window, cx)
-                            }))
-                    }),
-            );
-        div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(text!(dimension.label(p)))
-            .child(Field::view(&picker.field, sky))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(8.))
-                    .child(
-                        picker
-                            .actions
-                            .button(
-                                cx,
-                                "set",
-                                p.tr("使用此值", "Use value"),
-                                first_body() + 1,
-                                true,
-                                sky,
-                            )
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.close_picker(Some(&input), window, cx)
-                            })),
-                    )
-                    .child(
-                        picker
-                            .actions
-                            .button(
-                                cx,
-                                "unset",
-                                p.tr("清空", "Clear"),
-                                first_body() + 2,
-                                false,
-                                sky,
-                            )
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                let value = if matches!(dimension, Dimension::Zone) {
-                                    "local"
-                                } else {
-                                    ""
-                                };
-                                view.close_picker(Some(value), window, cx)
-                            })),
-                    )
-                    .child(
-                        picker
-                            .actions
-                            .button(
-                                cx,
-                                "go-back",
-                                p.tr("返回", "Back"),
-                                first_body() + 3,
-                                false,
-                                sky,
-                            )
-                            .on_click(cx.listener(|view, _, window, cx| view.dismiss(window, cx))),
-                    ),
-            )
-            .child(list)
     }
 
     fn apply_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -505,8 +362,7 @@ impl Workbench {
         let p = self.prefs;
         let editor = self.editor.as_mut().expect("open filter editor");
         if let Some(picker) = &editor.picker {
-            let options = editor.options.as_ref().and_then(|o| o.as_ref().ok());
-            return Self::render_picker(p, picker, options, sky, cx);
+            return Self::render_picker(p, editor, picker, sky, cx);
         }
         let mut fields = div().flex().flex_col().gap(px(8.));
         for [left, right] in [
@@ -628,14 +484,14 @@ fn dimension_button(
 ) -> Div {
     let value = dim.key()(&mut editor.draft);
     let label = if value.is_empty() {
-        p.tr("不限", "Any")
+        p.tr("不限", "Any").to_owned()
     } else {
         editor
             .options
             .as_ref()
             .and_then(|o| o.as_ref().ok())
-            .and_then(|opts| dim.options(opts).iter().find(|(key, _)| key == value))
-            .map_or(value.as_str(), |(_, label)| label.as_str())
+            .and_then(|opts| opts.name(dim, value))
+            .unwrap_or_else(|| value.clone())
     };
     div()
         .flex()

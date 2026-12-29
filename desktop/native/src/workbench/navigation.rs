@@ -150,6 +150,7 @@ impl Workbench {
         self.expired = false;
         if cause != Load::Select {
             self.reader.invalidate_summaries();
+            self.reload_options(cx);
             if self.page == Page::Quota {
                 return;
             }

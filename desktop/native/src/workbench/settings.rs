@@ -233,6 +233,7 @@ impl Workbench {
                     .unwrap_or(&self.focus[Control::Settings as usize]),
                 cx,
             );
+            self.reload_options(cx);
             // Compare the version of what will actually be shown. Data may
             // already have changed before Settings opened, and an in-flight
             // read may have finished while the report was hidden.
