@@ -289,11 +289,57 @@ def retry(args, work, receipt):
         win.capture(1280, "dark", "previous")
 
 
+def stale_range(args, work, receipt):
+    env, db = fixture(args.db, work)
+    rolling = args.case == "stale-rolling"
+    selection = {"timezone": "UTC"}
+    if not rolling:
+        selection.update(since="2026-11-01", until="2026-11-01")
+    save(db.parent / "desktop.json", dict(locale="zh", filter=selection,
+                                         range_preset="rolling24h" if rolling else "custom"))
+    with closing(sqlite3.connect(db)) as conn, conn:
+        when = conn.execute("SELECT strftime('%Y-%m-%dT%H:00:00Z','now','-1 hour')").fetchone()[0]
+        when = when if rolling else "2026-11-01T12:00:00Z"
+        conn.execute("UPDATE usage_event SET event_at=?, hour_start=?", (when, when))
+        original = conn.execute("SELECT total_tokens FROM usage_event WHERE event_key='codex:exact'").fetchone()[0]
+    with opened(args, env, receipt) as win:
+        period = "滚动 24 小时" if rolling else "2026-11-01 → 2026-11-01"
+        before = win.see("prior range", "3,028", period, "Token 趋势", "筛选来源 · codex")
+        anchors = [s for s in labels(before) if s.startswith("截止 ")]
+        if rolling:
+            require(len(anchors) == 2 and anchors[0] == anchors[1], "Different previous anchors")
+            sleep(1.1)
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("UPDATE usage_event SET total_tokens=-10000 WHERE event_key='codex:exact'")
+        win.ctrl("R")
+        after = win.see("failed refresh keeps only previous readings", period, "3,028",
+                        "Token 趋势", "筛选来源 · codex", contains=["显示上次结果"], timeout=4)
+        require([s for s in labels(after) if s.startswith("截止 ")] == anchors, "Previous report relabelled")
+        if rolling:
+            require(any("上次" + anchors[0] in s for s in labels(after)), "Stale cutoff not marked")
+        win.capture(1280, "dark", "previous-range")
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("UPDATE usage_event SET total_tokens=?, model='new-after-retry' WHERE event_key='codex:exact'",
+                         (original + 1,))
+        win.ctrl("R")
+        fresh = win.see("fresh report replaces stale pair", period, "3,029", "Token 趋势",
+                        "筛选模型 · new-after-retry", absent=["3,028", *anchors])
+        require(not any("显示上次结果" in s for s in labels(fresh)), "Stale notice remains")
+        if rolling:
+            current = [s for s in labels(fresh) if s.startswith("截止 ")]
+            require(len(current) == 2 and current[0] == current[1], "Different new anchors")
+        win.click("全部")
+        win.see("another scope cannot retain the old pair", "全部时间", "3,029", "Token 趋势",
+                absent=[*anchors] if rolling else [period])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
-    parser.add_argument("--case", choices=("matrix", "startup", "retry", "refresh", "zoom"), required=True)
+    cases = {"matrix": matrix, "startup": startup, "retry": retry, "refresh": refresh, "zoom": zoom,
+             "stale-custom": stale_range, "stale-rolling": stale_range}
+    parser.add_argument("--case", choices=cases, required=True)
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not args.desktop:
@@ -311,8 +357,7 @@ def main():
         with TemporaryDirectory() as work:
             anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
             try:
-                run = {"matrix": matrix, "startup": startup, "retry": retry, "refresh": refresh, "zoom": zoom}
-                run[args.case](args, Path(work), receipt)
+                cases[args.case](args, Path(work), receipt)
             finally:
                 gui.DestroyWindow(anchor)
         receipt["passed"] = True

@@ -428,14 +428,42 @@ impl Workbench {
             Control::Refresh if self.page == Page::Quota => self.load_quota(true, cx),
             Control::Refresh => {
                 self.export.clear();
-                self.cutoff = Utc::now();
-                if self.scope.preset != "all" {
-                    self.summary = None;
-                    self.stale = None;
+                // A refresh keeps the complete old pair until Update::plan
+                // accepts a new summary. Only relative dates need a new anchor.
+                if self.page != Page::Overview
+                    || !matches!(self.scope.preset.as_str(), "all" | "custom")
+                {
+                    self.cutoff = Utc::now();
                 }
                 self.reload(true, cx);
             }
         }
+    }
+
+    fn refresh_notice(&self) -> Option<String> {
+        let p = self.prefs;
+        let previous = self.summary.as_ref().and_then(|s| s.as_ref().ok());
+        let message = match &self.pending {
+            Some(pending) if pending.slow => p.tr(
+                "读取总览比平时慢，仍在等待数据…",
+                "Overview is taking longer than usual…",
+            ),
+            Some(_) if previous.is_some() => p.tr("正在更新…", "Updating…"),
+            Some(_) => return None,
+            None => self.stale?.message(p),
+        };
+        let Some(previous) = previous else {
+            return Some(message.to_owned());
+        };
+        let stale = p.tr("显示上次结果", "Showing stale results");
+        if previous.cutoff != self.cutoff {
+            return Some(format!(
+                "{stale} · {} {} · {message}",
+                p.tr("上次截止", "Previous cutoff"),
+                previous.cutoff.format("%F %T UTC"),
+            ));
+        }
+        Some(format!("{stale} · {message}"))
     }
 
     fn root_element(
@@ -655,26 +683,7 @@ impl Render for Workbench {
                         })
                         .child(panel);
                 }
-                let notice = if self.pending.as_ref().is_some_and(|pending| pending.slow) {
-                    Some(
-                        prefs
-                            .tr(
-                                "读取总览比平时慢，仍在等待数据…",
-                                "Overview is taking longer than usual…",
-                            )
-                            .to_owned(),
-                    )
-                } else if self.pending.is_some() && self.summary.is_some() {
-                    Some(prefs.tr("正在更新…", "Updating…").to_owned())
-                } else {
-                    self.stale.map(|error| {
-                        format!(
-                            "{} · {}",
-                            prefs.tr("显示上次结果", "Showing stale results"),
-                            error.message(prefs)
-                        )
-                    })
-                };
+                let notice = self.refresh_notice();
                 body.when_some(notice, |body, msg| {
                     body.child(live_status("refresh-status", msg).text_color(rgb(sky.secondary)))
                 })
