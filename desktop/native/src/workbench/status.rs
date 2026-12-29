@@ -602,6 +602,46 @@ mod tests {
     }
 
     #[test]
+    fn missing_input_failed_open_and_clean_empty_have_distinct_outcomes() {
+        use llmusage::parsers::{SourceSyncStats, SyncSummaryEvent};
+        use llmusage::sync::{JobSourceCounts, SyncSummary};
+
+        let finish = |absent, error: Option<&str>| {
+            let summary = SyncSummary {
+                sources: vec![SourceSyncStats {
+                    source: llmusage::SourceKind::Opencode,
+                    absent,
+                    last_error: error.map(str::to_owned),
+                    ..Default::default()
+                }],
+                total_seen: 0,
+                total_inserted: 0,
+                stored_events: 0,
+            };
+            Phase::finish(
+                &SyncSummaryEvent {
+                    sources: 1,
+                    total_seen: 0,
+                    total_inserted: 0,
+                    stored_events: 0,
+                },
+                JobSourceCounts::from(&summary),
+            )
+        };
+        let p = Preferences::default();
+        let missing = finish(true, Some("sensitive-missing-path"));
+        assert_eq!(missing.progress(p).0, "已跳过同步");
+        let empty = finish(false, None);
+        assert_eq!(empty.progress(p).0, "同步完成");
+        assert!(empty.label(p).contains("新增 0"));
+        let failed = finish(false, Some("sensitive-unreadable-path"));
+        assert_eq!(failed.progress(p).0, "同步出错");
+        assert!(failed.label(p).contains("读取"));
+        assert!(!failed.label(p).contains("sensitive"));
+        assert!(failed.terminal());
+    }
+
+    #[test]
     fn compact_sync_status_has_distinct_icons_even_without_a_caption() {
         let phases = [
             Phase::Idle,
