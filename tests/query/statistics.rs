@@ -584,3 +584,107 @@ fn recent_sessions_reject_cursors_after_restoring_a_fork_at_the_same_revision() 
     );
     Ok(())
 }
+
+#[test]
+fn another_process_commits_session_changes_and_source_cursors_together() -> Result<()> {
+    use llmusage::{
+        LlmusageError, SourceKind, TopSessionsQuery, TopSessionsSort, query::RecordScope,
+        store::UsageRevisionObserver,
+    };
+
+    let temp = tempfile::tempdir()?;
+    let paths = AppPaths::with_root(temp.path().join("runtime"))?;
+    let store = Store::new(&paths)?;
+    store.bootstrap()?;
+    let observer = UsageRevisionObserver::default();
+    let db = Dashboard::open(&store)?;
+    let page =
+        |cursor| db.recent_sessions(&QueryFilter::default(), &RecordScope::default(), 1, cursor);
+    let query = TopSessionsQuery {
+        sort: TopSessionsSort::Duration,
+        ..Default::default()
+    };
+    let empty = page(None)?.first_cursor.unwrap();
+    let before = observer.observe(&store)?;
+    assert!(db.ranked_sessions(&query)?.is_empty());
+
+    let source = temp.path().join("kimi");
+    let file = source.join("sessions/workspace/example/agents/main/wire.jsonl");
+    std::fs::create_dir_all(file.parent().unwrap())?;
+    std::fs::write(
+        &file,
+        r#"{"type":"usage.record","model":"kimi-code/k3","usageScope":"turn","usage":{"inputOther":10,"output":3},"time":1794700800000}
+{"type":"usage.record","model":"kimi-code/k3","usageScope":"turn","usage":{"inputOther":20,"output":3},"time":1794701400000}
+"#,
+    )?;
+    let mut cmd = crate::test_process::llmusage_command();
+    cmd.env_clear().current_dir(temp.path());
+    for key in ["SYSTEMROOT", "WINDIR", "COMSPEC", "PATH"] {
+        if let Some(value) = std::env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
+    for key in [
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "TEMP",
+        "TMP",
+    ] {
+        cmd.env(key, temp.path());
+    }
+    let status = cmd
+        .env("LLMUSAGE_HOME", &paths.root_dir)
+        .env("KIMI_CODE_HOME", &source)
+        .env("LLMUSAGE_PRICING_REFRESH", "off")
+        .args(["sync", "--source", "kimi_code"])
+        .output()?;
+    assert!(status.status.success());
+    assert_ne!(before, observer.observe(&store)?);
+    assert!(matches!(
+        page(Some(&empty)),
+        Err(LlmusageError::StaleSessionCursor)
+    ));
+    let files = store
+        .cursors()
+        .load_file_cursors(SourceKind::KimiCode, "local")?;
+    assert_eq!(files.len(), 1);
+    assert_eq!(
+        files.values().next().unwrap().offset,
+        file.metadata()?.len()
+    );
+    let rows = db.ranked_sessions(&query)?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (
+            rows[0].event_count,
+            rows[0].total_tokens,
+            rows[0].active_minutes
+        ),
+        (2, 36, 10)
+    );
+
+    let current = page(None)?.first_cursor.unwrap();
+    let writer = store.open_connection()?;
+    writer.execute_batch("BEGIN; UPDATE usage_event SET total_tokens=1;")?;
+    assert_eq!(page(Some(&current))?.rows[0].total_tokens, 36);
+    writer.execute_batch("ROLLBACK")?;
+    assert_eq!(page(Some(&current))?.rows[0].total_tokens, 36);
+    writer.execute("UPDATE usage_event SET total_tokens=1", [])?;
+    assert!(matches!(
+        page(Some(&current)),
+        Err(LlmusageError::StaleSessionCursor)
+    ));
+    assert_eq!(db.ranked_sessions(&query)?[0].total_tokens, 2);
+    let latest = page(None)?.first_cursor.unwrap();
+    writer.execute("DELETE FROM usage_event", [])?;
+    assert!(matches!(
+        page(Some(&latest)),
+        Err(LlmusageError::StaleSessionCursor)
+    ));
+    assert!(db.ranked_sessions(&query)?.is_empty());
+    Ok(())
+}
