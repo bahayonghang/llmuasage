@@ -134,7 +134,7 @@ impl Phase {
             Phase::Partial(_) => (p.tr("部分成功", "Partial success"), Icon::Status),
             Phase::Skipped => (p.tr("已跳过同步", "Sync skipped"), Icon::Next),
             Phase::Protected => (p.tr("已保护旧账", "History protected"), Icon::Next),
-            Phase::SourceFailed | Phase::Failed(_) => {
+            Phase::SourceFailed | Phase::RemoteFailed(_) | Phase::Failed(_) => {
                 (p.tr("同步出错", "Sync error"), Icon::Warning)
             }
             Phase::Cancelled => (p.tr("同步已取消", "Sync cancelled"), Icon::Close),
@@ -172,6 +172,9 @@ impl Phase {
                 if remote.expected != 0 {
                     values.push(format!("{} {}/{} · {} {}", tr("远端完成", "Hosts completed"),
                         remote.finished, remote.expected, tr("远端报告发现", "Remote reported"), remote.seen));
+                    if remote.retained_shards > 0 {
+                        values.push(format!("{} {}", tr("未完成主机已提交分片", "Shards kept from interrupted hosts"), remote.retained_shards));
+                    }
                 }
                 if *affected != 0 {
                     values.push(format!("{affected} {}", tr("个本地来源需要检查", "local sources need attention")));
@@ -185,6 +188,7 @@ impl Phase {
             Self::Skipped => tr("已跳过同步。未找到可用输入，请检查来源设置和文件位置。", "Sync skipped. No inputs found. Check source settings and file locations.").into(),
             Self::Protected => tr("已跳过旧口径来源并保留历史。修复前请核对文件诊断。", "Legacy sources skipped. History kept. Check file diagnostics before repair.").into(),
             Self::SourceFailed => tr("来源读取失败。请检查来源文件和读取权限后重试。", "Could not read source data. Check the files and read permissions, then retry.").into(),
+            Self::RemoteFailed(expected) => format!("{} 0/{expected} · {}", tr("远端完成", "Hosts completed"), tr("远端同步失败。请检查主机诊断后重试。", "Remote sync failed. Check host diagnostics and retry.")),
             Self::Cancelled => tr("同步已取消，已提交记录保留。", "Sync cancelled. Committed records were kept.").into(),
             Self::Failed(LoadError::Failed) => tr("同步失败。请检查来源状态、诊断和目录权限后重试。", "Sync failed. Check source status, diagnostics and folder permissions before retrying.").into(),
             Self::Failed(error) => format!("{} · {}", tr("同步失败", "Sync failed"), error.message(p)),
@@ -228,7 +232,7 @@ impl Workbench {
         match self.status.task.phase {
             Phase::Cancelling => p.tr("取消中", "Stopping"),
             _ if self.syncing() => p.tr("取消", "Cancel"),
-            Phase::Partial(_) | Phase::SourceFailed | Phase::Failed(_) => {
+            Phase::Partial(_) | Phase::SourceFailed | Phase::RemoteFailed(_) | Phase::Failed(_) => {
                 p.tr("重试同步", "Retry sync")
             }
             Phase::Cancelled => p.tr("继续同步", "Resume"),
@@ -639,6 +643,27 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_only_failure_offers_diagnostics_and_a_new_attempt() {
+        let mut task = CurrentTask::default();
+        let failed = task.begin();
+        assert!(task.publish(failed, Phase::RemoteFailed(1)));
+        for english in [true, false] {
+            let p = Preferences {
+                english,
+                ..Default::default()
+            };
+            assert_eq!(task.phase.progress(p).0, p.tr("同步出错", "Sync error"));
+            let detail = task.phase.label(p);
+            assert!(detail.contains("0/1"));
+            assert!(detail.contains(p.tr("主机诊断", "host diagnostics")));
+        }
+        assert!(!task.phase.active());
+        let retry = task.begin();
+        assert!(!task.publish(failed, Phase::RemoteFailed(1)));
+        assert!(task.publish(retry, Phase::Acquired));
+    }
 
     #[test]
     fn task_projection_shares_safe_progress_and_rejects_late_messages() {

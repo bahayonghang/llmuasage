@@ -57,6 +57,7 @@ pub(crate) enum Phase {
     Skipped,
     Protected,
     SourceFailed,
+    RemoteFailed(usize),
     Cancelled,
     Failed(LoadError),
 }
@@ -65,6 +66,7 @@ pub(crate) enum Phase {
 pub(crate) struct RemoteReport {
     pub expected: usize,
     pub finished: usize,
+    pub retained_shards: usize,
     /// Trailer totals come from the remote parser, before local deduplication.
     pub seen: usize,
 }
@@ -86,6 +88,7 @@ struct Outcome<'a> {
     remote: RemoteReport,
     issues: u64,
     partial: bool,
+    host_failed: bool,
 }
 
 impl<'a> Outcome<'a> {
@@ -125,6 +128,14 @@ impl<'a> Outcome<'a> {
     ) -> Phase {
         // The registry knows about history protection decided after parsing.
         // A remote-only job, however, can succeed with no local parser at all.
+        if self.host_failed
+            && self.remote.finished == 0
+            && self.remote.retained_shards == 0
+            && counts.available == 0
+            && summary.total_seen == 0
+        {
+            return Phase::RemoteFailed(self.remote.expected);
+        }
         if summary.total_seen == 0 && counts.available == 0 && self.remote.expected == 0 {
             return if counts.unavailable > counts.protected {
                 Phase::SourceFailed
@@ -172,6 +183,7 @@ impl Phase {
                 | Self::Skipped
                 | Self::Protected
                 | Self::SourceFailed
+                | Self::RemoteFailed(_)
                 | Self::Cancelled
                 | Self::Failed(_)
         )
@@ -370,6 +382,7 @@ fn run(
                 }
                 JobEvent::RemoteHostStarted { .. } => Phase::Remote,
                 JobEvent::RemoteHostSkipped { .. } => {
+                    outcome.host_failed = true;
                     outcome.partial = true;
                     continue;
                 }
@@ -388,12 +401,17 @@ fn run(
             }
         }
         match registry.snapshot(id).map(|s| s.status) {
-            Some(JobStatus::Completed) => Ok(outcome.finish(
-                completion.ok_or(LoadError::Failed)?,
-                registry
-                    .completed_source_counts(id)
-                    .ok_or(LoadError::Failed)?,
-            )),
+            Some(JobStatus::Completed) => {
+                outcome.remote.retained_shards = registry
+                    .retained_remote_shards(id)
+                    .ok_or(LoadError::Failed)?;
+                Ok(outcome.finish(
+                    completion.ok_or(LoadError::Failed)?,
+                    registry
+                        .completed_source_counts(id)
+                        .ok_or(LoadError::Failed)?,
+                ))
+            }
             Some(JobStatus::Cancelled) => Ok(Phase::Cancelled),
             Some(JobStatus::Failed) if store.current_worker_lock()?.is_some() => {
                 Err(LoadError::Locked)
@@ -443,6 +461,7 @@ mod tests {
                 remote: RemoteReport {
                     expected: 1,
                     finished: 1,
+                    retained_shards: 0,
                     seen: 1
                 }
             })

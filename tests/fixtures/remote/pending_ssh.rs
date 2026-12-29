@@ -9,6 +9,9 @@ fn main() {
         Some(root.canonicalize().unwrap().as_path())
     );
     assert!(env::args().any(|arg| arg == "--emit-shards"));
+    if env::args().any(|arg| arg == "broken.invalid") {
+        return;
+    }
     print!("{}", fs::read_to_string("stream").unwrap());
     std::io::stdout().flush().unwrap();
     if fs::read_to_string("mode").unwrap() == "pending" {

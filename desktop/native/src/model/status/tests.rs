@@ -82,6 +82,15 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
     let exe = std::env::current_exe()?;
     assert!(exe.is_file(), "missing test executable {}", exe.display());
     let mut child = Command::new(&exe);
+    if name == "remote_failure_partial_commit_and_retry" {
+        let fake = home.join(format!("ssh{}", std::env::consts::EXE_SUFFIX));
+        let built = Command::new("rustc")
+            .arg("../../tests/fixtures/remote/pending_ssh.rs")
+            .arg("-o")
+            .arg(&fake)
+            .status()?;
+        anyhow::ensure!(built.success() && fake.is_file());
+    }
     child.current_dir(home).env_clear().args([
         "--exact",
         &format!("model::status::tests::{name}"),
@@ -107,11 +116,102 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
     }
     let result = child
         .env(CHILD, "1")
+        .env("PATH", home)
         .env("LLMUSAGE_PRICING_REFRESH", "off")
         .status()
         .with_context(|| format!("starting status fixture {name} with {}", exe.display()))?;
     anyhow::ensure!(result.success() && home.join("verified").is_file());
     Ok(())
+}
+
+#[test]
+fn remote_failure_partial_commit_and_retry() -> anyhow::Result<()> {
+    isolated_import("remote_failure_partial_commit_and_retry", |root| {
+        use llmusage::{
+            remote::{ShardRecord, encode_record, source_accounting_versions},
+            store::{Host, SyncShard},
+        };
+        let fake = format!("ssh{}", std::env::consts::EXE_SUFFIX);
+        anyhow::ensure!(root.join(fake).is_file());
+        anyhow::ensure!(
+            Path::new(&std::env::var_os("PATH").unwrap()).canonicalize()? == root.canonicalize()?
+        );
+        let paths = Arc::new(AppPaths::with_root(root.join("remote"))?);
+        let store = Store::new(&paths)?;
+        store.bootstrap()?;
+        fs::write(
+            paths.root_dir.join("sync-policy.json"),
+            r#"{"version":1,"sources":{"enabled":[]}}"#,
+        )?;
+        let host = |name: &str| Host {
+            host_id: name.into(),
+            label: name.into(),
+            transport: "ssh".into(),
+            ssh_target: Some(format!("{name}.invalid")),
+            command: "llmusage".into(),
+            added_at: "2026-01-01T12:00:00Z".into(),
+            last_contacted_at: None,
+            last_error: None,
+            import_watermark: None,
+        };
+        store.hosts().upsert(&host("bench"))?;
+        store.mark_current_token_accounting_for_host("bench", SourceKind::Codex)?;
+        let life = SyncLife::default();
+        let reader = Reader::default();
+        fs::write(root.join("mode"), b"complete")?;
+        let run = |stream: &str| -> anyhow::Result<Phase> {
+            fs::write(root.join("stream"), stream)?;
+            let preview = import_preview(&paths, &Scope::default()).unwrap();
+            assert_eq!(preview.sources().count(), 0);
+            let events = life.start(&reader, paths.clone(), preview).unwrap();
+            Ok(receive(&events, Phase::terminal))
+        };
+        let failed = run("")?;
+        assert_eq!(failed, Phase::RemoteFailed(1));
+        let mut shard = SyncShard::new(SourceKind::Codex);
+        shard.seen_file_paths.push("/fixture/seen".into());
+        let header = ShardRecord::header(
+            "2026-08-20T02:00:00Z",
+            source_accounting_versions([SourceKind::Codex]),
+        );
+        let mut stream = format!(
+            "{}\n{}\n",
+            encode_record(&header)?,
+            encode_record(&ShardRecord::Shard { shard })?
+        );
+        // A committed inventory shard need not change the usage count.
+        assert!(matches!(
+            run(&stream)?,
+            Phase::Partial(Receipt {
+                remote: import::RemoteReport {
+                    finished: 0,
+                    retained_shards: 1,
+                    ..
+                },
+                ..
+            })
+        ));
+        stream.push_str(&encode_record(&ShardRecord::Trailer {
+            sources: vec![],
+            parse_issues: Default::default(),
+        })?);
+        stream.push('\n');
+        assert!(matches!(run(&stream)?, Phase::Completed(_)));
+        store.hosts().upsert(&host("broken"))?;
+        assert!(matches!(
+            run(&stream)?,
+            Phase::Partial(Receipt {
+                remote: import::RemoteReport {
+                    finished: 1,
+                    expected: 2,
+                    ..
+                },
+                ..
+            })
+        ));
+        life.shutdown()?;
+        Ok(())
+    })
 }
 
 #[test]
