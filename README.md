@@ -141,7 +141,7 @@ Open **Usage analysis** to compare a ranking with its time series. Choose **Sess
 
 In **Behavior analysis**, switch between Activity, Tools, Suggestions and Compare. Each section shows its evidence status. Retry a failed section while keeping other results from the same report version.
 
-Use the top-left navigation button to keep a compact icon rail. Hover over an icon or tab to it to see its name beside the app title. The footer shows the same sync state as **Status**. Use **Sync** below it to start a job. In **Usage records**, press `Enter` on a row for the full time, model, session, project and exact known cost. Press `Esc` to return to that row.
+Use the top-left navigation button to keep a compact icon rail. Hover over an icon or tab to it to see its name beside the app title. The footer shows the same sync state as **Status**. Use **Sync** below it to start a job or cancel one from any report. In **Status**, check **Diagnostics** for missing files and open **Cost details** to see how many records have a known price. In **Usage records**, press `Enter` on a row for the full time, model, session, project and exact known cost. Press `Esc` to return to that row.
 
 Select a period, ranked model or active date in **Usage records** to inspect its events. Use **Undo drill-down** or `Esc` to go back one step. **Export CSV** on Overview, Usage records and Sessions previews the full applied scope and its price coverage. Choose **Save As…** to save all six sections. A drill-down leaves the exported range unchanged.
 

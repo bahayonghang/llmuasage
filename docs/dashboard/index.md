@@ -57,7 +57,9 @@ Run `just desktop-dev` (or `just tdev`) from the repository root. `just desktop-
 - **General** controls the language (`Ctrl+L`, initially Simplified Chinese) and **Statistics refresh** (off by default, or every 30 or 60 seconds). Refresh reads local reports only. It pauses in Settings, where `Ctrl+R` does nothing.
 - **Appearance** offers **System**, **Light** and **Dark** (default). Only System follows Windows changes. `Ctrl+T` selects the opposite of the displayed theme and stops following until you select System again. Choose **Auto Mica** or **Solid** under **Window material** to see the active background and any fallback reason.
 - Under **Reading**, choose a font installed on this PC. Search by family name or browse the list. Try **Text size** (12–18 px) for the type, **App scale** (80–150%) for the whole workspace or **Density** for spacing. Changes preview and save immediately. **Reset reading** restores Segoe UI, 14 px, 100% and standard spacing. Other settings and report filters stay unchanged.
-- **Status** shows sync progress, diagnostics and breakdowns. **Sync now** can refresh public prices and pull from registered SSH hosts. Browsing statistics and automatic refresh do neither.
+- Open **Status → Sync center** to see the current job and sources that need attention. **Partial success** means a source was unavailable or reported parsing warnings. Check **Diagnostics** for missing files and check folder permissions before retrying. Ordinary sync skips protected legacy sources and keeps their history.
+- In **Models** or **Cost details**, focus the details area and press `Page Up` or `Page Down` to change pages. Choose **Expand** to read long names. Known costs include source-reported amounts. A known zero displays as `$0.00`. **Unpriced** means no record has a known cost. **Partial** means only some records have a known cost.
+- **Sync** at the bottom of the sidebar can refresh public prices and pull from registered SSH hosts. Browsing statistics and automatic refresh do neither.
 - Only entering **Quota** or using **Refresh** (`Ctrl+R`) there starts a quota lookup. Entry checks the five-minute cache shared with `llmusage dash`. Refresh bypasses it. Live requests use existing credentials for Claude, Codex, Grok Build or Kimi. Missing accounts and provider failures are distinct from zero remaining allowance. Emails start hidden. Reset times with a known offset appear in UTC. Auto-refresh pauses on this page.
 
 ## Remote or SSH access
@@ -223,7 +225,7 @@ The static bundle includes `snapshot.json` with the summary cards, Daily activit
 
 ## Sync jobs
 
-The local web dashboard, Windows app, terminal dashboard and CLI share a writer lock and [sync settings](../reference/sync-policy). Check paths and select parsers in **Settings → Data sources** on Windows. **Sync now** ignores report source and date filters and never rebuilds history. Cancelling a wait leaves the other writer alone. Cancelling your own import keeps committed records.
+The local web dashboard, Windows app, terminal dashboard and CLI share a writer lock and [sync settings](../reference/sync-policy). Check paths and select parsers in **Settings → Data sources** on Windows. **Sync** ignores report source and date filters and never rebuilds history. Cancelling a wait leaves the other writer alone. Cancelling your own import keeps committed records.
 
 ## Live refresh and HTTP transfer
 
