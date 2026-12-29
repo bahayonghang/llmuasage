@@ -105,10 +105,11 @@ class LaunchAuditTest(unittest.TestCase):
             with self.subTest(profile=profile, mode=mode, side=side), self.assertRaises(ValueError):
                 self.export(profile, mode, rows, side)
 
-    def obscured_idle(self, *, ledger=None, rows=(), log="available 9860", **changes):
+    def obscured_launch(self, *, sync=False, ledger=None, rows=(), log="available 9860", **changes):
         from compare import original_protocol
 
-        self.folder = self.root / "series-22-1-001-stress-idle"
+        case = "main-sync" if sync else "stress-idle"
+        self.folder = self.root / f"series-22-1-001-{case}"
         self.folder.mkdir(exist_ok=True)
         self.folder.with_suffix(".log").write_text(log + "\n", encoding="utf8")
         receipt = dict(
@@ -119,6 +120,9 @@ class LaunchAuditTest(unittest.TestCase):
             error="TimeoutError", detail="foreground unavailable",
             trace=[["frames.py", 827], ["frames.py", 668], ["first_window.py", 142]],
         )
+        if sync:
+            receipt.update(profile="main", scenario="sync", instrumented=True,
+                           exe_sha256="60bce8bc11d2b89f3ed7a5ee0e9c89aef8953c0173326e60f79c4d13e6a1d9f8")
         receipt.update(changes)
         path = self.folder / "receipt.json"
         path.write_text(json.dumps(receipt), encoding="utf8")
@@ -127,8 +131,34 @@ class LaunchAuditTest(unittest.TestCase):
         entry.update(ledger or {})
         return self.check(entry, rows)
 
+    def prepare_sync_obstruction(self):
+        folder = self.root / "series-22-1-001-main-sync"
+        folder.mkdir()
+        pm = dict(pid=123, prelaunch_ns=1000, resumed_ns=1200, pm_started_ns=1300,
+                  recorder_sha256="809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a",
+                  clock=dict(samples=[[1, 1100], [2, 1100], [3, 1100]], start_qpc_ns=1100),
+                  pm_exit=0, stop_exit=0)
+        (folder / "pm.json").write_text(json.dumps(pm), encoding="utf8")
+        (folder / "pm.log").write_text("Started recording.\n", encoding="utf-16")
+        (folder / "pm-stop.log").write_text(
+            "warning: --terminate_existing_session exits without capturing anything; "
+            "ignoring all other options.\n", encoding="utf-16")
+        (folder / "pm.csv").write_text(
+            "Application,ProcessID,SwapChainAddress,Runtime,QPCTime\n"
+            "llmusage-native.exe,123,0x400,DXGI,30\n", encoding="utf-8-sig")
+        return folder
+
+    def test_no_sync_sample_for_obstructed_foreground_before_initial_action(self):
+        self.prepare_sync_obstruction()
+        report = self.obscured_launch(sync=True)
+        self.assertEqual((report["attempted"], report["accepted"]), (1, 0))
+        self.assertEqual(report["excluded"], [
+            dict(attempt_id=self.folder.name, reason="foreground unavailable",
+                 receipt=digest(self.folder / "receipt.json"))
+        ])
+
     def test_obscured_active_window_before_idle_is_retained_as_a_refusal(self):
-        report = self.obscured_idle()
+        report = self.obscured_launch()
         self.assertEqual((report["attempted"], report["accepted"]), (1, 0))
         self.assertEqual(report["excluded"], [
             dict(attempt_id=self.folder.name, reason="foreground unavailable",
@@ -150,7 +180,7 @@ class LaunchAuditTest(unittest.TestCase):
             dict(ledger=dict(side="candidate")), dict(ledger=dict(rejected=[["idle", "wrong total"]])),
         ):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
-                self.obscured_idle(**changes)
+                self.obscured_launch(**changes)
 
     def test_idle_replay_with_any_sign_of_collection_cannot_use_the_guard_refusal(self):
         for changes in (
@@ -160,12 +190,83 @@ class LaunchAuditTest(unittest.TestCase):
             dict(profile="fresh"), dict(profile="main"), dict(reserved=False),
         ):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
-                self.obscured_idle(**changes)
+                self.obscured_launch(**changes)
         row = dict(evidence=self.folder.name + "/idle.json")
         with self.assertRaises(ValueError):
-            self.obscured_idle(rows=[row])
+            self.obscured_launch(rows=[row])
         with self.assertRaises(ValueError):
-            self.obscured_idle(log="busy 855")
+            self.obscured_launch(log="busy 855")
         (self.folder / "dxgi.json").write_bytes(b"{}")
         with self.assertRaises(ValueError):
-            self.obscured_idle()
+            self.obscured_launch()
+
+    def test_sync_guard_requires_all_recorder_files(self):
+        source = self.prepare_sync_obstruction()
+        files = list(source.iterdir())
+        for missing in files:
+            with self.subTest(missing=missing.name), TemporaryDirectory() as tmp:
+                self.root = Path(tmp)
+                self.log = self.root / self.log.name
+                folder = self.root / source.name
+                folder.mkdir()
+                for item in files:
+                    if item != missing:
+                        (folder / item.name).write_bytes(item.read_bytes())
+                with self.assertRaises(ValueError):
+                    self.obscured_launch(sync=True)
+
+    def test_pre_sync_obstruction_cannot_hide_started_work_or_a_different_failure(self):
+        folder = self.prepare_sync_obstruction()
+        for changes in (
+            dict(actions=[{"id": "sync.initial"}]), dict(actions=[{"id": "sync.start"}]),
+            dict(detail="browse timeout", ledger=dict(error="browse timeout")),
+            dict(detail="wrong total"), dict(ledger=dict(rejected=[["sync.finish", "wrong total"]])),
+            dict(ledger=dict(side="candidate")), dict(ledger=dict(steps=1)), dict(scenario="idle"),
+            dict(scenario="explore"), dict(instrumented=False), dict(exe_sha256="b" * 64),
+            dict(visibility={}), dict(foreground_check={}),
+            dict(rows=[dict(evidence=folder.name + "/sync.finish.json")]),
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.obscured_launch(sync=True, **changes)
+        trace = folder / "sandbox/user/.llmusage/spec97.tsv"
+        trace.parent.mkdir(parents=True)
+        trace.write_bytes(b"sync.start")
+        with self.assertRaises(ValueError):
+            self.obscured_launch(sync=True)
+
+    def test_every_recorded_present_belongs_to_the_blocked_process_before_the_guard(self):
+        path = self.prepare_sync_obstruction() / "pm.csv"
+        header, event = path.read_text("utf-8-sig").splitlines()
+        for bad in (
+            "", header, header + "\n" + event + "\n" + event.replace(",123,", ",456,"),
+            header + "\n" + event.replace("llmusage-native.exe", "other.exe"),
+            header + "\n" + event.replace("DXGI", "other"),
+            header + "\n" + event.replace(",30", ",4"),
+            header + "\n" + event.replace(",30", ",201"),
+        ):
+            path.write_text(bad, encoding="utf-8-sig")
+            with self.subTest(csv=bad), self.assertRaises(ValueError):
+                self.obscured_launch(sync=True)
+
+    def test_sync_recorder_must_match_the_launch_and_report_no_hidden_failure(self):
+        folder = self.prepare_sync_obstruction()
+        path = folder / "pm.json"
+        meta = json.loads(path.read_bytes())
+        for change in (
+            dict(pid=456), dict(recorder_sha256="0" * 64), dict(pm_exit=2), dict(stop_exit=1),
+            dict(pm_exit=False), dict(stop_exit=False), dict(pid=123.0),
+            dict(error="lost events"), dict(clock={}), dict(prelaunch_ns=1101), dict(resumed_ns=1400),
+            dict(clock=dict(meta["clock"], error="clock unstable")),
+        ):
+            path.write_text(json.dumps(dict(meta, **change)), encoding="utf8")
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.obscured_launch(sync=True)
+        path.write_text(json.dumps(meta), encoding="utf8")
+        for name in ("pm.log", "pm-stop.log"):
+            path = folder / name
+            saved = path.read_bytes()
+            with path.open("a", encoding="utf-16") as stream:
+                stream.write("Error: lost events\n")
+            with self.subTest(log=name), self.assertRaises(ValueError):
+                self.obscured_launch(sync=True)
+            path.write_bytes(saved)

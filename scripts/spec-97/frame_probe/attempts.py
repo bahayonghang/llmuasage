@@ -1,5 +1,6 @@
 """Pair exports with append-only launch records, including refused observations."""
 
+import csv
 import json
 import os
 import re
@@ -16,23 +17,87 @@ from window_evidence import evidence_file, read_capture
 OCCLUDED = "ae0a91f5bf554fa69cdd99bb131c6d5ea7259131f8340debe298411a4f763f06"
 
 
-def check_idle_obstruction(folder, entry, receipt):
+def check_sync_logs(folder):
+    # The pinned recorder may emit these two startup/stop warnings on this machine.
+    # Reject unrecognized output even if a success line follows a recording error.
+    def message(name):
+        data = evidence_file(folder, name).read_bytes()
+        text = data.decode("utf-16" if data.startswith(b"\xff\xfe") else "utf-8-sig")
+        return " ".join(text.split())
+
+    access = (
+        "warning: PresentMon requires elevated privilege in order to query processes that are "
+        "short-running or started on another account. Without it, those processes will be listed "
+        "as '<unknown>' and they can't be targeted by --process_name nor trigger --terminate_on_proc_exit."
+    )
+    stats = "warning: --no_console_stats added because stdout does not support statistics reporting."
+    stopped = "warning: --terminate_existing_session exits without capturing anything; ignoring all other options."
+    require(message("pm.log").removeprefix(access).strip() == "Started recording."
+            and message("pm-stop.log").removesuffix(stats).strip() == stopped, "sync recorder log")
+
+
+def check_sync_recorder(folder, pid, before):
+    from frame_probe.timing import PM
+
+    meta = json.loads(evidence_file(folder, "pm.json").read_bytes())
+    numbers = {"pid", "pm_exit", "stop_exit", "prelaunch_ns", "resumed_ns", "pm_started_ns"}
+    require(isinstance(meta, dict) and set(meta) == numbers | {"clock", "recorder_sha256"}
+            and all(type(meta[k]) is int for k in numbers)
+            and meta["recorder_sha256"] == PM and meta["pid"] == pid
+            and meta["pm_exit"] == meta["stop_exit"] == 0, "wrong sync recorder")
+    clock = meta["clock"]
+    require(isinstance(clock, dict) and set(clock) <= {"samples", "start_qpc_ns", "created_ft"}
+            and isinstance(clock.get("samples"), list) and type(clock.get("start_qpc_ns")) is int,
+            "missing sync clock")
+    samples, created = clock["samples"], clock["start_qpc_ns"]
+    require(0 < meta["prelaunch_ns"] <= created <= meta["resumed_ns"] <= meta["pm_started_ns"] < before
+            and all(isinstance(s, list) and len(s) == 2 and all(type(v) is int for v in s)
+                    for s in samples), "sync launch clock")
+    estimates = [t for delay, t in samples if 0 <= delay <= 20000]
+    require(len(estimates) >= 3 and max(estimates) - min(estimates) < 20000
+            and min(samples)[1] == created, "sync recorder clock drift")
+    check_sync_logs(folder)
+    check_sync_presents(folder, pid, meta["pm_started_ns"], before)
+
+
+def check_sync_presents(folder, pid, last, before):
+    # No application trace is flushed on this aborted launch. Correlate the
+    # recorder to the window only. These presents cannot supply sample timing.
+    chain = None
+    with evidence_file(folder, "pm.csv").open(encoding="utf-8-sig", newline="") as source:
+        records = csv.DictReader(source)
+        fields = records.fieldnames or []
+        require(len(set(fields)) == len(fields), "duplicate recorder column")
+        for row in records:
+            require(row.get("Application") == "llmusage-native.exe" and row.get("Runtime") == "DXGI"
+                    and row.get("ProcessID") == str(pid) and None not in row and None not in row.values(),
+                    "wrong sync recorder target")
+            address = int(row.get("SwapChainAddress", ""), 16)
+            present = int(row.get("QPCTime", "")) * 100
+            require(address > 0 and chain in (None, address)
+                    and last < present < before, "mismatched sync present")
+            last, chain = present, address
+    require(chain is not None, "missing sync presents")
+
+
+def check_obstruction(folder, entry, receipt):
     from compare import original_protocol
+    from frame_probe.composition import BASELINES
 
     check = receipt.get("foreground_check")
     launches = receipt.get("launches")
-    profile = receipt.get("profile")
-    collection = {"idle", "visibility", "trace_sha256", "composed_sha256", "instrumented",
+    profile, mode = receipt.get("profile"), receipt.get("scenario")
+    release = original_protocol()["release"]["desktop"]
+    collection = {"idle", "visibility", "trace_sha256", "composed_sha256",
                   "adjusted_before_observation", "terminal_only_after_failed_browse"}
     failure = "unresolved launch failure " + folder.name
     require(
         entry["ok"] is False and entry.get("side") == "base"
         and type(entry.get("steps")) is int and entry["steps"] == 0
         and entry.get("terminal_only") is False and entry.get("rejected", []) == []
-        and receipt.get("lane") == "foreground" and receipt.get("scenario") == "idle"
-        and profile in PROFILES and folder.name.endswith(f"-{profile}-idle")
+        and receipt.get("lane") == "foreground" and mode in ("idle", "sync")
+        and profile in PROFILES and folder.name.endswith(f"-{profile}-{mode}")
         and receipt.get("reserved") is True and receipt.get("clock") == "QPC"
-        and receipt.get("exe_sha256") == original_protocol()["release"]["desktop"]
         and receipt.get("semantic_path_complete") is False and receipt.get("detail") == entry["error"],
         failure,
     )
@@ -48,9 +113,17 @@ def check_idle_obstruction(folder, entry, receipt):
         and all(check.get(k) is True for k in ("owner_active", "active", "focus")),
         failure,
     )
+    allowed = {"receipt.json", "sandbox"}
+    if mode == "sync":
+        require(receipt.get("instrumented") is True and receipt.get("exe_sha256") in BASELINES - {release},
+                failure)
+        allowed.update({"pm.json", "pm.csv", "pm.log", "pm-stop.log"})
+        check_sync_recorder(folder, launches[0]["pid"], check["ns"])
+    else:
+        require("instrumented" not in receipt and receipt.get("exe_sha256") == release, failure)
     require(
         receipt.get("actions") == [] and collection.isdisjoint(receipt)
-        and all(p.name in {"receipt.json", "sandbox"} for p in folder.iterdir())
+        and all(p.name in allowed for p in folder.iterdir())
         and not os.path.lexists(folder / "sandbox/user/.llmusage/spec97.tsv")
         and re.fullmatch(rb"available [0-9]+",
                          evidence_file(folder.parent, folder.name + ".log").read_bytes().strip()),
@@ -63,7 +136,7 @@ def refusal(folder, entry, receipt):
     if receipt is None:
         require(error == "desktop busy" and not entry["ok"], "unexplained missing receipt")
     elif error == "foreground unavailable":
-        check_idle_obstruction(folder, entry, receipt)
+        check_obstruction(folder, entry, receipt)
     elif not entry["ok"]:
         require(not receipt["semantic_path_complete"] and receipt["detail"] == error
                 and error in {"input resumed or foreground unavailable",
