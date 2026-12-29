@@ -132,8 +132,11 @@ def verify_panel(out, receipt, name, ink, accent, focus):
                 "Clipped or undersized control " + node["id"])
         control[node["id"]] = box
     result = {}
+    if focus:
+        require([n["id"] for n in nodes if n["focused"]] == [focus],
+                f"Expected focus on {focus} in {name}")
     for key in ("ssh-reload", "ssh-0-toggle"):
-        color = ink if key == "ssh-reload" else accent
+        color = accent if key == "ssh-0-toggle" or key == focus else ink
         result[key] = local_sample(image, control[key], color, 4.5)
     if focus:
         result["focus"] = local_sample(image, control[focus], accent, 3.0, ring=True)
@@ -454,7 +457,8 @@ def main():
                 receipt["commands"] = calls(env)
             finally:
                 gui.DestroyWindow(anchor)
-        verify_panel(args.out, receipt, "ssh-saved", INK, BLUE, None)
+        verify_panel(args.out, receipt, "ssh-saved", INK, BLUE,
+                     "ssh-reload" if args.reload_busy else None)
         if not args.reload_busy:
             verify_panel(args.out, receipt, "ssh-impact", (231, 237, 243), (130, 192, 255), "ssh-keep")
         images = receipt["images"]
