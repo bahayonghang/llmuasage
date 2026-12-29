@@ -1162,7 +1162,16 @@ async fn import_registered_remotes(
             },
         )
         .await?;
-        match RemoteImporter::import_for_job(&host, store, writer, remote_source, cancel) {
+        // A failed trailer does not roll back earlier shard commits.
+        let mut retained_shards = 0;
+        match RemoteImporter::import_for_job(
+            &host,
+            store,
+            writer,
+            remote_source,
+            cancel,
+            &mut retained_shards,
+        ) {
             Err(_) if cancel.is_cancelled() => break,
             Ok(imported) => {
                 let imported = imported.outcome;
@@ -1186,6 +1195,7 @@ async fn import_registered_remotes(
                 notices::emit(
                     feedback,
                     RunNotice::RemoteSkipped {
+                        retained_shards,
                         host_id: host.host_id.clone(),
                         facts: err.facts,
                         label: host.label.clone(),
@@ -1683,6 +1693,7 @@ mod presentation_tests {
                         let notices = notices.lock().unwrap();
                         assert_eq!(notices.len(), 1);
                         let RunNotice::RemoteSkipped {
+                            retained_shards,
                             host_id,
                             detail,
                             facts,
@@ -1692,6 +1703,7 @@ mod presentation_tests {
                             panic!("remote notice")
                         };
                         assert_eq!(host_id, "devbox");
+                        assert_eq!(*retained_shards, expected_rows as usize);
                         assert_eq!(Some(detail), host.last_error.as_ref());
                         assert!(facts.is_some());
                     }

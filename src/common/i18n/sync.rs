@@ -600,6 +600,7 @@ mod notice_tests {
             ),
             (
                 RunNotice::RemoteSkipped {
+                    retained_shards: 0,
                     host_id: "devbox".into(),
                     label: "My host".into(),
                     detail: "EXTERNAL_DETAIL".into(),

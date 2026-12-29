@@ -50,6 +50,7 @@ pub(crate) enum RunNotice {
         failure: SourceFailure,
     },
     RemoteSkipped {
+        retained_shards: usize,
         host_id: String,
         label: String,
         detail: String,

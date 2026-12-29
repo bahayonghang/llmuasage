@@ -54,7 +54,14 @@ impl RemoteImporter {
         writer: &mut SyncRunWriter,
         source: &dyn ShardSource,
     ) -> ImportResult<ImportWithFacts> {
-        Self::import_for_job(host, store, writer, source, &CancellationToken::new())
+        Self::import_for_job(
+            host,
+            store,
+            writer,
+            source,
+            &CancellationToken::new(),
+            &mut 0,
+        )
     }
 
     pub(crate) fn import_for_job(
@@ -63,6 +70,7 @@ impl RemoteImporter {
         writer: &mut SyncRunWriter,
         source: &dyn ShardSource,
         cancel: &CancellationToken,
+        shards_committed: &mut usize,
     ) -> ImportResult<ImportWithFacts> {
         let check = || -> Result<()> {
             if cancel.is_cancelled() {
@@ -78,7 +86,6 @@ impl RemoteImporter {
         let since = since_from_watermark(host.import_watermark.as_deref());
         let mut session = source.open(host, since.as_deref())?;
         let mut max_event_at: Option<DateTime<Utc>> = None;
-        let mut shards_committed = 0usize;
         let mut trailer_sources: Option<Vec<SourceSyncStats>> = None;
         let mut listed_sources: Option<BTreeMap<SourceKind, u32>> = None;
         let mut empty_sources = BTreeSet::new();
@@ -148,7 +155,7 @@ impl RemoteImporter {
                         }
                         let shard_source = shard.source;
                         writer.commit_shard(shard)?;
-                        shards_committed += 1;
+                        *shards_committed += 1;
                         if shard_source == SourceKind::Omp {
                             omp_split_migrated = true;
                             if pi_awaiting_omp_reset {
@@ -158,7 +165,7 @@ impl RemoteImporter {
                             for pi_shard in deferred_pi.drain(..) {
                                 check()?;
                                 writer.commit_shard(pi_shard)?;
-                                shards_committed += 1;
+                                *shards_committed += 1;
                             }
                         }
                     }
@@ -178,7 +185,7 @@ impl RemoteImporter {
             for pi_shard in deferred_pi {
                 check()?;
                 writer.commit_shard(pi_shard)?;
-                shards_committed += 1;
+                *shards_committed += 1;
             }
             skipped_lines = decoder.skipped_lines();
             saw_header = decoder.saw_header();
@@ -282,7 +289,7 @@ impl RemoteImporter {
             outcome: ImportOutcome {
                 host_id: host.host_id.clone(),
                 skipped_lines,
-                shards_committed,
+                shards_committed: *shards_committed,
                 warnings,
                 sources,
             },

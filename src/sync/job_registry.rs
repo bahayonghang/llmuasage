@@ -143,6 +143,7 @@ impl From<&SyncSummary> for JobSourceCounts {
 
 #[derive(Debug)]
 struct JobState {
+    retained_remote_shards: usize,
     source_counts: Option<JobSourceCounts>,
     snapshot: JobSnapshot,
     cancel: CancellationToken,
@@ -352,6 +353,7 @@ impl JobRegistry {
         let now = crate::util::now_utc();
         let cancel = CancellationToken::new();
         let state = JobState {
+            retained_remote_shards: 0,
             source_counts: None,
             snapshot: JobSnapshot {
                 job_id: job_id.clone(),
@@ -406,6 +408,7 @@ impl JobRegistry {
         let now = crate::util::now_utc();
         let message = rejected.to_string();
         let state = JobState {
+            retained_remote_shards: 0,
             source_counts: None,
             snapshot: JobSnapshot {
                 job_id: job_id.clone(),
@@ -441,6 +444,18 @@ impl JobRegistry {
         } else {
             None
         }
+    }
+
+    /// Number of shards committed by hosts that subsequently failed.
+    /// Only registries built with source outcomes collect these notices.
+    /// Counts inventory-only shards as well as usage, never historical stock.
+    pub fn retained_remote_shards(&self, id: &str) -> Option<usize> {
+        if !matches!(self.executor, JobExecutor::PresentationDefault) {
+            return None;
+        }
+        let entry = self.inner.get(id)?;
+        let state = entry.lock().ok()?;
+        (state.snapshot.status == JobStatus::Completed).then_some(state.retained_remote_shards)
     }
 
     /// Requests cancellation for a registered job.
@@ -507,6 +522,7 @@ enum JobRunOutcome {
     Completed {
         summary: SyncSummary,
         protected: usize,
+        retained_remote_shards: usize,
     },
     Failed(anyhow::Error),
 }
@@ -603,7 +619,18 @@ async fn run_job(
                                 // Exactly one LegacySkipped per protected source. Both
                                 // skips and failures carry last_error, not a typed reason.
                                 let protected = std::sync::atomic::AtomicUsize::new(0);
+                                let retained = std::sync::atomic::AtomicUsize::new(0);
                                 let notice = |notice| {
+                                    if let super::notices::RunNotice::RemoteSkipped {
+                                        retained_shards,
+                                        ..
+                                    } = &notice
+                                    {
+                                        retained.fetch_add(
+                                            *retained_shards,
+                                            std::sync::atomic::Ordering::Relaxed,
+                                        );
+                                    }
                                     if matches!(
                                         notice,
                                         super::notices::RunNotice::LegacySkipped { .. }
@@ -654,6 +681,7 @@ async fn run_job(
                                         JobRunOutcome::Completed {
                                             summary,
                                             protected: protected.into_inner(),
+                                            retained_remote_shards: retained.into_inner(),
                                         },
                                     ),
                                     Err(err) => {
@@ -740,8 +768,13 @@ async fn finish_job(
                 None,
             );
         }
-        JobRunOutcome::Completed { summary, protected } => {
+        JobRunOutcome::Completed {
+            summary,
+            protected,
+            retained_remote_shards,
+        } => {
             if let Ok(mut state) = state.lock() {
+                state.retained_remote_shards = retained_remote_shards;
                 state.source_counts = Some(JobSourceCounts {
                     protected,
                     ..JobSourceCounts::from(&summary)
@@ -1766,6 +1799,7 @@ mod tests {
             let job_id = format!("test-job-{i}");
             let now = crate::util::now_utc();
             let state = JobState {
+                retained_remote_shards: 0,
                 source_counts: None,
                 snapshot: JobSnapshot {
                     job_id: job_id.clone(),

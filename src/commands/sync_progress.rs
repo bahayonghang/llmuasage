@@ -740,6 +740,7 @@ mod tests {
                     schema: 42,
                 };
                 let notice = crate::sync::notices::RunNotice::RemoteSkipped {
+                    retained_shards: 0,
                     host_id: "devbox".into(),
                     label: "My host".into(),
                     detail: "CANONICAL_REASON".into(),
