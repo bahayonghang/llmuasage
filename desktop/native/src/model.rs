@@ -200,12 +200,27 @@ impl State {
         &self,
         paths: AppPaths,
         task: &Task,
+        required: Option<&str>,
         query: impl FnOnce(&Read<'_>) -> Result<T, LoadError>,
     ) -> Result<Option<T>, LoadError> {
         let mut store = Store::new(&paths)?;
-        self.prepare(&mut store, task)?;
+        if required.is_some() {
+            // A summary already prepared this exact snapshot. Its chart may
+            // observe the pinned file but must never initialize a replacement.
+            task.check()?;
+            store.paths.db_path = match paths.db_path.canonicalize() {
+                Ok(path) => path,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error.into()),
+            };
+        } else {
+            self.prepare(&mut store, task)?;
+        }
         task.check()?;
         let revision = self.revision(&store)?;
+        if required.is_some_and(|expected| expected != revision) {
+            return Ok(None);
+        }
         task.check()?;
         let result = query(&Read {
             store: &store,
@@ -270,11 +285,22 @@ impl Reader {
         budget: Budget,
         query: impl FnOnce(&Read<'_>) -> Result<T, LoadError> + Send + 'static,
     ) -> Result<T, LoadError> {
+        self.read_at(paths, cancel, budget, None, query)
+    }
+
+    fn read_at<T: Send + 'static>(
+        &self,
+        paths: &AppPaths,
+        cancel: &Cancel,
+        budget: Budget,
+        required: Option<String>,
+        query: impl FnOnce(&Read<'_>) -> Result<T, LoadError> + Send + 'static,
+    ) -> Result<T, LoadError> {
         let paths = paths.clone();
         let state = self.state.clone();
         self.workers.run_with(cancel, budget, move |task| {
             state
-                .validated(paths, task, query)?
+                .validated(paths, task, required.as_deref(), query)?
                 .ok_or(LoadError::Changed)
         })
     }
@@ -292,7 +318,7 @@ impl Reader {
             let paths = paths.clone();
             let state = self.state.clone();
             let (result, retry) = self.workers.run_with(cancel, budget, move |task| {
-                let result = state.validated(paths, task, &mut query)?;
+                let result = state.validated(paths, task, None, &mut query)?;
                 Ok((result, query))
             })?;
             if let Some(value) = result {

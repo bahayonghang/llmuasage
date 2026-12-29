@@ -4,7 +4,7 @@ use llmusage::{
     query::{StatisticsDistribution, StatisticsMetric, StatisticsRank},
 };
 
-use super::{Cancel, LoadError, Reader, Scope, Summary};
+use super::{Budget, Cancel, LOAD_TIMEOUT, LoadError, Reader, Scope, Summary};
 
 #[derive(Debug)]
 pub(crate) struct Insights {
@@ -40,21 +40,26 @@ impl Reader {
         cancel: &Cancel,
     ) -> Result<Insights, LoadError> {
         // Equal sums do not prove equal scopes, even within a single revision.
-        if scope != summary.scope || cutoff != summary.cutoff || summary.revision.is_none() {
+        let revision = summary.revision.ok_or(LoadError::Changed)?;
+        if scope != summary.scope || cutoff != summary.cutoff {
             return Err(LoadError::Changed);
         }
-        self.read(paths, cancel, move |read| {
-            let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
-            if summary.revision.as_deref() != Some(read.revision)
-                || summary.timezone != resolved.timezone
-            {
-                return Err(LoadError::Changed);
-            }
-            let dashboard = read.dashboard(resolved.window)?;
-            let data =
-                dashboard.statistics_distribution(&resolved.filter, StatisticsMetric::Tokens)?;
-            Insights::from_distribution(data, resolved.filter.timezone)
-        })
+        self.read_at(
+            paths,
+            cancel,
+            Budget::section(LOAD_TIMEOUT),
+            Some(revision),
+            move |read| {
+                let resolved = scope.resolve(cutoff).map_err(|_| LoadError::Failed)?;
+                if summary.timezone != resolved.timezone {
+                    return Err(LoadError::Changed);
+                }
+                let dashboard = read.dashboard(resolved.window)?;
+                let data = dashboard
+                    .statistics_distribution(&resolved.filter, StatisticsMetric::Tokens)?;
+                Insights::from_distribution(data, resolved.filter.timezone)
+            },
+        )
     }
 }
 
