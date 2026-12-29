@@ -218,7 +218,9 @@ def stopping(win, db):
             shot = win.receipt["images"][-1]
             with Image.open(win.out / shot["file"]) as raw:
                 x, y = gui.ScreenToClient(win.hwnd, (round(button["x"]), round(button["y"])))
-                box = (x - 64, y - 12, x + 64, y + 12)
+                # Exclude focus and icon. Allow both centered and leading text.
+                left = x - button["width"] // 2 + round(40 * win.dpi / 96)
+                box = (left, y - 12, x + button["width"] // 2 - 8, y + 12)
                 crop = raw.convert("RGB").crop(box)
                 colors = {rgb: n for n, rgb in crop.getcolors(crop.width * crop.height)}
                 fg = tuple(bytes.fromhex(ink))
