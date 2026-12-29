@@ -204,7 +204,7 @@ pub(super) fn with_presentation<T>(
                 output
                     .metrics
                     .iter()
-                    .zip(metrics)
+                    .zip(metrics.iter().flatten())
                     .map(|(metric, hint)| (metric as *const UsageMetric as usize, hint.clone())),
             );
         }
@@ -311,14 +311,14 @@ mod tests {
             diagnostics: vec![UsageFetchDiagnostic::error("Claude", "canonical")],
         };
         let mut hints = QuotaPresentationHints::default();
-        hints.metrics.push(vec![MetricHint {
+        hints.metrics.push(Some(vec![MetricHint {
             window: WindowHint::Weekly,
             prefix: None,
             remaining: Some(RemainingHint::Integer {
                 remaining: 101,
                 limit: 100,
             }),
-        }]);
+        }]));
         hints
             .diagnostics
             .push(Some(DiagnosticHint::Http { status: 403 }));
@@ -336,7 +336,10 @@ mod tests {
         let metric = &report.outputs[0].metrics[0];
         assert!(metric_hint(metric).is_none());
         with_presentation(Some(&report), Some(&view), || {
-            assert_eq!(metric_hint(metric), Some(hints.metrics[0][0].clone()));
+            assert_eq!(
+                metric_hint(metric),
+                Some(hints.metrics[0].as_ref().unwrap()[0].clone())
+            );
             assert_eq!(
                 diagnostic_hint(&report.diagnostics[0]),
                 Some(DiagnosticHint::Http { status: 403 })

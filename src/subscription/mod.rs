@@ -127,7 +127,7 @@ impl QuotaFetchOutcome {
 
     /// Original units and window identity for an output's metric, if available.
     pub fn metric(&self, output: usize, metric: usize) -> Option<&MetricHint> {
-        self.presentation.metrics.get(output)?.get(metric)
+        self.presentation.metrics.get(output)?.as_ref()?.get(metric)
     }
 
     /// Classified error without a credential, endpoint URL or raw response.
@@ -328,7 +328,7 @@ impl Check<'_> {
             };
             match result {
                 Ok((output, metrics)) => {
-                    hints.metrics.push(metrics);
+                    hints.metrics.push(Some(metrics));
                     report.outputs.push(output);
                 }
                 Err(error) => {
@@ -667,6 +667,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn quota_partial_legacy_cache_preserves_new_limit_errors_and_units() -> anyhow::Result<()>
+    {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+
+        let _lock = ENV_LOCK.lock().await;
+        let _env = isolate_credential_env();
+        let home = tempfile::tempdir()?;
+        let paths = crate::AppPaths::with_root(home.path().join("runtime"))?;
+        write_creds(home.path());
+        std::fs::create_dir_all(&paths.cache_dir)?;
+        let cache = paths.subscription_cache_path();
+        std::fs::write(
+            &cache,
+            serde_json::to_vec(&json!({
+                "fetched_at": unix_now(),
+                "report": {
+                    "outputs": [{"provider":"Codex", "metrics":[
+                        {"label":"Legacy", "used_percent":20.0, "remaining_percent":80.0}
+                    ]}],
+                    "diagnostics": []
+                }
+            }))?,
+        )?;
+        let change = |id: &str, enabled| PolicyChange::QuotaEnabled(id.into(), enabled);
+        SharedPolicy::load(&paths)?
+            .save(&[
+                change("claude", false),
+                change("kimi", false),
+                change("grok", false),
+            ])?
+            .save(&[change("claude", true), change("kimi", true)])?;
+        let (base, hits, server) = spawn_server(StatusCode::TOO_MANY_REQUESTS).await;
+        let mut ctx = ctx(home.path(), &base);
+        ctx.cache_path = Some(cache);
+        for cached in [false, true] {
+            let result = fetch_all_with_provider_deadline(
+                &ctx,
+                false,
+                Instant::now() + Duration::from_secs(5),
+            )
+            .await;
+            assert_eq!(result.outcome.cache_hit, cached);
+            assert_eq!(result.observation("Codex").map(|v| v.1), Some(true));
+            assert_eq!(result.observation("Kimi").map(|v| v.1), Some(cached));
+            assert_eq!(
+                result.diagnostic(0),
+                Some(&DiagnosticHint::Http { status: 429 })
+            );
+            assert_eq!(result.outcome.report.outputs[0].provider, "Kimi");
+            assert_eq!(
+                result.metric(0, 0).unwrap().remaining,
+                Some(RemainingHint::Integer {
+                    remaining: 34,
+                    limit: 100
+                })
+            );
+            assert_eq!(result.outcome.report.outputs[1].provider, "Codex");
+            assert!(result.metric(1, 0).is_none());
+            assert_eq!(hits.load(Ordering::SeqCst), 2);
+        }
+        server.abort();
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn quota_desktop_and_tui_reject_revoked_inflight_and_keep_newer_rows() {
         use crate::runtime::policy::{PolicyChange, SharedPolicy};
         use tokio::sync::Notify;
@@ -863,14 +928,14 @@ mod tests {
             vec![Some(DiagnosticHint::Http { status: 429 })]
         );
         assert_eq!(
-            live.presentation.metrics[0][0].remaining,
+            live.metric(0, 0).unwrap().remaining,
             Some(RemainingHint::Integer {
                 remaining: 34,
                 limit: 100
             })
         );
         assert_eq!(
-            live.presentation.metrics[1][0].remaining,
+            live.metric(1, 0).unwrap().remaining,
             Some(RemainingHint::Rounded {
                 remaining: 70.0,
                 limit: 100.0

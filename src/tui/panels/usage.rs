@@ -905,14 +905,14 @@ mod tests {
             )],
         };
         let mut hints = QuotaPresentationHints::default();
-        hints.metrics.push(vec![MetricHint {
+        hints.metrics.push(Some(vec![MetricHint {
             window: WindowHint::Weekly,
             prefix: None,
             remaining: Some(RemainingHint::Integer {
                 remaining: 101,
                 limit: 100,
             }),
-        }]);
+        }]));
         hints
             .diagnostics
             .push(Some(DiagnosticHint::Http { status: 429 }));
@@ -1205,7 +1205,7 @@ mod tests {
         metric.label = private.into();
         metric.remaining_label = Some(private.into());
         metric.resets_at = Some(private.into());
-        hints.metrics[0][0].prefix = Some(private.into());
+        hints.metrics[0].as_mut().unwrap()[0].prefix = Some(private.into());
         report.diagnostics[0].message = private.into();
         hints.bind(&report);
         for hints in [None, Some(&hints)] {

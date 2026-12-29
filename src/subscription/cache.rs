@@ -136,14 +136,19 @@ pub(super) fn load(path: Option<&Path>, access: QuotaAccess) -> Readings {
 pub(super) fn combine(rows: &Readings) -> (UsageFetchReport, QuotaPresentationHints) {
     let mut report = UsageFetchReport::default();
     let mut hints = QuotaPresentationHints::default();
-    let mut complete = true;
+    let mut has_hints = false;
     for row in rows.iter().flatten() {
-        complete &= row.hints.matches(&row.report);
         report.extend(row.report.clone());
-        hints.metrics.extend(row.hints.metrics.clone());
-        hints.diagnostics.extend(row.hints.diagnostics.clone());
+        if row.hints.matches(&row.report) {
+            has_hints = true;
+            hints.metrics.extend(row.hints.metrics.clone());
+            hints.diagnostics.extend(row.hints.diagnostics.clone());
+        } else {
+            hints.metrics.resize(report.outputs.len(), None);
+            hints.diagnostics.resize(report.diagnostics.len(), None);
+        }
     }
-    if complete {
+    if has_hints {
         hints.bind(&report);
     } else {
         hints = QuotaPresentationHints::default();
