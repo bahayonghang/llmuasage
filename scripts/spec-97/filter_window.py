@@ -1,0 +1,333 @@
+"""Reproduce #105 with owned windows on a private, non-input desktop."""
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import sys
+from tempfile import TemporaryDirectory
+from time import monotonic, sleep
+
+import win32con as wc
+import win32gui as gui
+
+from sessions_window import open_large
+from shell_window import USER, assert_private, check_exe, digest, fixture, private_desktop, require, save
+
+
+def clear_input(win):
+    win.ctrl("A")
+    win.key(wc.VK_BACK)
+
+
+def rows(win, step, count, start=None, end=None):
+    nodes = win.see(step, f"找到 {count} 项")
+    items = [n for n in nodes if n["role"] == "ControlType.ListItem"]
+    viewport, = [n for n in nodes if n["id"] == "filter-list"]
+    height = items[0]["height"]
+    require(height * 96 / win.dpi >= 44, "Small option")
+    upper = int(-(-viewport["height"] // height)) + 1  # allow two clipped boundary rows
+    require(0 < len(items) <= upper, "Option rows exceed the viewport")
+    require(len({n["id"] for n in items}) == len(items), "Repeated item identity")
+    if start:
+        require(items[0]["name"].startswith(start), "Unexpected first option")
+    if end:
+        require(items[-1]["name"].endswith(end), "Unexpected final option")
+        require(items[-1]["selected"] and items[-1]["focused"], "End must own the UIA selection")
+    visible = [n for n in items if abs(n["y"] - viewport["y"]) + height / 2 <= viewport["height"] / 2 + 1]
+    require(visible and (not end or items[-1] in visible), "Focused row outside the viewport")
+    win.receipt.setdefault("rows", []).append(dict(step=step, hits=count, resident=len(items),
+        full=len(visible), viewport=viewport["height"], height=height, prefetch=0,
+        private_bytes=sum(p.memory_info().private for p in [win.app, *win.app.children(recursive=True)])))
+    return items
+
+
+def open_filter(win, dimension="模型"):
+    win.click("筛选")
+    name = dimension + " · 不限"
+    win.see("form", name, "清除筛选", absent=["正在读取可选值…"])
+    win.click(name)
+    win.focus("search", "edit-value", "使用此值", "清空", "返回")
+
+
+def wide(args, env, db, receipt):
+    root = args.db.parents[1]
+    manifest = json.loads((root / "manifest.json").read_bytes())
+    key = "wide/llmusage.db"
+    require(digest(root / key) == manifest["sha256"][key], "Fixture seal changed")
+    db.write_bytes((root / key).read_bytes())
+    receipt["input_sha256"] = digest(db)
+    require(receipt["input_sha256"] == manifest["sha256"][key], "Input changed")
+    save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid"))
+    total = manifest["expected"]["wide"]["all"]["tokens"]
+    with open_large(args, env, receipt, "dark", total) as win:
+        open_filter(win)
+        rows(win, "wide", 1440, "model-1439-")
+        win.shot("wide", 1280, "dark", "找到 1440 项")
+        win.enter("MODEL-1439")
+        rows(win, "unique", 1, "model-1439-")
+        win.enter("x")
+        win.see("empty", "没有匹配项")
+        clear_input(win)
+        rows(win, "cleared", 1440, "model-1439-")
+        win.scroll(-3)
+        sleep(.2)
+        require(not rows(win, "wheel", 1440)[0]["name"].startswith("model-1439-"), "No wheel response")
+        win.key(wc.VK_DOWN)
+        win.key(wc.VK_END)
+        items = rows(win, "last", 1440)
+        last = items[-1]
+        require(last["name"].startswith("model-1438-") and last["selected"] and last["focused"],
+                "End did not reveal and announce the final model")
+        win.shot("last", 1280, "dark", "找到 1440 项")
+        win.key(wc.VK_RETURN)
+        win.see("confirmed", "模型 · " + last["name"])
+        win.click("应用")
+        win.see("applied", "280")
+        win.click("筛选")
+        win.click("清除筛选")
+        win.see("clear draft", "模型 · 不限")
+        win.key(wc.VK_ESCAPE)
+        win.see("unchanged", "280")
+        win.click("筛选")
+        win.click("清除筛选")
+        win.click("应用")
+        win.see("reset", f"{total:,}")
+
+
+def seed_projects(db, count):
+    # All labels are identical. A strictly decreasing token rank is the
+    # reverse of lexical key order, including the last two matches.
+    with closing(sqlite3.connect(db)) as con, con:
+        con.execute("DELETE FROM usage_event")
+        con.execute("DELETE FROM usage_bucket_30m")
+        con.executemany("""
+            INSERT INTO usage_event(event_key,host_id,source,model,event_at,hour_start,
+              project_hash,project_label,input_tokens,cache_read_tokens,cache_creation_tokens,
+              output_tokens,reasoning_output_tokens,total_tokens,created_at)
+            VALUES (?1,'removed','codex','test','2026-10-01T01:01:00Z','2026-10-01T01:00:00Z',
+              ?1,'项目 Team',?2,0,0,0,0,?2,'2026-10-01T01:01:00Z')""",
+            ((f"key-{i:05}", i + 1) for i in range(count)))
+        con.execute("""
+            INSERT INTO usage_bucket_30m(host_id,source,model,hour_start,project_hash,project_label,
+              input_tokens,cache_read_tokens,cache_creation_tokens,output_tokens,
+              reasoning_output_tokens,total_tokens,event_count,updated_at)
+            SELECT host_id,source,model,hour_start,project_hash,project_label,input_tokens,
+              0,0,0,0,total_tokens,1,created_at FROM usage_event""")
+        return con.execute("SELECT COUNT(*) FROM run_log").fetchone()
+
+
+def projects(args, env, db, receipt):
+    count = args.count
+    jobs = seed_projects(db, count)
+    policy = db.parent / "sync-policy.json"
+    save(policy, dict(version=1, sources=dict(enabled=[])))
+    before = digest(policy)
+    prefs = db.parent / "desktop.json"
+    save(prefs, dict(locale="zh", theme="dark", backdrop="solid", auto_refresh_ms=30000))
+    total = count * (count + 1) // 2
+    with open_large(args, env, receipt, "dark", total) as win:
+        open_filter(win, "项目")
+        win.enter("项目 tE")
+        first = rows(win, "same-prefix", count)[0]
+        require(first["name"].endswith(f"key-{count-1:05}"), "Wrong token rank")
+        win.key(wc.VK_DOWN)
+        win.key(wc.VK_END)
+        last = rows(win, "same-label distinct keys", count, end="key-00000")[-1]
+        win.shot("project-end", 1280, "dark")
+        win.key(wc.VK_RETURN)
+        trigger = "项目 · " + last["name"]
+        win.see("draft key", trigger)
+        win.ctrl(",")
+        win.see("settings", "统计刷新")
+        win.key(wc.VK_ESCAPE)
+        win.see("draft return", trigger)
+        win.click("主机 · 不限")
+        win.see("removed host", "removed")
+        win.click("removed")
+        win.click("来源 · 不限")
+        win.see("disabled source", "Codex · codex")
+        win.click("Codex · codex")
+        if count == 1440:
+            # Keep a live search and three draft keys through the automatic refresh.
+            win.click(trigger)
+            clear_input(win)
+            win.enter("项目 te")
+            rows(win, "before refresh", count)
+            with closing(sqlite3.connect(db)) as con, con:
+                for table in ("usage_event", "usage_bucket_30m"):
+                    con.execute(f"UPDATE {table} SET project_label='Changed' WHERE project_hash='key-01439'")
+            win.see("auto refresh", "找到 1439 项", timeout=45)
+            rows(win, "after refresh", count-1)
+            win.key(wc.VK_ESCAPE)
+            win.see("unchanged draft", trigger)
+        win.click("应用")
+        win.see("only selected key", "1")
+        # Report completion and the persistence worker finish independently.
+        deadline = monotonic() + 5
+        while not (document := json.loads(prefs.read_bytes()).get("filter")):
+            require(monotonic() < deadline, "Published scope was never saved")
+            sleep(.05)
+        require((document["project_hash"], document["host_id"], document["source"]) ==
+                ("key-00000", "removed", "codex"), "Wrong published key")
+        with closing(sqlite3.connect(db)) as con, con:
+            for table in ("usage_event", "usage_bucket_30m"):
+                con.execute(f"UPDATE {table} SET total_tokens=?,input_tokens=? WHERE project_hash='key-00000'",
+                            (count+1, count+1))
+        win.click("筛选")
+        win.see("reopened", trigger)
+        win.click(trigger)
+        item, = rows(win, "retained key", 1)
+        require(item["selected"] and item["name"] == last["name"], "Lost selected identity")
+        clear_input(win)
+        items = rows(win, "re-ranked", count)
+        require(items[0]["name"] == last["name"], "External commit not visible")
+        win.key(wc.VK_ESCAPE)
+        win.see("dismiss one level", trigger)
+        win.click("清除筛选")
+        win.click("应用")
+        win.see("all history", f"{total+count:,}")
+    require(json.loads(prefs.read_bytes())["auto_refresh_ms"] == 30000, "Refresh setting lost")
+    require(digest(policy) == before, "Viewing changed source policy")
+    with closing(sqlite3.connect(db)) as con:
+        require(con.execute("SELECT COUNT(*) FROM run_log").fetchone() == jobs, "Unexpected sync")
+
+
+def revisit(args, env, db, receipt):
+    # Keep the outer filter form open so Editor and its prefetch survive.
+    seed_projects(db, 1440)
+    save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid"))
+    total = 1440 * 1441 // 2
+    with open_large(args, env, receipt, "dark", total) as win:
+        open_filter(win, "项目")
+        win.enter("key-00000")
+        current = "项目 Team · key-00000"
+        win.see("unique project", current)
+        win.click(current)
+        for label in ("Changed", "Restored"):
+            trigger = "项目 · " + current
+            win.see("still a draft", trigger)
+            with closing(sqlite3.connect(db)) as con:
+                with closing(sqlite3.connect(":memory:")) as image:
+                    if label == "Restored":
+                        con.backup(image)
+                    target = con if label == "Changed" else image
+                    with target:
+                        for table in ("usage_event", "usage_bucket_30m"):
+                            target.execute(f"UPDATE {table} SET project_label=? WHERE project_hash='key-00000'",
+                                           (label,))
+                    if label == "Restored":
+                        image.backup(con)
+            win.click(trigger)
+            current = label + " · key-00000"
+            win.see("fresh " + label, current, "找到 1 项")
+            win.key(wc.VK_ESCAPE)
+        win.see("updated label, same key", "项目 · " + current)
+        win.click("应用")
+        win.see("applied same key", "1", "项目 · key-00000")
+        win.click("筛选")
+        win.see("prefetched", "项目 · " + current)
+        with closing(sqlite3.connect(db)) as con, con:
+            for table in ("usage_event", "usage_bucket_30m"):
+                con.execute(f"UPDATE {table} SET project_label='Before' WHERE project_hash='key-00000'")
+        win.click("项目 · " + current)
+        win.see("commit after prefetch", "Before · key-00000", "找到 1 项")
+
+
+def english(args, env, db, receipt):
+    save(db.parent / "desktop.json", dict(locale="en", theme="light", backdrop="solid",
+                                          ui_scale=125, text_size=16))
+    with open_large(args, env, receipt, "light", 3028) as win:
+        win.layout(720)
+        win.ctrl("F")
+        win.see("English draft", "Draft filters", "Model · Any", "Last 24 h", "Today")
+        win.shot("draft", 720, "light")
+        win.click("Model · Any")
+        win.enter("GPT-5")
+        win.focus("English search", "edit-value", "1 match")
+        win.shot("match", 720, "light")
+        win.ctrl("L")
+        win.focus("relocalized", "edit-value", "找到 1 项", "使用此值")
+        win.key(wc.VK_ESCAPE)
+        win.focus("picker to draft", "filter-model", "模型 · 不限")
+        win.key(wc.VK_ESCAPE)
+        win.see("cancelled", "3,028")
+
+
+def dates(args, env, db, receipt):
+    save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid"))
+    with open_large(args, env, receipt, "dark", 3028) as win:
+        win.layout(720)
+        win.click("筛选")
+        win.click("自定义")
+        win.see("custom", "开始日期 · 不限", "结束日期 · 不限")
+        win.click("开始日期 · 不限")
+        win.enter("2026-02-29")
+        win.click("使用此值")
+        win.see("draft", "开始日期 · 2026-02-29")
+        win.click("应用")
+        win.focus("invalid", "filter-since", "请使用有效日期 YYYY-MM-DD。")
+        win.shot("invalid", 720, "dark")
+        win.key(wc.VK_RETURN)
+        win.enter("2026-03-08")
+        win.key(wc.VK_RETURN)
+        win.click("结束日期 · 不限")
+        win.enter("2026-03-07")
+        win.key(wc.VK_RETURN)
+        win.click("应用")
+        win.focus("reversed date", "filter-until", "结束日期不能早于开始日期。")
+        win.click("清除筛选")
+        win.click("报告时区 · local")
+        win.enter("not/a/zone")
+        win.key(wc.VK_RETURN)
+        win.click("应用")
+        win.focus("invalid zone", "filter-zone", "请输入 IANA 时区、UTC 或 local。")
+        win.click("报告时区 · not/a/zone")
+        win.key(wc.VK_ESCAPE)
+        win.focus("return to zone", "filter-zone")
+        win.click("取消")
+        win.see("cancelled", "3,028")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("exe", "db", "out"):
+        parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--case", choices=("wide", "projects", "dates", "revisit", "english"), default="wide")
+    parser.add_argument("--count", type=int, choices=(1440, 14400), default=1440)
+    parser.add_argument("--desktop", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if not args.desktop:
+        status = private_desktop()
+        if (args.out / "receipt.json").exists():
+            result = json.loads((args.out / "receipt.json").read_bytes())
+            print(result.get("error"), result.get("rows"))
+        return status
+    assert_private(args.desktop)
+    check_exe(args.exe)
+    require(USER.SetThreadDpiAwarenessContext(-4), "No per-monitor DPI support")
+    args.out.mkdir(parents=True, exist_ok=False)
+    receipt = dict(passed=False, case=args.case, windows=sys.getwindowsversion().build,
+                   lane="private-desktop", launches=[], steps=[], images=[], exe_sha256=digest(args.exe))
+    try:
+        with TemporaryDirectory(dir=args.out) as work:
+            env, db = fixture(args.db, Path(work))
+            require(db.is_relative_to(Path(work)) and not db.samefile(args.db), "Expected a disposable copy")
+            receipt["input_sha256"] = digest(db)
+            anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
+            try:
+                scenarios = dict(wide=wide, dates=dates, projects=projects, revisit=revisit, english=english)
+                scenarios[args.case](args, env, db, receipt)
+            finally:
+                gui.DestroyWindow(anchor)
+        receipt["passed"] = True
+    except Exception as error:
+        receipt["error"] = f"{type(error).__name__}: {error}"
+        raise
+    finally:
+        save(args.out / "receipt.json", receipt)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
