@@ -80,8 +80,16 @@ pub async fn fetch_all(ctx: &FetchContext, bypass_cache: bool) -> UsageFetchOutc
 pub struct QuotaFetchOutcome {
     pub outcome: UsageFetchOutcome,
     pub access: QuotaAccess,
-    timestamps: [Option<(u64, bool)>; 4],
+    sources: [Option<ReadingSource>; 4],
     pub(crate) presentation: QuotaPresentationHints,
+}
+
+#[derive(Clone, Copy)]
+struct ReadingSource {
+    cached: bool,
+    // A legacy file may satisfy the TTL without saying whether this
+    // provider was checked. Do not infer a login state from a missing row.
+    observed_at: Option<u64>,
 }
 
 impl QuotaFetchOutcome {
@@ -90,9 +98,9 @@ impl QuotaFetchOutcome {
     pub fn restrict_to(&mut self, current: QuotaAccess) {
         let previous = self.access;
         let keep = |i| current.retains(i, previous);
-        for (i, stamp) in self.timestamps.iter_mut().enumerate() {
+        for (i, source) in self.sources.iter_mut().enumerate() {
             if !keep(i) {
-                *stamp = None;
+                *source = None;
             }
         }
         let allowed = |provider: &str| {
@@ -116,13 +124,14 @@ impl QuotaFetchOutcome {
         report.outputs.retain(|row| allowed(&row.provider));
         report.diagnostics.retain(|row| allowed(&row.provider));
         hints.bind(report);
-        self.outcome.cache_hit = all_cached(&self.timestamps);
+        self.outcome.cache_hit = all_cached(&self.sources);
         self.access = current;
     }
 
     /// Unix seconds and whether this provider was read from the shared cache.
     pub fn observation(&self, provider: &str) -> Option<(u64, bool)> {
-        self.timestamps[access::LABELS.iter().position(|name| *name == provider)?]
+        let source = self.sources[access::LABELS.iter().position(|name| *name == provider)?]?;
+        Some((source.observed_at?, source.cached))
     }
 
     /// Original units and window identity for an output's metric, if available.
@@ -256,19 +265,27 @@ async fn fetch(
     finish(current, rows)
 }
 
-fn all_cached(timestamps: &[Option<(u64, bool)>; 4]) -> bool {
-    timestamps.iter().any(Option::is_some) && timestamps.iter().flatten().all(|(_, cached)| *cached)
+fn all_cached(sources: &[Option<ReadingSource>; 4]) -> bool {
+    sources.iter().any(Option::is_some) && sources.iter().flatten().all(|s| s.cached)
 }
 
 fn finish(access: QuotaAccess, rows: cache::Readings) -> QuotaFetchOutcome {
     let (report, presentation) = cache::combine(&rows);
-    let timestamps = rows.map(|row| row.map(|r| (r.stamp.fetched_at, r.cached)));
-    let cache_hit = all_cached(&timestamps);
+    let sources = rows.map(|row| {
+        row.map(|r| ReadingSource {
+            cached: r.cached,
+            observed_at: (r.stamp.started_ns != 0
+                || !r.report.outputs.is_empty()
+                || !r.report.diagnostics.is_empty())
+            .then_some(r.stamp.fetched_at),
+        })
+    });
+    let cache_hit = all_cached(&sources);
     QuotaFetchOutcome {
         access,
         presentation,
         outcome: UsageFetchOutcome { report, cache_hit },
-        timestamps,
+        sources,
     }
 }
 

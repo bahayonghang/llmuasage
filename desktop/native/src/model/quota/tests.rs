@@ -107,12 +107,15 @@ fn old_mtime_still_hits_legacy_cache_and_manual_refresh_checks_for_credentials()
             .quota(ctx.clone(), false, &Cancel::default())
             .unwrap();
         assert!(cached.outcome.cache_hit);
+        assert!(cached.observation("Kimi").is_none());
+        assert_eq!(cached.observation("Codex").map(|v| v.1), Some(true));
         assert_eq!(
             cached.outcome.report.outputs[0].plan.as_deref(),
             Some("Plus")
         );
         let fresh = reader.quota(ctx, true, &Cancel::default()).unwrap();
         assert!(!fresh.outcome.cache_hit);
+        assert_eq!(fresh.observation("Kimi").map(|v| v.1), Some(false));
         assert!(fresh.outcome.report.outputs.is_empty());
         assert!(fresh.outcome.report.diagnostics.is_empty());
         listener.set_nonblocking(true)?;

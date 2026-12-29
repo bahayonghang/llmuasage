@@ -83,8 +83,8 @@ def exercise(args, env, db, receipt):
         win.key(wc.VK_ESCAPE)
         win.focus("back to workspace", "settings", "3,028")
         win.click("额度")
-        verify_tree(win, "masked legacy result", "显示邮箱 · Codex", "67%",
-                    contains=["更新于", "2026-12-01 18:00:00 UTC"])
+        legacy = verify_tree(win, "masked legacy result", "显示邮箱 · Codex", "67%",
+                             contains=["更新于", "2026-12-01 18:00:00 UTC"])
         win.capture(1280, "dark", "quota")
         win.layout(720)
         verify_tree(win, "narrow mode", "显示邮箱 · Codex", "67%")
@@ -124,6 +124,17 @@ def exercise(args, env, db, receipt):
         verify_tree(win, "force respects disabled", "全部停用", absent=["67%"])
         require(cache.read_bytes() == before, "All-off refresh rewrote cache")
         require("@" not in policy.read_text(), "Identity in policy")
+        reopened = json.loads(policy.read_bytes())
+        for key in ("claude", "kimi", "grok", "codex"):
+            reopened["quota"]["providers"][key] = True
+            reopened["quota"]["revisions"][key] += 1
+        save(policy, reopened)
+        verify_tree(win, "new grants await refresh", "请刷新以查询", "Codex · 请刷新以查询",
+                    absent=["本次查询", "缓存与本次查询", "未找到凭据。", "67%"])
+        win.capture(720, "dark", "reopened")
+        require("Kimi · 请刷新以查询" in {node["name"] for node in legacy},
+                "Legacy snapshot without a Kimi entry cannot establish sign-in status")
+        require(cache.read_bytes() == before, "Reopening providers rewrote cache")
         policy.write_text("{")
         verify_tree(win, "damaged policy blocks quota", "设置错误", absent=["67%"])
         win.ctrl(",")
@@ -135,7 +146,8 @@ def exercise(args, env, db, receipt):
     seed(cache)
     with opened(args, env, receipt, "light") as win:
         win.click("Quota")
-        verify_tree(win, "light masked", "Show email · Codex", "67%", contains=["Updated"])
+        verify_tree(win, "light masked", "Show email · Codex", "67%", "Kimi · Refresh to check",
+                    contains=["Updated"], absent=["Kimi · Not signed in"])
         win.capture(1280, "light", "quota")
         win.layout(720)
         verify_tree(win, "light narrow", "Show email · Codex", "67%")

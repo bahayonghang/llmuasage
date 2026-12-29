@@ -195,7 +195,10 @@ impl Workbench {
                 )));
             } else if report.outputs.is_empty()
                 && report.diagnostics.is_empty()
-                && data.access.providers().all(|(_, enabled)| enabled)
+                && data
+                    .access
+                    .providers()
+                    .all(|(name, enabled)| enabled && data.observation(name).is_some())
             {
                 column = column
                     .child(
@@ -376,6 +379,12 @@ impl State {
                 p.tr("设置错误", "Invalid settings")
             } else if data.access.providers().all(|(_, enabled)| !enabled) {
                 p.tr("全部停用", "All disabled")
+            } else if data
+                .access
+                .providers()
+                .all(|(name, _)| data.observation(name).is_none())
+            {
+                p.tr("请刷新以查询", "Refresh to check")
             } else if data.outcome.cache_hit {
                 p.tr("已读取缓存", "Cached")
             } else if data
