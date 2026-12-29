@@ -363,8 +363,8 @@ impl Workbench {
                                 false,
                                 sky,
                             )
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.turn_status_page(page - 1, cx)
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.turn_status_page(page - 1, window, cx)
                             })),
                     )
                 })
@@ -372,8 +372,8 @@ impl Workbench {
                     el.child(
                         self.actions
                             .button(cx, "status-next", tr("下一页", "Next"), 43, false, sky)
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.turn_status_page(page + 1, cx)
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.turn_status_page(page + 1, window, cx)
                             })),
                     )
                 }),

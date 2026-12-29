@@ -385,16 +385,23 @@ impl Workbench {
         cx.notify();
     }
 
-    fn turn_status_page(&mut self, page: usize, cx: &mut Context<Self>) {
+    fn status_data_focus(&self, cx: &Context<Self>) -> FocusHandle {
+        self.actions.focus("status-data", 39, cx)
+    }
+
+    fn turn_status_page(&mut self, page: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(revision) = self.status.revision() else {
             return;
         };
+        // The page buttons disappear while reading. Keep keyboard actions
+        // on the details region, which remains mounted through the transition.
+        window.focus(&self.status_data_focus(cx), cx);
         self.status.page_revision = Some(revision);
         self.status.select_page(page);
         self.load_status(false, cx);
     }
 
-    fn page_status(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+    fn page_status(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(report) = self.status.report.as_ref() else {
             return false;
         };
@@ -407,7 +414,7 @@ impl Workbench {
             }
             _ => return false,
         };
-        self.turn_status_page(page, cx);
+        self.turn_status_page(page, window, cx);
         true
     }
 
@@ -529,7 +536,7 @@ impl Workbench {
                         self.actions
                             .button(cx, "status-retry", retry, 41, false, sky)
                             .on_click(cx.listener(|view, _, window, cx| {
-                                window.focus(&view.actions.focus("status-data", 39, cx), cx);
+                                window.focus(&view.status_data_focus(cx), cx);
                                 view.load_status(true, cx);
                             })),
                     ),
@@ -551,7 +558,7 @@ impl Workbench {
                 div()
                     .id("status-data")
                     .accessibility_id("status-data")
-                    .track_focus(&self.actions.focus("status-data", 39, cx))
+                    .track_focus(&self.status_data_focus(cx))
                     .role(Role::Region)
                     .aria_label(p.tr("状态明细", "Status details"))
                     .flex_1()
@@ -563,7 +570,7 @@ impl Workbench {
                     .focus(move |s| s.border_color(rgb(sky.focus)))
                     .on_key_down(cx.listener(
                         move |view, event: &gpui::KeyDownEvent, window, cx| {
-                            if view.page_status(&event.keystroke.key, cx) {
+                            if view.page_status(&event.keystroke.key, window, cx) {
                                 cx.stop_propagation();
                                 return;
                             }
