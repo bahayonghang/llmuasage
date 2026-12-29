@@ -9,10 +9,21 @@ use super::{
     host_identity, path_owner,
 };
 
-const WRITE_ERROR: &str =
-    "Cannot save sync-policy.json. Check permissions and retry. / 请检查共享配置写入权限后重试。";
-const CONFLICT: &str =
-    "sync-policy.json changed. Reload and retry. / 共享配置有外部变更，请重新加载后再试。";
+/// Stable categories for interactive editors. Lock contention still returns
+/// an I/O error of kind WouldBlock. Document validation stays separate.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum PolicyWriteError {
+    #[error(
+        "Cannot save sync-policy.json. Check permissions and retry. / 请检查共享配置写入权限后重试。"
+    )]
+    Write,
+    #[error("sync-policy.json changed. Reload and retry. / 共享配置有外部变更，请重新加载后再试。")]
+    Conflict,
+}
+
+const WRITE_ERROR: PolicyWriteError = PolicyWriteError::Write;
+const CONFLICT: PolicyWriteError = PolicyWriteError::Conflict;
 
 /// A finite list of fields that a client may edit. No raw JSON patching,
 /// credential fields, account roots, host targets or watermarks.

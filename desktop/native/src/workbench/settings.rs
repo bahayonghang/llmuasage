@@ -122,7 +122,7 @@ impl Workbench {
         let back = handle(4);
         let trigger = handle(5);
         let clear_search = handle(7);
-        let reset = handle(12);
+        let reset = handle(8 + Category::ALL.len() as isize);
         let pane = Pane {
             invoker,
             category: Category::General,

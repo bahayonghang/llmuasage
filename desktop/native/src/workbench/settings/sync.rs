@@ -20,7 +20,57 @@ pub(super) struct SyncPane {
     operation: Option<Arc<()>>,
     invalid: bool,
     saved: bool,
-    conflict: bool,
+    failed: Option<SettingsFailure>,
+}
+
+#[derive(Clone, Copy)]
+enum SettingsFailure {
+    Busy { saving: bool },
+    Conflict,
+    Write,
+    Damaged,
+}
+
+impl SettingsFailure {
+    fn from_error(error: anyhow::Error, saving: bool) -> Self {
+        use llmusage::runtime::policy::PolicyWriteError;
+        if let Some(io) = error.downcast_ref::<std::io::Error>() {
+            return if io.kind() == std::io::ErrorKind::WouldBlock {
+                Self::Busy { saving }
+            } else {
+                Self::Write
+            };
+        }
+        match error.downcast_ref::<PolicyWriteError>() {
+            Some(PolicyWriteError::Conflict) => Self::Conflict,
+            Some(_) => Self::Write,
+            None => Self::Damaged,
+        }
+    }
+    fn message(self, p: Preferences) -> &'static str {
+        match self {
+            Self::Busy { saving: false } => p.tr(
+                "共享设置正忙，请稍后重新读取。",
+                "Shared settings are busy. Reload when ready.",
+            ),
+            Self::Busy { saving: true } => p.tr(
+                "未保存。共享设置正忙，请稍后重新读取。",
+                "Not saved. Shared settings are busy. Reload when ready.",
+            ),
+            Self::Conflict => p.tr(
+                "未保存。其他客户端已更改设置，请重新读取后重试。",
+                "Not saved. Settings changed in another client. Reload and retry.",
+            ),
+            Self::Write => p.tr(
+                "请检查共享设置的访问权限后重新读取。",
+                "Check access to shared settings and reload.",
+            ),
+            Self::Damaged => p.tr(
+                "请还原有效的 sync-policy.json 后重新读取。",
+                "Restore a valid sync-policy.json and reload.",
+            ),
+        }
+    }
 }
 
 fn inputs(p: Preferences) -> [(&'static str, &'static str); 2] {
@@ -112,9 +162,12 @@ impl Workbench {
         let prior = state.policy.clone();
         let job = cx.background_spawn(async move {
             match changes {
-                Some(items) if !items.is_empty() => prior?.try_save(&items).ok(),
-                _ => SharedPolicy::try_load(&paths).ok(),
+                Some(items) if !items.is_empty() => {
+                    prior.ok_or(SettingsFailure::Conflict)?.try_save(&items)
+                }
+                _ => SharedPolicy::try_load(&paths),
             }
+            .map_err(|error| SettingsFailure::from_error(error, save))
         });
         cx.spawn(async move |this, cx| {
             let result = job.await;
@@ -132,11 +185,11 @@ impl Workbench {
                 }
                 state.operation = None;
                 state.invalid = false;
-                state.conflict = save && result.is_none();
-                state.saved = save && result.is_some();
+                state.failed = result.as_ref().err().copied();
+                state.saved = save && result.is_ok();
                 let titles = inputs(view.prefs);
-                if !state.conflict {
-                    state.fields = result.as_ref().map(|policy| {
+                if let Ok(policy) = result {
+                    state.fields = Some({
                         let values = [policy.recent_days(), policy.parallelism().map(|n| n as u32)];
                         std::array::from_fn(|i| {
                             cx.new(|cx| {
@@ -154,7 +207,7 @@ impl Workbench {
                             })
                         })
                     });
-                    state.policy = result.map(Arc::new);
+                    state.policy = Some(Arc::new(policy));
                 }
                 cx.notify();
             });
@@ -211,16 +264,8 @@ impl Workbench {
                 "请填有效整数或留空。",
                 "Enter whole numbers in range or leave blank.",
             )
-        } else if state.conflict {
-            p.tr(
-                "未保存。请重新读取设置后重试。",
-                "Not saved. Reload settings and try again.",
-            )
-        } else if state.policy.is_none() {
-            p.tr(
-                "请还原有效的 sync-policy.json 后重新读取。",
-                "Restore a valid sync-policy.json and reload.",
-            )
+        } else if let Some(failure) = state.failed {
+            failure.message(p)
         } else if state.saved {
             p.tr("已保存，下次同步生效。", "Saved for the next sync.")
         } else {
@@ -251,8 +296,8 @@ impl Workbench {
             }
             .min_h(px(45.))
             .min_w(px(45.));
-            if busy || (save && (state.policy.is_none() || state.conflict)) {
-                buttons = buttons.child(Unavailable(control.cursor_not_allowed(), true));
+            if busy || (save && (state.policy.is_none() || state.failed.is_some())) {
+                buttons = buttons.child(Unavailable(control.cursor_not_allowed(), busy));
             } else {
                 buttons = buttons.child(control.on_click(cx.listener(
                     move |view, _, window: &mut Window, cx| {
@@ -271,5 +316,71 @@ impl Workbench {
                 .child(live_status("sync-feedback", message)),
         );
         Reveal::child(form, focused, &pane.scroll[Category::Sync as usize])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locked_and_damaged_policy_have_distinct_recovery_in_both_languages() -> anyhow::Result<()> {
+        use gpui::{Element, accesskit};
+        use std::fs;
+        let home = tempfile::tempdir()?;
+        let paths = llmusage::AppPaths::with_root(home.path().to_owned())?;
+        let original = SharedPolicy::try_load(&paths)?;
+        let lock = fs::File::create(home.path().join("sync-policy.lock"))?;
+        let notice = |attempt: anyhow::Result<SharedPolicy>, saving: bool, english: bool| {
+            let error = attempt.err().expect("settings should not be accepted");
+            let p = Preferences {
+                english,
+                ..Default::default()
+            };
+            let mut node = accesskit::Node::new(accesskit::Role::Status);
+            let message = SettingsFailure::from_error(error, saving).message(p);
+            live_status("sync-feedback", message).write_a11y_info(&mut node);
+            node.label().unwrap().to_owned()
+        };
+        let change = [PolicyChange::RecentDays(Some(14))];
+        lock.lock()?;
+        for english in [true, false] {
+            let busy = if english {
+                "settings are busy"
+            } else {
+                "共享设置正忙"
+            };
+            let read = notice(SharedPolicy::try_load(&paths), false, english);
+            assert!(read.contains(busy), "{read}");
+            let save = notice(original.try_save(&change), true, english);
+            assert!(save.contains(busy), "{save}");
+        }
+        drop(lock);
+        let current = original.try_save(&change)?;
+        for english in [true, false] {
+            let conflict = notice(
+                original.try_save(&[PolicyChange::RecentDays(Some(2))]),
+                true,
+                english,
+            );
+            assert!(
+                conflict.contains(if english { "changed" } else { "已更改" }),
+                "{conflict}"
+            );
+        }
+        fs::write(home.path().join("sync-policy.json"), "{")?;
+        for english in [true, false] {
+            for (attempt, save) in [
+                (SharedPolicy::try_load(&paths), false),
+                (current.try_save(&change), true),
+            ] {
+                let damaged = notice(attempt, save, english);
+                assert!(
+                    damaged.contains(if english { "Restore" } else { "还原" }),
+                    "{damaged}"
+                );
+            }
+        }
+        Ok(())
     }
 }

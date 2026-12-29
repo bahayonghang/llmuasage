@@ -7,7 +7,7 @@ pub use inspect::{LocationStatus, SourceInspection};
 pub(crate) use location::validate_discovery;
 mod save;
 pub use location::{SourceLocation, environment_location, path_owner};
-pub use save::PolicyChange;
+pub use save::{PolicyChange, PolicyWriteError};
 
 use std::{
     collections::{BTreeMap, BTreeSet},
