@@ -285,19 +285,30 @@ async fn run_with_discovery(
         .into_iter()
         .filter(|host| policy.host_enabled(host))
         .collect::<Vec<_>>();
-    if !options.rebuild
+    let no_targets = !options.rebuild
         && options.source.is_none()
         && policy.enabled_sources().is_empty()
-        && remote_hosts.is_empty()
-    {
+        && remote_hosts.is_empty();
+    if !no_targets {
+        // Drop both pending requests on cancellation, before discovery can
+        // read inputs or a rebuild can reset any history.
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {}
+            result = crate::sync::pricing_refresh::refresh_pricing_if_needed(store, options) => result?,
+        }
+    }
+    if no_targets || cancel.is_cancelled() {
+        if cancel.is_cancelled() {
+            notices::emit(feedback, RunNotice::Cancelled);
+        }
         return Ok(SyncSummary {
             sources: Vec::new(),
             total_seen: 0,
             total_inserted: 0,
-            stored_events: stored_event_count(store, None)?,
+            stored_events: stored_event_count(store, options.source)?,
         });
     }
-    crate::sync::pricing_refresh::refresh_pricing_if_needed(store, options).await?;
     /*
      * ========================================================================
      * 步骤2：执行三阶段同步流水线
@@ -1312,6 +1323,40 @@ mod presentation_tests {
         store::{Host, SyncShard},
     };
     use std::sync::Mutex;
+
+    #[tokio::test]
+    async fn cancelling_during_price_download_stops_before_parsing() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let app = AppContext::with_cli_home(Some(home.path().to_owned()))?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        let cancel = CancellationToken::new();
+        let trigger = cancel.clone();
+        let options = SyncRunOptions {
+            source: Some(SourceKind::Codex),
+            pricing_fetcher: Some(crate::sync::pricing_refresh::mock_pricing_fetcher(
+                move |_| {
+                    let trigger = trigger.clone();
+                    async move {
+                        trigger.cancel();
+                        std::future::pending().await
+                    }
+                },
+            )),
+            ..Default::default()
+        };
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            run_once_with_cancel(&app, &store, 0, &options, None, &cancel),
+        )
+        .await
+        .expect("cancellation must interrupt the pending catalog fetch")?;
+        assert!(cancel.is_cancelled());
+        assert!(result.sources.is_empty());
+        assert_eq!(result.total_inserted, 0);
+        assert!(store.current_worker_lock()?.is_none());
+        Ok(())
+    }
 
     #[tokio::test]
     async fn shared_policy_queued_job_cannot_contact_new_or_replaced_ssh_registrations()
