@@ -178,54 +178,71 @@ fn quota_source_follows_revocation_and_reopening_requires_a_new_check() -> anyho
 
 #[test]
 fn leaving_during_a_live_check_never_publishes_the_cancelled_response() -> anyhow::Result<()> {
-    isolated(|| {
-        let runtime = Fixture::new()?;
-        let home = tempfile::tempdir()?;
-        fs::create_dir(home.path().join(".codex"))?;
-        fs::write(
-            home.path().join(".codex/auth.json"),
-            r#"{"tokens":{"access_token":"local"}}"#,
-        )?;
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let ctx = local(&runtime, home.path(), &listener);
-        let cache = runtime.paths().subscription_cache_path();
-        fs::create_dir_all(cache.parent().unwrap())?;
-        fs::write(
-            &cache,
-            serde_json::json!({
-                "fetched_at": SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
-                "report": {"outputs": [{"provider":"Codex", "plan":"Original", "metrics":[]}],
-                           "diagnostics": []}
-            })
-            .to_string(),
-        )?;
-        let reader = Reader::default();
-        let cancel = Cancel::default();
-        let (send, receive) = std::sync::mpsc::channel();
-        thread::spawn(move || {
-            let _ = send.send(listener.accept());
-        });
-        let active = reader.clone();
-        let request = ctx.clone();
-        let handle = cancel.clone();
-        let read = thread::spawn(move || active.quota(request, true, &handle));
-        let (stream, _) = receive.recv_timeout(Duration::from_secs(3))??;
-        stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-        let mut line = String::new();
-        BufReader::new(&stream).read_line(&mut line)?;
-        assert!(line.starts_with("GET /codex "));
-        cancel.cancel();
-        assert!(matches!(read.join().unwrap(), Err(LoadError::Cancelled)));
-        // Returning to Quota waits for the previous in-flight request to
-        // release its cache writer, not for an unresponsive endpoint.
-        let result = reader.quota(ctx, false, &Cancel::default()).unwrap();
-        assert!(result.outcome.cache_hit);
-        assert_eq!(
-            result.outcome.report.outputs[0].plan.as_deref(),
-            Some("Original")
+    isolated(|| leave_during_check(false))
+}
+
+#[test]
+fn cancelled_quota_cannot_write_a_response_that_arrives_before_the_next_timer_tick()
+-> anyhow::Result<()> {
+    isolated(|| leave_during_check(true))
+}
+
+fn leave_during_check(reply_after_exit: bool) -> anyhow::Result<()> {
+    let runtime = Fixture::new()?;
+    let home = tempfile::tempdir()?;
+    fs::create_dir(home.path().join(".codex"))?;
+    fs::write(
+        home.path().join(".codex/auth.json"),
+        r#"{"tokens":{"access_token":"local"}}"#,
+    )?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let ctx = local(&runtime, home.path(), &listener);
+    let cache = runtime.paths().subscription_cache_path();
+    fs::create_dir_all(cache.parent().unwrap())?;
+    fs::write(
+        &cache,
+        serde_json::json!({
+            "fetched_at": SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+            "report": {"outputs": [{"provider":"Codex", "plan":"Original", "metrics":[]}],
+                       "diagnostics": []}
+        })
+        .to_string(),
+    )?;
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let (send, receive) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = send.send(listener.accept());
+    });
+    let active = reader.clone();
+    let request = ctx.clone();
+    let handle = cancel.clone();
+    let read = thread::spawn(move || active.quota(request, true, &handle));
+    let (mut stream, _) = receive.recv_timeout(Duration::from_secs(3))??;
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    let mut line = String::new();
+    BufReader::new(&stream).read_line(&mut line)?;
+    assert!(line.starts_with("GET /codex "));
+    cancel.cancel();
+    if reply_after_exit {
+        let body = r#"{"plan_type":"late","rate_limit":{"primary_window":{"used_percent":83},"secondary_window":{}}}"#;
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
         );
-        Ok(())
-    })
+        // The cancelled client may already have dropped its connection.
+        let _ = stream.write_all(reply.as_bytes());
+    }
+    assert!(matches!(read.join().unwrap(), Err(LoadError::Cancelled)));
+    // Returning to Quota waits for the previous in-flight request to
+    // release its cache writer, not for an unresponsive endpoint.
+    let result = reader.quota(ctx, false, &Cancel::default()).unwrap();
+    assert!(result.outcome.cache_hit);
+    assert_eq!(
+        result.outcome.report.outputs[0].plan.as_deref(),
+        Some("Original")
+    );
+    Ok(())
 }
 
 #[test]
