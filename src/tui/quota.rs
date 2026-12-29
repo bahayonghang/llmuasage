@@ -5,7 +5,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::subscription::{
     DiagnosticHint, FetchContext, MetricHint, QuotaAccess, QuotaPresentationHints,
-    UsageFetchDiagnostic, UsageFetchReport, UsageMetric, fetch_all_with_presentation,
+    UsageFetchDiagnostic, UsageFetchReport, UsageMetric, fetch_all_cancellable,
 };
 use crate::util::resolve_home_dir;
 
@@ -67,7 +67,7 @@ impl QuotaController {
                 // hit or a missing-login check. Never start either after exit.
                 biased;
                 _ = cancel.cancelled() => return,
-                result = fetch_all_with_presentation(&ctx, bypass_cache) => result,
+                result = fetch_all_cancellable(&ctx, bypass_cache, None, || cancel.is_cancelled()) => result,
             };
             let mut initial = true;
             loop {
@@ -461,6 +461,37 @@ mod tests {
             .collect();
         assert!(text.contains("All disabled") || text.contains("全部停用"));
         assert!(!text.contains("OldPlan"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quota_cancel_during_writer_wait_does_not_replace_cache() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let paths = crate::AppPaths::with_root(root.path().to_owned())?;
+        let lock = std::fs::File::create_new(root.path().join("sync-policy.lock"))?;
+        lock.lock_shared()?;
+        // Bound even a regression to a synchronous wait on this single-thread runtime.
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let holder = std::thread::spawn(move || {
+            let _ = wait.recv_timeout(Duration::from_secs(2));
+            drop(lock);
+        });
+        let mut controller = QuotaController::new()?;
+        controller.force_fetch(isolated_context(&paths));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        controller.cancel_active();
+        drop(release);
+        holder.join().unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!paths.subscription_cache_path().exists());
+        controller.force_fetch(isolated_context(&paths));
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while controller.try_recv().is_none() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        assert!(paths.subscription_cache_path().exists());
         Ok(())
     }
 

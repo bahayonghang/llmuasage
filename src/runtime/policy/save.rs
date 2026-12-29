@@ -44,6 +44,20 @@ impl SharedPolicy {
         Ok(file)
     }
 
+    /// Quota workers must be cancellable while another client holds the lock.
+    pub(crate) async fn quota_writer_lock(root: &std::path::Path) -> Result<fs::File> {
+        let file = Self::writer_file(root).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(file),
+                Err(fs::TryLockError::WouldBlock) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                Err(_) => anyhow::bail!(WRITE_ERROR),
+            }
+        }
+    }
+
     /// Re-read under the same cross-process writer lock. Merge unrelated
     /// changes, reject conflicts, then validate the whole document before
     /// replacing it atomically. A damaged original is never auto-repaired.

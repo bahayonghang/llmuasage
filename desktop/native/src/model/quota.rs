@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use llmusage::subscription::{FetchContext, QuotaFetchOutcome, fetch_all_with_provider_deadline};
+use llmusage::subscription::{FetchContext, QuotaFetchOutcome, fetch_all_cancellable};
 
 use super::{Cancel, LoadError, Reader};
 
@@ -37,8 +37,11 @@ impl Reader {
                 .block_on(async {
                     // The timer wakes a stalled request. If a response arrives
                     // first, check cancellation before it can update the cache.
-                    let mut fetch = std::pin::pin!(fetch_all_with_provider_deadline(
-                        &context, manual, deadline
+                    let mut fetch = std::pin::pin!(fetch_all_cancellable(
+                        &context,
+                        manual,
+                        Some(deadline),
+                        || task.check().is_err()
                     ));
                     let checked = std::future::poll_fn(|cx| {
                         task.check()?;

@@ -150,7 +150,7 @@ pub(crate) async fn fetch_all_with_presentation(
     ctx: &FetchContext,
     bypass_cache: bool,
 ) -> QuotaFetchOutcome {
-    fetch(ctx, bypass_cache, None).await
+    fetch_all_cancellable(ctx, bypass_cache, None, || false).await
 }
 
 /// Like [`fetch_all`], but retain presentation hints and bound each live provider's
@@ -161,13 +161,17 @@ pub async fn fetch_all_with_provider_deadline(
     bypass_cache: bool,
     deadline: Instant,
 ) -> QuotaFetchOutcome {
-    fetch(ctx, bypass_cache, Some(deadline)).await
+    fetch_all_cancellable(ctx, bypass_cache, Some(deadline), || false).await
 }
 
-async fn fetch(
+/// As with the provider deadline, but allow the owning UI task to veto
+/// cache publication even during a synchronous merge. Drop the future to
+/// interrupt pending network or lock waits.
+pub async fn fetch_all_cancellable(
     ctx: &FetchContext,
     bypass_cache: bool,
     deadline: Option<Instant>,
+    cancelled: impl Fn() -> bool,
 ) -> QuotaFetchOutcome {
     let started_ns = cache::started_ns();
     let initial = QuotaAccess::read(ctx);
@@ -231,7 +235,8 @@ async fn fetch(
     // Do not hold the cross-process lock over credential or network I/O.
     // Revalidate on cache hits too. A stale response cannot replace a newer
     // observation for another provider, even in the same wall-clock second.
-    let Ok(_lock) = crate::runtime::policy::SharedPolicy::writer_lock(&paths.root_dir) else {
+    let Ok(_lock) = crate::runtime::policy::SharedPolicy::quota_writer_lock(&paths.root_dir).await
+    else {
         return finish(QuotaAccess::denied(), Default::default());
     };
     let Ok(policy) = crate::runtime::policy::SharedPolicy::read_snapshot(&paths) else {
@@ -260,7 +265,7 @@ async fn fetch(
         }
     }
     if dirty && let Some(path) = &ctx.cache_path {
-        cache::save(path, &latest);
+        cache::save(path, &latest, cancelled);
     }
     finish(current, rows)
 }

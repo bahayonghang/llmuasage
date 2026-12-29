@@ -156,7 +156,7 @@ pub(super) fn combine(rows: &Readings) -> (UsageFetchReport, QuotaPresentationHi
     (report, hints)
 }
 
-pub(super) fn save(path: &Path, rows: &Readings) {
+pub(super) fn save(path: &Path, rows: &Readings, cancelled: impl FnOnce() -> bool) {
     let Some(fetched_at) = rows.iter().flatten().map(|row| row.stamp.fetched_at).min() else {
         return;
     };
@@ -180,7 +180,10 @@ pub(super) fn save(path: &Path, rows: &Readings) {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let _ = crate::integrations::replace_snapshot(path, &bytes, path.exists());
+        let existed = path.exists();
+        if !cancelled() {
+            let _ = crate::integrations::replace_snapshot(path, &bytes, existed);
+        }
     }
 }
 
@@ -257,7 +260,7 @@ mod tests {
                 cached: false,
             })
         });
-        save(&path, &rows);
+        save(&path, &rows, || false);
         assert_eq!(CacheDocument::read(&path).unwrap().report, report);
     }
 }
