@@ -104,3 +104,68 @@ class LaunchAuditTest(unittest.TestCase):
         ):
             with self.subTest(profile=profile, mode=mode, side=side), self.assertRaises(ValueError):
                 self.export(profile, mode, rows, side)
+
+    def obscured_idle(self, *, ledger=None, rows=(), log="available 9860", **changes):
+        from compare import original_protocol
+
+        self.folder = self.root / "series-22-1-001-stress-idle"
+        self.folder.mkdir(exist_ok=True)
+        self.folder.with_suffix(".log").write_text(log + "\n", encoding="utf8")
+        receipt = dict(
+            profile="stress", scenario="idle", lane="foreground", clock="QPC", reserved=True,
+            driver_sha256=self.driver, exe_sha256=original_protocol()["release"]["desktop"],
+            launches=[dict(pid=123, hwnd=456)], actions=[], semantic_path_complete=False,
+            foreground_check=dict(ns=12345, unobscured=False, owner_active=True, active=True, focus=True),
+            error="TimeoutError", detail="foreground unavailable",
+            trace=[["frames.py", 827], ["frames.py", 668], ["first_window.py", 142]],
+        )
+        receipt.update(changes)
+        path = self.folder / "receipt.json"
+        path.write_text(json.dumps(receipt), encoding="utf8")
+        entry = dict(ok=False, error="foreground unavailable", steps=0,
+                     terminal_only=False, receipt_sha256=digest(path))
+        entry.update(ledger or {})
+        return self.check(entry, rows)
+
+    def test_obscured_active_window_before_idle_is_retained_as_a_refusal(self):
+        report = self.obscured_idle()
+        self.assertEqual((report["attempted"], report["accepted"]), (1, 0))
+        self.assertEqual(report["excluded"], [
+            dict(attempt_id=self.folder.name, reason="foreground unavailable",
+                 receipt=digest(self.folder / "receipt.json"))
+        ])
+
+    def test_idle_refusal_requires_the_original_guard_timeout_and_foreground_state(self):
+        check = dict(ns=12, unobscured=False, owner_active=True, active=True, focus=True)
+        for changes in (
+            dict(foreground_check=None), dict(foreground_check=dict(check, unobscured=True)),
+            dict(foreground_check=dict(check, focus=False)), dict(foreground_check=dict(check, ns=0)),
+            dict(foreground_check=dict(check, active=False)), dict(foreground_check=dict(check, owner_active=False)),
+            dict(lane="private-desktop"), dict(scenario="sync"), dict(launches=[]),
+            dict(error="RuntimeError"), dict(trace=[]), dict(semantic_path_complete=True),
+            dict(trace=[["frames.py", 827], ["frames.py", 686], ["first_window.py", 142]]),
+            dict(detail="missed stable sample"),
+            dict(detail="missed stable sample", ledger=dict(error="missed stable sample")),
+            dict(exe_sha256="0" * 64), dict(ledger=dict(steps=1)), dict(ledger=dict(terminal_only=True)),
+            dict(ledger=dict(side="candidate")), dict(ledger=dict(rejected=[["idle", "wrong total"]])),
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.obscured_idle(**changes)
+
+    def test_idle_replay_with_any_sign_of_collection_cannot_use_the_guard_refusal(self):
+        for changes in (
+            dict(actions=[{"id": "cold.overview"}]), dict(visibility={}), dict(idle={}),
+            dict(composed_sha256={}), dict(trace_sha256="a" * 64), dict(instrumented=True),
+            dict(adjusted_before_observation=True), dict(terminal_only_after_failed_browse=True),
+            dict(profile="fresh"), dict(profile="main"), dict(reserved=False),
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.obscured_idle(**changes)
+        row = dict(evidence=self.folder.name + "/idle.json")
+        with self.assertRaises(ValueError):
+            self.obscured_idle(rows=[row])
+        with self.assertRaises(ValueError):
+            self.obscured_idle(log="busy 855")
+        (self.folder / "dxgi.json").write_bytes(b"{}")
+        with self.assertRaises(ValueError):
+            self.obscured_idle()

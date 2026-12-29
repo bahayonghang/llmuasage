@@ -7,7 +7,7 @@ from collections import defaultdict
 from hashlib import sha256
 from pathlib import Path
 
-from fixtures import require
+from fixtures import PROFILES, require
 from window_evidence import evidence_file, read_capture
 
 
@@ -16,10 +16,54 @@ from window_evidence import evidence_file, read_capture
 OCCLUDED = "ae0a91f5bf554fa69cdd99bb131c6d5ea7259131f8340debe298411a4f763f06"
 
 
-def refusal(entry, receipt):
+def check_idle_obstruction(folder, entry, receipt):
+    from compare import original_protocol
+
+    check = receipt.get("foreground_check")
+    launches = receipt.get("launches")
+    profile = receipt.get("profile")
+    collection = {"idle", "visibility", "trace_sha256", "composed_sha256", "instrumented",
+                  "adjusted_before_observation", "terminal_only_after_failed_browse"}
+    failure = "unresolved launch failure " + folder.name
+    require(
+        entry["ok"] is False and entry.get("side") == "base"
+        and type(entry.get("steps")) is int and entry["steps"] == 0
+        and entry.get("terminal_only") is False and entry.get("rejected", []) == []
+        and receipt.get("lane") == "foreground" and receipt.get("scenario") == "idle"
+        and profile in PROFILES and folder.name.endswith(f"-{profile}-idle")
+        and receipt.get("reserved") is True and receipt.get("clock") == "QPC"
+        and receipt.get("exe_sha256") == original_protocol()["release"]["desktop"]
+        and receipt.get("semantic_path_complete") is False and receipt.get("detail") == entry["error"],
+        failure,
+    )
+    # The frozen driver waits for an unobscured window before the first action.
+    # A later timeout, including one inside idle_run(), has a different stack.
+    require(
+        receipt.get("error") == "TimeoutError"
+        and receipt.get("trace") == [["frames.py", 827], ["frames.py", 668], ["first_window.py", 142]]
+        and isinstance(launches, list) and len(launches) == 1 and isinstance(launches[0], dict)
+        and all(type(launches[0].get(k)) is int and launches[0][k] > 0 for k in ("pid", "hwnd"))
+        and isinstance(check, dict) and type(check.get("ns")) is int and check["ns"] > 0
+        and check.get("unobscured") is False
+        and all(check.get(k) is True for k in ("owner_active", "active", "focus")),
+        failure,
+    )
+    require(
+        receipt.get("actions") == [] and collection.isdisjoint(receipt)
+        and all(p.name in {"receipt.json", "sandbox"} for p in folder.iterdir())
+        and not os.path.lexists(folder / "sandbox/user/.llmusage/spec97.tsv")
+        and re.fullmatch(rb"available [0-9]+",
+                         evidence_file(folder.parent, folder.name + ".log").read_bytes().strip()),
+        failure,
+    )
+
+
+def refusal(folder, entry, receipt):
     error = entry["error"]
     if receipt is None:
         require(error == "desktop busy" and not entry["ok"], "unexplained missing receipt")
+    elif error == "foreground unavailable":
+        check_idle_obstruction(folder, entry, receipt)
     elif not entry["ok"]:
         require(not receipt["semantic_path_complete"] and receipt["detail"] == error
                 and error in {"input resumed or foreground unavailable",
@@ -102,7 +146,7 @@ def audit(root, rows, driver):
                     or receipt.get("driver_sha256") == driver), "wrong attempt or driver")
             if not entry["ok"] or entry.get("rejected"):
                 require(folder not in by_launch, "refused sample in export")
-                excluded.append(refusal(entry, receipt))
+                excluded.append(refusal(root / folder, entry, receipt))
                 continue
             require(receipt and receipt["semantic_path_complete"] and not entry["error"]
                     and entry["rejected"] == [] and folder in by_launch, "missing successful launch")
