@@ -2129,6 +2129,7 @@ impl Fixture {
         let env = crate::test_env::ScopedEnv::capture(&[
             "HOME",
             "USERPROFILE",
+            "LLMUSAGE_HOME",
             "CODEX_HOME",
             "OPENCODE_HOME",
             "GEMINI_CLI_HOME",
@@ -2137,6 +2138,7 @@ impl Fixture {
         unsafe {
             std::env::set_var("HOME", &home);
             std::env::set_var("USERPROFILE", &home);
+            std::env::set_var("LLMUSAGE_HOME", home.join(".llmusage"));
             std::env::set_var("CODEX_HOME", &codex_home);
             std::env::set_var("OPENCODE_HOME", &opencode_home);
             std::env::set_var("GEMINI_CLI_HOME", home.join(".gemini"));
