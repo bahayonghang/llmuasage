@@ -1,9 +1,55 @@
-use std::sync::Mutex;
+use std::{path::Path, sync::Mutex};
 
 use rusqlite::{Connection, OpenFlags};
 
 use super::Store;
 use crate::error::Result;
+
+// Closing any unrelated descriptor for this inode drops the process's POSIX
+// record locks, including locks SQLite still needs for another read. Use stat
+// for *both* identity checks on Unix. SQLite owns all opens of the database.
+#[cfg(unix)]
+type PhysicalDatabase = (u64, u64);
+
+#[cfg(unix)]
+fn physical_database(path: &Path) -> std::io::Result<PhysicalDatabase> {
+    use std::os::unix::fs::MetadataExt;
+    let file = std::fs::metadata(path)?;
+    Ok((file.dev(), file.ino()))
+}
+
+#[cfg(unix)]
+fn revision_fingerprint(path: &Path) -> std::io::Result<u64> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    use std::os::unix::fs::MetadataExt;
+
+    let file = std::fs::metadata(path)?;
+    let mut hasher = DefaultHasher::new();
+    // Preserve invalidation for in-place changes and WAL checkpoints even if
+    // a replacement has the same logical database id or restores its mtime.
+    (
+        file.dev(),
+        file.ino(),
+        file.len(),
+        file.mtime(),
+        file.mtime_nsec(),
+        file.ctime(),
+        file.ctime_nsec(),
+    )
+        .hash(&mut hasher);
+    Ok(hasher.finish() & i64::MAX as u64)
+}
+
+#[cfg(windows)]
+type PhysicalDatabase = same_file::Handle;
+
+#[cfg(windows)]
+fn physical_database(path: &Path) -> std::io::Result<PhysicalDatabase> {
+    same_file::Handle::from_path(path)
+}
+
+#[cfg(windows)]
+use crate::util::file_identity as revision_fingerprint;
 
 pub(crate) fn read_usage_revision(conn: &Connection) -> rusqlite::Result<(String, i64)> {
     conn.query_row(
@@ -22,7 +68,7 @@ struct ObservedDatabase {
     file: u64,
     generation: u64,
     connection: Connection,
-    physical: same_file::Handle,
+    physical: PhysicalDatabase,
 }
 
 /// Runtime fields read together on the statistics revision observer's connection.
@@ -110,7 +156,7 @@ impl UsageRevisionObserver {
         let path = store.paths.db_path.canonicalize()?;
         if reader.generation != before.generation
             || path != reader.path
-            || same_file::Handle::from_path(&path)? != reader.physical
+            || physical_database(&path)? != reader.physical
         {
             return Ok(None);
         }
@@ -144,7 +190,7 @@ impl UsageRevisionObserver {
             .lock()
             .map_err(|_| std::io::Error::other("usage revision observer unavailable"))?;
         let path = store.paths.db_path.canonicalize()?;
-        let file = crate::util::file_identity(&path)?;
+        let file = revision_fingerprint(&path)?;
         if let Some(old) = guard.as_ref()
             && old.file == file
             && old.path == path
@@ -152,7 +198,7 @@ impl UsageRevisionObserver {
         {
             return Ok(value);
         }
-        let physical = same_file::Handle::from_path(&path)?;
+        let physical = physical_database(&path)?;
         let connection = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         // SQLite data_version values are comparable only on the same connection.
         let fresh = ObservedDatabase {
@@ -199,6 +245,68 @@ mod tests {
         assert_ne!(bucket, event);
         assert_eq!(event, observer.observe(store)?);
         Ok(())
+    }
+
+    #[test]
+    fn observer_preserves_another_readers_process_lock() -> anyhow::Result<()> {
+        use anyhow::{Context, ensure};
+        use std::{process::Command, time::Duration};
+
+        // A second connection in this process shares SQLite's own lock table.
+        // Only a different process can detect a dropped POSIX file lock.
+        const CHILD_DB: &str = "LLMUSAGE_TEST_OBSERVER_LOCK_DB";
+        if let Some(path) = std::env::var_os(CHILD_DB) {
+            let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+            db.busy_timeout(Duration::ZERO)?;
+            match db.execute_batch("BEGIN EXCLUSIVE; ROLLBACK") {
+                Ok(()) => println!("exclusive lock acquired"),
+                Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => {
+                    println!("exclusive lock denied")
+                }
+                Err(e) => return Err(e.into()),
+            }
+            return Ok(());
+        }
+
+        let fixture = Fixture::new()?;
+        let store = fixture.store();
+        let path = &store.paths.db_path;
+        let binary = std::env::current_exe().context("locating observer test binary")?;
+        ensure!(
+            binary.is_absolute() && binary.is_file(),
+            "missing observer test binary"
+        );
+        let probe = |expected: &str| -> anyhow::Result<()> {
+            let output = Command::new(&binary)
+                .args([
+                    "observer_preserves_another_readers_process_lock",
+                    "--nocapture",
+                ])
+                .env(CHILD_DB, path)
+                .output()
+                .context("starting independent SQLite lock probe")?;
+            ensure!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains(expected),
+                "expected {expected}, got {output:?}"
+            );
+            Ok(())
+        };
+
+        // Rollback mode protects the main database, unlike a WAL's shared memory.
+        let reader = Connection::open(path)?;
+        let mode: String = reader.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))?;
+        assert_eq!(mode, "delete");
+        let observer = UsageRevisionObserver::default();
+        let fence = observer.database_fence(store)?;
+        let tx = reader.unchecked_transaction()?;
+        read_usage_revision(&tx)?;
+        assert!(observer.follow_fence(store, &fence)?.is_some());
+        probe("exclusive lock denied")?;
+        observer.observe_runtime(store)?;
+        probe("exclusive lock denied")?;
+        tx.rollback()?;
+        probe("exclusive lock acquired")
     }
 
     // Windows locks an open SQLite file against unlink. Repoint its directory
