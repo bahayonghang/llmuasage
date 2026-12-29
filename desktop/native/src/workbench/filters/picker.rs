@@ -185,6 +185,17 @@ impl Picker {
                         let name = row.name();
                         let selected = Some(rank) == active;
                         div()
+                            .when(selected && focused && cursor != active, |el| {
+                                // A wheel can move focus without a key event. Record only
+                                // the visible row, never the list's sizing probe.
+                                el.on_children_prepainted(cx.processor(move |view, _, _, _| {
+                                    if let Some(picker) =
+                                        view.editor.as_mut().and_then(|e| e.picker.as_mut())
+                                    {
+                                        picker.cursor = Some(rank);
+                                    }
+                                }))
+                            })
                             .id(("choice", index))
                             .accessibility_id(format!("filter-choice-{index}"))
                             .role(Role::ListBoxOption)

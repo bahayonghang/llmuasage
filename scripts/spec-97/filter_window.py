@@ -118,6 +118,34 @@ def seed_projects(db, count):
         return con.execute("SELECT COUNT(*) FROM run_log").fetchone()
 
 
+def wheel_refresh(args, env, db, receipt):
+    count = args.count
+    seed_projects(db, count)
+    save(db.parent / "desktop.json", dict(locale="zh", theme="dark", backdrop="solid"))
+    with open_large(args, env, receipt, "dark", count * (count + 1) // 2) as win:
+        open_filter(win, "项目")
+        win.enter("项目 te")
+        rows(win, "before wheel", count)
+        win.key(wc.VK_DOWN)
+        first = rows(win, "initial focus", count)[0]
+        require(first["selected"] and first["focused"], "Missing initial selection")
+        win.scroll(-3)
+        sleep(.2)
+        selected = rows(win, "after wheel", count)[0]
+        require(selected["selected"] and selected["focused"] and selected["name"] != first["name"],
+                "Wheel must move focus to the visible page")
+        # Keep both keys and change only an unrelated match while the list has focus.
+        with closing(sqlite3.connect(db)) as con, con:
+            for table in ("usage_event", "usage_bucket_30m"):
+                con.execute(f"UPDATE {table} SET project_label='Changed' WHERE project_hash='key-00000'")
+        win.ctrl("R")
+        items = rows(win, "after external edit", count - 1)
+        active = [item["name"] for item in items if item["focused"] and item["selected"]]
+        require(active == [selected["name"]], f"Expected {selected['name']}, got {active}")
+        win.key(wc.VK_RETURN)
+        win.see("confirmed visible key", "项目 · " + selected["name"])
+
+
 def projects(args, env, db, receipt):
     count = args.count
     jobs = seed_projects(db, count)
@@ -336,7 +364,7 @@ def main():
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     scenarios = dict(wide=wide, dates=dates, projects=projects, revisit=revisit, english=english,
-                     passive=passive)
+                     passive=passive, wheel=wheel_refresh)
     parser.add_argument("--case", choices=scenarios, default="wide")
     parser.add_argument("--count", type=int, choices=(1440, 14400), default=1440)
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
