@@ -688,3 +688,77 @@ fn another_process_commits_session_changes_and_source_cursors_together() -> Resu
     assert!(db.ranked_sessions(&query)?.is_empty());
     Ok(())
 }
+
+#[test]
+fn exact_source_and_model_summary_keeps_whole_events_and_sqlite_sum_order() -> Result<()> {
+    use llmusage::models::SourceKind;
+
+    let temp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+    store.bootstrap()?;
+    let writer = store.open_connection()?;
+    writer.execute_batch(
+        "INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,
+          cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,
+          total_tokens,session_id,created_at,pricing_status,cost_with_cache_usd) VALUES
+         ('z','codex','A','2026-01-02T00:20:00Z','',0,0,0,0,0,9007199254740993,'a','','snapshot',1e18),
+         ('a','codex','A','2026-01-01T22:00:00-02:00','',0,0,0,0,0,1,'a','','static',0.125),
+         ('c','codex','A','2026-01-02T00:00:00Z','',0,0,0,0,0,1,'b','','source_reported',-1e18),
+         ('d','codex','A','2026-01-02T00:00:00Z','',0,0,0,0,0,1,'b','','unpriced',10),
+         ('e','codex','a','2026-01-02T00:00:00Z','',0,0,0,0,0,1,'other','','static',9)",
+    )?;
+    let query = QueryFilter {
+        source: Some(SourceKind::Codex),
+        model: Some("A".into()),
+        timezone: llmusage::query::ReportTimezone::Utc,
+        ..Default::default()
+    };
+    let db = Dashboard::open(&store)?;
+    let check = || -> Result<()> {
+        let row = db.statistics_summary(&query)?;
+        assert_eq!(row.total_tokens, 9_007_199_254_740_996);
+        assert_eq!(
+            (row.event_count, row.session_count, row.active_days),
+            (4, 2, 1)
+        );
+        assert_eq!((row.priced_records, row.source_reported_records), (3, 1));
+        assert_eq!(row.cost_usd, Some(0.125));
+        Ok(())
+    };
+    check()?;
+    let missing = QueryFilter {
+        model: Some("missing".into()),
+        ..query.clone()
+    };
+    let empty = db.statistics_summary(&missing)?;
+    assert_eq!((empty.event_count, empty.cost_usd), (0, None));
+    // A second source's accounting marker can be present before it has events.
+    writer.execute(
+        "INSERT OR REPLACE INTO meta(key, value) VALUES ('token_accounting_version.antigravity','3')",
+        [],
+    )?;
+    check()?;
+    writer.execute_batch(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<257)
+         INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,
+            cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,
+            total_tokens,session_id,created_at)
+         SELECT 'dense-'||i,'codex','dense','2026-01-02T00:20:00Z','',0,0,0,0,0,i,'dense','' FROM n"
+    )?;
+    let dense = db.statistics_summary(&QueryFilter {
+        model: Some("dense".into()),
+        ..query.clone()
+    })?;
+    assert_eq!((dense.event_count, dense.total_tokens), (257, 33_153));
+    writer.execute(
+        "UPDATE usage_event SET source_path_hash='p' WHERE event_key='c'",
+        [],
+    )?;
+    check()?;
+    writer.execute(
+        "UPDATE usage_event SET source='claude', model='A' WHERE event_key='e'",
+        [],
+    )?;
+    check()?;
+    Ok(())
+}
