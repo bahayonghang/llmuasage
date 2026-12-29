@@ -1,0 +1,242 @@
+"""Status page on an isolated, non-input Windows desktop with a sealed #98 edge copy."""
+import argparse
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+from tempfile import TemporaryDirectory
+
+import win32con as wc
+import win32gui as gui
+
+from sessions_window import open_large
+from reading_window import opened, visible
+from first_window import change_one_token
+from shell_window import USER, assert_private, check_exe, digest, fixture, private_desktop, require, save
+from calibrate_frames import costs_ready
+
+
+def profile(db, locale, mode):
+    save(db.parent / "desktop.json", dict(locale=locale, theme=mode, backdrop="solid",
+         auto_refresh_ms=0, range_preset="all", filter={"timezone": "UTC"}))
+
+
+def diagnostics(args, env, db, receipt):
+    profile(db, "zh", "dark")
+    marker = "sensitive-synthetic"
+    with closing(sqlite3.connect(db)) as con, con:
+        for _ in range(12):
+            con.execute("""INSERT INTO run_log(command,status,started_at,summary,error)
+                VALUES ('sync','failed','2026-05-09T00:00:00Z',?,?)""", (marker, marker * 4096))
+        for source in ["codex", "omp", "opencode", "claude", "pi", "kimi_code"]:
+            issues = dict(malformed_lines=5000000, oversized_lines=2000000, samples=[],
+                source_issues=[dict(code="discovery_incomplete", count=1,
+                                    observed_at="2026-05-09T00:00:00Z", scope="product_group")])
+            con.execute("""INSERT OR REPLACE INTO source_sync_status(source,files_processed,
+                changed_files,bytes_scanned,events_seen,events_replayed,events_inserted,stored_events,
+                parse_ms,write_ms,lock_wait_ms,updated_at,parse_issues_json)
+                VALUES (?,44,40,100,24,0,19,36,0,0,0,'2026-05-09T00:00:00Z',?)""",
+                (source, json.dumps(issues)))
+    with opened(args, env, receipt, "dark") as win:
+        win.click("运行状态")
+        win.see("Status ready", "诊断", "来源状态")
+        win.shot("sources", 1280, "dark")
+        win.click("诊断")
+        nodes = win.see("Failure history", "文件诊断", contains=["失败 · sync"])
+        win.shot("failures", 1280, "dark")
+        require(not any(part in n["name"] for n in nodes for part in (marker, str(db.parent))),
+                "Path or raw failure in the accessibility tree")
+        win.layout(720)
+        win.shot("narrow-failures", 720, "dark")
+        win.click("同步中心")
+        win.see("Current task and issues", "来源状态", "当前任务", contains=["来源不可达", "旧口径"],
+                absent=["立即同步"])
+        win.shot("narrow-sources", 720, "dark")
+
+
+def costs(args, env, db, receipt):
+    profile(db, "zh", "dark")
+    with closing(sqlite3.connect(db)) as con:
+        rows = con.execute("""SELECT source,model,SUM(total_tokens),COUNT(*),
+            SUM(pricing_status != 'unpriced'),
+            SUM(cost_with_cache_usd) FILTER (WHERE pricing_status != 'unpriced')
+            FROM usage_event GROUP BY source,model ORDER BY 3 DESC,1,2""").fetchall()
+    with opened(args, env, receipt, "dark") as win:
+        win.click("运行状态")
+        win.see("Sections", "费用明细")
+        win.click("费用明细")
+        def read(label, width, page):
+            nodes = win.see(label, "已知费用 · USD", "上一页" if page else "下一页")
+            require(costs_ready([n["name"] for n in nodes if not n["offscreen"]],
+                                rows[page*6:page*6+6]), "Wrong coverage or row")
+            ids = win.shot(label, width, "dark")
+            if width == 1280:
+                for i in range(len(rows[page*6:page*6+6])):
+                    visible(ids.values(), f"status-row-{i}", "status-data")
+        read("costs", 1280, 0)
+        win.key(wc.VK_TAB)
+        win.focus("Focus details", "status-data")
+        win.key(wc.VK_NEXT)
+        read("next", 1280, 1)
+        win.key(wc.VK_PRIOR)
+        read("previous", 1280, 0)
+        win.layout(720)
+        read("narrow", 720, 0)
+        win.click("下一页")
+        read("narrow-last", 720, 1)
+        win.click("模型")
+        win.see("Models", contains=["混合计价"])
+        win.shot("models", 720, "dark")
+
+
+def large(args, env, db, receipt):
+    root = args.db.parents[1]
+    manifest = json.loads((root / "manifest.json").read_bytes())
+    key = f"{args.case}/llmusage.db"
+    require(digest(root / key) == manifest["sha256"][key], "Wrong dataset")
+    db.write_bytes((root / key).read_bytes())
+    receipt["input_sha256"] = digest(db)
+    require(receipt["input_sha256"] == manifest["sha256"][key], "Wrong copy")
+    expected = manifest["expected"][args.case]
+    profile(db, "zh", "dark")
+    with open_large(args, env, receipt, "dark", expected["all"]["tokens"]) as win:
+        win.click("运行状态")
+        win.see("Status", "费用明细")
+        win.click("费用明细")
+        nodes = win.see("First page", "已知费用 · USD", timeout=20)
+        ids = win.shot("costs", 1280, "dark")
+        rows = expected["facts"]["costs"]
+        require(costs_ready([n["name"] for n in nodes if not n["offscreen"]], rows),
+                "Incorrect visible labels")
+        for index in range(len(rows)):
+            visible(ids.values(), f"status-row-{index}", "status-data")
+        if args.case == "wide":
+            win.click("展开 · " + " · ".join(rows[0][:2]))
+            win.see("Full name", "收起 · " + " · ".join(rows[0][:2]))
+            opened_row = win.shot("expanded", 1280, "dark")["status-row-0"]
+            require(opened_row["height"] > ids["status-row-0"]["height"], "No expansion")
+            win.click("收起 · " + " · ".join(rows[0][:2]))
+            win.click("下一页")
+            win.see("Second page", "上一页", contains=["2 / 240"])
+            win.shot("page-two", 1280, "dark")
+            win.click("上一页")
+            nodes = win.see("Back", "下一页", absent=["上一页"])
+            require(costs_ready([n["name"] for n in nodes if not n["offscreen"]], rows),
+                    "Previous page changed")
+        win.click("模型")
+        win.see("Models ready", "模型用量与计价", timeout=20)
+        win.shot("models-large", 1280, "dark")
+
+
+def waiting(args, env, db, receipt):
+    # Never yield this synthetic lease. Exercise the real command and teardown
+    # without allowing any importer to start or touch a source.
+    profile(db, "zh", "dark")
+    env["LLMUSAGE_PRICING_REFRESH"] = "off"
+    save(db.parent / "sync-policy.json", dict(version=1, sources=dict(enabled=["codex"])))
+    with opened(args, env, receipt, "dark") as win:
+        now = datetime.now(timezone.utc)
+        with closing(sqlite3.connect(db)) as con, con:
+            before = con.execute("SELECT COUNT(*) FROM run_log").fetchone()
+            con.execute("""INSERT INTO worker_lock(lock_name, owner_id, lease_expires_at, updated_at,
+                         holder_pid, holder_kind, acquired_at, generation)
+                         VALUES ('sync-worker', 'status-fixture', ?, ?, ?, 'cli', ?, 501)""",
+                        ((now + timedelta(minutes=5)).isoformat(), now.isoformat(), os.getpid(),
+                         now.isoformat()))
+        win.click("运行状态")
+        win.see("Local lease", "当前任务", contains=["工作锁已占用"])
+        win.click("同步")
+        win.see("Waiting", "取消", "等待同步", contains=["工作锁已占用，正在等待"])
+        win.shot("waiting", 1280, "dark")
+        win.click("费用明细")
+        win.see("Browse under lock", "已知费用 · USD", "等待同步")
+        win.click("总览")
+        win.see("Other page", "取消", "等待同步", "3,028")
+        win.click("取消")
+        win.see("Cancelled across pages", "同步已取消", "继续同步", absent=["取消"])
+        win.click("运行状态")
+        win.click("同步中心")
+        win.see("One terminal state", "同步已取消", contains=["已提交记录保留"])
+        win.shot("cancelled", 1280, "dark")
+        win.click("继续同步")
+        win.see("Close with pending work", "等待同步", "取消", contains=["工作锁已占用，正在等待"])
+    with closing(sqlite3.connect(db)) as con:
+        require(con.execute("SELECT COUNT(*) FROM run_log").fetchone() == before, "Sync went past lease")
+        require(con.execute("SELECT owner_id FROM worker_lock").fetchall() == [("status-fixture",)],
+                "Foreign lease was disturbed")
+        require(con.execute("SELECT COUNT(*), SUM(total_tokens) FROM usage_event").fetchone() ==
+                (96, 3028), "Unexpected write")
+
+
+def retry(args, env, db, receipt):
+    profile(db, "en", "light")
+    with opened(args, env, receipt, "light") as win:
+        with closing(sqlite3.connect(db)) as con, con:
+            con.execute("""INSERT OR REPLACE INTO source_sync_status(source,files_processed,
+                changed_files,bytes_scanned,events_seen,events_replayed,events_inserted,stored_events,
+                parse_ms,write_ms,lock_wait_ms,updated_at,parse_issues_json)
+                VALUES ('pi',0,0,0,0,0,0,0,0,0,0,'2026-05-09T00:00:00Z','{invalid')""")
+        win.click("Status")
+        win.see("Read failed", "Retry", contains=["Cannot read the local database"])
+        win.shot("retry", 1280, "light")
+        with closing(sqlite3.connect(db)) as con, con:
+            con.execute("UPDATE source_sync_status SET parse_issues_json=? WHERE source='pi'",
+                        (json.dumps(dict(malformed_lines=0, oversized_lines=0, samples=[])),))
+        win.click("Retry")
+        win.see("Recovered", "Source status", absent=["Retry"])
+        win.click("Cost details")
+        win.see("Before writer", "Known cost · USD", contains=["139 tokens"])
+        change_one_token(db, 1)
+        tabs = win.snapshot()
+        for section in ("Trends", "Sources", "Models", "Projects", "Hosts", "Cost details"):
+            win.post_click(section, tabs)
+        win.see("External commit", "Known cost · USD", contains=["140 tokens"])
+        win.shot("changed", 1280, "light")
+        win.layout(720)
+        win.shot("narrow-light", 720, "light")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("exe", "db", "out"):
+        parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--case", required=True, choices=["diagnostics", "costs", "retry", "waiting", "wide", "stress"])
+    parser.add_argument("--desktop", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if not args.desktop:
+        status = private_desktop()
+        if status and (args.out / "receipt.json").exists():
+            print(json.loads((args.out / "receipt.json").read_bytes()).get("error"))
+        return status
+    assert_private(args.desktop)
+    check_exe(args.exe)
+    require(USER.SetThreadDpiAwarenessContext(-4), "No per-monitor DPI support")
+    args.out.mkdir(parents=True, exist_ok=False)
+    receipt = dict(passed=False, case=args.case, windows=sys.getwindowsversion().build, lane="private-desktop",
+                   launches=[], steps=[], images=[], exe_sha256=digest(args.exe))
+    try:
+        with TemporaryDirectory(dir=args.out) as work:
+            env, db = fixture(args.db, Path(work))
+            require(db.is_relative_to(Path(work)), "Expected a disposable database copy")
+            receipt["input_sha256"] = digest(db)
+            anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
+            try:
+                cases = dict(diagnostics=diagnostics, costs=costs, retry=retry, waiting=waiting,
+                             wide=large, stress=large)
+                cases[args.case](args, env, db, receipt)
+            finally:
+                gui.DestroyWindow(anchor)
+        receipt["passed"] = True
+    except Exception as error:
+        receipt["error"] = f"{type(error).__name__}: {error}"
+        raise
+    finally:
+        save(args.out / "receipt.json", receipt)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
