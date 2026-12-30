@@ -268,12 +268,12 @@ impl Resume {
     }
 }
 
-// 窗口只有一个计时任务。新一轮从空记录开始，即使重排后的截止时间相同。
+// 重排时即使截止时间相同也要清除上轮结果。尚未恢复的挂起要保留，按新截止时间配对判断。
 pub(crate) fn resume_events(due: Duration) -> watch::Receiver<Resume> {
     RESUMED.with(|events| {
-        events.send_replace(Resume {
-            due,
-            ..Default::default()
+        events.send_modify(|state| {
+            state.due = due;
+            state.crossed = None;
         });
         events.subscribe()
     })
@@ -635,6 +635,30 @@ pub fn appearance(window: &mut Window, light: bool, solid: bool) -> Appearance {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scheduled_clock_rearm_keeps_only_unpaired_suspend() {
+        let secs = Duration::from_secs;
+        let first = resume_events(secs(60));
+        simulate_sleep(secs(59), secs(61));
+        assert_eq!(first.borrow().crossed_deadline(), Some(true));
+
+        suspend(secs(80));
+        let early = resume_events(secs(120));
+        assert!(!early.has_changed().unwrap());
+        resume(secs(90));
+        assert!(early.has_changed().unwrap());
+        assert_eq!(early.borrow().crossed_deadline(), Some(false));
+
+        suspend(secs(110));
+        let late = resume_events(secs(120));
+        resume(secs(121));
+        assert!(late.has_changed().unwrap());
+        assert_eq!(late.borrow().crossed_deadline(), Some(true));
+
+        let next = resume_events(secs(120));
+        assert_eq!(next.borrow().crossed_deadline(), None);
+    }
 
     #[test]
     fn scheduled_clock_ignores_duplicate_power_messages_and_resets_on_rearm() {
