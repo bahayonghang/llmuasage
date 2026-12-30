@@ -1090,8 +1090,56 @@ mod tests {
         }
     }
 
-    #[test]
-    fn quota_table_keeps_the_last_selection_in_view_when_only_one_row_fits() {
+    fn set_test_color_mode(mode: theme::TerminalColorMode) -> impl Drop {
+        struct Restore(theme::TerminalColorMode);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                theme::set_color_mode(self.0);
+            }
+        }
+        let restore = Restore(theme::color_mode());
+        theme::set_color_mode(mode);
+        restore
+    }
+
+    const PROVIDERS: [&str; 4] = ["Alpha", "Beta", "Gamma", "Delta"];
+
+    fn assert_quota_rows(terminal: &Terminal<TestBackend>, expected: &[&str], selected: &str) {
+        let buffer = terminal.backend().buffer();
+        let palette = theme::active_theme();
+        let text = terminal_text(terminal);
+        assert!(
+            text.lines()
+                .any(|line| line.contains("Selected Account") && line.contains(selected)),
+            "{text}"
+        );
+        let rows = text
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| line.contains("% left"))
+            .filter_map(|(y, line)| {
+                // 宽表临界宽度会截断服务商名。用实际行号和对应额度辨认账户，排除下方的详情卡。
+                let first = line.trim_start_matches(['│', ' ']);
+                let index = first.split_whitespace().next()?.parse::<usize>().ok()? - 1;
+                let name = PROVIDERS[index];
+                let limit = ["75% left", "32% left", "64% left", "18% left"][index];
+                assert!(line.contains(limit), "{text}");
+                let number = line.len() - first.len();
+                let cell = &buffer[(line[..number].width() as u16, y as u16)];
+                if name == selected {
+                    assert_eq!(cell.bg, palette.selection_bg, "{name}\n{text}");
+                    assert_eq!(cell.fg, palette.selection_fg, "{name}\n{text}");
+                    assert!(cell.modifier.contains(ratatui::style::Modifier::BOLD));
+                } else {
+                    assert_ne!(cell.bg, palette.selection_bg, "{name}\n{text}");
+                }
+                Some(name)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(rows, expected, "{text}");
+    }
+
+    fn check_quota_table_selection(width: u16, height: u16, capacity: usize) {
         let report = Some(UsageFetchReport {
             outputs: vec![
                 sample("Alpha", 75., "12:00 UTC"),
@@ -1101,43 +1149,50 @@ mod tests {
             ],
             diagnostics: vec![],
         });
-        let rows = [(80, 24), (104, 24), (80, 22), (104, 22)].map(|(width, height)| {
-            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-            // The dashboard estimates the viewport before this panel reserves its cards.
-            let mut scroll = ScrollState {
-                selected: 0,
-                total: 4,
-                visible: usize::from(height - 11),
-                offset: 0,
-            };
-            scroll.select_last();
-            with_language(Language::English, || {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        // The dashboard estimates the viewport before this panel reserves its cards.
+        let mut scroll = ScrollState {
+            selected: 0,
+            total: PROVIDERS.len(),
+            visible: usize::from(height - 11),
+            offset: 0,
+        };
+        let _restore = set_test_color_mode(theme::TerminalColorMode::TrueColor);
+        let mut check = |scroll: &ScrollState, expected: &[&str], selected: &str| {
+            theme::with_render_snapshot(|| {
                 terminal
                     .draw(|frame| {
                         let [_, area, _] = crate::tui::draw::dashboard_shell_areas(frame.area());
-                        render(frame, area, &report, false, true, &scroll);
+                        render(frame, area, &report, false, true, scroll);
                     })
                     .unwrap();
+                assert_quota_rows(&terminal, expected, selected);
             });
-            terminal_text(&terminal)
-                .lines()
-                .filter(|line| line.contains("% left"))
-                .filter_map(|line| {
-                    ["Alpha", "Beta", "Gamma", "Delta"]
-                        .into_iter()
-                        .find(|&name| line.contains(name))
-                })
-                .collect::<Vec<_>>()
+        };
+        with_language(Language::English, || {
+            let first_page = &PROVIDERS[..capacity];
+            check(&scroll, first_page, "Alpha");
+            if capacity > 1 {
+                scroll.scroll_down();
+                check(&scroll, first_page, "Beta");
+            }
+            scroll.select_last();
+            check(&scroll, &PROVIDERS[PROVIDERS.len() - capacity..], "Delta");
         });
-        assert_eq!(
-            rows,
-            [
-                vec!["Alpha", "Beta", "Gamma", "Delta"],
-                vec!["Beta", "Gamma", "Delta"],
-                vec!["Gamma", "Delta"],
-                vec!["Delta"],
-            ]
-        );
+    }
+
+    #[test]
+    fn quota_table_keeps_the_last_selection_in_view_when_only_one_row_fits() {
+        for (width, height, rows) in [(80, 24, 4), (104, 24, 3), (80, 22, 2), (104, 22, 1)] {
+            check_quota_table_selection(width, height, rows);
+        }
+    }
+
+    #[test]
+    fn quota_table_moves_highlight_at_the_inner_width_boundary() {
+        // 面板和表格各占两列边框，内宽从 87 到 88 时表头多占一行。
+        check_quota_table_selection(91, 23, 3);
+        check_quota_table_selection(92, 23, 2);
     }
 
     #[test]
@@ -1355,15 +1410,7 @@ mod tests {
 
     #[test]
     fn quota_chinese_preserves_nocolor_and_selection_styles() {
-        let previous = theme::color_mode();
-        struct Restore(theme::TerminalColorMode);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                theme::set_color_mode(self.0);
-            }
-        }
-        let _restore = Restore(previous);
-        theme::set_color_mode(theme::TerminalColorMode::NoColor);
+        let _restore = set_test_color_mode(theme::TerminalColorMode::NoColor);
         let (report, hints) = fixture();
         let report = Some(report);
         let mut terminal = Terminal::new(TestBackend::new(180, 50)).unwrap();

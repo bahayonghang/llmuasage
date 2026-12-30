@@ -1427,9 +1427,10 @@ mod tests {
                 source.contains("visible_range("),
                 "{name} must construct only the selected visible window"
             );
+            // 这里只检查样式引用。额度操作栏也用选中样式，行高亮由额度表渲染测试验证。
             assert!(
                 source.contains("selection_style()") || source.contains("selection_fill_style()"),
-                "{name} must visibly style the selected row"
+                "{name} must reference a selection style"
             );
         }
 
