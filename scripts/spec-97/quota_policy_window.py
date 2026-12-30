@@ -11,15 +11,21 @@ import win32gui as gui
 
 from source_window import opened
 from shell_window import USER, assert_private, check_exe, digest, fixture, private_desktop, require, save
-from time import sleep
+from time import sleep, time
 import win32api
 from quota_window import seed
 
 
 def verify_tree(win, step, *required, focus=None, **kwargs):
-    nodes = win.see(step, *required, **kwargs)
-    encoded = json.dumps(nodes)
-    require("example.invalid" not in encoded and "synthetic-" not in encoded, "Private identity in UIA")
+    try:
+        nodes = win.see(step, *required, **kwargs)
+    finally:
+        # see() records the last snapshot even on timeout. Scrub it before saving.
+        proof = win.receipt["steps"][-1]
+        encoded = json.dumps(proof.get("uia"))
+        if "example.invalid" in encoded or "synthetic-" in encoded:
+            del proof["uia"]
+    require("uia" in proof, "Private identity in UIA")
     ids = [n["id"] for n in nodes if n["id"]]
     require(len(ids) == len(set(ids)), "Duplicate UIA ids")
     if focus is not None:
@@ -59,6 +65,35 @@ def exercise(args, env, db, receipt):
     policy = db.parent / "sync-policy.json"
     prefs = db.parent / "desktop.json"
     inputs = {"version": 1, "quota": {"extra": "keep"}, "future": {"tag": "keep"}}
+    save(policy, dict(version=1, quota=dict(providers=dict(kimi=False, grok=False))))
+    save(prefs, dict(locale="en", theme="light"))
+    with opened(args, env, receipt, "light") as win:
+        # Start the expiry window only once the app and UIA observer are ready.
+        cache.parent.mkdir(exist_ok=True)
+        now = int(time())
+        oldest = now - 296
+        save(cache, dict(fetched_at=oldest, providers={
+            "claude": dict(fetched_at=oldest, started_ns=0, revision=0),
+            "codex": dict(fetched_at=now, started_ns=0, revision=0),
+        }, report=dict(outputs=[
+            dict(provider="Claude", email="synthetic-first@example.invalid", metrics=[]),
+            dict(provider="Codex", email="synthetic-second@example.invalid", metrics=[]),
+        ], diagnostics=[])))
+        win.click("Quota")
+        rows = verify_tree(win, "two masked cached identities", "Cached", "Show email · Claude",
+                           "Show email · Codex", absent=["Email is visible"])
+        require(any(n["id"] == "quota-email-1" and n["name"] == "Show email · Codex"
+                    for n in rows), "Codex was not the second cached identity")
+        sleep(max(0, oldest + 301 - time()))
+        win.click("Show email · Codex")
+        shown = verify_tree(win, "reveal surviving identity", "Hide email · Codex",
+                            "Email is visible", "Claude · Refresh to check",
+                            absent=["Show email · Claude"])
+        win.key(wc.VK_SPACE)
+        verify_tree(win, "space masks the remapped identity", "Show email · Codex",
+                    absent=["Email is visible", "Hide email · Codex"], focus="quota-email-0", timeout=3)
+        require([n["id"] for n in shown if n["focused"]] == ["quota-email-0"],
+                "Focus did not follow the surviving identity")
     initial = seed(cache)
     save(policy, inputs)
     save(prefs, dict(locale="zh", theme="dark"))
@@ -126,7 +161,7 @@ def exercise(args, env, db, receipt):
         external["quota"]["revisions"]["codex"] = 1
         save(policy, external)
         verify_tree(win, "external disable hides current row", "Codex · 已停用",
-                    absent=["当前邮箱已显示", "67%", "隐藏邮箱 · Codex"])
+                    absent=["当前邮箱已显示", "67%", "隐藏邮箱 · Codex"], focus="额度明细")
         win.ctrl(",")
         verify_tree(win, "shortcut works after revoking focused control", "搜索设置")
         win.click("额度")

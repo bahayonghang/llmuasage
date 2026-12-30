@@ -61,7 +61,7 @@ impl State {
                 self.presentation = None;
             }
             data.restrict_to(access);
-            self.bind(data, cx);
+            self.bind(data, None, cx);
             cx.notify();
         }
     }
@@ -104,7 +104,18 @@ impl State {
             .extend(self.disclosures.drain(..).flatten().map(|d| d.focus));
     }
 
-    fn bind(&mut self, data: QuotaFetchOutcome, cx: &mut Context<Workbench>) {
+    fn bind(
+        &mut self,
+        data: QuotaFetchOutcome,
+        remap: Option<(usize, usize)>,
+        cx: &mut Context<Workbench>,
+    ) {
+        // 只沿展示复核确认的同一账号移动原句柄。用户已切走时不主动聚焦；
+        // 被过滤的账号仍随旧控件退场，不能把焦点或可见状态传给补位行。
+        let mut retained = remap.and_then(|(from, to)| {
+            let control = self.disclosures.get_mut(from)?.take()?;
+            Some((to, control.focus))
+        });
         self.retire_disclosures();
         self.disclosures = data
             .outcome
@@ -113,9 +124,14 @@ impl State {
             .iter()
             .enumerate()
             .map(|(i, output)| {
-                email(output).map(|_| Disclosure {
-                    focus: cx.focus_handle().tab_index(200 + i as isize).tab_stop(true),
-                    visible: false,
+                email(output).map(|_| {
+                    let focus = retained
+                        .take_if(|(to, _)| *to == i)
+                        .map_or_else(|| cx.focus_handle(), |(_, focus)| focus);
+                    Disclosure {
+                        focus: focus.tab_index(200 + i as isize).tab_stop(true),
+                        visible: false,
+                    }
                 })
             })
             .collect();
@@ -272,7 +288,7 @@ impl Workbench {
                         || state.disclosures.len() != frame.data.outcome.report.outputs.len();
                     let access = frame.data.access;
                     if rebind {
-                        state.bind(frame.data, cx);
+                        state.bind(frame.data, reveal.zip(frame.reveal), cx);
                     } else {
                         state.data = Some(frame.data);
                     }
