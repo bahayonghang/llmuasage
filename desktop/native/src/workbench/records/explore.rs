@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    Context, Div, FocusHandle, Pixels, Point, ScrollAnchor, ScrollHandle, Subscription, Window,
-    div, prelude::*, px, text,
+    AccessibleAction, Context, Div, FocusHandle, Pixels, Point, ScrollAnchor, ScrollHandle,
+    Stateful, Subscription, Window, div, prelude::*, px, text,
 };
 use llmusage::query::{StatisticsMetric as Metric, StatisticsSplit as Split};
 
@@ -64,6 +64,26 @@ struct Target {
     focus: FocusHandle,
     anchor: ScrollAnchor,
     _reveal: Subscription,
+}
+
+// 裁剪后的控件中心可能落在页头的其他按钮上。即使忙时也接管 UIA
+// Click，阻止 GPUI 按中心坐标模拟鼠标；Focus 仍由原有焦点句柄处理。
+fn bind_action(
+    control: Stateful<Div>,
+    busy: bool,
+    cx: &Context<Workbench>,
+    action: impl Fn(&mut Workbench, &mut Window, &mut Context<Workbench>) + Copy + 'static,
+) -> Stateful<Div> {
+    let view = cx.weak_entity();
+    control
+        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+            if !busy {
+                let _ = view.update(cx, |view, cx| action(view, window, cx));
+            }
+        })
+        .when(!busy, |control| {
+            control.on_click(cx.listener(move |view, _, window, cx| action(view, window, cx)))
+        })
 }
 
 impl Workbench {
@@ -184,7 +204,7 @@ impl State {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(
+            .child(bind_action(
                 action(
                     "undo-drill",
                     p.tr("撤销钻取", "Undo drill-down"),
@@ -192,9 +212,11 @@ impl State {
                     false,
                     sky,
                 )
-                .track_focus(&self.explorer.controls[8])
-                .on_click(cx.listener(|view, _, window, cx| view.undo_drill(window, cx))),
-            )
+                .track_focus(&self.explorer.controls[8]),
+                false,
+                cx,
+                Workbench::undo_drill,
+            ))
             .child(p.tr("临时范围", "Drill-down"))
             .child(trail)
     }
@@ -316,13 +338,13 @@ impl Explorer {
                                 busy,
                             )
                             .track_focus(&self.controls[index].clone().tab_stop(!busy));
+                        let tab = bind_action(tab, busy, cx, move |this, window, cx| {
+                            this.record_control(index, window, cx)
+                        });
                         if busy {
                             Unavailable(tab, true).into_any_element()
                         } else {
-                            tab.on_click(cx.listener(move |this, _, window, cx| {
-                                this.record_control(index, window, cx)
-                            }))
-                            .into_any_element()
+                            tab.into_any_element()
                         }
                     }),
                 ),
@@ -336,14 +358,15 @@ impl Explorer {
         active: bool,
         sky: Sky,
         cx: &Context<Workbench>,
-    ) -> gpui::Stateful<Div> {
+    ) -> Stateful<Div> {
         let id = ["metric-3", "metric-4", "metric-5", "metric-6", "metric-7"][index - 3];
-        sky.selection(id, name, gpui::Role::RadioButton, active, false)
+        let radio = sky
+            .selection(id, name, gpui::Role::RadioButton, active, false)
             .track_focus(&self.controls[index])
-            .max_w_full()
-            .on_click(
-                cx.listener(move |this, _, window, cx| this.record_control(index, window, cx)),
-            )
+            .max_w_full();
+        bind_action(radio, false, cx, move |this, window, cx| {
+            this.record_control(index, window, cx)
+        })
     }
 
     fn chart_controls(&self, p: Preferences, sky: Sky, cx: &Context<Workbench>) -> Div {
@@ -425,21 +448,23 @@ impl Explorer {
         let data = match &self.data {
             None => return panel.child(text!(p.tr("正在读取分布…", "Loading distribution…"))),
             Some(Err(error)) => {
-                return panel.child(text!(error.message(p))).child(
-                    self.actions
-                        .button(
-                            cx,
-                            "retry-explorer",
-                            p.tr("重试分布", "Retry distribution"),
-                            50,
-                            false,
-                            sky,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.load_explorer(cx);
-                            cx.notify();
-                        })),
+                let retry = self.actions.button(
+                    cx,
+                    "retry-explorer",
+                    p.tr("重试分布", "Retry distribution"),
+                    50,
+                    false,
+                    sky,
                 );
+                return panel.child(text!(error.message(p))).child(bind_action(
+                    retry,
+                    false,
+                    cx,
+                    |this, _, cx| {
+                        this.load_explorer(cx);
+                        cx.notify();
+                    },
+                ));
             }
             Some(Ok(data)) => data,
         };
@@ -503,16 +528,20 @@ impl Explorer {
                     block.wrapping_sub(1)
                 };
                 if dest < pages {
-                    bar = bar.child(
-                        self.actions
-                            .button(cx, ("period-block", id), name, 50 + id as isize, false, sky)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let explorer = &mut this.records.explorer;
-                                explorer.panel.block = dest;
-                                explorer.scroll.set_offset(Default::default());
-                                cx.notify();
-                            })),
+                    let button = self.actions.button(
+                        cx,
+                        ("period-block", id),
+                        name,
+                        50 + id as isize,
+                        false,
+                        sky,
                     );
+                    bar = bar.child(bind_action(button, false, cx, move |this, _, cx| {
+                        let explorer = &mut this.records.explorer;
+                        explorer.panel.block = dest;
+                        explorer.scroll.set_offset(Default::default());
+                        cx.notify();
+                    }));
                 }
             }
             panel =
