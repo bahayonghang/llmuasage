@@ -824,11 +824,12 @@ fn windows(data: &QuotaFetchOutcome, index: usize, p: Preferences, sky: Sky, com
                                 Some(llmusage::subscription::RemainingHint::Unknown)
                             ),
                             |cell| {
-                                cell.child(text!(format!(
-                                    "{} {:.2}%",
-                                    p.tr("已用", "Used"),
-                                    metric.used_percent
-                                )))
+                                let used = if p.english {
+                                    format!("({:.2}% used)", metric.used_percent)
+                                } else {
+                                    format!("已用 {:.2}%", metric.used_percent)
+                                };
+                                cell.child(text!(used))
                             },
                         ),
                 ),

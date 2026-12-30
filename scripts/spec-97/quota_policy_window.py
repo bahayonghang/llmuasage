@@ -256,7 +256,9 @@ def exercise(args, env, db, receipt):
                     contains=["Updated"], absent=["Kimi · Not signed in"])
         win.capture(1280, "light", "quota")
         win.layout(720)
-        verify_tree(win, "light narrow", "Show email · Codex", "67%")
+        verify_tree(win, "light narrow", "Show email · Codex", "Remaining / used",
+                    "67%", "(33.00% used)", "41% (41 / 100 credits)", "(59.00% used)",
+                    "0 credits", "(100.00% used)")
         win.capture(720, "light", "quota")
         win.ctrl(",")
         win.click("Quota")
