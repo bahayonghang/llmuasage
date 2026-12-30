@@ -8,18 +8,19 @@ use crate::{model::Reader, scope::Scope};
 
 #[test]
 fn ordinary_sync_previews_shared_sources_and_limits() -> anyhow::Result<()> {
-    let home = tempfile::tempdir()?;
-    let paths = AppPaths::with_root(home.path().to_owned())?;
-    std::fs::write(
-        paths.root_dir.join("sync-policy.json"),
-        include_bytes!("../../../../../tests/fixtures/policy/subset.json"),
-    )?;
-    let options = import_preview(&paths).unwrap();
-    assert_eq!(options.recent_days(), Some(7));
-    assert_eq!(options.parallelism(), Some(2));
-    assert_eq!(options.sources().count(), 3);
-    assert_eq!(options.hosts().count(), 0);
-    Ok(())
+    isolated_import("ordinary_sync_previews_shared_sources_and_limits", |root| {
+        let paths = AppPaths::with_root(root.join("data"))?;
+        fs::write(
+            paths.root_dir.join("sync-policy.json"),
+            include_bytes!("../../../../../tests/fixtures/policy/subset.json"),
+        )?;
+        let options = import_preview(&paths).unwrap();
+        assert_eq!(options.recent_days(), Some(7));
+        assert_eq!(options.parallelism(), Some(2));
+        assert_eq!(options.sources().count(), 3);
+        assert_eq!(options.hosts().count(), 0);
+        Ok(())
+    })
 }
 
 // Exercise the real source discovery path without mutating the test runner's
