@@ -1118,10 +1118,19 @@ mod tests {
             .enumerate()
             .filter(|(_, line)| line.contains("% left"))
             .filter_map(|(y, line)| {
-                // 宽表临界宽度会截断服务商名。用实际行号和对应额度辨认账户，排除下方的详情卡。
                 let first = line.trim_start_matches(['│', ' ']);
-                let index = first.split_whitespace().next()?.parse::<usize>().ok()? - 1;
+                let mut fields = first.split_whitespace();
+                let index = fields.next()?.parse::<usize>().ok()? - 1;
                 let name = PROVIDERS[index];
+                // 92 列时服务商只显示两格，没有省略号；后面的 "-" 是账号占位符。
+                let visible = if buffer.area.width == 92 {
+                    ["Al", "Be", "Ga", "De"][index]
+                } else {
+                    name
+                };
+                assert_eq!(fields.next(), Some(visible), "{text}");
+                let next = if buffer.area.width < 92 { "/" } else { "-" };
+                assert_eq!(fields.next(), Some(next), "{text}");
                 let limit = ["75% left", "32% left", "64% left", "18% left"][index];
                 assert!(line.contains(limit), "{text}");
                 let number = line.len() - first.len();
