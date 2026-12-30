@@ -162,11 +162,72 @@ def timing(win, samples):
     win.capture(1280, "dark", "timing")
 
 
+def control_frame(win, nodes, *keys):
+    """Keep only the UIA targets. A repaint elsewhere cannot prove local feedback."""
+    shot = win.receipt["images"][-1]
+    boxes = shot["control_boxes"] = {}
+    with Image.open(win.out / shot["file"]) as frame:
+        for key in keys:
+            visible(nodes, key, "usage-analysis")
+            node, = [n for n in nodes if n["id"] == key]
+            boxes[key] = bounds(win, node)
+        return {key: (box, frame.crop(box).convert("RGB")) for key, box in boxes.items()}
+
+
+def check_feedback(win, before, after, key, state, *, pointer=False):
+    """Compare the same control at the same location, ignoring text and corner rounding."""
+    box, first = before[key]
+    require(box == after[key][0], f"{key} moved during {state}")
+    second = after[key][1]
+    a, b = first.load(), second.load()
+    scale = win.dpi / 96
+    margin = round(12 * scale)
+    xs = range(margin, first.width - margin)
+    edge = round(3 * scale)
+    # A press must add a cue inside the outline, even when it also moves focus.
+    bands = ([range(first.height - round(10 * scale), first.height - edge)] if pointer else
+             [range(edge), range(first.height - edge, first.height)])
+    coverage = [max(sum(a[x, y] != b[x, y] and ratio(a[x, y], b[x, y]) >= 3 for x in xs)
+                    for y in rows) / len(xs) for rows in bands]
+    win.receipt.setdefault("control_feedback", []).append(
+        dict(key=key, state=state, box=box, contrast_3_coverage=coverage))
+    require(min(coverage) >= .2, f"{key}: no distinct {state} cue ({coverage})")
+
+
+def tab_pair(win, nodes, width, theme, left, right, *, reverse=False):
+    """Tab both ways without moving the pointer or changing the selection."""
+    keys = (left, right)
+    focused = right if reverse else left
+    require([n["id"] for n in nodes if n["focused"]] == [focused], f"Expected focus on {focused}")
+    previous = control_frame(win, nodes, *keys)
+    names = [n["name"] for n in nodes if n["id"] in keys]
+    for target in (keys if reverse else reversed(keys)):
+        if target == left:
+            with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+                win.key(wc.VK_TAB)
+            step = "shift-tab"
+        else:
+            win.key(wc.VK_TAB)
+            step = "tab"
+        nodes = win.focus(step, target, *names)
+        win.capture(width, theme, f"{step}-{target}")
+        current = control_frame(win, nodes, *keys)
+        for key in keys:
+            check_feedback(win, previous, current, key, step)
+        previous = current
+
+
 def controls(win):
+    frames = {}
+    toolbar = ("usage-reset", "usage-other", "usage-filters")
+
     def inspect(step, label):
         nodes = win.see(step, label)
         win.capture(1280, "dark", step)
         check_buttons(win, nodes, "usage-reset", "usage-other", "usage-limit", "usage-filters")
+        frames[step] = control_frame(win, nodes, *toolbar)
+        require(not any((n["name"] or "").strip() == "✓" for n in nodes),
+                f"Standalone checkmark in UIA: {step}")
         return nodes
 
     on, off = "包含其他 · 开", "包含其他 · 关"
@@ -183,7 +244,9 @@ def controls(win):
     gui.PostMessage(win.hwnd, wc.WM_LBUTTONDOWN, wc.MK_LBUTTON, pos)
     try:
         sleep(.2)
-        inspect("selected-pressed", on)
+        pressed = inspect("selected-pressed", on)
+        require([n["id"] for n in pressed if n["focused"]] == ["usage-other"],
+                "Mouse down did not reach Include Other")
     finally:
         if win.owned():
             gui.PostMessage(win.hwnd, wc.WM_LBUTTONUP, 0, pos)
@@ -192,7 +255,35 @@ def controls(win):
     inspect("unselected-hover", off)
     win.key(wc.VK_SPACE)
     win.focus("space toggled once", "usage-other", on)
+    # Compare press and keyboard with identical selection, focus and pointer location.
     inspect("selected-keyboard", on)
+    win.hover("usage-total")
+    inspect("selected-focus", on)
+    # Space suppresses pointer feedback until a real change of position.
+    win.hover("usage-other")
+    nodes = inspect("focused-hover", on)
+    tab_pair(win, nodes, 1280, "dark", "usage-other", "usage-filters")
+    for key in toolbar:
+        require(len({frame[key][0] for frame in frames.values()}) == 1, f"{key} changed geometry")
+    for key in ("usage-reset", "usage-other"):
+        check_feedback(win, frames["reset-hover"], frames["selected-hover"], key, "hover", pointer=True)
+    check_feedback(win, frames["selected-keyboard"], frames["selected-pressed"],
+                   "usage-other", "press", pointer=True)
+    check_feedback(win, frames["focused-hover"], frames["selected-focus"],
+                   "usage-other", "hover while focused", pointer=True)
+    check_feedback(win, frames["focused-hover"], frames["selected-pressed"],
+                   "usage-other", "press while hovered", pointer=True)
+    # The leading tick, not a colour inversion or the accessible name, signals selection.
+    scale = win.dpi / 96
+    for step in ("selected-hover", "selected-pressed", "selected-keyboard", "unselected-hover"):
+        _, crop = frames[step]["usage-other"]
+        y = crop.height // 2
+        paper = crop.getpixel((round(6 * scale), y))
+        tick = crop.crop((round(8 * scale), y - round(8 * scale),
+                          round(22 * scale), y + round(8 * scale)))
+        count = sum(n for n, color in tick.getcolors(65536) if ratio(color, paper) >= 3)
+        win.receipt.setdefault("checkmark_pixels", {})[step] = count
+        require((count >= 5) == (step != "unselected-hover"), f"Wrong checkmark in {step}")
     win.key(wc.VK_RETURN)
     win.focus("enter toggled once", "usage-other", off)
     win.click(off)
@@ -202,9 +293,10 @@ def controls(win):
 def tools(win):
     win.click("分组 · 来源")
     win.click("项目")
-    win.see("free unpriced and partial", contains=["free · $0.00", "unknown · 未计价",
-                                                  "partial · $0.375 · 部分计价"])
+    nodes = win.see("free unpriced and partial", contains=["free · $0.00", "unknown · 未计价",
+                                                          "partial · $0.375 · 部分计价"])
     win.capture(1280, "dark", "pricing")
+    tab_pair(win, nodes, 1280, "dark", "usage-metric", "usage-group", reverse=True)
     win.click("分组 · 项目")
     win.click("工具名")
     win.see("known shares", contains=["Read · $0.1875", "Edit · $0.1875", "已计价 2 / 5"])
@@ -298,6 +390,7 @@ def verify_labels(win):
     win.capture(720, "light", "precision")
     measure_total(win, "light", nodes)
     check_buttons(win, nodes, "usage-limit", "usage-other", "usage-reset", "usage-filters")
+    tab_pair(win, nodes, 720, "light", "usage-metric", "usage-group")
     win.tab_to("usage-page-1", "usage-analysis")
     win.key(wc.VK_RETURN)
     nodes = win.focus("next series", "usage-point-8", "2 / 2")
@@ -608,6 +701,7 @@ def sessions(args, env, db, receipt):
             win.capture(1280, "dark", "sessions")
             measure_total(win, "dark", result)
             check_buttons(win, result, "usage-reset", "usage-other", "usage-limit", "usage-filters")
+            tab_pair(win, result, 1280, "dark", "usage-metric", "usage-group")
             labels = [n["name"] for n in result if not n["offscreen"]]
             at = labels.index("总计 · 会话数")
             require(labels[at + 1] == "3", f"Expected 3 distinct sessions, saw {labels[at + 1]}")

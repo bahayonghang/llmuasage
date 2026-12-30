@@ -193,6 +193,33 @@ pub(super) struct Picker {
     invalid: bool,
 }
 
+// 常态边框与焦点色的明度相近。虚线只表示焦点，独立的内侧线在悬停时
+// 出现、按下时加粗；不改变布局，也不反转高对比模式的系统文字和底色。
+fn feedback(button: gpui::Stateful<Div>, sky: Sky, highlighted: bool) -> gpui::Stateful<Div> {
+    let ink = if sky.high_contrast && !highlighted {
+        sky.ink
+    } else {
+        sky.input
+    };
+    button
+        .relative()
+        .group("usage-button")
+        .focus(move |s| sky.focus_outline(s).border_dashed())
+        .child(
+            div()
+                .id("usage-pointer")
+                .absolute()
+                .left(px(8.))
+                .right(px(8.))
+                .bottom(px(2.))
+                .h(px(4.))
+                .border_b_2()
+                .border_color(gpui::transparent_black())
+                .group_hover("usage-button", move |s| s.border_color(rgb(ink)))
+                .group_active("usage-button", move |s| s.bg(rgb(ink))),
+        )
+}
+
 impl Workbench {
     fn open_usage_picker(&mut self, setting: Setting, window: &mut Window, cx: &mut Context<Self>) {
         if self
@@ -305,6 +332,7 @@ impl Workbench {
                 false,
                 sky,
             )
+            .map(|el| feedback(el, sky, false))
             .on_click(cx.listener(|view, _, window, cx| view.close_usage_picker(window, cx)));
         if let Some(field) = &picker.field {
             let label = if setting == Setting::Limit {
@@ -351,6 +379,7 @@ impl Workbench {
                                     false,
                                     sky,
                                 )
+                                .map(|el| feedback(el, sky, false))
                                 .on_click(cx.listener(|view, _, window, cx| {
                                     view.apply_usage_field(window, cx)
                                 })),
@@ -366,6 +395,7 @@ impl Workbench {
                                         false,
                                         sky,
                                     )
+                                    .map(|el| feedback(el, sky, false))
                                     .on_click(cx.listener(move |view, _, window, cx| {
                                         let filters = &mut view.usage.query.filters;
                                         let removed = if setting == Setting::Session {
@@ -397,6 +427,7 @@ impl Workbench {
                         selected,
                         sky,
                     )
+                    .map(|el| feedback(el, sky, selected))
                     .accessibility_id(format!("usage-choice-{i}"))
                     .role(Role::ListBoxOption)
                     .aria_selected(selected)
@@ -496,6 +527,7 @@ impl Workbench {
                                 false,
                                 sky,
                             )
+                            .map(|el| feedback(el, sky, open))
                             .track_focus(&self.usage.triggers[setting as usize])
                             .accessibility_id(setting.id())
                             .aria_label(format!("{} · {label}", setting.label(p)))
@@ -568,6 +600,7 @@ impl Workbench {
                         false,
                         sky,
                     )
+                    .map(|el| feedback(el, sky, false))
                     .accessibility_id("usage-clear-local")
                     .on_click(cx.listener(|view, _, window, cx| {
                         view.close_usage_picker(window, cx);
@@ -601,6 +634,14 @@ impl Workbench {
         };
         self.actions
             .button(cx, id, label, order, active, sky)
+            // 共用按钮仅在选中时前置勾号。关闭时保留同宽的首格和字重，
+            // 避免后续按钮横移或在窄窗中换行。
+            .when(!active, |el| {
+                el.font_weight(gpui::FontWeight::SEMIBOLD)
+                    .flex_row_reverse()
+                    .child(div().invisible().child("✓ "))
+            })
+            .map(|el| feedback(el, sky, active))
             .accessibility_id(id)
             .aria_toggled(active.into())
             .aria_label(format!("{label} · {state}"))
@@ -636,6 +677,7 @@ impl Workbench {
             .child(
                 self.actions
                     .button(cx, "usage-filters", label, 71, false, sky)
+                    .map(|el| feedback(el, sky, false))
                     .accessibility_id("usage-filters")
                     .aria_expanded(expanded)
                     .child(if expanded { " ▴" } else { " ▾" })
@@ -656,6 +698,7 @@ impl Workbench {
                         false,
                         sky,
                     )
+                    .map(|el| feedback(el, sky, false))
                     .accessibility_id("usage-reset")
                     .on_click(cx.listener(|view, _, window, cx| {
                         view.close_usage_picker(window, cx);
