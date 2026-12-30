@@ -202,7 +202,7 @@ def run(args, env, receipt, db):
         visible(win, "first pass", "Test passed")
         no_writes("success")
         require(calls(env) == ["llmusage --version", "llmusage remote handshake"], "Extra commands")
-        win.shot("ssh-tested", 1280, "light")
+        tested = win.shot("ssh-tested", 1280, "light")
         if args.reload_busy:
             # Widen the interval after COMMIT and before the worker returns
             # to Settings. Only this disposable copy contains the delay.
@@ -236,11 +236,21 @@ def run(args, env, receipt, db):
                     "Reload repeated the write or opened SSH")
             return
         if args.expiry:
+            require(tested["ssh-save"]["enabled"], "Fresh test did not enable Save host")
             started = monotonic()
             sleep(301)
+            receipt["expiry_seconds"] = round(monotonic() - started, 2)
+            # Capture the first idle UIA snapshot before any key, scroll or click can redraw it.
+            expired = win.shot("ssh-expired", 1280, "light")
+            nodes = receipt["steps"][-1]["uia"]
+            require(any(n["role"] == "ControlType.StatusBar" and not n["offscreen"]
+                        and n["name"] == "Test expired. Test the connection again before saving."
+                        for n in nodes) and not any("Test passed" in n["name"] for n in nodes),
+                    "Idle SSH status did not replace success with a request to retest")
+            require(expired["ssh-test"]["enabled"] and not expired["ssh-save"]["enabled"],
+                    "Idle SSH controls must allow retesting but not saving")
             win.key(wc.VK_TAB)
             disabled(win)
-            receipt["expiry_seconds"] = round(monotonic() - started, 2)
             no_writes("expired")
             require(len(calls(env)) == 2, "Expired result contacted SSH")
             win.choose_id("ssh-test")

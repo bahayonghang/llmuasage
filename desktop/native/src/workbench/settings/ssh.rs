@@ -1,5 +1,6 @@
 //! Local registration snapshot and explicit, cancellable SSH operations.
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use super::{Category, Field, Pane, Preferences, Row, Sky, Workbench, live_status};
 use crate::workbench::controls::{Reveal, Unavailable};
@@ -82,12 +83,34 @@ impl Notice {
     }
 }
 
+struct TestedDraft {
+    host: TestedHost,
+    _expiry: gpui::Task<()>,
+}
+
+impl TestedDraft {
+    fn new(host: TestedHost, completed: Instant, cx: &mut Context<Workbench>) -> Self {
+        // 从握手完成起算，扣掉结果在 UI 队列中的等待时间。300 秒对应 TestedHost::matches。
+        let remaining = Duration::from_secs(300).saturating_sub(completed.elapsed());
+        let timer = cx.background_executor().timer(remaining);
+        // 草稿失效时随之取消。到期只触发重绘，不用旧结果回写当前草稿。
+        let expiry = cx.spawn(async move |this, cx| {
+            timer.await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        });
+        Self {
+            host,
+            _expiry: expiry,
+        }
+    }
+}
+
 pub(super) struct SshPane {
     label: Entity<Field>,
     target: Entity<Field>,
     _observe: [Subscription; 2],
     hosts: Option<Arc<ManagedHosts>>,
-    tested: Option<TestedHost>,
+    tested: Option<TestedDraft>,
     notice: Notice,
     active: Option<(Action, Arc<SshOperation>)>,
     confirm: Option<usize>,
@@ -225,7 +248,7 @@ impl Workbench {
         let label = state.label.read(cx).value.clone();
         let target = state.target.read(cx).value.clone();
         let snapshot = state.hosts.clone();
-        let previous = state.tested.take();
+        let previous = state.tested.take().map(|draft| draft.host);
         let paths = self.paths.clone();
         let op = Arc::new(SshOperation::default());
         state.active = Some((action, op.clone()));
@@ -241,8 +264,13 @@ impl Workbench {
             let notice = match action {
                 Action::Test => {
                     let checked = hosts.test(&label, &target, task.as_ref())?;
+                    let completed = Instant::now();
                     let protocol = checked.protocol();
-                    return Ok((Some(hosts), Some(checked), Notice::Tested(protocol)));
+                    return Ok((
+                        Some(hosts),
+                        Some((checked, completed)),
+                        Notice::Tested(protocol),
+                    ));
                 }
                 Action::Save => {
                     hosts.register(&previous.ok_or(HostIssue::Changed)?, &label, &target, &task)?;
@@ -288,7 +316,8 @@ impl Workbench {
                             *state = SshPane::new(view.prefs, cx);
                         }
                         state.hosts = hosts;
-                        state.tested = tested;
+                        state.tested =
+                            tested.map(|(host, completed)| TestedDraft::new(host, completed, cx));
                         state.notice = notice;
                     }
                     Err(issue) => {
@@ -416,7 +445,7 @@ impl Workbench {
         let valid = state
             .tested
             .as_ref()
-            .is_some_and(|t| t.matches(&label.value, &target.value));
+            .is_some_and(|draft| draft.host.matches(&label.value, &target.value));
         let gap = sky.metrics.gap(8.);
         let actions = || div().flex().items_center().flex_wrap().gap(gap);
         let mut bar = actions()
@@ -464,6 +493,12 @@ impl Workbench {
                 .tr("正在重新握手并登记…", "Checking again and registering…")
                 .into(),
             Some(_) => p.tr("正在更新…", "Updating…").into(),
+            None if state.tested.is_some() && !valid => p
+                .tr(
+                    "测试已过期，请重新测试连接后再保存。",
+                    "Test expired. Test the connection again before saving.",
+                )
+                .into(),
             None => state.notice.label(p),
         };
         let field = |title: &'static str, input: &Entity<Field>| {
