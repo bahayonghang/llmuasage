@@ -10,7 +10,7 @@ use crate::{
     prefs::Preferences,
     readings::{cost, grouped},
     theme::Sky,
-    workbench::{controls::TabStop, live_status},
+    workbench::live_status,
 };
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -32,9 +32,6 @@ pub(super) struct Directory {
     step: Step,
     error: Option<LoadError>,
     returning_row: Option<usize>,
-    retry: TabStop,
-    prev: TabStop,
-    next: TabStop,
 }
 
 impl Directory {
@@ -43,6 +40,13 @@ impl Directory {
             active,
             ..Self::default()
         }
+    }
+
+    pub(super) fn first_available(&self) -> Option<bool> {
+        if self.error.is_some() {
+            return Some(false);
+        }
+        self.page.as_ref().map(|page| !page.rows.is_empty())
     }
 
     pub(super) fn needs_page(&self) -> bool {
@@ -161,6 +165,7 @@ impl State {
         cx: &Context<Workbench>,
     ) -> Div {
         let d = &self.directory;
+        let stops = &self.stops.recent;
         // Keep the invoking handle mounted across the asynchronous recheck.
         let returning = d.returning_row.map(|index| &self.targets[index].focus);
         let mut controls = div()
@@ -173,8 +178,18 @@ impl State {
             let step = d.step;
             controls = controls.child(
                 retry("recent-retry", error, p.tr("重试", "Retry"), p, sky, 37)
-                    .track_focus(returning.unwrap_or_else(|| d.retry.handle(37, cx)))
-                    .on_click(cx.listener(move |view, _, _, cx| view.read_recent(step, cx))),
+                    .track_focus(returning.unwrap_or_else(|| stops.retry.handle(37, cx)))
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        let state = &mut view.sessions;
+                        if state.directory.returning_row.is_none() {
+                            if state.directory.page.is_some() {
+                                window.focus(&state.targets[0].focus, cx);
+                            } else {
+                                state.await_first_row(window, cx);
+                            }
+                        }
+                        view.read_recent(step, cx);
+                    })),
             );
         }
         if d.request.loading.is_some() {
@@ -206,11 +221,11 @@ impl State {
         };
         controls = controls.child(live_status("recent-position", position));
         for (step, enabled, slot, order, id) in [
-            (Step::Previous, number > 1, &d.prev, 38, "recent-prev"),
+            (Step::Previous, number > 1, &stops.prev, 38, "recent-prev"),
             (
                 Step::Next,
                 page.next_cursor.is_some(),
-                &d.next,
+                &stops.next,
                 39,
                 "recent-next",
             ),

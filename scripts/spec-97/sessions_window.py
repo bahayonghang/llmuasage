@@ -49,6 +49,34 @@ def check_rows(ids, viewport, prefix):
         visible(nodes, prefix + str(i), viewport)
 
 
+def focused_in_view(nodes, key, viewport="reading-sheet"):
+    focused = [n for n in nodes if n["focused"]]
+    require([n["id"] for n in focused] == [key],
+            f"Expected {key}, got {[(n['role'], n['id'], n['name']) for n in focused]}")
+    target, = focused
+    require(target["enabled"] and target["focusable"] and not target["offscreen"],
+            f"Unavailable focus target: {key}")
+    visible(nodes, key, viewport)
+    if viewport != "reading-sheet":
+        visible(nodes, key, "reading-sheet")
+
+
+def focus_shot(win, name, key, viewport="reading-sheet"):
+    """Check the painted outline as well as the bounds exposed by AccessKit."""
+    from PIL import Image
+
+    ids = win.shot(name, 1280, "dark")
+    focused_in_view(win.receipt["steps"][-1]["uia"], key, viewport)
+    node = ids[key]
+    top = round(node["y"] - node["height"] / 2)
+    x, y = gui.ScreenToClient(win.hwnd, (round(node["x"]), top))
+    proof = win.receipt["images"][-1]
+    with Image.open(win.out / proof["file"]) as image:
+        edges = [image.getpixel((x, y + dy))[:3] for dy in (1, round(node["height"]) - 2)]
+    proof["focus_edges"] = edges
+    require(edges == [(130, 192, 255)] * 2, f"Missing dark focus outline on {key}: {edges}")
+
+
 def changed_rank(args, env, db, receipt):
     profile(db)
     with opened(args, env, receipt, "dark") as win:
@@ -67,10 +95,18 @@ def changed_rank(args, env, db, receipt):
                         absent=["返回会话排行", first])
         require(not any(n["name"].startswith("打开会话 ") for n in nodes),
                 "A stale rank remained in the automation tree")
-        win.shot("expired", 1280, "dark")
-        win.click("重新读取会话", nodes)
-        win.see("New snapshot", "活动与排行", contains=["3,029 Token"])
-        reveal(win, "打开会话 1 · ")
+        focus_shot(win, "expired", "reload-sessions")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.key(wc.VK_TAB)
+        focused_in_view(win.see("Leave expired ranking"), "applied-scope")
+        win.key(wc.VK_TAB)
+        focused_in_view(win.see("Return to reload", "重新读取会话"), "reload-sessions")
+        win.key(wc.VK_RETURN)
+        nodes = win.see("New snapshot", "活动与排行", contains=["3,029 Token", "打开会话 1 · "])
+        focused_in_view(nodes, "session-rank-0", "sessions-page")
+        focus_shot(win, "reloaded-rank", "session-rank-0", "sessions-page")
+        win.key(wc.VK_TAB)
+        focused_in_view(win.see("Continue from new ranking"), "session-rank-1", "sessions-page")
 
 
 def layout(args, env, db, receipt):
@@ -123,10 +159,18 @@ def layout(args, env, db, receipt):
         win.click("下一页")
         win.see("Next twenty", "第 2 页 · 20 个会话")
         win.click("今天")
-        win.see("Reject cursor across a date change", "从第一页重新读取",
-                absent=["第 2 页 · 20 个会话"])
+        nodes = win.see("Reject cursor across a date change", "从第一页重新读取",
+                        absent=["第 2 页 · 20 个会话"])
+        focused_in_view(nodes, "today")
+        visible(nodes, "reload-sessions", "reading-sheet")
         win.click("从第一页重新读取")
-        win.see("Restart on the new range", "当前范围内没有会话。")
+        nodes = win.see("Restart on the new range", "当前范围内没有会话。")
+        focused_in_view(nodes, "session-recent")
+        require(not any(n["id"].startswith("recent-session-") for n in nodes), "Stale range")
+        focus_shot(win, "empty-range", "session-recent")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.key(wc.VK_TAB)
+        focused_in_view(win.see("Leave empty directory"), "session-activity")
 
 
 def recent_page(win, number, expected):
@@ -200,8 +244,38 @@ def directory(args, env, db, receipt):
         win.click("下一页")
         nodes = win.see("Expired recent cursor", "从第一页重新读取")
         require(not any(n["id"].startswith("recent-session-") for n in nodes), "Stale rows")
+        focused_in_view(nodes, "reload-sessions")
+        focus_shot(win, "expired-recent", "reload-sessions")
         win.click("从第一页重新读取")
-        win.see("First page after external write", "第 1 页 · 20 个会话")
+        nodes = win.see("First page after external write", "第 1 页 · 20 个会话",
+                        contains=[f"打开最近会话 1 · {expected[0]['key']} · "])
+        focused_in_view(nodes, "recent-session-0", "recent-list")
+        focus_shot(win, "reloaded-recent", "recent-session-0", "recent-list")
+        win.key(wc.VK_TAB)
+        focused_in_view(win.see("Continue on first page"), "recent-session-1", "recent-list")
+
+        # Hold only the next read on this disposable copy. The selected tab remains
+        # Recent, but deliberately move keyboard focus away before the rows arrive.
+        change_one_token(db, -1)
+        win.click("下一页")
+        win.focus("Second expired cursor", "reload-sessions", "从第一页重新读取")
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.executescript("""
+                ALTER TABLE usage_event RENAME TO synthetic_events;
+                CREATE VIEW usage_event AS SELECT rowid AS rowid, * FROM synthetic_events
+                WHERE (WITH RECURSIVE pause(x) AS (
+                    VALUES(5000000) UNION ALL SELECT x-1 FROM pause WHERE x>0
+                ) SELECT min(x) FROM pause) = 0;
+            """)
+        win.press(wc.VK_RETURN)
+        loading = "正在读取最近会话…"
+        win.focus("Reload in flight", "session-recent", loading)
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.key(wc.VK_TAB)
+            win.focus("Leave while loading", "session-activity", loading)
+        nodes = win.focus("Late first page", "session-activity", "第 1 页 · 20 个会话")
+        focused_in_view(nodes, "session-activity")
+        visible(nodes, "recent-session-0", "recent-list")
 
 
 @contextmanager

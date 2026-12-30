@@ -4,7 +4,7 @@ use gpui::{
 };
 use llmusage::query::{SessionAnalysis, SessionGroup, TopSessionRow, TopSessionsSort as Sort};
 
-use super::{MODELS, PERIOD, PROJECTS, ROW, SORT, State, Target, Workbench};
+use super::{MODELS, PERIOD, PROJECTS, ROW, SORT, State, Target, Transfer, Workbench};
 use crate::{
     model::LoadError,
     prefs::Preferences,
@@ -14,6 +14,7 @@ use crate::{
 };
 
 const CHECK_ORDER: isize = 34;
+const RELOAD_ORDER: isize = 39;
 
 fn tab_order(recent: bool) -> isize {
     35 + isize::from(recent)
@@ -265,6 +266,7 @@ impl Workbench {
     ) -> AnyElement {
         let p = self.prefs;
         let state = &mut self.sessions;
+        state.transfer_focus(window, cx);
         if state.expired.is_some() {
             return div()
                 .flex()
@@ -276,20 +278,20 @@ impl Workbench {
                     LoadError::Changed.message(p),
                 ))
                 .child(
-                    self.actions
-                        .button(
-                            cx,
-                            "reload-sessions",
-                            if state.directory.active {
-                                p.tr("从第一页重新读取", "Reload first page")
-                            } else {
-                                p.tr("重新读取会话", "Reload sessions")
-                            },
-                            39,
-                            false,
-                            sky,
-                        )
-                        .on_click(cx.listener(|view, _, _, cx| view.load_sessions(true, cx))),
+                    action(
+                        "reload-sessions",
+                        if state.directory.active {
+                            p.tr("从第一页重新读取", "Reload first page")
+                        } else {
+                            p.tr("重新读取会话", "Reload sessions")
+                        },
+                        RELOAD_ORDER,
+                        false,
+                        sky,
+                    )
+                    .accessibility_id("reload-sessions")
+                    .track_focus(state.stops.reload.handle(RELOAD_ORDER, cx))
+                    .on_click(cx.listener(|view, _, _, cx| view.load_sessions(true, cx))),
                 )
                 .into_any_element();
         }
@@ -331,13 +333,20 @@ impl Workbench {
                     sky,
                     CHECK_ORDER,
                 )
-                .track_focus(&self.actions.focus("session-check", CHECK_ORDER, cx))
+                .track_focus(state.stops.check.handle(CHECK_ORDER, cx))
                 .on_click(cx.listener(|view, _, _, cx| view.load_sessions(false, cx))),
             );
         }
         if let Some(members) = &state.members {
             return body
-                .child(members.render(&state.events, state.directory.active, p, sky, cx))
+                .child(members.render(
+                    &state.events,
+                    &state.stops,
+                    state.directory.active,
+                    p,
+                    sky,
+                    cx,
+                ))
                 .into_any_element();
         }
         state.prepare_targets(window, cx);
@@ -358,7 +367,7 @@ impl Workbench {
             } else {
                 "session-activity"
             };
-            let focus = self.actions.focus(id, tab_order(recent), cx);
+            let focus = state.stops.tabs[usize::from(recent)].handle(tab_order(recent), cx);
             tabs = tabs.child(
                 sky.selection(
                     id,
@@ -367,9 +376,10 @@ impl Workbench {
                     state.directory.active == recent,
                     false,
                 )
-                .track_focus(&focus)
+                .track_focus(focus)
                 .on_click(cx.listener(move |view, _, window, cx| {
-                    window.focus(&focus, cx);
+                    let tab = &view.sessions.stops.tabs[usize::from(recent)];
+                    window.focus(tab.handle(tab_order(recent), cx), cx);
                     if view.sessions.directory.active != recent {
                         view.sessions.directory.active = recent;
                         view.load_sessions(true, cx);
@@ -406,7 +416,7 @@ impl Workbench {
                     sky,
                     39,
                 )
-                .track_focus(&self.actions.focus("retry-activity", 39, cx))
+                .track_focus(state.stops.activity_retry.handle(39, cx))
                 .on_click(cx.listener(|view, _, _, cx| view.load_activity(cx))),
             ),
             Some(Ok(data)) if data.summary.event_count == 0 => page.child(live_status(
@@ -468,6 +478,63 @@ impl Target {
 }
 
 impl State {
+    pub(super) fn await_first_row(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
+        let recent = self.directory.active;
+        let tab = &self.stops.tabs[usize::from(recent)];
+        window.focus(tab.handle(tab_order(recent), cx), cx);
+        self.transfer = Transfer::FirstRow;
+    }
+
+    fn transfer_focus(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
+        if matches!(self.transfer, Transfer::Replacing) {
+            self.transfer = Transfer::None;
+            let stops = &self.stops;
+            let displaced = stops.reload.is_focused(window)
+                || stops.check.is_focused(window)
+                || stops.activity_retry.is_focused(window)
+                || stops.back.is_focused(window)
+                || stops.members.focused(window)
+                || stops.recent.focused(window)
+                || self.targets.iter().any(|t| t.focus.is_focused(window));
+            // 旧锚点属于旧滚动区，只能用于这一次焦点交接。
+            self.targets.clear();
+            if self.expired.is_some() {
+                if displaced || stops.tabs.iter().any(|tab| tab.is_focused(window)) {
+                    window.focus(stops.reload.handle(RELOAD_ORDER, cx), cx);
+                }
+                return;
+            }
+            if displaced {
+                self.await_first_row(window, cx);
+            }
+        }
+        if !matches!(self.transfer, Transfer::FirstRow) {
+            return;
+        }
+        // 等待时由当前标签接住焦点；用户已移走时取消交接，空页则留在标签。
+        let recent = self.directory.active;
+        if !self.stops.tabs[usize::from(recent)].is_focused(window) {
+            self.transfer = Transfer::None;
+            return;
+        }
+        let available = if recent {
+            self.directory.first_available()
+        } else {
+            self.ranking
+                .result
+                .as_ref()
+                .map(|result| result.as_ref().is_ok_and(|rows| !rows.is_empty()))
+        };
+        if let Some(available) = available {
+            self.transfer = Transfer::None;
+            if available {
+                self.prepare_targets(window, cx);
+                let index = if recent { 0 } else { ROW };
+                window.focus(&self.targets[index].focus, cx);
+            }
+        }
+    }
+
     pub(super) fn choice(
         &self,
         slot: usize,

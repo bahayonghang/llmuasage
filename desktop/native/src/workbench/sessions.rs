@@ -3,7 +3,7 @@ use std::sync::Arc;
 use gpui::{AppContext, Context, FocusHandle, ScrollAnchor, ScrollHandle, Subscription, Window};
 use llmusage::query::{HourOfWeekCell, SessionAnalysis, TopSessionRow, TopSessionsSort};
 
-use super::{Load, Page, Workbench};
+use super::{Load, Page, Workbench, controls::TabStop};
 use crate::model::{
     Cancel, LoadError,
     sessions::{MemberPage, Sessions},
@@ -62,6 +62,8 @@ pub(super) struct State {
     day: Option<usize>,
     cell: Option<usize>,
     targets: Vec<Target>,
+    stops: Stops,
+    transfer: Transfer,
     returning: bool,
     rank_return: Option<FocusHandle>,
     scroll: ScrollHandle,
@@ -84,6 +86,42 @@ struct Target {
     focus: FocusHandle,
     anchor: ScrollAnchor,
     _reveal: Subscription,
+}
+
+// 换快照时只保留控件身份，不保留旧行或游标。下一帧仍能判断
+// 被撤下的控件是否拥有焦点，不能靠窗口失焦猜测用户去了哪里。
+#[derive(Default)]
+enum Transfer {
+    #[default]
+    None,
+    Replacing,
+    FirstRow,
+}
+
+#[derive(Default)]
+struct Stops {
+    tabs: [TabStop; 2],
+    reload: TabStop,
+    check: TabStop,
+    activity_retry: TabStop,
+    back: TabStop,
+    members: PagerStops,
+    recent: PagerStops,
+}
+
+#[derive(Default)]
+struct PagerStops {
+    prev: TabStop,
+    next: TabStop,
+    retry: TabStop,
+}
+
+impl PagerStops {
+    fn focused(&self, window: &Window) -> bool {
+        self.prev.is_focused(window)
+            || self.next.is_focused(window)
+            || self.retry.is_focused(window)
+    }
 }
 
 impl State {
@@ -118,21 +156,30 @@ impl State {
         }
     }
 
-    fn expire(&mut self) {
+    fn replace(&mut self, selection: Option<Arc<Sessions>>, expired: Option<Expired>) {
         *self = State {
-            selection: self.selection.take(),
-            // Remember the cursor boundary even after dropping the member panel.
-            expired: Some(if self.activity() {
-                Expired::Activity
-            } else {
-                Expired::Cursor
-            }),
+            selection,
+            expired,
             directory: recent::Directory::new(self.directory.active),
             sort: self.sort,
             metric: self.metric,
             weekly: self.weekly,
+            stops: std::mem::take(&mut self.stops),
+            targets: std::mem::take(&mut self.targets),
+            transfer: Transfer::Replacing,
             ..State::default()
         };
+    }
+
+    fn expire(&mut self) {
+        // Remember the cursor boundary even after dropping the member panel.
+        let expired = if self.activity() {
+            Expired::Activity
+        } else {
+            Expired::Cursor
+        };
+        let selection = self.selection.take();
+        self.replace(selection, Some(expired));
     }
 
     fn prepare_targets(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
@@ -204,19 +251,13 @@ impl Workbench {
             cx.notify();
             return;
         }
-        self.sessions = State {
-            selection: Some(Sessions::new(
-                self.reader.clone(),
-                self.paths.clone(),
-                self.scope.clone(),
-                self.cutoff,
-            )),
-            sort: state.sort,
-            metric: state.metric,
-            weekly: state.weekly,
-            directory: recent::Directory::new(state.directory.active),
-            ..State::default()
-        };
+        let selection = Sessions::new(
+            self.reader.clone(),
+            self.paths.clone(),
+            self.scope.clone(),
+            self.cutoff,
+        );
+        self.sessions.replace(Some(selection), None);
         if self.sessions.directory.active {
             self.read_recent(recent::Step::Current, cx);
         } else {

@@ -5,7 +5,7 @@ use gpui::{
 };
 
 use super::{
-    Panel, ROW, Workbench,
+    Panel, ROW, Stops, Workbench,
     view::{PageButton, retry, section},
 };
 use crate::{
@@ -17,14 +17,12 @@ use crate::{
 };
 
 pub(super) struct Members {
-    actions: crate::workbench::controls::CommandStops,
     key: String,
     total: usize,
     // Each entry is the starting cursor for the following page. A failed
     // fetch keeps this position, so Retry repeats the exact same request.
     cursors: Vec<MemberCursor>,
     scroll: ScrollHandle,
-    back: FocusHandle,
     invoker: FocusHandle,
 }
 
@@ -52,14 +50,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let back = cx.focus_handle().tab_index(40).tab_stop(true);
-        window.focus(&back, cx);
+        window.focus(self.sessions.stops.back.handle(40, cx), cx);
         self.sessions.members = Some(Members {
-            actions: Default::default(),
             key,
             total,
             invoker,
-            back,
             cursors: Vec::new(),
             scroll: ScrollHandle::default(),
         });
@@ -111,7 +106,7 @@ impl Workbench {
         } else if member.cursors.pop().is_none() {
             return;
         }
-        window.focus(&member.back, cx);
+        window.focus(state.stops.back.handle(40, cx), cx);
         self.load_members(cx);
     }
 }
@@ -120,6 +115,7 @@ impl Members {
     pub(super) fn render(
         &self,
         events: &Panel<MemberPage>,
+        stops: &Stops,
         recent: bool,
         p: Preferences,
         sky: Sky,
@@ -152,14 +148,14 @@ impl Members {
                     false,
                     sky,
                 )
-                .track_focus(&self.back)
+                .track_focus(stops.back.handle(40, cx))
                 .on_click(cx.listener(|view, _, window, cx| view.return_from_members(window, cx))),
             )
             .child(live_status("session-page", label));
         let has_next = matches!(&events.result, Some(Ok(page)) if page.next_cursor.is_some());
-        for (id, next, enabled, order) in [
-            ("session-prev", false, page > 1, 41),
-            ("session-next", true, has_next, 42),
+        for (id, next, enabled, order, slot) in [
+            ("session-prev", false, page > 1, 41, &stops.members.prev),
+            ("session-next", true, has_next, 42, &stops.members.next),
         ] {
             let button = PageButton {
                 id,
@@ -168,7 +164,7 @@ impl Members {
                 busy: events.loading.is_some(),
             };
             controls = controls.child(button.render(p, sky, |el| {
-                el.track_focus(&self.actions.focus(id, order, cx)).on_click(
+                el.track_focus(slot.handle(order, cx)).on_click(
                     cx.listener(move |view, _, window, cx| view.move_members(next, window, cx)),
                 )
             }));
@@ -222,8 +218,11 @@ impl Members {
                         sky,
                         43,
                     )
-                    .track_focus(&self.actions.focus("members-retry", 43, cx))
-                    .on_click(cx.listener(|view, _, _, cx| view.load_members(cx))),
+                    .track_focus(stops.members.retry.handle(43, cx))
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        window.focus(view.sessions.stops.back.handle(40, cx), cx);
+                        view.load_members(cx);
+                    })),
                 );
             }
             Some(Ok(page)) => &page.records,
