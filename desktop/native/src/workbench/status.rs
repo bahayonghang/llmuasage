@@ -134,7 +134,7 @@ impl Phase {
             Phase::Partial(_) => (p.tr("部分成功", "Partial success"), Icon::Status),
             Phase::Skipped => (p.tr("已跳过同步", "Sync skipped"), Icon::Next),
             Phase::Protected => (p.tr("已保护旧账", "History protected"), Icon::Next),
-            Phase::SourceFailed | Phase::RemoteFailed(_) | Phase::Failed(_) => {
+            Phase::SourceFailed | Phase::RemoteFailed(_) | Phase::Unverified | Phase::Failed(_) => {
                 (p.tr("同步出错", "Sync error"), Icon::Warning)
             }
             Phase::Cancelled => (p.tr("同步已取消", "Sync cancelled"), Icon::Close),
@@ -197,6 +197,7 @@ impl Phase {
             Self::SourceFailed => tr("来源读取失败。请检查来源文件和读取权限后重试。", "Could not read source data. Check the files and read permissions, then retry.").into(),
             Self::RemoteFailed(expected) => format!("{} 0/{expected} · {}", tr("远端完成", "Hosts completed"), tr("远端同步失败。请检查主机诊断后重试。", "Remote sync failed. Check host diagnostics and retry.")),
             Self::Cancelled => tr("同步已取消，已提交记录保留。", "Sync cancelled. Committed records were kept.").into(),
+            Self::Unverified => tr("无法核对范围。同步未启动，请重试。", "Cannot verify scope. Sync did not start. Please retry.").into(),
             Self::Failed(LoadError::Changed) => Self::changed_notice(p).into(),
             Self::Failed(LoadError::Failed) => tr("同步失败。请检查来源状态、诊断和目录权限后重试。", "Sync failed. Check source status, diagnostics and folder permissions before retrying.").into(),
             Self::Failed(error) => format!("{} · {}", tr("同步失败", "Sync failed"), error.message(p)),
@@ -240,9 +241,11 @@ impl Workbench {
         match self.status.task.phase {
             Phase::Cancelling => p.tr("取消中", "Stopping"),
             _ if self.syncing() => p.tr("取消", "Cancel"),
-            Phase::Partial(_) | Phase::SourceFailed | Phase::RemoteFailed(_) | Phase::Failed(_) => {
-                p.tr("重试同步", "Retry sync")
-            }
+            Phase::Partial(_)
+            | Phase::SourceFailed
+            | Phase::RemoteFailed(_)
+            | Phase::Unverified
+            | Phase::Failed(_) => p.tr("重试同步", "Retry sync"),
             Phase::Cancelled => p.tr("继续同步", "Resume"),
             Phase::Completed(_) => p.tr("再次同步", "Sync again"),
             _ => p.tr("同步", "Sync"),
@@ -299,7 +302,7 @@ impl Workbench {
                         cx.notify();
                     }
                 } else {
-                    view.review_sync(focus.clone(), cx);
+                    view.review_sync(focus.clone(), confirm::Preview::Checking, cx);
                 }
             }))
             .into_any_element()
@@ -342,13 +345,20 @@ impl Workbench {
                         if terminal {
                             // A later batch can fail after earlier ones committed.
                             view.show_page(Load::Sync, cx);
-                            if view.status.task.phase == Phase::Failed(LoadError::Changed)
+                            let review = match view.status.task.phase {
+                                Phase::Failed(LoadError::Changed) => {
+                                    Some(confirm::Preview::Checking)
+                                }
+                                Phase::Unverified => Some(confirm::Preview::Unverified),
+                                _ => None,
+                            };
+                            if let Some(preview) = review
                                 && !stopping
                                 && view.settings.is_none()
                                 && view.editor.is_none()
                                 && !view.export.previewing()
                             {
-                                view.review_sync(invoker.clone(), cx);
+                                view.review_sync(invoker.clone(), preview, cx);
                             }
                         }
                         cx.notify();

@@ -55,6 +55,7 @@ pub(crate) enum Phase {
     Protected,
     SourceFailed,
     RemoteFailed(usize),
+    Unverified,
     Cancelled,
     Failed(LoadError),
 }
@@ -181,6 +182,7 @@ impl Phase {
                 | Self::Protected
                 | Self::SourceFailed
                 | Self::RemoteFailed(_)
+                | Self::Unverified
                 | Self::Cancelled
                 | Self::Failed(_)
         )
@@ -337,12 +339,23 @@ fn run(
         if control.cancelled.load(Ordering::SeqCst) {
             return Ok(Phase::Cancelled);
         }
-        let (id, mut events) = preview.start(registry, &store).map_err(|error| {
-            match error.downcast_ref::<llmusage::JobStartError>() {
-                Some(llmusage::JobStartError::Active(_)) => LoadError::Locked,
-                _ => LoadError::Changed,
+        let (id, mut events) = match preview.start(registry, &store) {
+            Ok(started) => started,
+            Err(error) => {
+                // 只有核对成功且快照不符才算变更。锁争用或读取失败时没有可比较的快照。
+                return match error.downcast_ref::<llmusage::JobStartError>() {
+                    Some(llmusage::JobStartError::Active(_)) => Err(LoadError::Locked),
+                    _ if matches!(
+                        error.downcast_ref::<llmusage::LlmusageError>(),
+                        Some(llmusage::LlmusageError::StaleSyncPreview)
+                    ) =>
+                    {
+                        Err(LoadError::Changed)
+                    }
+                    _ => Ok(Phase::Unverified),
+                };
             }
-        })?;
+        };
         let mut outcome = Outcome::expected(&preview);
         let id = control.id.get_or_init(|| id);
         // Close the race between admission and publishing the job ID.

@@ -11,24 +11,36 @@ use crate::{
     workbench::{Chrome, Workbench, filters::action, live_status},
 };
 
+pub(super) enum Preview {
+    Checking,
+    Unverified,
+    Ready(SyncPreview),
+}
+
 pub(super) struct Review {
     invoker: FocusHandle,
     back: FocusHandle,
     approve: FocusHandle,
     scroll: ScrollHandle,
     request: Arc<()>,
-    preview: Option<Result<SyncPreview, LoadError>>,
+    preview: Preview,
     opening: bool,
 }
 
 impl Workbench {
-    pub(super) fn review_sync(&mut self, invoker: FocusHandle, cx: &mut Context<Self>) {
+    pub(super) fn review_sync(
+        &mut self,
+        invoker: FocusHandle,
+        preview: Preview,
+        cx: &mut Context<Self>,
+    ) {
         if self.syncing() || self.status.review.is_some() {
             return;
         }
         self.timer = None;
         self.hint = None;
         self.export.clear();
+        let checking = matches!(preview, Preview::Checking);
         let request = Arc::new(());
         self.status.review = Some(Review {
             invoker,
@@ -36,9 +48,14 @@ impl Workbench {
             approve: cx.focus_handle().tab_index(11).tab_stop(true),
             scroll: ScrollHandle::new(),
             request: request.clone(),
-            preview: None,
+            preview,
             opening: true,
         });
+        cx.notify();
+        // 准入核对失败时保留这次结果，等用户重试再读取，不自动重试。
+        if !checking {
+            return;
+        }
         let paths = self.paths.clone();
         let read = cx.background_spawn(async move { import_preview(&paths) });
         cx.spawn(async move |this, cx| {
@@ -47,13 +64,15 @@ impl Workbench {
                 if let Some(state) = &mut view.status.review
                     && Arc::ptr_eq(&state.request, &request)
                 {
-                    state.preview = Some(preview);
+                    state.preview = match preview {
+                        Ok(preview) => Preview::Ready(preview),
+                        Err(_) => Preview::Unverified,
+                    };
                     cx.notify();
                 }
             });
         })
         .detach();
-        cx.notify();
     }
 
     pub(in crate::workbench) fn reviewing_sync(&self) -> bool {
@@ -124,11 +143,11 @@ impl Workbench {
             "报表筛选不再限制同步。只导入新用量，跳过旧口径来源并保留历史。统计刷新只读。",
             "Report filters no longer limit sync. Legacy sources are skipped and history stays intact. Refresh only reads statistics.").into()).text_color(rgb(sky.secondary)));
         match &state.preview {
-            None => body = body.child(live_status("sync-reading",p.tr("正在核对范围…","Checking scope…"))),
-            Some(Err(_)) => body = body.child(live_status("sync-invalid",p.tr(
+            Preview::Checking => body = body.child(live_status("sync-reading",p.tr("正在核对范围…","Checking scope…"))),
+            Preview::Unverified => body = body.child(live_status("sync-invalid",p.tr(
                 "无法核对范围。请检查共享配置、目录和主机登记，返回后重试。",
                 "Cannot verify scope. Check policy, paths and registrations, then go back and retry."))),
-            Some(Ok(preview)) => {
+            Preview::Ready(preview) => {
                 let section = |id: &'static str, title:&'static str, detail:String| {
                     div().flex().flex_col().gap(px(4.)).flex_shrink_0().child(sky.section(title)).child(label(id, detail))
                 };
@@ -141,7 +160,8 @@ impl Workbench {
                         .min_h(px(45.)).on_click(cx.listener(move |view,_,window,cx| {
                             let Some(current) = &view.status.review else {return};
                             if view.syncing() || !Arc::ptr_eq(&current.request,&approval) {return}
-                            let Some(Ok(preview)) = current.preview.clone() else {return};
+                            let Preview::Ready(preview) = &current.preview else {return};
+                            let preview = preview.clone();
                             let invoker = current.invoker.clone();
                             view.exit_sync_review(window,cx);
                             view.start_import(preview,invoker,cx);

@@ -121,7 +121,7 @@ impl SyncPreview {
     pub fn start(&self, jobs: &JobRegistry, store: &Store) -> Result<(JobId, Receiver<JobEvent>)> {
         ensure!(self.has_targets(), "no sync targets");
         let (current, policy) = Self::read(store)?;
-        ensure!(*self == current, "sync preview changed");
+        ensure!(*self == current, LlmusageError::StaleSyncPreview);
         jobs.start_preview(store, current, policy)
     }
 }
