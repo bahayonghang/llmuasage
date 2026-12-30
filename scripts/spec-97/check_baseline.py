@@ -41,7 +41,7 @@ def main():
             "SPEC97_EVIDENCE", str(ROOT.parent / "llmusage-spec-97-evidence")
         )
         return subprocess.call(
-            [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(TOOLS)],
+            [sys.executable, "-B", "-m", "unittest", "discover", "-v", "-s", str(TOOLS)],
             cwd=stage,
             env=env,
         )
