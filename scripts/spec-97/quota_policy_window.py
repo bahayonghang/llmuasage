@@ -7,12 +7,15 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
+import pywintypes
 import win32con as wc
+import win32file
 import win32gui as gui
+from winerror import ERROR_LOCK_VIOLATION
 
 from source_window import opened
 from shell_window import USER, assert_private, check_exe, digest, fixture, private_desktop, require, save
-from time import sleep, time
+from time import monotonic, sleep, time
 import win32api
 from quota_window import seed
 
@@ -64,8 +67,19 @@ def policy_snapshot(path):
 @contextmanager
 def policy_writer(path):
     with path.open("a+b") as lock:
-        lock.seek(0)
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        handle = msvcrt.get_osfhandle(lock.fileno())
+        flags = wc.LOCKFILE_EXCLUSIVE_LOCK | wc.LOCKFILE_FAIL_IMMEDIATELY
+        offset = pywintypes.OVERLAPPED()
+        # The policy watcher may briefly hold a shared lock before replay starts.
+        deadline = monotonic() + .5
+        while True:
+            try:
+                win32file.LockFileEx(handle, flags, 1, 0, offset)
+                break
+            except pywintypes.error as error:
+                if error.winerror != ERROR_LOCK_VIOLATION or monotonic() >= deadline:
+                    raise
+                sleep(.01)
         yield
 
 
