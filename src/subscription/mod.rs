@@ -241,12 +241,19 @@ pub async fn fetch_all_cancellable(
     let Some(paths) = paths else {
         return finish(initial, rows);
     };
+    // 桌面在 20 秒工作时限内最多给服务商 18 秒。即使服务商超时，仍独立
+    // 留 1 秒等写锁，余下时间用于复核、写盘和返回。终端沿用请求时限。
+    let publish_budget = if deadline.is_some() {
+        Duration::from_secs(1)
+    } else {
+        ctx.timeout
+    };
     // Do not hold the cross-process lock over credential or network I/O.
     // Revalidate on cache hits too. A stale response cannot replace a newer
     // observation for another provider, even in the same wall-clock second.
     let Ok(Some(_lock)) = crate::runtime::policy::SharedPolicy::quota_writer_lock(
         &paths.root_dir,
-        ctx.lock_budget(deadline),
+        publish_budget,
         &cancelled,
     )
     .await

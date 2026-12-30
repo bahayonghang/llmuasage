@@ -66,6 +66,57 @@ async fn expired_worker_budget_never_opens_logins_or_contacts_providers() -> any
 }
 
 #[tokio::test]
+async fn quota_provider_timeout_keeps_success_after_reader_unlocks() -> anyhow::Result<()> {
+    use crate::runtime::policy::PolicyChange;
+
+    let _lock = ENV_LOCK.lock().await;
+    let _env = isolate_credential_env();
+    let home = tempfile::tempdir()?;
+    write_creds(home.path());
+    let paths = crate::AppPaths::with_root(home.path().to_owned())?;
+    SharedPolicy::load(&paths)?
+        .save(&["claude", "codex"].map(|id| PolicyChange::QuotaEnabled(id.into(), false)))?;
+    let (base, hits, server) = spawn_server(StatusCode::OK).await;
+    let mut context = ctx(home.path(), &base);
+    let stalled = TcpListener::bind("127.0.0.1:0").await?;
+    context.endpoints.grok_task_usage = format!("http://{}/slow", stalled.local_addr()?);
+
+    // 另一端读策略不阻塞请求，但占用共享锁直到 Grok 超时后才放行缓存发布。
+    let (_, reader) = SharedPolicy::try_quota_snapshot(&paths)?.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let (live, ()) = tokio::join!(
+        biased;
+        fetch_all_with_provider_deadline(&context, true, deadline),
+        async {
+            let _connection = tokio::time::timeout_at(deadline.into(), stalled.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            tokio::time::sleep_until((deadline + Duration::from_millis(25)).into()).await;
+            drop(reader);
+        }
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    assert!(live.access.valid());
+    assert!(!live.outcome.cache_hit);
+    assert_eq!(live.outcome.report.outputs[0].provider, "Kimi");
+    assert_eq!(
+        live.outcome.report.outputs[0].metrics[0].remaining_percent,
+        34.
+    );
+    assert_eq!(live.outcome.report.diagnostics[0].provider, "Grok Build");
+    assert_eq!(live.diagnostic(0), Some(&DiagnosticHint::Timeout));
+
+    let cached = fetch_all_with_presentation(&context, false).await;
+    assert!(cached.outcome.cache_hit);
+    assert_eq!(cached.outcome.report, live.outcome.report);
+    assert_eq!(cached.diagnostic(0), Some(&DiagnosticHint::Timeout));
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    server.abort();
+    Ok(())
+}
+
+#[tokio::test]
 async fn leaving_during_cache_publication_stops_before_readers_unlock() -> anyhow::Result<()> {
     let _lock = ENV_LOCK.lock().await;
     let _env = isolate_credential_env();
