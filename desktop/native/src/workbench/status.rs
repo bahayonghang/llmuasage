@@ -645,7 +645,12 @@ impl Workbench {
                 }),
             );
         let mut content = div().flex().flex_col().gap(px(16.)).pb(px(24.));
-        let progress = (state.section == Section::Sync || self.syncing()).then(|| {
+        let show_progress = match state.section {
+            Section::Sync => true,
+            Section::Diagnostics => !matches!(state.task.phase, Phase::Idle),
+            _ => self.syncing(),
+        };
+        let progress = show_progress.then(|| {
             let label = state.task.phase.label(p);
             div()
                 .flex()
