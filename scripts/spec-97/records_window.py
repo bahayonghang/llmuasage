@@ -1,6 +1,6 @@
 """Records acceptance on an isolated Win32 desktop. No global input or desktop capture."""
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 import json
 from pathlib import Path
 import sqlite3
@@ -212,6 +212,31 @@ def pointer(win, nodes, locale, theme):
     gui.PostMessage(win.hwnd, wc.WM_MOUSEMOVE, 0, win32api.MAKELONG(200, 40))
 
 
+@contextmanager
+def busy_record_read(lock):
+    """只在临时副本上让热读进入首次准备的写锁探测，不执行迁移。"""
+    schema, = lock.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    require(schema == "25", "Expected the prepared v25 edge fixture")
+    # 当前版本的热读会跳过写锁。先让其他连接看见旧标记，再持锁触发页面读取。
+    lock.execute("UPDATE meta SET value='24' WHERE key='schema_version'")
+    lock.commit()
+    try:
+        lock.execute("BEGIN IMMEDIATE")
+        yield
+    finally:
+        # 同一事务恢复标记再释放锁，避免重试时看到旧版本。
+        lock.execute("UPDATE meta SET value=? WHERE key='schema_version'", (schema,))
+        lock.commit()
+
+
+class SetupWindow(ShellWindow):
+    def capture_overview(self, theme, backdrop, *, hovered=False, active=True):
+        # 准备失败时还没有总览，不能按总览控件的坐标取样。
+        require(not active and not hovered, "Expected inactive setup screen")
+        self.capture(1280, theme, "setup-inactive")
+        self.receipt["images"][-1]["active"] = False
+
+
 def states(args, env, db, receipt):
     """Force failure without opening a personal database or running a real sync."""
     prefs = db.parent / "desktop.json"
@@ -219,30 +244,51 @@ def states(args, env, db, receipt):
     with closing(sqlite3.connect(db)) as lock:
         lock.execute("BEGIN IMMEDIATE")
         with launch(args.exe, env) as pid:
-            win = ShellWindow(pid, env, args.out, receipt)
+            win = SetupWindow(pid, env, args.out, receipt)
             win.layout(1280)
-            nodes = win.see("busy startup", contains=["数据库正忙"])
-            win.click("用量记录", nodes)
-            win.see("loading", "正在读取用量记录…")
-            win.capture(1280, "dark", "loading")
-            nodes = win.see("read failure", "重试", contains=["数据库正忙"])
-            win.capture(1280, "dark", "failed")
+            win.private_input(args.desktop, "dark", "solid")
+            nodes = win.see("busy startup", "数据库准备失败", "重试数据库准备",
+                            absent=["总览", "用量记录", "同步", "刷新"])
+            require([n["id"] for n in nodes if n["focused"]] == ["retry-setup"],
+                    "Setup retry did not receive focus")
+            win.capture(1280, "dark", "setup-failed")
             lock.rollback()
+            win.click("重试数据库准备", nodes)
+            nodes = win.see("overview after setup retry", "总览", "用量记录", "3,028", "Token 趋势",
+                            absent=["数据库准备失败", "重试数据库准备"])
+            require([n["id"] for n in nodes if n["id"].startswith("nav-") and n["selected"]]
+                    == ["nav-overview"], "Setup retry did not open the overview")
+            win.capture(1280, "dark", "setup-recovered")
+
+            with busy_record_read(lock):
+                win.click("用量记录", nodes)
+                win.see("loading", "正在读取用量记录…", absent=["重试", "重试数据库准备"])
+                win.capture(1280, "dark", "loading")
+                nodes = win.see("read failure", "重试", contains=["数据库正忙"],
+                                absent=["正在读取用量记录…", "重试数据库准备"])
+                win.capture(1280, "dark", "failed")
             win.click("重试", nodes)
-            nodes = win.see("successful retry", contains=["展开记录 1 ·", "3,028"])
+            nodes = win.see("successful retry", contains=["展开记录 1 ·", "3,028"], absent=["重试"])
+            first_page = [n["name"] for n in nodes if n["id"].startswith("event-row-")]
+            require(len(first_page) == 20, "Retry did not restore the whole first page")
             # Drop no data. Temporarily hide the revision table only in this
             # disposable copy, so a failed Next must retain the first page.
             lock.execute("ALTER TABLE usage_revision RENAME TO fixture_revision")
             try:
                 win.click("下一页", nodes)
                 nodes = win.see("stale result", "重试", contains=["显示上次结果", "展开记录 1 ·"])
+                require([n["name"] for n in nodes if n["id"].startswith("event-row-")] == first_page,
+                        "Failed Next changed the first page")
                 win.capture(1280, "dark", "stale")
             finally:
                 lock.execute("ALTER TABLE fixture_revision RENAME TO usage_revision")
             win.click("重试", nodes)
-            nodes = win.see("retry after revision change", "重新加载第一页")
+            nodes = win.see("retry after revision change", "重新加载第一页",
+                            contains=["读取期间数据已更改"], absent=["重试"])
+            require(not any(n["id"].startswith("event-row-") for n in nodes),
+                    "Invalidated cursor still shows rows")
             win.click("重新加载第一页", nodes)
-            win.see("reloaded", contains=["展开记录 1 ·"])
+            win.see("reloaded", contains=["展开记录 1 ·", "3,028"], absent=["重新加载第一页"])
             win.close()
 
     for case in ("filtered", "empty"):
@@ -274,20 +320,11 @@ def review(args, env, db, receipt):
         nodes = win.see("overview", "3,028")
         win.click("用量记录", nodes)
         nodes = win.see("loaded", contains=["展开记录 1 ·"])
-        # Only a first-contact read takes the writer lease. Force that probe
-        # without allowing an actual migration in this throwaway database.
-        lock.execute("UPDATE meta SET value='24' WHERE key='schema_version'")
-        lock.commit()
-        lock.execute("BEGIN IMMEDIATE")
-        try:
+        with busy_record_read(lock):
             win.click("下一页", nodes)
             pending = win.see("page busy", "正在更新用量记录…")
             win.capture(1280, "dark", "busy")
             win.see("read timeout", "重试", contains=["数据库正忙"])
-        finally:
-            lock.rollback()
-            lock.execute("UPDATE meta SET value='25' WHERE key='schema_version'")
-            lock.commit()
         nodes = win.see("idle after paging", "重试", absent=["正在更新用量记录…"])
         require(all(n["enabled"] for n in nodes if n["id"] in ("event-row-0", "events-tab")),
                 "Paging controls did not recover")
