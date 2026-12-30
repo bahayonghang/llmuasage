@@ -2,6 +2,7 @@
 import argparse
 from contextlib import closing, contextmanager
 import json
+import msvcrt
 from pathlib import Path
 import sqlite3
 import sys
@@ -326,6 +327,67 @@ def pose(node):
     return node["name"], node["x"], node["y"]
 
 
+def retry_recent_move(win, db, first_page, next_key):
+    def rows(nodes):
+        return [n for n in nodes if n["id"].startswith("recent-session-")]
+
+    def at_bottom():
+        ids = {n["id"]: n for n in win.snapshot() if n["id"]}
+        view, last = ids["recent-list"], ids["recent-session-19"]
+        return last["y"] + last["height"] / 2 <= view["y"] + view["height"] / 2 + 1
+
+    def failed(step):
+        nodes = win.see(step, "第 1 页 · 20 个会话", contains=["重试 · 数据库正忙"])
+        retry, = [n for n in nodes if n["role"] == "ControlType.Button"
+                  and n["name"].startswith("重试 · 数据库正忙")]
+        sheet, = [n for n in nodes if n["id"] == "reading-sheet"]
+        require(retry["enabled"] and retry["focusable"] and retry["left"] >= sheet["left"]
+                and retry["right"] <= sheet["right"]
+                and abs(retry["y"] - sheet["y"]) + retry["height"] / 2 <= sheet["height"] / 2 + 1,
+                "Recent retry is not available inside the sheet")
+        require([n["name"] for n in rows(nodes)] == [n["name"] for n in rows(first_page)],
+                "Failed move changed the first page")
+        return nodes, retry
+
+    # 只锁临时副本的 SQLite PENDING_BYTE，阻止新连接取得共享读锁。
+    # WAL 下写事务不阻塞读；提交 DDL 又会改变常驻观察连接的 data_version。
+    with db.open("rb", buffering=0) as lock:
+        lock.seek(0x40000000)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        try:
+            win.click("下一页")
+            failed("Next page blocked")
+            win.scroll(-40)
+            until("Scroll to the last session on page one", at_bottom)
+            before, retry = failed("Retry from the bottom of page one")
+            visible(before, "recent-session-19", "recent-list")
+            view, = [n for n in before if n["id"] == "recent-list"]
+            first = rows(before)[0]
+            require(first["y"] + first["height"] / 2 <= view["y"] - view["height"] / 2,
+                    "The old first session is still in view")
+            win.click(retry["name"], before)
+            # 必须经过新一轮读取，不能把点击前的错误当作第二次失败。
+            pending = win.see("Pointer retry in flight", "正在读取最近会话…", absent=[retry["name"]])
+            after, retry = failed("Pointer retry blocked again")
+            win.capture(1280, "dark", "recent-retry-blocked")
+            require([pose(n) for n in rows(after)] == [pose(n) for n in rows(before)],
+                    "Failed retry moved the old page")
+            focused = [n for n in after if n["focused"]]
+            require(focused == [retry], f"Expected focus on Retry, got {[n['id'] for n in focused]}")
+            focused_in_view(pending, "session-recent")
+        finally:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+
+    win.key(wc.VK_RETURN)
+    nodes = win.see("Enter retries the same next page", "第 2 页 · 20 个会话",
+                    contains=[f"打开最近会话 21 · {next_key} · "], absent=[retry["name"]])
+    focused_in_view(nodes, "recent-session-0", "recent-list")
+    focus_shot(win, "recent-retry-recovered", "recent-session-0", "recent-list")
+    win.click("上一页")
+    nodes = win.see("Back to the first page", "第 1 页 · 20 个会话")
+    focused_in_view(nodes, "recent-session-0", "recent-list")
+
+
 def directory(args, env, db, receipt):
     profile(db)
     oracle = args.db.parent / "expected.json"
@@ -383,6 +445,7 @@ def directory(args, env, db, receipt):
         focus_shot(win, "reloaded-recent", "recent-session-0", "recent-list")
         win.key(wc.VK_TAB)
         focused_in_view(win.see("Continue on first page"), "recent-session-1", "recent-list")
+        retry_recent_move(win, db, nodes, expected[20]["key"])
 
         # Hold only the next read on this disposable copy. The selected tab remains
         # Recent, but deliberately move keyboard focus away before the rows arrive.

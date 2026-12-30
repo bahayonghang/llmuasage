@@ -3,7 +3,7 @@ use llmusage::query::{RecentSession, RecentSessionPage};
 
 use super::{
     Panel, State, Workbench,
-    view::{PageButton, retry, scroll_sessions},
+    view::{PageButton, RECENT_RETRY_ORDER, retry, scroll_sessions},
 };
 use crate::{
     model::{LoadError, records::PAGE_SIZE},
@@ -42,11 +42,15 @@ impl Directory {
         }
     }
 
-    pub(super) fn first_available(&self) -> Option<bool> {
-        if self.error.is_some() {
-            return Some(false);
+    pub(super) fn first_available(&self) -> Option<Result<bool, LoadError>> {
+        // 翻页时仍显示旧页，但它的首行不是这次请求的焦点目标。
+        if self.request.loading.is_some() {
+            return None;
         }
-        self.page.as_ref().map(|page| !page.rows.is_empty())
+        if let Some(error) = self.error {
+            return Some(Err(error));
+        }
+        self.page.as_ref().map(|page| Ok(!page.rows.is_empty()))
     }
 
     pub(super) fn needs_page(&self) -> bool {
@@ -177,19 +181,25 @@ impl State {
         if let Some(error) = d.error {
             let step = d.step;
             controls = controls.child(
-                retry("recent-retry", error, p.tr("重试", "Retry"), p, sky, 37)
-                    .track_focus(returning.unwrap_or_else(|| stops.retry.handle(37, cx)))
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        let state = &mut view.sessions;
-                        if state.directory.returning_row.is_none() {
-                            if state.directory.page.is_some() {
-                                window.focus(&state.targets[0].focus, cx);
-                            } else {
-                                state.await_first_row(window, cx);
-                            }
-                        }
-                        view.read_recent(step, cx);
-                    })),
+                retry(
+                    "recent-retry",
+                    error,
+                    p.tr("重试", "Retry"),
+                    p,
+                    sky,
+                    RECENT_RETRY_ORDER,
+                )
+                .accessibility_id("recent-retry")
+                .track_focus(
+                    returning.unwrap_or_else(|| stops.retry.handle(RECENT_RETRY_ORDER, cx)),
+                )
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    let state = &mut view.sessions;
+                    if state.directory.returning_row.is_none() {
+                        state.await_first_row(window, cx);
+                    }
+                    view.read_recent(step, cx);
+                })),
             );
         }
         if d.request.loading.is_some() {
@@ -240,7 +250,7 @@ impl State {
                 el.track_focus(slot.handle(order, cx)).on_click(cx.listener(
                     move |view, _, window, cx| {
                         if view.sessions.directory.request.loading.is_none() {
-                            window.focus(&view.sessions.targets[0].focus, cx);
+                            view.sessions.await_first_row(window, cx);
                             view.read_recent(step, cx);
                         }
                     },

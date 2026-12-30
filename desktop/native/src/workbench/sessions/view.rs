@@ -16,6 +16,7 @@ use crate::{
 };
 
 const CHECK_ORDER: isize = 34;
+pub(super) const RECENT_RETRY_ORDER: isize = 37;
 const RELOAD_ORDER: isize = 39;
 
 fn tab_order(recent: bool) -> isize {
@@ -560,10 +561,14 @@ impl State {
             self.transfer = Transfer::FirstRow;
         }
         let index = if recent {
-            let Some(available) = self.directory.first_available() else {
-                return;
-            };
-            available.then_some(0)
+            match self.directory.first_available() {
+                None => return,
+                Some(Ok(available)) => available.then_some(0),
+                Some(Err(_)) => {
+                    window.focus(self.stops.recent.retry.handle(RECENT_RETRY_ORDER, cx), cx);
+                    None
+                }
+            }
         } else {
             let Some(result) = &self.ranking.result else {
                 return;
