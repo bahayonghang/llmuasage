@@ -15,11 +15,11 @@ from reading_window import ReadingWindow, opened, outline_edges, visible
 from records_window import stress
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
                           private_desktop, require, save)
-from first_window import change_one_token
+from first_window import change_one_token, until
 
 
-def profile(db, *, enlarged=False):
-    prefs = dict(locale="zh", theme="dark", backdrop="solid", auto_refresh_ms=0,
+def profile(db, *, enlarged=False, auto_refresh_ms=0):
+    prefs = dict(locale="zh", theme="dark", backdrop="solid", auto_refresh_ms=auto_refresh_ms,
                  range_preset="all", filter={"timezone": "UTC"})
     if enlarged:
         prefs.update(locale="en", theme="light", text_size=18, ui_scale=150, density="relaxed")
@@ -105,6 +105,55 @@ def changed_rank(args, env, db, receipt):
         focus_shot(win, "reloaded-rank", "session-rank-0", "sessions-page")
         win.key(wc.VK_TAB)
         focused_in_view(win.see("Continue from new ranking"), "session-rank-1", "sessions-page")
+
+
+def pointer_rank(args, env, db, receipt):
+    profile(db, auto_refresh_ms=30_000)
+    with opened(args, env, receipt, "dark") as win:
+        win.layout(720)
+        win.click("会话")
+        win.see("Token ranking", "63 个会话 · 3,028 Token", contains=["打开会话 1 · "])
+        first, nodes = reveal(win, "打开会话 1 · ")
+        visible(nodes, "session-rank-0", "sessions-page")
+        before = win.shot("pointer-rank", 720, "dark")
+        page, last = before["sessions-page"], before["session-rank-9"]
+        require(last["y"] - last["height"] / 2 > page["y"] + page["height"] / 2,
+                "The tenth row must start below the viewport")
+        win.click(first, nodes)
+        win.see("Leader's members", "返回会话排行", contains=["codex:tied:00:24"])
+        win.click("返回会话排行")
+        nodes = win.focus("Pointer return", "session-rank-0", first)
+        focused_in_view(nodes, "session-rank-0", "sessions-page")
+        restored = next(n for n in nodes if n["id"] == "session-rank-0")
+        require(pose(restored) == pose(before["session-rank-0"]), "Pointer return moved rank")
+
+        # Promote nine single-event sessions in their shared half-hour bucket.
+        # Let the real statistics timer refresh without moving focus or sending keys.
+        with closing(sqlite3.connect(db)) as conn, conn:
+            events = conn.execute("""UPDATE usage_event SET input_tokens=input_tokens+1500,
+                total_tokens=total_tokens+1500 WHERE event_key BETWEEN
+                'codex:tied:01:00' AND 'codex:tied:09:00'""")
+            bucket = conn.execute("""UPDATE usage_bucket_30m SET input_tokens=input_tokens+13500,
+                total_tokens=total_tokens+13500 WHERE source='codex' AND model='ties'""")
+            require(events.rowcount == 9 and bucket.rowcount == 1, "Unexpected tied fixture")
+
+        def revealed():
+            nodes = win.snapshot()
+            ids = {n["id"]: n for n in nodes if n["id"]}
+            row = ids.get("session-rank-9")
+            if not row or not row["focused"]:
+                return False
+            page = ids["sessions-page"]
+            return (any(n["name"] == "63 个会话 · 16,528 Token" for n in nodes)
+                    and abs(row["y"] - page["y"]) + row["height"] / 2 <= page["height"] / 2 + 1)
+
+        try:
+            until("Pointer-returned leader not visible at rank ten after refresh", revealed, timeout=45)
+        finally:
+            win.shot("pointer-refreshed", 720, "dark")
+        focused_in_view(receipt["steps"][-1]["uia"], "session-rank-9", "sessions-page")
+        win.key(wc.VK_RETURN)
+        win.see("Same leader's members", "返回会话排行", contains=["codex:tied:00:24"])
 
 
 def refresh_activity(win, db, key, delta, total, *readings):
@@ -635,7 +684,7 @@ def main():
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--case", default="changed-rank", choices=[
-        "changed-rank", "layout", "directory", "narrow", "main", "stress", "wide",
+        "changed-rank", "pointer-rank", "layout", "directory", "narrow", "main", "stress", "wide",
         "targets", "enlarged", "contrast"])
     parser.add_argument("--desktop", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -657,7 +706,7 @@ def main():
             receipt["input_sha256"] = digest(db)
             anchor = gui.CreateWindow("STATIC", "", 0, 0, 0, 1, 1, 0, 0, 0, None)
             try:
-                scenario = {"changed-rank": changed_rank, "layout": layout,
+                scenario = {"changed-rank": changed_rank, "pointer-rank": pointer_rank, "layout": layout,
                             "directory": directory, "narrow": narrow,
                             "targets": chart_targets, "enlarged": enlarged, "contrast": contrast}
                 scenario.get(args.case, large)(args, env, db, receipt)

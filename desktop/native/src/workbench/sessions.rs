@@ -98,7 +98,10 @@ enum Transfer {
         week_plot: bool,
     },
     FirstRow,
-    Rank(String),
+    Rank {
+        key: String,
+        slot: usize,
+    },
     Control(usize),
     Reveal(usize),
 }

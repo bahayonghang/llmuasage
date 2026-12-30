@@ -501,9 +501,12 @@ impl State {
             // 排序和周期在读取中也存在，保留原句柄及其绑定的滚动区。
             // 行号不是会话身份，周图的重试按钮也不是周图。
             self.transfer = if (ROW..PERIOD).contains(&slot) {
-                ranks.get_mut(slot - ROW).map_or(Transfer::FirstRow, |key| {
-                    Transfer::Rank(std::mem::take(key))
-                })
+                ranks
+                    .get_mut(slot - ROW)
+                    .map_or(Transfer::FirstRow, |key| Transfer::Rank {
+                        key: std::mem::take(key),
+                        slot,
+                    })
             } else if slot == WEEK && !*week_plot {
                 Transfer::FirstRow
             } else if slot < METRIC {
@@ -541,7 +544,7 @@ impl State {
             return;
         }
         if let Transfer::Reveal(slot) = self.transfer {
-            self.reveal_after_refresh(slot, window);
+            self.reveal_after_refresh(slot, window, cx);
             return;
         }
         // 等待时由当前标签接住焦点；用户已移走时取消交接，空页则留在标签。
@@ -556,7 +559,7 @@ impl State {
             };
             if present {
                 window.focus(&self.targets[slot].focus, cx);
-                self.reveal_after_refresh(slot, window);
+                self.reveal_after_refresh(slot, window, cx);
                 return;
             }
             self.transfer = Transfer::FirstRow;
@@ -572,7 +575,7 @@ impl State {
             };
             match result {
                 Ok(rows) if !rows.is_empty() => {
-                    if let Transfer::Rank(key) = &self.transfer
+                    if let Transfer::Rank { key, .. } = &self.transfer
                         && let Some(index) = rows.iter().position(|row| row.session_id == *key)
                     {
                         Some(ROW + index)
@@ -584,10 +587,13 @@ impl State {
                 _ => None,
             }
         };
-        self.transfer = Transfer::None;
+        let previous = std::mem::take(&mut self.transfer);
         if let Some(index) = index {
             self.prepare_targets(window, cx);
             window.focus(&self.targets[index].focus, cx);
+            if matches!(previous, Transfer::Rank { slot, .. } if slot != index) {
+                self.reveal_after_refresh(index, window, cx);
+            }
         }
     }
 
@@ -610,8 +616,14 @@ impl State {
         })
     }
 
-    // 窄窗的图表排在排行下方。最后一个面板落地后才有最终位置。
-    fn reveal_after_refresh(&mut self, slot: usize, window: &mut Window) {
+    // 刷新会移动排行和窄窗下方的图表。等布局稳定后再显示仍有焦点的目标，
+    // 包括用鼠标从详情返回后、未再按键就遇到刷新的行。
+    fn reveal_after_refresh(
+        &mut self,
+        slot: usize,
+        window: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) {
         let target = &self.targets[slot];
         if !target.focus.is_focused(window) {
             self.transfer = Transfer::None;
@@ -622,14 +634,12 @@ impl State {
             self.transfer = Transfer::Reveal(slot);
         } else {
             self.transfer = Transfer::None;
-            let focus = target.focus.clone();
-            let anchor = target.anchor.clone();
-            window.on_next_frame(move |window, cx| {
-                if focus.is_focused(window) && window.last_input_was_keyboard() {
-                    anchor.scroll_to(window, cx);
-                    window.refresh();
-                }
-            });
+            let moved_rank = (ROW..PERIOD).contains(&slot);
+            if moved_rank || window.last_input_was_keyboard() {
+                // ScrollAnchor 在下一帧才写入偏移；重绘必须排在它之后。
+                target.anchor.scroll_to(window, cx);
+                window.on_next_frame(|window, _| window.refresh());
+            }
         }
     }
 
@@ -648,6 +658,8 @@ impl State {
             Role::RadioButton
         };
         sky.selection(id, label, role, active, false)
+            // 分数缩放下滚动后，上下边界独立取整可能减少一个物理像素。
+            .min_h(px(45.))
             .track_focus(&target.focus)
             .anchor_scroll(Some(target.anchor.clone()))
     }
