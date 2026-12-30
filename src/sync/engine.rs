@@ -579,6 +579,9 @@ async fn run_with_discovery(
         }
     }
 
+    // 首个解析器开始前就可能中断，此时甚至没有来源统计可供收尾判断。
+    let local_interrupted =
+        cancel.is_cancelled() && (!parsers.is_empty() || !rebuild_sources.is_empty());
     for source in &sources {
         if !cancel.is_cancelled() && source.last_error.is_none() {
             source_issues.entry(source.source).or_default();
@@ -835,7 +838,7 @@ async fn run_with_discovery(
             .copied()
             .unwrap_or(usize::MAX)
     });
-    import_registered_remotes(
+    let remote_interrupted = import_registered_remotes(
         store,
         &mut writer,
         sender.as_deref_mut(),
@@ -859,8 +862,10 @@ async fn run_with_discovery(
         stored_queries,
         "stored_events queries finished"
     );
-    let interrupted = cancel.is_cancelled();
+    let mut interrupted = local_interrupted || remote_interrupted;
     if !interrupted {
+        // 保持整批认证共用一次取消判定；只有确实跳过认证才算中断。
+        let cancel_accounting = cancel.is_cancelled();
         for source in &source_stats {
             // Record-level faults (malformed/oversized lines) skip single lines;
             // every row this run wrote still follows the current contract.
@@ -883,12 +888,15 @@ async fn run_with_discovery(
             if registry::source_descriptor(source.source)
                 .is_some_and(|descriptor| descriptor.capabilities.parser)
             {
+                if cancel_accounting {
+                    interrupted = true;
+                    break;
+                }
                 store.mark_current_token_accounting(source.source)?;
             }
         }
-    } else {
-        // The existing outcome branch withheld accounting certification because
-        // cancellation was observed here. A later token flip is not this outcome.
+    }
+    if interrupted {
         notices::emit(feedback, RunNotice::Cancelled);
     }
     store.sync_status().save_source_sync_statuses_with_issues(
@@ -896,11 +904,8 @@ async fn run_with_discovery(
         &sync_statuses,
         &source_issues,
     )?;
-    let recent_pending = recent_cutoff.is_some() && !interrupted;
-    if recent_pending && cancel.is_cancelled() {
-        // Cancellation during status persistence still withholds RecentReady.
-        notices::emit(feedback, RunNotice::Cancelled);
-    } else if recent_pending {
+    if recent_cutoff.is_some() && !interrupted {
+        let cancel_recent = cancel.is_cancelled();
         for source in &source_stats {
             if skipped_legacy.contains(&source.source) {
                 continue;
@@ -912,6 +917,10 @@ async fn run_with_discovery(
                         .is_some_and(|issues| !issues.is_empty()))
             {
                 continue;
+            }
+            if cancel_recent {
+                notices::emit(feedback, RunNotice::Cancelled);
+                break;
             }
             store.sync_status().mark_recent_completed(
                 source.source,
@@ -1141,6 +1150,7 @@ fn lossy_rebuild_risks(
     Ok(risks)
 }
 
+/// 仅当取消阻止了某台主机开始或完成导入时返回 true。
 async fn import_registered_remotes(
     store: &Store,
     writer: &mut crate::store::SyncRunWriter,
@@ -1149,18 +1159,14 @@ async fn import_registered_remotes(
     remote_source: &dyn ShardSource,
     outcome: &mut RemoteRunOutcome,
     feedback: Option<NoticeSink<'_>>,
-) -> Result<()> {
-    if cancel.is_cancelled() {
-        return Ok(());
-    }
-    let hosts = std::mem::take(&mut outcome.targets);
-    if hosts.is_empty() {
-        return Ok(());
+) -> Result<bool> {
+    if outcome.targets.is_empty() || cancel.is_cancelled() {
+        return Ok(!outcome.targets.is_empty());
     }
     let run_started_at = writer.run_started_at().to_string();
-    for host in hosts {
+    for host in std::mem::take(&mut outcome.targets) {
         if cancel.is_cancelled() {
-            break;
+            return Ok(true);
         }
         emit_sync_event(
             sender.as_deref_mut(),
@@ -1180,7 +1186,7 @@ async fn import_registered_remotes(
             cancel,
             &mut retained_shards,
         ) {
-            Err(_) if cancel.is_cancelled() => break,
+            Err(_) if cancel.is_cancelled() => return Ok(true),
             Ok(imported) => {
                 let imported = imported.outcome;
                 for warning in &imported.warnings {
@@ -1224,7 +1230,7 @@ async fn import_registered_remotes(
             }
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 fn sweep_imported_host(
@@ -1724,6 +1730,103 @@ pub(super) mod presentation_tests {
         Ok(())
     }
 
+    fn host(id: &str, target: &str) -> Host {
+        Host {
+            host_id: id.into(),
+            label: id.into(),
+            transport: "ssh".into(),
+            ssh_target: Some(target.into()),
+            command: "unused".into(),
+            added_at: "2026-08-20T00:00:00Z".into(),
+            last_contacted_at: None,
+            last_error: None,
+            import_watermark: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn remote_only_cancellation_requires_unfinished_import() -> anyhow::Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        use tracing_subscriber::layer::{Context, SubscriberExt};
+
+        struct CancelAt(&'static str, CancellationToken);
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for CancelAt {
+            fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+                if event.metadata().fields().field(self.0).is_some() {
+                    self.1.cancel();
+                }
+            }
+        }
+
+        let fixture = crate::testing::Fixture::new()?;
+        SharedPolicy::load(fixture.paths())?.save(&[PolicyChange::Enabled(Default::default())])?;
+        let lock = fixture
+            .store()
+            .acquire_worker_lock_with(Duration::from_secs(1), HolderKind::Library)?;
+        let store = lock.fenced_store();
+        store.hosts().upsert(&host("devbox", "unused"))?;
+        let source = MemoryShardSource {
+            stdout: [
+                ShardRecord::header(
+                    "2026-08-20T02:00:00Z",
+                    crate::remote::source_accounting_versions([SourceKind::Codex]),
+                ),
+                ShardRecord::Trailer {
+                    sources: Vec::new(),
+                    parse_issues: Default::default(),
+                },
+            ]
+            .iter()
+            .map(encode_record)
+            .collect::<crate::error::Result<Vec<_>>>()?
+            .join("\n"),
+            stderr: String::new(),
+            status: 0,
+        };
+        let provider_map = fixture.paths().root_dir.join("providers.jsonl");
+        std::fs::write(&provider_map, "")?;
+        let options = SyncRunOptions {
+            provider_map: Some(provider_map),
+            recent_days: Some(7),
+            pricing_fetcher: Some(crate::sync::pricing_refresh::mock_pricing_fetcher(
+                |_| async { Err("offline".into()) },
+            )),
+            ..Default::default()
+        };
+
+        // 同一远端分别在导入前、末台完成且 writer 收尾后收到取消。
+        for (field, interrupted) in [("driver_ms", true), ("stored_query_ms", false)] {
+            let cancel = CancellationToken::new();
+            let subscriber = tracing_subscriber::registry().with(CancelAt(field, cancel.clone()));
+            let _guard = tracing::subscriber::set_default(subscriber);
+            let notices = Mutex::new(Vec::new());
+            let (mut tx, mut rx) = mpsc::channel(16);
+            run_once_locked_with_remote_source(
+                &store,
+                0,
+                &options,
+                Some(&mut tx),
+                &cancel,
+                &source,
+                Some(&|notice| notices.lock().unwrap().push(notice)),
+            )
+            .await?;
+            assert!(cancel.is_cancelled(), "{field}");
+            let mut finished = false;
+            while let Ok(event) = rx.try_recv() {
+                finished |= matches!(event, SyncEvent::RemoteHostFinished { .. });
+            }
+            assert_eq!(finished, !interrupted, "{field}");
+            let notices = notices.into_inner().unwrap();
+            if interrupted {
+                assert!(matches!(notices.as_slice(), [RunNotice::Cancelled]));
+            } else {
+                assert!(notices.is_empty(), "{notices:?}");
+            }
+        }
+        Ok(())
+    }
+
     #[tokio::test]
     async fn shared_policy_queued_job_cannot_contact_new_or_replaced_ssh_registrations()
     -> anyhow::Result<()> {
@@ -1750,17 +1853,6 @@ pub(super) mod presentation_tests {
             stderr: String::new(),
             status: 1,
         })));
-        let host = |id: &str, target: &str| Host {
-            host_id: id.into(),
-            label: id.into(),
-            transport: "ssh".into(),
-            ssh_target: Some(target.into()),
-            command: "unused".into(),
-            added_at: "2026-08-20T00:00:00Z".into(),
-            last_contacted_at: None,
-            last_error: None,
-            import_watermark: None,
-        };
         for existing in [false, true] {
             let temp = tempfile::tempdir()?;
             let app = AppContext::with_cli_home(Some(temp.path().join("home")))?;
