@@ -262,6 +262,13 @@ impl Sky {
         label: &'static str,
         focus: &FocusHandle,
     ) -> Stateful<Div> {
+        // GPUI 0.3 排版时已写入字色，绘制时才按当前命中确定底色。
+        // 各状态共用字色；高对比始终保留系统选中色对，用圆角反馈指针状态。
+        let (text, fill, hover) = if self.high_contrast {
+            (self.input, self.input_wash, self.input_wash)
+        } else {
+            (self.input_wash, self.input, self.ink)
+        };
         div()
             .id(id)
             .role(Role::Button)
@@ -275,14 +282,26 @@ impl Sky {
             .min_w(self.metrics.target())
             .h(self.metrics.target())
             .px(px(12.))
-            .bg(rgb(self.input))
-            .text_color(rgb(self.input_wash))
+            .bg(rgb(fill))
+            .text_color(rgb(text))
             .rounded(px(4.))
             .border_2()
             .border_color(gpui::transparent_black())
-            .hover(move |s| s.bg(rgb(self.ink)).text_color(rgb(self.sheet)))
-            .active(move |s| s.bg(rgb(self.input_wash)).text_color(rgb(self.input)))
-            .focus(move |s| self.focus_outline(s.bg(rgb(self.sheet)).text_color(rgb(self.ink))))
+            .when(self.high_contrast, |el| el.border_color(rgb(self.ink)))
+            .hover(move |s| s.bg(rgb(hover)).rounded(px(10.)))
+            .active(move |s| s.bg(rgb(fill)).rounded(px(2.)))
+            .focus(move |s| {
+                let outline = self.focus_outline(s);
+                if self.high_contrast {
+                    return outline;
+                }
+                // 常规主题的焦点框和主按钮同色，给 2 px 边框内侧再留 2 px 实色间隔。
+                outline.shadow(vec![
+                    gpui::BoxShadow::new(px(0.), px(0.), rgb(self.sheet).into())
+                        .spread_radius(px(4.))
+                        .inset(),
+                ])
+            })
             .child(label)
     }
 }

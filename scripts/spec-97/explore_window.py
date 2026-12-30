@@ -458,6 +458,36 @@ def newer_schema(db):
             conn.commit()
 
 
+def check_retry_label(win):
+    from PIL import Image
+    from shell_material import ratio
+
+    first = win.shot("failed-again", 1280, "light", "Retry")
+    sleep(.5)
+    settled = win.shot("failed-again-settled", 1280, "light", "Retry")
+    # 两帧都落盘后再检查。仅取按钮中央，排除焦点框、圆角和边线。
+    counts = {}
+    for shot, ids in zip(win.receipt["images"][-2:], (first, settled)):
+        node = ids["records-retry"]
+        require(node["name"] == "Retry" and node["enabled"] and node["focused"]
+                and not node["offscreen"], f"{shot['file']}: Retry unavailable")
+        x, y = gui.ScreenToClient(win.hwnd, (round(node["x"]), round(node["y"])))
+        dx, dy = round(node["width"] / 3), round(node["height"] / 4)
+        box = x - dx, y - dy, x + dx, y + dy
+        with Image.open(win.out / shot["file"]) as image:
+            require(0 <= x - dx < x + dx <= image.width and 0 <= y - dy < y + dy <= image.height,
+                    f"Retry outside client: {box}")
+            # 按实际底色分别统计左右半区，亮字和暗字都要有可辨的笔画。
+            ink = []
+            for left in (x - dx, x):
+                colors = image.crop((left, y - dy, left + dx, y + dy)).getcolors(2 * dx * dy)
+                fill = max(colors)[1]
+                ink.append(sum(n for n, color in colors if ratio(color, fill) >= 4.5))
+        shot["retry_label"] = dict(box_px=box, ink_px=ink)
+        counts[shot["file"]] = ink
+    require(all(min(pair) >= 4 for pair in counts.values()), f"Retry label ink missing: {counts}")
+
+
 def repeated_retry(args, env, db, receipt):
     """A failed reload cannot leave a tab group that disappears on Tab."""
     profile = dict(locale="en", theme="light", range_preset="all", auto_refresh_ms=0,
@@ -481,7 +511,7 @@ def repeated_retry(args, env, db, receipt):
             win.focus("Shift+Tab after failure", "records-retry")
             win.key(wc.VK_RETURN)
             win.focus("Enter after failure", "records-retry", "Retry")
-            win.shot("failed-again", 1280, "light", "Retry")
+            check_retry_label(win)
         win.key(wc.VK_RETURN)
         win.focus("success", "events-tab", "Next page")
         win.key(wc.VK_TAB)
