@@ -159,23 +159,30 @@ impl Dashboard {
             WHERE key GLOB 'token_accounting_version.*' AND value='3'
             AND (key GLOB '*.antigravity' OR key GLOB '*.antigravity_ide' OR key GLOB '*.antigravity_app'))",
             [], |row| row.get(0))?;
-        let (prefix, from, reasoning) = if certified {
-            (format!("WITH scoped AS (SELECT usage_event.*, {SEPARATE_REASONING} AS separate_reasoning
-                FROM {input})"), "scoped".to_owned(), "separate_reasoning")
+        let (prefix, from, subtract_reasoning, reasoning_sum) = if certified {
+            (
+                format!(
+                    "WITH scoped AS (SELECT usage_event.*, {SEPARATE_REASONING} AS separate_reasoning
+                FROM {input})"
+                ),
+                "scoped",
+                " - separate_reasoning",
+                "COALESCE(SUM(separate_reasoning),0)",
+            )
         } else {
-            (String::new(), input, "0")
+            (String::new(), input.as_str(), "", "0")
         };
-        let gap = format!(
-            "total_tokens - input_tokens - cache_read_tokens - cache_creation_tokens - output_tokens - {reasoning}"
-        );
+        let gap = "total_tokens - input_tokens - cache_read_tokens \
+                   - cache_creation_tokens - output_tokens";
         let sql = format!("{prefix} SELECT
             COALESCE(SUM(total_tokens),0), COALESCE(SUM(input_tokens),0),
             COALESCE(SUM(cache_read_tokens),0), COALESCE(SUM(cache_creation_tokens),0),
             COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_output_tokens),0),
-            COALESCE(SUM(MAX({gap},0)),0), COALESCE(SUM(MAX(-({gap}),0)),0),
+            COALESCE(SUM(MAX({gap}{subtract_reasoning},0)),0),
+            COALESCE(SUM(MAX(-({gap}{subtract_reasoning}),0)),0),
             COUNT(*), COUNT(DISTINCT {identity}), COUNT(DISTINCT {day}),
             COUNT(*) FILTER (WHERE {PRICED}), COUNT(*) FILTER (WHERE pricing_status='source_reported'),
-            SUM(cost_with_cache_usd) FILTER (WHERE {PRICED}), COALESCE(SUM({reasoning}),0)
+            SUM(cost_with_cache_usd) FILTER (WHERE {PRICED}), {reasoning_sum}
             FROM {from}");
         let mut summary =
             self.conn
