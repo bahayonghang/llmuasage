@@ -42,6 +42,41 @@ pub struct Profile {
     pub reading: Reading,
     pub scope: Scope,
     pub auto_refresh_ms: u64,
+    pub(crate) schedule: Schedule,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Schedule {
+    pub(crate) minutes: Option<u16>,
+    pub(crate) ssh: bool,
+    pub(crate) pricing: bool,
+}
+
+impl Schedule {
+    pub(crate) const INTERVALS: [Option<u16>; 4] = [None, Some(15), Some(30), Some(60)];
+
+    fn decode(document: &Document<'_>) -> Result<Self> {
+        let schedule = Self {
+            minutes: field(document, "schedule_minutes")?.filter(|&minutes| minutes != 0),
+            ssh: field(document, "schedule_ssh")?.unwrap_or(false),
+            pricing: field(document, "schedule_pricing")?.unwrap_or(false),
+        };
+        schedule.validate()?;
+        Ok(schedule)
+    }
+
+    fn validate(self) -> Result<()> {
+        ensure!(
+            Self::INTERVALS.contains(&self.minutes),
+            "invalid sync interval"
+        );
+        // 关闭计划同时撤销联网许可，不能在下次启用时恢复隐含授权。
+        ensure!(
+            self.minutes.is_some() || !(self.ssh || self.pricing),
+            "disabled schedule cannot authorize network access"
+        );
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -248,6 +283,7 @@ fn decode<'a>(document: &'a Document<'_>) -> Result<(Profile, Document<'a>)> {
     }
     let profile = Profile {
         reading: Reading::decode(document)?,
+        schedule: Schedule::decode(document)?,
         prefs: Preferences {
             english: locale.as_deref() == Some("en"),
             follow_system: anchor.is_some() && anchor == theme,
@@ -282,6 +318,7 @@ pub enum Edit {
     Theme { light: bool, follow: bool },
     Backdrop(bool),
     Refresh(u64),
+    Schedule(Schedule),
     FontFamily(String),
     TextSize(u8),
     UiScale(u8),
@@ -349,6 +386,7 @@ pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Resul
     let mut document = object(bytes.as_deref().unwrap_or(b"{}")).context(InvalidDocument)?;
     let (mut previous, mut filter) = decode(&document).context(InvalidDocument)?;
     let mut backdrop = None;
+    let mut schedule = None;
     let mut update_scope = false;
     let mut reading_edits = Document::new();
     for change in changes {
@@ -360,6 +398,7 @@ pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Resul
             }
             Edit::Backdrop(solid) => backdrop = Some(if *solid { "solid" } else { "auto" }),
             Edit::Refresh(ms) => previous.auto_refresh_ms = *ms,
+            Edit::Schedule(value) => schedule = Some(*value),
             Edit::FontFamily(family) => set(&mut reading_edits, "font_family", family)?,
             Edit::TextSize(size) => set(&mut reading_edits, "text_size", size)?,
             Edit::UiScale(scale) => set(&mut reading_edits, "ui_scale", scale)?,
@@ -405,6 +444,16 @@ pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Resul
     if let Some(value) = backdrop {
         set(&mut document, "backdrop", value)?;
     }
+    if let Some(value) = schedule {
+        value.validate()?;
+        set(
+            &mut document,
+            "schedule_minutes",
+            value.minutes.unwrap_or(0),
+        )?;
+        set(&mut document, "schedule_ssh", value.ssh)?;
+        set(&mut document, "schedule_pricing", value.pricing)?;
+    }
     if !reading_edits.is_empty() {
         document.append(&mut reading_edits);
         Reading::decode(&document)?;
@@ -442,7 +491,7 @@ mod tests {
     use serde_json::{Value, json};
     use tempfile::tempdir;
 
-    use super::{Edit, Preferences, Profile, load, update};
+    use super::{Edit, Preferences, Profile, Schedule, load, update};
     use crate::scope::Scope;
     use anyhow::Result;
 
@@ -474,6 +523,80 @@ mod tests {
                 },
             ],
         )
+    }
+
+    #[test]
+    fn schedule_damage_blocks_runs_and_preserves_the_original_until_repaired() -> Result<()> {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        for broken in [
+            r#"{"schedule_minutes":1,"schedule_ssh":true}"#,
+            r#"{"schedule_minutes":0,"schedule_ssh":true}"#,
+            r#"{"schedule_minutes":-15}"#,
+            r#"{"schedule_minutes":null}"#,
+            r#"{"schedule_minutes":"30"}"#,
+            r#"{"schedule_minutes":60,"schedule_ssh":1}"#,
+            r#"{"schedule_minutes":15,"schedule_pricing":"true"}"#,
+            r#"{"schedule_minutes":15,"schedule_ssh":true,"schedule_ssh":false}"#,
+        ] {
+            fs::write(&file, broken)?;
+            let profile = load(&paths);
+            assert!(profile.prefs.damaged, "{broken}");
+            assert_eq!(profile.schedule, Schedule::default());
+            let result = update(&paths, Preferences::default(), &[Edit::Locale(true)]);
+            assert!(result.unwrap_err().is::<super::InvalidDocument>());
+            assert_eq!(fs::read_to_string(&file)?, broken);
+        }
+        fs::write(&file, r#"{"schedule_minutes":30}"#)?;
+        let repaired = load(&paths);
+        assert!(!repaired.prefs.damaged);
+        assert_eq!(repaired.schedule.minutes, Some(30));
+        assert!(!repaired.schedule.ssh && !repaired.schedule.pricing);
+        Ok(())
+    }
+
+    #[test]
+    fn schedule_reopens_with_only_granted_permissions_and_keeps_refresh_separate() -> Result<()> {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        fs::write(&file, r#"{"auto_refresh_ms":30000,"future":42}"#)?;
+        let initial = load(&paths);
+        assert_eq!(initial.schedule.minutes, None);
+        assert!(!initial.schedule.ssh && !initial.schedule.pricing);
+        for (minutes, ssh, pricing) in [
+            (Some(15), false, false),
+            (Some(30), true, false),
+            (Some(60), false, true),
+            (Some(15), true, true),
+            (None, false, false),
+        ] {
+            let schedule = Schedule {
+                minutes,
+                ssh,
+                pricing,
+            };
+            update(&paths, initial.prefs, &[Edit::Schedule(schedule)])?;
+            assert_eq!(load(&paths).auto_refresh_ms, 30_000);
+            update(&paths, initial.prefs, &[Edit::Locale(true)])?;
+            let reopened = load(&paths);
+            assert!(reopened.prefs.english && !reopened.prefs.damaged);
+            assert_eq!(reopened.schedule, schedule);
+            let saved: Value = serde_json::from_slice(&fs::read(&file)?)?;
+            assert_eq!(saved["schedule_minutes"], minutes.unwrap_or(0));
+            assert_eq!(saved["schedule_ssh"], ssh);
+            assert_eq!(saved["schedule_pricing"], pricing);
+            assert_eq!(saved["future"], 42);
+        }
+        let original = fs::read(&file)?;
+        let invalid = Schedule {
+            minutes: Some(0),
+            ..Schedule::default()
+        };
+        assert!(update(&paths, initial.prefs, &[Edit::Schedule(invalid)]).is_err());
+        assert_eq!(fs::read(file)?, original);
+        Ok(())
     }
 
     #[test]
