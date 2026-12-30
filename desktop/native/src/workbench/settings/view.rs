@@ -224,14 +224,10 @@ impl Workbench {
             )
         } else {
             (
-                if self
-                    .settings
-                    .as_ref()
-                    .is_some_and(|pane| pane.category == Category::Schedule)
-                {
+                if self.schedule_draft.pending.is_some() {
                     p.tr(
-                        "保存失败。定时同步只在当前计划与已保存的计划一致时运行。请检查目录写入权限。",
-                        "Save failed. Scheduled sync runs only if the current and saved schedules match. Check folder permissions.",
+                        "计划未保存，定时同步已暂停。请检查目录写入权限并重试保存。",
+                        "Schedule not saved. Scheduled sync is paused. Check folder permissions and retry saving.",
                     )
                 } else {
                     p.tr(
@@ -269,7 +265,7 @@ impl Workbench {
                     if view.prefs.damaged || view.schedule_conflict {
                         let _ = view.save.try_send(Save::Reread);
                     } else {
-                        view.save(Save::Preferences(view.prefs, Vec::new()));
+                        view.save_preferences(Vec::new());
                     }
                 })),
             )
@@ -456,7 +452,7 @@ impl Workbench {
                 p,
                 self.auto_refresh_ms,
                 &self.reading,
-                self.schedule_state.config(),
+                self.selected_schedule(),
             )
         };
         let value = if searching {

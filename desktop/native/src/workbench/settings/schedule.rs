@@ -1,7 +1,7 @@
 //! 定时同步只保存桌面偏好。执行结果来自窗口调度器，不跟随报表刷新。
 use gpui::{Context, Div, Role, Window, div, prelude::*, px, rgb};
 
-use super::{Category, Edit, Pane, Preferences, Row, Save, Sky, Workbench, live_status};
+use super::{Category, Pane, Preferences, Row, Sky, Workbench, live_status};
 use crate::{
     prefs::Schedule,
     workbench::{
@@ -53,21 +53,20 @@ pub(super) fn actions(p: Preferences) -> [(&'static str, &'static str, Change); 
 }
 
 impl Workbench {
+    pub(super) fn selected_schedule(&self) -> Schedule {
+        self.schedule_draft
+            .pending
+            .unwrap_or_else(|| self.schedule_state.config())
+    }
+
     pub(super) fn change_schedule(&mut self, change: Change, cx: &mut Context<Self>) {
         if self.prefs.damaged || self.schedule_conflict {
             return;
         }
-        let expected = self.schedule_state.config();
-        let schedule = change.apply(expected);
-        // 先使旧计时事件失效。执行前还须核对已落盘的计划，保存失败不能扩大授权。
-        self.reschedule_sync(schedule, cx);
-        self.save(Save::Preferences(
-            self.prefs,
-            vec![Edit::Schedule {
-                expected,
-                value: schedule,
-            }],
-        ));
+        let expected = self.selected_schedule();
+        let (edit, active) = self.schedule_draft.edit(expected, change.apply(expected));
+        self.reschedule_sync(active, cx);
+        self.save_preferences(vec![edit]);
         cx.notify();
     }
 
@@ -81,6 +80,9 @@ impl Workbench {
             .to_owned()
         } else if self.schedule_conflict {
             p.tr("下次运行：等待重新读取", "Next run: Waiting for reload")
+                .to_owned()
+        } else if self.schedule_draft.pending.is_some() {
+            p.tr("下次运行：等待保存", "Next run: Waiting for save")
                 .to_owned()
         } else {
             format!(
@@ -104,7 +106,7 @@ impl Workbench {
 
     pub(super) fn schedule_permissions(&self, pane: &Pane, sky: Sky, cx: &Context<Self>) -> Div {
         let p = self.prefs;
-        let schedule = self.schedule_state.config();
+        let schedule = self.selected_schedule();
         let mut focused = None;
         let mut buttons = div().flex().flex_wrap().gap(sky.metrics.gap(8.));
         let first = Row::Schedule.order() + Schedule::INTERVALS.len() as isize + 1;

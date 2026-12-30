@@ -74,7 +74,13 @@ impl PreferenceWriter {
         Report::Damaged
     }
 
-    fn save(&mut self, paths: &AppPaths, prefs: Preferences, edits: Vec<Edit>) -> Report {
+    fn save(
+        &mut self,
+        paths: &AppPaths,
+        prefs: Preferences,
+        edits: Vec<Edit>,
+        revision: u64,
+    ) -> Report {
         for edit in edits {
             // 冲突通知到达窗口前可能还有旧计划排队；重新读取之前一律丢弃。
             if self.schedule_conflict && matches!(edit, Edit::Schedule { .. }) {
@@ -100,7 +106,7 @@ impl PreferenceWriter {
             return if self.schedule_conflict {
                 Report::ScheduleConflict { unsaved: false }
             } else {
-                Report::Saved
+                Report::Saved(revision)
             };
         }
         let mut result = prefs::update(paths, prefs, &self.pending);
@@ -125,7 +131,7 @@ impl PreferenceWriter {
         } else if unsaved {
             Report::Unsaved
         } else {
-            Report::Saved
+            Report::Saved(revision)
         }
     }
 
@@ -170,7 +176,9 @@ fn start() -> anyhow::Result<()> {
         while let Ok(next) = changes.recv_blocking() {
             let result = match next {
                 Save::Preferences(..) | Save::ScheduleConflict if preferences.read_only => continue,
-                Save::Preferences(prefs, edits) => preferences.save(&profile, prefs, edits),
+                Save::Preferences(prefs, edits, revision) => {
+                    preferences.save(&profile, prefs, edits, revision)
+                }
                 Save::ScheduleConflict => preferences.pause_schedule(),
                 Save::Reread if preferences.read_only || preferences.schedule_conflict => {
                     preferences.reread(&profile)
@@ -269,7 +277,7 @@ mod tests {
             value: revoked,
         };
         assert!(matches!(
-            writer.save(&paths, window.prefs, vec![first, Edit::Locale(true)]),
+            writer.save(&paths, window.prefs, vec![first, Edit::Locale(true)], 1),
             Report::ScheduleConflict { unsaved: false }
         ));
         // 第一笔恰巧与外部修改相同，也不能让已经排队的下一笔重新授权。
@@ -277,8 +285,8 @@ mod tests {
             expected: revoked,
             value: window.schedule,
         };
-        writer.save(&paths, window.prefs, vec![queued]);
-        writer.save(&paths, window.prefs, vec![Edit::Refresh(60_000)]);
+        writer.save(&paths, window.prefs, vec![queued], 2);
+        writer.save(&paths, window.prefs, vec![Edit::Refresh(60_000)], 2);
         let saved = prefs::load(&paths);
         assert_eq!(saved.schedule, revoked);
         assert!(saved.prefs.english);
@@ -292,8 +300,8 @@ mod tests {
             value: window.schedule,
         };
         assert!(matches!(
-            writer.save(&paths, window.prefs, vec![retry]),
-            Report::Saved
+            writer.save(&paths, window.prefs, vec![retry], 3),
+            Report::Saved(_)
         ));
         assert_eq!(prefs::load(&paths).schedule, window.schedule);
         Ok(())
@@ -319,13 +327,13 @@ mod tests {
             },
         };
         assert!(matches!(
-            writer.save(&paths, window.prefs, vec![stale]),
+            writer.save(&paths, window.prefs, vec![stale], 1),
             Report::ScheduleConflict { unsaved: false }
         ));
 
         let exclusive = fs::File::options().read(true).share_mode(0).open(&file)?;
         assert!(matches!(
-            writer.save(&paths, window.prefs, vec![Edit::Locale(true)]),
+            writer.save(&paths, window.prefs, vec![Edit::Locale(true)], 1),
             Report::Unsaved
         ));
         let blocked = writer.reread(&paths);
@@ -333,8 +341,8 @@ mod tests {
 
         let restored = writer.reread(&paths);
         assert!(matches!(
-            writer.save(&paths, window.prefs, Vec::new()),
-            Report::Saved
+            writer.save(&paths, window.prefs, Vec::new(), 1),
+            Report::Saved(_)
         ));
         let saved = prefs::load(&paths);
         assert!(saved.prefs.english);
@@ -370,23 +378,64 @@ mod tests {
         };
         fs::create_dir(&file)?;
         assert!(matches!(
-            writer.save(&paths, prefs, vec![grant, Edit::Locale(true)]),
+            writer.save(&paths, prefs, vec![grant, Edit::Locale(true)], 1),
             Report::Unsaved
         ));
         fs::remove_dir(&file)?;
         fs::write(&file, br#"{"schedule_minutes":15}"#)?;
-        // 磁盘仍与旧编辑基准一致。定时读取先发现不符，不能等下一次保存再判冲突。
+        // 一旦运行中的任务确实报告冲突，重读后不能再提交排队的过期授权。
         assert!(matches!(
             writer.pause_schedule(),
             Report::ScheduleConflict { unsaved: true }
         ));
         assert!(matches!(writer.reread(&paths), Report::ScheduleReloaded(s) if s == local));
         assert!(matches!(
-            writer.save(&paths, prefs, Vec::new()),
-            Report::Saved
+            writer.save(&paths, prefs, Vec::new(), 1),
+            Report::Saved(_)
         ));
         let saved = prefs::load(&paths);
         assert_eq!(saved.schedule, local);
+        assert!(saved.prefs.english);
+        Ok(())
+    }
+
+    #[test]
+    fn schedule_writer_discards_pending_grants_on_external_change() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        let mut writer = PreferenceWriter::default();
+        let prefs = Preferences::default();
+        let online = Schedule {
+            minutes: Some(15),
+            ssh: true,
+            ..Schedule::default()
+        };
+        let edit = Edit::Schedule {
+            expected: online,
+            value: Schedule {
+                minutes: Some(30),
+                ..online
+            },
+        };
+        fs::create_dir(&file)?;
+        assert!(matches!(
+            writer.save(&paths, prefs, vec![edit], 1),
+            Report::Unsaved
+        ));
+        fs::remove_dir(&file)?;
+        fs::write(&file, br#"{"schedule_minutes":15,"schedule_ssh":false}"#)?;
+        // 重试前外部已撤销 SSH。后续偏好仍能写入，但不能恢复旧授权。
+        assert!(matches!(
+            writer.save(&paths, prefs, vec![Edit::Locale(true)], 1),
+            Report::ScheduleConflict { unsaved: false }
+        ));
+        let saved = prefs::load(&paths);
+        assert_eq!(saved.schedule.minutes, Some(15));
+        assert!(!saved.schedule.ssh);
+        assert!(
+            matches!(writer.reread(&paths), Report::ScheduleReloaded(s) if s == saved.schedule)
+        );
         assert!(saved.prefs.english);
 
         writer.pause_schedule();
@@ -417,22 +466,22 @@ mod tests {
         let edit = |expected, value| vec![Edit::Schedule { expected, value }];
         fs::create_dir(&file)?;
         assert!(matches!(
-            writer.save(&paths, prefs, edit(off, local)),
+            writer.save(&paths, prefs, edit(off, local), 1),
             Report::Unsaved
         ));
         assert!(matches!(
-            writer.save(&paths, prefs, edit(local, online)),
+            writer.save(&paths, prefs, edit(local, online), 2),
             Report::Unsaved
         ));
         fs::remove_dir(&file)?;
         assert!(matches!(
-            writer.save(&paths, prefs, Vec::new()),
-            Report::Saved
+            writer.save(&paths, prefs, Vec::new(), 2),
+            Report::Saved(_)
         ));
         assert_eq!(prefs::load(&paths).schedule, online);
-        writer.save(&paths, prefs, edit(online, off));
+        writer.save(&paths, prefs, edit(online, off), 3);
         assert_eq!(prefs::load(&paths).schedule, off);
-        writer.save(&paths, prefs, edit(off, local));
+        writer.save(&paths, prefs, edit(off, local), 4);
         assert_eq!(prefs::load(&paths).schedule, local);
         Ok(())
     }

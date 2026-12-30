@@ -337,10 +337,17 @@ impl Workbench {
 
     pub(super) fn handle_report(&mut self, report: Report, cx: &mut Context<Self>) {
         match report {
-            Report::Saved if !self.save_failed => return,
-            Report::Saved => self.save_failed = false,
+            Report::Saved(revision) => {
+                if let Some(schedule) = self.schedule_draft.saved(revision) {
+                    self.reschedule_sync(schedule, cx);
+                } else if !self.save_failed {
+                    return;
+                }
+                self.save_failed = false;
+            }
             Report::Unsaved => self.save_failed = true,
             Report::ScheduleConflict { unsaved } => {
+                self.schedule_draft.pending = None;
                 self.save_failed = unsaved;
                 // 到期核对发现冲突时，窗口已停表。保存回执不应清掉这次暂停原因。
                 if !self.schedule_conflict {
@@ -353,6 +360,7 @@ impl Workbench {
                 self.reschedule_sync(schedule, cx);
             }
             Report::Damaged => {
+                self.schedule_draft.pending = None;
                 self.prefs.damaged = true;
                 self.schedule_conflict = false;
                 self.save_failed = false;
@@ -389,7 +397,7 @@ impl Workbench {
         self.prefs.english = english;
         self.export.clear();
         self.localize_search(cx);
-        self.save(Save::Preferences(self.prefs, vec![Edit::Locale(english)]));
+        self.save_preferences(vec![Edit::Locale(english)]);
         cx.notify();
     }
 
@@ -399,13 +407,10 @@ impl Workbench {
     }
 
     fn save_theme(&mut self, cx: &mut Context<Self>) {
-        self.save(Save::Preferences(
-            self.prefs,
-            vec![Edit::Theme {
-                light: self.prefs.light,
-                follow: self.prefs.follow_system,
-            }],
-        ));
+        self.save_preferences(vec![Edit::Theme {
+            light: self.prefs.light,
+            follow: self.prefs.follow_system,
+        }]);
         cx.notify();
     }
 
@@ -459,7 +464,7 @@ impl Workbench {
                 Edit::Refresh(self.auto_refresh_ms)
             }
         };
-        self.save(Save::Preferences(self.prefs, vec![change]));
+        self.save_preferences(vec![change]);
         cx.notify();
     }
 }

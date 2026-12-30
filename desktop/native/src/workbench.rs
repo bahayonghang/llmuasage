@@ -35,7 +35,7 @@ use llmusage::AppPaths;
 use crate::{
     model::{Cancel, LoadError, Reader, Summary},
     platform,
-    prefs::{Edit, Preferences, Profile},
+    prefs::{Edit, Preferences, Profile, Schedule},
     scope::Scope,
     theme::{self, Chrome, Sky},
 };
@@ -48,7 +48,7 @@ actions!(
 );
 
 pub enum Report {
-    Saved,
+    Saved(u64),
     Unsaved,
     Damaged,
     ScheduleConflict { unsaved: bool },
@@ -59,7 +59,7 @@ pub enum Report {
 pub enum Save {
     ScheduleConflict,
     Reread,
-    Preferences(Preferences, Vec<Edit>),
+    Preferences(Preferences, Vec<Edit>, u64),
     Csv {
         path: std::path::PathBuf,
         bytes: Vec<u8>,
@@ -118,6 +118,36 @@ impl Preferences {
     }
 }
 
+// 只有已确认落盘的计划才交给计时器。草稿供设置页连续编辑，不能作为执行许可。
+#[derive(Default)]
+struct ScheduleDraft {
+    pending: Option<Schedule>,
+    revision: u64,
+}
+
+impl ScheduleDraft {
+    fn edit(&mut self, expected: Schedule, value: Schedule) -> (Edit, Schedule) {
+        if expected != value {
+            self.revision += 1;
+            self.pending = Some(value);
+        }
+        // 重选已保存的间隔可恢复暂停的计划，但不会推迟已有的截止时间。
+        let active = if self.pending.is_some() {
+            Schedule::default()
+        } else {
+            value
+        };
+        (Edit::Schedule { expected, value }, active)
+    }
+
+    fn saved(&mut self, revision: u64) -> Option<Schedule> {
+        if revision != self.revision {
+            return None;
+        }
+        self.pending.take()
+    }
+}
+
 struct PendingSummary {
     cancel: Cancel,
     slow: bool,
@@ -143,6 +173,7 @@ pub struct Workbench {
     save: Sender<Save>,
     save_failed: bool,
     schedule_conflict: bool,
+    schedule_draft: ScheduleDraft,
     settings: Option<settings::Pane>,
     validation: Option<Task<()>>,
     expired: bool,
@@ -225,6 +256,7 @@ impl Workbench {
             save,
             save_failed: false,
             schedule_conflict: false,
+            schedule_draft: ScheduleDraft::default(),
             settings: None,
             validation: None,
             expired: false,
@@ -287,6 +319,15 @@ impl Workbench {
         view.prepare_profile(cx);
         view.reschedule_sync(initial.schedule, cx);
         view
+    }
+
+    fn save_preferences(&mut self, edits: Vec<Edit>) {
+        // 写入线程按序合并待存编辑，重试和其他偏好也可能一并提交计划。
+        self.save(Save::Preferences(
+            self.prefs,
+            edits,
+            self.schedule_draft.revision,
+        ));
     }
 
     fn save(&mut self, change: Save) {
@@ -402,10 +443,7 @@ impl Workbench {
 
     fn apply(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let changed = apply_scope(&mut self.scope, scope, &mut self.cutoff, Utc::now);
-        self.save(Save::Preferences(
-            self.prefs,
-            vec![Edit::Filters(self.scope.clone())],
-        ));
+        self.save_preferences(vec![Edit::Filters(self.scope.clone())]);
         if changed {
             self.scope_scroll.set_offset(Default::default());
             self.export.clear();
@@ -640,6 +678,11 @@ impl Render for Workbench {
             Some(prefs.tr("无法读取偏好。原文件已保留，本次更改不会保存。", "Preferences could not be read. The original file is unchanged; these changes are temporary."))
         } else if self.schedule_conflict {
             Some(schedule_change_notice(prefs))
+        } else if self.save_failed && self.schedule_draft.pending.is_some() {
+            Some(prefs.tr(
+                "计划未保存，定时同步已暂停。请在设置中重试保存。",
+                "Schedule not saved. Scheduled sync is paused. Retry saving in Settings.",
+            ))
         } else if self.save_failed {
             Some(prefs.tr(
                 "更改仅本次生效。请在设置中重试保存。",
@@ -744,6 +787,79 @@ impl Render for Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn schedule_writer_retries_revocation_after_a_failed_save_and_tick() -> anyhow::Result<()> {
+        use std::{fs, os::windows::fs::OpenOptionsExt};
+
+        use crate::{
+            PreferenceWriter,
+            model::status::{Phase, SyncLife},
+            prefs,
+        };
+
+        let home = tempfile::tempdir()?;
+        let paths = Arc::new(AppPaths::with_root(home.path().to_owned())?);
+        let file = home.path().join("desktop.json");
+        fs::write(&file, br#"{"schedule_minutes":15,"schedule_ssh":true}"#)?;
+        fs::write(
+            home.path().join("sync-policy.json"),
+            include_bytes!("../../../tests/fixtures/policy/all-disabled.json"),
+        )?;
+        let initial = prefs::load(&paths);
+        let revoked = Schedule {
+            minutes: Some(15),
+            ..Schedule::default()
+        };
+        let mut writer = PreferenceWriter::default();
+        let mut draft = ScheduleDraft::default();
+        let exclusive = fs::File::options().read(true).share_mode(0).open(&file)?;
+        let (edit, active) = draft.edit(initial.schedule, revoked);
+        assert!(matches!(
+            writer.save(&paths, initial.prefs, vec![edit], draft.revision),
+            Report::Unsaved
+        ));
+        drop(exclusive);
+
+        // 解锁后到期，磁盘仍是原始基准，不能误报外部冲突而清掉撤权请求。
+        assert_eq!(prefs::try_load_schedule(&paths)?, Some(initial.schedule));
+        assert_eq!(active, Schedule::default());
+        let Report::Saved(revision) =
+            writer.save(&paths, initial.prefs, Vec::new(), draft.revision)
+        else {
+            panic!("expected to retry the pending revocation");
+        };
+        assert_eq!(prefs::load(&paths).schedule, revoked);
+        let confirmed = draft.saved(revision).unwrap();
+        assert_eq!(confirmed, revoked);
+        let life = SyncLife::default();
+        let tick = life.scheduled(paths, confirmed).unwrap();
+        assert_eq!(tick.recv_blocking()?, Phase::Skipped);
+        life.shutdown()
+    }
+
+    #[test]
+    fn schedule_writer_ignores_early_receipts_even_when_the_selection_repeats() {
+        let mut draft = ScheduleDraft::default();
+        let off = Schedule::default();
+        let selected = Schedule {
+            minutes: Some(30),
+            ..off
+        };
+        let (_, active) = draft.edit(off, selected);
+        assert_eq!(active, off);
+        let early = draft.revision;
+        draft.edit(selected, off);
+        draft.edit(off, selected);
+        assert_eq!(draft.saved(early), None);
+        let (_, active) = draft.edit(selected, selected);
+        assert_eq!(active, off);
+        assert_eq!(draft.saved(draft.revision), Some(selected));
+        let (_, active) = draft.edit(selected, selected);
+        assert_eq!(active, selected);
+        assert_eq!(draft.saved(draft.revision), None);
+    }
 
     #[test]
     fn new_presets_start_now_but_filtering_keeps_the_rolling_boundary() -> anyhow::Result<()> {

@@ -1,6 +1,6 @@
 use gpui::{Context, Div, Window, div, prelude::*, px, rgb, text};
 
-use super::{Pane, Row, Save, Sky, Workbench};
+use super::{Pane, Row, Sky, Workbench};
 use crate::{prefs::Reading, theme};
 
 const PAGE: usize = 4;
@@ -46,7 +46,7 @@ impl Workbench {
             pane.font_page = 0;
             window.focus(&pane.reset, cx);
         }
-        self.save(Save::Preferences(self.prefs, self.reading.edits()));
+        self.save_preferences(self.reading.edits());
         cx.notify();
     }
 
