@@ -86,20 +86,22 @@ pub struct QuotaFetchOutcome {
 
 #[derive(Clone, Copy)]
 struct ReadingSource {
+    fetched_at: u64,
     cached: bool,
     // A legacy file may satisfy the TTL without saying whether this
     // provider was checked. Do not infer a login state from a missing row.
-    observed_at: Option<u64>,
+    observed: bool,
 }
 
 impl QuotaFetchOutcome {
     /// Apply a later policy snapshot to an existing view. A grant requires
     /// another explicit check. Revocation immediately drops the affected data.
     pub fn restrict_to(&mut self, current: QuotaAccess) {
-        let previous = self.access;
-        let keep = |i| current.retains(i, previous);
+        let fresh = cache::fresh_window(current.ttl);
         for (i, source) in self.sources.iter_mut().enumerate() {
-            if !keep(i) {
+            if !current.retains(i, self.access)
+                || source.is_some_and(|s| s.cached && !fresh.contains(&s.fetched_at))
+            {
                 *source = None;
             }
         }
@@ -107,7 +109,7 @@ impl QuotaFetchOutcome {
             access::LABELS
                 .iter()
                 .position(|p| *p == provider)
-                .is_some_and(keep)
+                .is_some_and(|i| self.sources[i].is_some())
         };
         let report = &mut self.outcome.report;
         let hints = &mut self.presentation;
@@ -131,7 +133,9 @@ impl QuotaFetchOutcome {
     /// Unix seconds and whether this provider was read from the shared cache.
     pub fn observation(&self, provider: &str) -> Option<(u64, bool)> {
         let source = self.sources[access::LABELS.iter().position(|name| *name == provider)?]?;
-        Some((source.observed_at?, source.cached))
+        source
+            .observed
+            .then_some((source.fetched_at, source.cached))
     }
 
     /// Original units and window identity for an output's metric, if available.
@@ -256,28 +260,33 @@ pub async fn fetch_all_cancellable(
     if !current.any() {
         return finish(current, Default::default());
     }
-    let mut latest = cache::load(ctx.cache_path.as_deref(), current);
+    let mut latest = cache::load_for_merge(ctx.cache_path.as_deref(), current);
     let mut dirty = false;
-    for (i, row) in rows.iter_mut().enumerate() {
-        if !current.retains(i, initial) {
-            *row = None;
-            continue;
-        }
-        if let Some(live) = row.as_ref().filter(|r| !r.cached)
+    for (i, row) in rows.into_iter().enumerate() {
+        if let Some(live) = row.filter(|r| !r.cached)
+            && current.retains(i, initial)
             && latest[i]
                 .as_ref()
                 .is_none_or(|newer| newer.stamp.started_ns < live.stamp.started_ns)
         {
-            latest[i] = Some(live.clone());
+            latest[i] = Some(live);
             dirty = true;
-        } else {
-            *row = latest[i].clone();
         }
     }
     if dirty && let Some(path) = &ctx.cache_path {
         cache::save(path, &latest, cancelled);
     }
-    finish(current, rows)
+    let fresh = cache::fresh_window(current.ttl);
+    for (i, row) in latest.iter_mut().enumerate() {
+        if !current.retains(i, initial)
+            || row
+                .as_ref()
+                .is_some_and(|r| r.cached && !fresh.contains(&r.stamp.fetched_at))
+        {
+            *row = None;
+        }
+    }
+    finish(current, latest)
 }
 
 fn all_cached(sources: &[Option<ReadingSource>; 4]) -> bool {
@@ -288,11 +297,11 @@ fn finish(access: QuotaAccess, rows: cache::Readings) -> QuotaFetchOutcome {
     let (report, presentation) = cache::combine(&rows);
     let sources = rows.map(|row| {
         row.map(|r| ReadingSource {
+            fetched_at: r.stamp.fetched_at,
             cached: r.cached,
-            observed_at: (r.stamp.started_ns != 0
+            observed: r.stamp.started_ns != 0
                 || !r.report.outputs.is_empty()
-                || !r.report.diagnostics.is_empty())
-            .then_some(r.stamp.fetched_at),
+                || !r.report.diagnostics.is_empty(),
         })
     });
     let cache_hit = all_cached(&sources);
@@ -724,6 +733,133 @@ mod tests {
         }
         cache::CLOCK.set(None);
         server.abort();
+    }
+
+    mod quota_cache_ttl {
+        use super::*;
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        use tokio::sync::Notify;
+
+        const START: u64 = 1_800_000_000;
+
+        #[tokio::test]
+        async fn queued_cache_respects_shorter_ttl_but_live_results_remain() -> anyhow::Result<()> {
+            let _lock = ENV_LOCK.lock().await;
+            let _env = isolate_credential_env();
+            let home = tempfile::tempdir()?;
+            let paths = crate::AppPaths::with_root(home.path().to_owned())?;
+            write_creds(home.path());
+            let (base, hits, server) = spawn_server(StatusCode::TOO_MANY_REQUESTS).await;
+            let mut context = ctx(home.path(), &base);
+            context.cache_path = Some(paths.subscription_cache_path());
+
+            cache::CLOCK.set(Some(START));
+            let mut live = fetch_all_cancellable(&context, true, None, || false).await;
+            cache::CLOCK.set(Some(START + 120));
+            let mut queued = fetch_all_cancellable(&context, false, None, || false).await;
+            server.abort();
+            assert_eq!(hits.load(Ordering::SeqCst), 5);
+            assert!(queued.outcome.cache_hit);
+            assert_eq!(queued.observation("Kimi"), Some((START, true)));
+            assert_eq!(
+                queued.diagnostic(0),
+                Some(&DiagnosticHint::Http { status: 429 })
+            );
+
+            SharedPolicy::load(&paths)?.save(&[PolicyChange::QuotaTtl(60)])?;
+            let current = QuotaAccess::load(&paths);
+            queued.restrict_to(current);
+            live.restrict_to(current);
+            cache::CLOCK.set(None);
+            assert_eq!(live.observation("Kimi"), Some((START, false)));
+            assert_eq!(
+                live.outcome.report.outputs[0].metrics[0].remaining_percent,
+                34.
+            );
+            assert_eq!(
+                live.diagnostic(0),
+                Some(&DiagnosticHint::Http { status: 429 })
+            );
+            assert_eq!(queued.observation("Kimi"), None);
+            assert_eq!(queued.outcome.report, UsageFetchReport::default());
+            assert!(!queued.outcome.cache_hit);
+            assert!(queued.metric(0, 0).is_none());
+            assert!(queued.diagnostic(0).is_none());
+            Ok(())
+        }
+
+        #[tokio::test]
+        async fn delayed_refresh_cannot_replace_expired_newer_reading() -> anyhow::Result<()> {
+            let _lock = ENV_LOCK.lock().await;
+            let _env = isolate_credential_env();
+            let home = tempfile::tempdir()?;
+            let paths = crate::AppPaths::with_root(home.path().to_owned())?;
+            write_creds(home.path());
+            let policy = SharedPolicy::load(&paths)?
+                .save(&[
+                    PolicyChange::QuotaTtl(60),
+                    PolicyChange::QuotaEnabled("claude".into(), false),
+                    PolicyChange::QuotaEnabled("grok".into(), false),
+                    PolicyChange::QuotaEnabled("kimi".into(), false),
+                ])?
+                .save(&[PolicyChange::QuotaEnabled("kimi".into(), true)])?;
+            // 另一端可复用旧版 Codex 缓存，迟到的强刷仍需合并它自己的 Codex 读数。
+            std::fs::create_dir_all(&paths.cache_dir)?;
+            let path = paths.subscription_cache_path();
+            write_cache(&path, START - 1, UsageFetchReport::default());
+            let (base, hits, server) = spawn_server(StatusCode::OK).await;
+            let mut context = ctx(home.path(), &base);
+            context.cache_path = Some(path);
+            let mut old = context.clone();
+            let entered = Arc::new(Notify::new());
+            let release = Arc::new(Notify::new());
+            let ready = entered.clone();
+            let resume = release.clone();
+            let app = axum::Router::new().route(
+                "/slow",
+                get(move || async move {
+                    ready.notify_one();
+                    resume.notified().await;
+                    Json(json!({"usage": {"limit": "100", "remaining": "7"}}))
+                }),
+            );
+            let listener = TcpListener::bind("127.0.0.1:0").await?;
+            old.endpoints.kimi_usage = format!("http://{}/slow", listener.local_addr()?);
+            let slow = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            cache::CLOCK.set(Some(START));
+            let pending =
+                tokio::spawn(
+                    async move { fetch_all_cancellable(&old, true, None, || false).await },
+                );
+            tokio::time::timeout(Duration::from_secs(2), entered.notified()).await?;
+            cache::CLOCK.set(Some(START + 1));
+            let other = fetch_all_cancellable(&context, false, None, || false).await;
+            assert_eq!(other.observation("Kimi"), Some((START + 1, false)));
+            assert_eq!(
+                other.outcome.report.outputs[0].metrics[0].remaining_percent,
+                34.
+            );
+
+            cache::CLOCK.set(Some(START + 62));
+            release.notify_one();
+            let late = pending.await?;
+            policy.save(&[PolicyChange::QuotaTtl(300)])?;
+            let restored = fetch_all_cancellable(&context, false, None, || false).await;
+            cache::CLOCK.set(None);
+            slow.abort();
+            server.abort();
+            assert!(restored.outcome.cache_hit);
+            assert_eq!(restored.observation("Kimi"), Some((START + 1, true)));
+            assert_eq!(
+                restored.outcome.report.outputs[0].metrics[0].remaining_percent,
+                34.
+            );
+            assert!(restored.observation("Codex").is_some());
+            assert_eq!(hits.load(Ordering::SeqCst), 2);
+            assert_eq!(late.observation("Kimi"), None);
+            assert_eq!(late.outcome.report.outputs[0].provider, "Codex");
+            Ok(())
+        }
     }
 
     #[tokio::test]

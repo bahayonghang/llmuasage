@@ -1,3 +1,4 @@
+use std::ops::RangeInclusive;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,20 +13,21 @@ pub(super) struct Stamp {
 }
 
 impl Stamp {
-    pub fn fresh(self, access: QuotaAccess, i: usize) -> bool {
-        self.revision == access.revisions[i]
-            && self.fetched_at > 0
+    fn valid(self, revision: u64, times: &RangeInclusive<u64>) -> bool {
+        self.revision == revision
+            && times.contains(&self.fetched_at)
             // Legacy snapshots use zero. A corrupt order marker must never
             // reserve a provider indefinitely, even during a forced refresh.
             && self.started_ns / 1_000_000_000 <= self.fetched_at
             && self.started_ns <= started_ns()
-            && unix_now()
-                .checked_sub(self.fetched_at)
-                .is_some_and(|age| age <= u64::from(access.ttl))
     }
 }
 
-#[derive(Clone)]
+pub(super) fn fresh_window(ttl: u32) -> RangeInclusive<u64> {
+    let now = unix_now();
+    now.saturating_sub(u64::from(ttl)).max(1)..=now
+}
+
 pub(super) struct Reading {
     pub stamp: Stamp,
     pub report: UsageFetchReport,
@@ -75,6 +77,15 @@ impl CacheDocument {
 }
 
 pub(super) fn load(path: Option<&Path>, access: QuotaAccess) -> Readings {
+    load_in(path, access, fresh_window(access.ttl))
+}
+
+pub(super) fn load_for_merge(path: Option<&Path>, access: QuotaAccess) -> Readings {
+    // 过期只影响展示，不能让迟到的请求覆盖另一端更晚发起的查询。
+    load_in(path, access, 1..=unix_now())
+}
+
+fn load_in(path: Option<&Path>, access: QuotaAccess, times: RangeInclusive<u64>) -> Readings {
     let Some(doc) = path.and_then(CacheDocument::read) else {
         return Default::default();
     };
@@ -98,7 +109,7 @@ pub(super) fn load(path: Option<&Path>, access: QuotaAccess) -> Readings {
                 started_ns: 0,
             },
         };
-        if !stamp.fresh(access, i) {
+        if !stamp.valid(access.revisions[i], &times) {
             return None;
         }
         let matches =
