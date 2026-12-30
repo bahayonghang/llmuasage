@@ -421,6 +421,48 @@ fn session_ranking_keeps_sources_apart_and_combines_hosts() -> Result<()> {
 }
 
 #[test]
+fn cost_coverage_counts_filtered_events_before_limit_but_tools_after_splitting() -> Result<()> {
+    let (_home, store) = crossed_sessions()?;
+    store
+        .open_connection()?
+        .execute_batch(include_str!("fixtures/usage-analysis-tools.sql"))?;
+    let db = Dashboard::open(&store)?;
+    let mut query = ExplorerQuery {
+        filter: QueryFilter {
+            timezone: ReportTimezone::Utc,
+            since: Some("2026-06-01".parse()?),
+            ..Default::default()
+        },
+        limit: 0,
+        include_other: false,
+        ..Default::default()
+    };
+    query.filters.session_id = Some(" shared ".into());
+    // 午夜前的付费事件和另一个会话排除后，余下一条免费和一条未定价。
+    let filtered = db.explorer_with_coverage(&query)?;
+    assert_eq!(filtered.payload.rows.len(), 1);
+    assert_eq!(filtered.payload.totals.value, 0.);
+    assert_eq!(filtered.samples, 2);
+    let pricing = filtered.pricing.unwrap();
+    assert_eq!((pricing.total.priced, pricing.total.samples), (1, 2));
+
+    query.filter.since = None;
+    for (name, samples, cost) in [("Read", 1, 0.1875), ("missing", 0, 0.)] {
+        query.filters.tool_name = Some(name.into());
+        let report = db.explorer_with_coverage(&query)?;
+        assert!(report.payload.support.supported);
+        assert_eq!(report.payload.support.strategy, "attribution");
+        assert_eq!(report.payload.support.level, "degraded");
+        assert_eq!(report.omitted_sources, ["claude"]);
+        assert_eq!(report.payload.totals.value, cost);
+        assert_eq!(report.samples, samples);
+        let total = report.pricing.unwrap().total;
+        assert_eq!((total.priced, total.samples), (samples, samples));
+    }
+    Ok(())
+}
+
+#[test]
 fn cost_coverage_breaks_ties_by_display_label_and_keeps_daily_prices_with_keys() -> Result<()> {
     let (_home, store) = crossed_sessions()?;
     // 两组费用相同；项目名的顺序与键相反，跨日改名后仍用全期名称。

@@ -629,6 +629,73 @@ fn summary_without_certification_avoids_per_event_metadata_lookup() -> Result<()
 }
 
 #[test]
+fn explorer_cost_coverage_reads_only_ranking_and_requested_series() -> Result<()> {
+    use super::{ExplorerGranularity, ExplorerQuery};
+
+    let fixture = Fixture::new()?;
+    let mut dashboard = Dashboard::open(fixture.store())?;
+    let mut query = ExplorerQuery {
+        filter: QueryFilter {
+            timezone: ReportTimezone::Utc,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let check_empty = |dashboard: &mut Dashboard, query: &ExplorerQuery| -> Result<()> {
+        let reads = dashboard_read_statements(dashboard, |db| {
+            let report = db.explorer_with_coverage(query)?;
+            let data = report.payload;
+            assert_eq!(report.samples, 0);
+            assert!(report.pricing.is_none());
+            assert!(report.omitted_sources.is_empty());
+            assert!(!data.support.supported);
+            assert_eq!(data.support.strategy, "event");
+            assert_eq!(data.support.level, "no_data");
+            assert_eq!(
+                data.support.reason.as_deref(),
+                Some("No usage events match this filter.")
+            );
+            assert_eq!(data.warning, data.support.reason);
+            assert!(data.rows.is_empty() && data.series.is_empty());
+            Ok(())
+        })?;
+        assert_eq!(reads.len(), 1);
+        Ok(())
+    };
+    check_empty(&mut dashboard, &query)?;
+    fixture.seed_event(SeedEvent {
+        pricing_status: "static",
+        session_id: Some("present"),
+        ..Default::default()
+    })?;
+    query.filters.session_id = Some("missing".into());
+    check_empty(&mut dashboard, &query)?;
+    query.filters.session_id = None;
+
+    for (granularity, expected_reads, points) in [
+        (ExplorerGranularity::Day, 2, 1),
+        (ExplorerGranularity::Total, 1, 0),
+    ] {
+        query.granularity = granularity;
+        let reads = dashboard_read_statements(&mut dashboard, |db| {
+            let report = db.explorer_with_coverage(&query)?;
+            let data = report.payload;
+            assert!(data.support.supported);
+            assert_eq!(data.support.strategy, "event");
+            assert_eq!(data.support.level, "normalized");
+            assert!(data.support.reason.is_none() && data.warning.is_none());
+            assert_eq!(report.samples, 1);
+            assert_eq!(report.pricing.unwrap().total.priced, 1);
+            assert_eq!(data.rows[0].value, 0.);
+            assert_eq!(data.series.len(), points);
+            Ok(())
+        })?;
+        assert_eq!(reads.len(), expected_reads, "{granularity:?}: {reads:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn record_distribution_groups_events_once_per_request() -> Result<()> {
     use super::{StatisticsMetric, StatisticsSplit, StatisticsWindow};
     let fixture = Fixture::new()?;

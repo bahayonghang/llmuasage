@@ -336,7 +336,9 @@ fn load_report(
 
     let priced = coverage && query.metric == ExplorerMetric::AttributedCostUsd;
     let strategy = match choose_strategy(&query) {
-        ExplorerStrategy::Bucket if priced => ExplorerStrategy::Event,
+        ExplorerStrategy::Bucket | ExplorerStrategy::Event if priced => {
+            return cost_report(&dashboard.conn, &query, None);
+        }
         strategy => strategy,
     };
     let scope = capability_scope(&dashboard.conn, &query, strategy)?;
@@ -344,7 +346,7 @@ fn load_report(
         return Ok(empty(scope.support, scope.omitted_sources));
     }
     if priced {
-        return cost_report(&dashboard.conn, &query, scope, strategy);
+        return cost_report(&dashboard.conn, &query, Some(scope));
     }
 
     let (all_rows, grand_total) = match strategy {
@@ -463,6 +465,22 @@ fn bucket_compatible(query: &ExplorerQuery) -> bool {
         && query.filters.token_type.is_none()
 }
 
+fn usage_scope(strategy: ExplorerStrategy, events: i64) -> CapabilityScope {
+    let supported = events > 0;
+    let level = if supported { "normalized" } else { "no_data" };
+    CapabilityScope {
+        support: ExplorerSupport {
+            supported,
+            level: level.to_string(),
+            reason: (!supported).then(|| "No usage events match this filter.".to_string()),
+            strategy: strategy.as_str().to_string(),
+        },
+        events,
+        allowed_sources: None,
+        omitted_sources: Vec::new(),
+    }
+}
+
 fn capability_scope(
     conn: &Connection,
     query: &WindowExplorerQuery,
@@ -471,51 +489,11 @@ fn capability_scope(
     match strategy {
         ExplorerStrategy::Bucket => {
             let count = filtered_bucket_count(conn, query)?;
-            let support = if count > 0 {
-                ExplorerSupport {
-                    supported: true,
-                    level: "normalized".to_string(),
-                    reason: None,
-                    strategy: strategy.as_str().to_string(),
-                }
-            } else {
-                ExplorerSupport {
-                    supported: false,
-                    level: "no_data".to_string(),
-                    reason: Some("No usage events match this filter.".to_string()),
-                    strategy: strategy.as_str().to_string(),
-                }
-            };
-            Ok(CapabilityScope {
-                support,
-                events: count,
-                allowed_sources: None,
-                omitted_sources: Vec::new(),
-            })
+            Ok(usage_scope(strategy, count))
         }
         ExplorerStrategy::Event => {
             let count = filtered_event_count(conn, query)?;
-            let support = if count > 0 {
-                ExplorerSupport {
-                    supported: true,
-                    level: "normalized".to_string(),
-                    reason: None,
-                    strategy: strategy.as_str().to_string(),
-                }
-            } else {
-                ExplorerSupport {
-                    supported: false,
-                    level: "no_data".to_string(),
-                    reason: Some("No usage events match this filter.".to_string()),
-                    strategy: strategy.as_str().to_string(),
-                }
-            };
-            Ok(CapabilityScope {
-                support,
-                events: count,
-                allowed_sources: None,
-                omitted_sources: Vec::new(),
-            })
+            Ok(usage_scope(strategy, count))
         }
         ExplorerStrategy::Turn => behavior_scope(conn, query, strategy, "usage_turn", "turn"),
         ExplorerStrategy::Attribution => {
@@ -1230,14 +1208,13 @@ fn attribution_outer_sql(
 fn cost_report(
     conn: &Connection,
     query: &WindowExplorerQuery,
-    scope: CapabilityScope,
-    strategy: ExplorerStrategy,
+    attribution: Option<CapabilityScope>,
 ) -> Result<ExplorerReport> {
     use super::statistics::PRICED;
 
     // Both projections use the same attribution CTE as the public Web query:
     // splitting happens before tool filters. Only known prices enter sums.
-    let attributed = strategy == ExplorerStrategy::Attribution;
+    let attributed = attribution.is_some();
     let (spec, amount, time) = if attributed {
         (
             attribution_group_spec(query.group_by),
@@ -1287,8 +1264,8 @@ fn cost_report(
                 if attributed { "a" } else { "e" }
             )
         };
-        if attributed {
-            attribution_outer_sql(query, &scope, &aggregate("attributed_rows a", ""))
+        if let Some(scope) = &attribution {
+            attribution_outer_sql(query, scope, &aggregate("attributed_rows a", ""))
         } else {
             let mut filter = query.filter.event_filter(Some("e"));
             apply_session_filter(&mut filter, Some("e"), query.filters.session_id.as_deref());
@@ -1323,10 +1300,7 @@ fn cost_report(
             priced: row.get(4)?,
         });
     }
-    let warning = scope.support.reason.clone();
-    let mut payload = empty_payload(query, scope.support.clone(), warning);
-    payload.totals.value = total;
-    payload.rows = select_rows(&groups, query.limit, false, total);
+    let mut selected = select_rows(&groups, query.limit, false, total);
     if query.include_other {
         // A zero remainder may still represent free or unpriced observations.
         let mut other = pricing.total;
@@ -1336,7 +1310,7 @@ fn cost_report(
         }
         if other.samples > 0 {
             let value = (total - groups.iter().map(|g| g.value).sum::<f64>()).max(0.);
-            payload.rows.push(ExplorerRow {
+            selected.push(ExplorerRow {
                 key: OTHER_KEY.into(),
                 label: OTHER_LABEL.into(),
                 value,
@@ -1346,7 +1320,7 @@ fn cost_report(
             pricing.rows.push(other);
         }
     }
-    if query.granularity != ExplorerGranularity::Total && !groups.is_empty() {
+    let series = if query.granularity != ExplorerGranularity::Total && !groups.is_empty() {
         let (sql, params) = projection(true)?;
         let mut stmt = conn.prepare(&sql)?;
         let series = stmt.query_map(params_from_iter(params), |row| {
@@ -1363,12 +1337,23 @@ fn cost_report(
                 },
             ))
         })?;
-        payload.series = collapse_series(series, &payload.rows, Some(&mut pricing))?;
-    }
+        collapse_series(series, &selected, Some(&mut pricing))?
+    } else {
+        Vec::new()
+    };
+
+    // 窗口计数在 LIMIT 前覆盖全部事件，且上限至少为 1。工具筛选无命中时仍保留原能力范围。
+    let samples = pricing.total.samples;
+    let scope = attribution.unwrap_or_else(|| usage_scope(ExplorerStrategy::Event, samples));
+    let warning = scope.support.reason.clone();
+    let mut payload = empty_payload(query, scope.support, warning);
+    payload.totals.value = total;
+    payload.rows = selected;
+    payload.series = series;
     Ok(ExplorerReport {
+        samples,
+        pricing: payload.support.supported.then_some(pricing),
         payload,
-        samples: pricing.total.samples,
-        pricing: Some(pricing),
         omitted_sources: scope.omitted_sources,
     })
 }
