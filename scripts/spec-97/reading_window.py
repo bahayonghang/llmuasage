@@ -337,7 +337,9 @@ def journey(args, env, receipt, file):
             win.press(wc.VK_RIGHT)
             sleep(.08)
         win.shot("big-details-model-end", 720, "light")
-        check_model_end(win, scrolled, receipt["steps"][-1]["uia"])
+        reading = receipt["reading"][-1]
+        check_model_end(win, scrolled, receipt["steps"][-1]["uia"],
+                        body=reading["text_size"] * reading["ui_scale"] / 100)
         win.key(wc.VK_ESCAPE)
         win.focus("large disclosure closed", "event-row-0")
         for index in range(1, 5):

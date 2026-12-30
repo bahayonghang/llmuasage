@@ -2,6 +2,7 @@
 import argparse
 from contextlib import closing, contextmanager
 import json
+from math import ceil
 from pathlib import Path
 import sqlite3
 import sys
@@ -127,12 +128,17 @@ def detail_field(nodes, suffix):
     return fields[0]
 
 
-def check_detail_bounds(win, nodes, field, *, tail=False):
+def check_detail_bounds(win, nodes, field, *, head=False, tail=False, body=14):
     # UIA 的 IsOffscreen 不反映滚动裁剪。逐层取屏幕坐标交集，不能只看窗口边界。
     left, top = gui.ClientToScreen(win.hwnd, (0, 0))
     right, bottom = gui.ClientToScreen(win.hwnd, win.size())
     x0, x1 = field["x"] - field["width"] / 2, field["x"] + field["width"] / 2
     y0, y1 = field["y"] - field["height"] / 2, field["y"] + field["height"] / 2
+    # 首帧要读到来源、Token 和 model-，末帧为 model-end 每字符留一个 em。
+    # body 已含应用缩放；UIA 屏幕坐标还包含监视器 DPI。
+    minimum = 0
+    if head or tail:
+        minimum = ceil((18 if head else len("model-end")) * body * win.dpi / 96)
     for key in ("reading-sheet", "records-table", "record-detail"):
         views = [n for n in nodes if n["id"] == key]
         require(len(views) == 1, f"Expected one {key} viewport")
@@ -141,19 +147,21 @@ def check_detail_bounds(win, nodes, field, *, tail=False):
         right = min(right, view["x"] + view["width"] / 2)
         top = max(top, view["y"] - view["height"] / 2)
         bottom = min(bottom, view["y"] + view["height"] / 2)
-        require(x0 < x1 and left < x1 <= right and (tail or left <= x0)
-                and top <= y0 < y1 <= bottom,
+        visible = min(x1, right) - max(x0, left)
+        require(x0 < x1 and (tail or left <= x0) and (head or x1 <= right)
+                and visible >= minimum and top <= y0 < y1 <= bottom,
                 f"{field['name']} at {x0,y0,x1,y1} clipped by {key} {left,top,right,bottom}")
-    win.receipt["images"][-1]["detail_px"] = dict(
+    win.receipt["images"][-1]["before_detail_px" if head else "detail_px"] = dict(
         viewport=[left, top, right, bottom], text=[x0, y0, x1, y1], name=field["name"])
 
 
-def check_model_end(win, before, nodes):
+def check_model_end(win, before, nodes, *, body=14):
     start = detail_field(before, "model-end")
     model = detail_field(nodes, "model-end")
-    require(model["x"] < start["x"] and model["y"] == start["y"],
-            "Right did not scroll the model horizontally")
-    check_detail_bounds(win, nodes, model, tail=True)
+    require(model["x"] < start["x"] and all(model[k] == start[k] for k in ("name", "y", "width", "height")),
+            "Right did not scroll the same model horizontally")
+    check_detail_bounds(win, before, start, head=True, body=body)
+    check_detail_bounds(win, nodes, model, tail=True, body=body)
 
 
 def check_disclosure(win, nodes, locale):
