@@ -51,6 +51,8 @@ pub enum Report {
     Saved,
     Unsaved,
     Damaged,
+    ScheduleConflict { unsaved: bool },
+    ScheduleReloaded(crate::prefs::Schedule),
     Reloaded(Box<Profile>),
 }
 
@@ -132,6 +134,7 @@ pub struct Workbench {
     prefs: Preferences,
     save: Sender<Save>,
     save_failed: bool,
+    schedule_conflict: bool,
     settings: Option<settings::Pane>,
     validation: Option<Task<()>>,
     expired: bool,
@@ -213,6 +216,7 @@ impl Workbench {
             prefs: initial.prefs,
             save,
             save_failed: false,
+            schedule_conflict: false,
             settings: None,
             validation: None,
             expired: false,
@@ -626,6 +630,11 @@ impl Render for Workbench {
         let gap = if compact { 12. } else { 20. };
         let notice = if prefs.damaged {
             Some(prefs.tr("无法读取偏好。原文件已保留，本次更改不会保存。", "Preferences could not be read. The original file is unchanged; these changes are temporary."))
+        } else if self.schedule_conflict {
+            Some(prefs.tr(
+                "计划已在别处更改，定时同步已暂停。请在设置中重新读取。",
+                "Schedule changed elsewhere. Scheduled sync is paused. Read again in Settings.",
+            ))
         } else if self.save_failed {
             Some(prefs.tr(
                 "更改仅本次生效。请在设置中重试保存。",

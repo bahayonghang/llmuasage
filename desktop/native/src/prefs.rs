@@ -331,7 +331,7 @@ pub enum Edit {
     Theme { light: bool, follow: bool },
     Backdrop(bool),
     Refresh(u64),
-    Schedule(Schedule),
+    Schedule { expected: Schedule, value: Schedule },
     FontFamily(String),
     TextSize(u8),
     UiScale(u8),
@@ -394,6 +394,15 @@ impl fmt::Display for InvalidDocument {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct ScheduleConflict;
+
+impl fmt::Display for ScheduleConflict {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("schedule changed in another client")
+    }
+}
+
 pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Result<()> {
     ensure!(!current.damaged, "cannot save damaged desktop preferences");
     fs::create_dir_all(&paths.root_dir)?;
@@ -415,7 +424,11 @@ pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Resul
             }
             Edit::Backdrop(solid) => backdrop = Some(if *solid { "solid" } else { "auto" }),
             Edit::Refresh(ms) => previous.auto_refresh_ms = *ms,
-            Edit::Schedule(value) => schedule = Some(*value),
+            Edit::Schedule { expected, value } => {
+                // 间隔与两项授权共同决定下一次运行，必须按同一份已读计划核对。
+                ensure!(previous.schedule == *expected, ScheduleConflict);
+                schedule = Some(*value);
+            }
             Edit::FontFamily(family) => set(&mut reading_edits, "font_family", family)?,
             Edit::TextSize(size) => set(&mut reading_edits, "text_size", size)?,
             Edit::UiScale(scale) => set(&mut reading_edits, "ui_scale", scale)?,
@@ -597,6 +610,70 @@ mod tests {
     }
 
     #[test]
+    fn stale_schedule_cannot_restore_revoked_grants_before_reread() -> Result<()> {
+        let home = tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        fs::write(
+            &file,
+            r#"{"schedule_minutes":15,"schedule_ssh":true,"schedule_pricing":true,"future":42}"#,
+        )?;
+        let window = load(&paths);
+        let other = load(&paths);
+        let revoked = Schedule {
+            ssh: false,
+            ..other.schedule
+        };
+        update(
+            &paths,
+            other.prefs,
+            &[
+                Edit::Schedule {
+                    expected: other.schedule,
+                    value: revoked,
+                },
+                Edit::Locale(true),
+            ],
+        )?;
+        let stale = Edit::Schedule {
+            expected: window.schedule,
+            value: Schedule {
+                minutes: Some(30),
+                ..window.schedule
+            },
+        };
+        let saved = fs::read(&file)?;
+        let result = update(&paths, window.prefs, std::slice::from_ref(&stale));
+        assert_eq!(load(&paths).schedule, revoked);
+        assert!(result.unwrap_err().is::<super::ScheduleConflict>());
+        assert_eq!(fs::read(&file)?, saved);
+
+        update(&paths, window.prefs, &[Edit::Refresh(30_000)])?;
+        assert!(update(&paths, window.prefs, &[stale]).is_err());
+        let fresh = load(&paths);
+        let retry = Schedule {
+            minutes: Some(30),
+            ..fresh.schedule
+        };
+        update(
+            &paths,
+            fresh.prefs,
+            &[Edit::Schedule {
+                expected: fresh.schedule,
+                value: retry,
+            }],
+        )?;
+        let reopened = load(&paths);
+        assert_eq!(reopened.schedule.minutes, Some(30));
+        assert!(!reopened.schedule.ssh && reopened.schedule.pricing);
+        assert!(reopened.prefs.english && !reopened.prefs.damaged);
+        assert_eq!(reopened.auto_refresh_ms, 30_000);
+        let saved: Value = serde_json::from_slice(&fs::read(file)?)?;
+        assert_eq!(saved["future"], 42);
+        Ok(())
+    }
+
+    #[test]
     fn schedule_reopens_with_only_granted_permissions_and_keeps_refresh_separate() -> Result<()> {
         let home = tempdir()?;
         let paths = AppPaths::with_root(home.path().to_owned())?;
@@ -605,6 +682,7 @@ mod tests {
         let initial = load(&paths);
         assert_eq!(initial.schedule.minutes, None);
         assert!(!initial.schedule.ssh && !initial.schedule.pricing);
+        let mut expected = initial.schedule;
         for (minutes, ssh, pricing) in [
             (Some(15), false, false),
             (Some(30), true, false),
@@ -617,7 +695,15 @@ mod tests {
                 ssh,
                 pricing,
             };
-            update(&paths, initial.prefs, &[Edit::Schedule(schedule)])?;
+            update(
+                &paths,
+                initial.prefs,
+                &[Edit::Schedule {
+                    expected,
+                    value: schedule,
+                }],
+            )?;
+            expected = schedule;
             assert_eq!(load(&paths).auto_refresh_ms, 30_000);
             update(&paths, initial.prefs, &[Edit::Locale(true)])?;
             let reopened = load(&paths);
@@ -634,7 +720,11 @@ mod tests {
             minutes: Some(0),
             ..Schedule::default()
         };
-        assert!(update(&paths, initial.prefs, &[Edit::Schedule(invalid)]).is_err());
+        let edit = Edit::Schedule {
+            expected,
+            value: invalid,
+        };
+        assert!(update(&paths, initial.prefs, &[edit]).is_err());
         assert_eq!(fs::read(file)?, original);
         Ok(())
     }

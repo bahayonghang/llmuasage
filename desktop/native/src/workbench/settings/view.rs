@@ -207,6 +207,14 @@ impl Workbench {
             (p.tr("偏好只读。请修复 desktop.json 后重新读取。更改仅本次生效。",
                   "Read-only. Repair desktop.json and read it again. Changes apply to this session only."),
              p.tr("重新读取", "Read again"))
+        } else if self.schedule_conflict {
+            (
+                p.tr(
+                    "计划已在别处更改，本次未保存。定时同步已暂停，请重新读取后重试。",
+                    "Schedule changed elsewhere. Not saved. Scheduled sync is paused. Read again and retry.",
+                ),
+                p.tr("重新读取", "Read again"),
+            )
         } else {
             (
                 if self
@@ -234,12 +242,9 @@ impl Workbench {
             .gap(px(12.))
             .p(px(12.))
             .child(Icon::Warning.draw())
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(live_status("preference-warning", message)),
-            )
+            .child(div().flex_1().min_w_0().child(
+                live_status("preference-warning", message).accessibility_id("preference-warning"),
+            ))
             .child(
                 super::super::filters::action(
                     "recover-preferences",
@@ -248,12 +253,13 @@ impl Workbench {
                     false,
                     sky,
                 )
+                .accessibility_id("recover-preferences")
                 .on_click(cx.listener(|view, _, window, cx| {
                     if let Some(pane) = &view.settings {
                         // This action disappears on success. Preserve keyboard routing.
                         window.focus(&pane.back, cx);
                     }
-                    if view.prefs.damaged {
+                    if view.prefs.damaged || view.schedule_conflict {
                         let _ = view.save.try_send(Save::Reread);
                     } else {
                         view.save(Save::Preferences(view.prefs, Vec::new()));
@@ -396,9 +402,10 @@ impl Workbench {
                     .bg(rgb(sky.sheet))
                     .rounded(px(12.))
                     .p(px(16.))
-                    .when(p.damaged || self.save_failed, |el| {
-                        el.child(self.preference_warning(sky, cx))
-                    })
+                    .when(
+                        p.damaged || self.schedule_conflict || self.save_failed,
+                        |el| el.child(self.preference_warning(sky, cx)),
+                    )
                     .child(list),
             );
         div()
@@ -531,7 +538,7 @@ impl Workbench {
                 if row == Row::Sources {
                     return el.child(self.source_list(pane, sky, stack, cx));
                 }
-                if row == Row::Schedule && p.damaged {
+                if row == Row::Schedule && (p.damaged || self.schedule_conflict) {
                     return el.child(self.schedule_status());
                 }
                 let handles = (0..choices.len())

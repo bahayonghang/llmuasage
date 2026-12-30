@@ -340,12 +340,23 @@ impl Workbench {
             Report::Saved if !self.save_failed => return,
             Report::Saved => self.save_failed = false,
             Report::Unsaved => self.save_failed = true,
+            Report::ScheduleConflict { unsaved } => {
+                self.schedule_conflict = true;
+                self.save_failed = unsaved;
+                self.reschedule_sync(crate::prefs::Schedule::default(), cx);
+            }
+            Report::ScheduleReloaded(schedule) => {
+                self.schedule_conflict = false;
+                self.reschedule_sync(schedule, cx);
+            }
             Report::Damaged => {
                 self.prefs.damaged = true;
+                self.schedule_conflict = false;
                 self.save_failed = false;
                 self.reschedule_sync(crate::prefs::Schedule::default(), cx);
             }
             Report::Reloaded(profile) => {
+                self.schedule_conflict = false;
                 self.prefs = profile.prefs;
                 self.reading = profile.reading;
                 self.resolve_family(cx);

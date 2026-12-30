@@ -14,7 +14,8 @@ use std::sync::Arc;
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use llmusage::AppPaths;
 use platform::Instance;
-use workbench::{Save, Workbench};
+use prefs::{Edit, Preferences};
+use workbench::{Report, Save, Workbench};
 
 fn options(cx: &App) -> WindowOptions {
     let preferred = size(px(1280.), px(800.));
@@ -48,6 +49,86 @@ fn options(cx: &App) -> WindowOptions {
     }
 }
 
+#[derive(Default)]
+struct PreferenceWriter {
+    pending: Vec<Edit>,
+    read_only: bool,
+    schedule_conflict: bool,
+}
+
+impl PreferenceWriter {
+    fn save(&mut self, paths: &AppPaths, prefs: Preferences, edits: Vec<Edit>) -> Report {
+        for edit in edits {
+            // 冲突通知到达窗口前可能还有旧计划排队；重新读取之前一律丢弃。
+            if self.schedule_conflict && matches!(edit, Edit::Schedule { .. }) {
+                continue;
+            }
+            if let Some(old) = self
+                .pending
+                .iter_mut()
+                .find(|old| std::mem::discriminant(*old) == std::mem::discriminant(&edit))
+            {
+                match (old, edit) {
+                    // 保存失败后继续编辑，保留首次修改前的磁盘基准。
+                    (Edit::Schedule { value, .. }, Edit::Schedule { value: next, .. }) => {
+                        *value = next;
+                    }
+                    (old, edit) => *old = edit,
+                }
+            } else {
+                self.pending.push(edit);
+            }
+        }
+        if self.pending.is_empty() {
+            return if self.schedule_conflict {
+                Report::ScheduleConflict { unsaved: false }
+            } else {
+                Report::Saved
+            };
+        }
+        let mut result = prefs::update(paths, prefs, &self.pending);
+        let conflict = result
+            .as_ref()
+            .is_err_and(|error| error.is::<prefs::ScheduleConflict>());
+        if conflict {
+            self.schedule_conflict = true;
+            self.pending
+                .retain(|edit| !matches!(edit, Edit::Schedule { .. }));
+            // 只撤销过期的计划编辑，不能连带丢掉其他尚未落盘的偏好。
+            if self.pending.is_empty() {
+                return Report::ScheduleConflict { unsaved: false };
+            }
+            result = prefs::update(paths, prefs, &self.pending);
+        }
+        if result.is_ok() {
+            self.pending.clear();
+        } else if result.is_err_and(|error| error.is::<prefs::InvalidDocument>()) {
+            self.read_only = true;
+            self.schedule_conflict = false;
+            self.pending.clear();
+            return Report::Damaged;
+        }
+        let unsaved = !self.pending.is_empty();
+        if conflict {
+            Report::ScheduleConflict { unsaved }
+        } else if unsaved {
+            Report::Unsaved
+        } else {
+            Report::Saved
+        }
+    }
+
+    fn reread(&mut self, paths: &AppPaths) -> Report {
+        let restored = prefs::load(paths);
+        self.read_only = restored.prefs.damaged;
+        if std::mem::take(&mut self.schedule_conflict) && !self.read_only {
+            return Report::ScheduleReloaded(restored.schedule);
+        }
+        self.pending.clear();
+        Report::Reloaded(Box::new(restored))
+    }
+}
+
 fn start() -> anyhow::Result<()> {
     let paths = Arc::new(AppPaths::discover()?);
     let Some(instance) = Instance::claim(&paths.root_dir)? else {
@@ -62,38 +143,15 @@ fn start() -> anyhow::Result<()> {
     let profile = paths.clone();
     let damaged = initial.prefs.damaged;
     let writer = std::thread::Builder::new().spawn(move || {
-        let mut pending: Vec<prefs::Edit> = Vec::new();
-        let mut read_only = damaged;
+        let mut preferences = PreferenceWriter {
+            read_only: damaged,
+            ..Default::default()
+        };
         while let Ok(next) = changes.recv_blocking() {
             let result = match next {
-                Save::Preferences(prefs, edits) => {
-                    if read_only {
-                        continue;
-                    }
-                    for edit in edits {
-                        pending.retain(|old| {
-                            std::mem::discriminant(old) != std::mem::discriminant(&edit)
-                        });
-                        pending.push(edit);
-                    }
-                    match prefs::update(&profile, prefs, &pending) {
-                        Ok(()) => {
-                            pending.clear();
-                            workbench::Report::Saved
-                        }
-                        Err(error) if error.is::<prefs::InvalidDocument>() => {
-                            read_only = true;
-                            pending.clear();
-                            workbench::Report::Damaged
-                        }
-                        Err(_) => workbench::Report::Unsaved,
-                    }
-                }
-                Save::Reread => {
-                    let restored = prefs::load(&profile);
-                    read_only = restored.prefs.damaged;
-                    workbench::Report::Reloaded(Box::new(restored))
-                }
+                Save::Preferences(..) if preferences.read_only => continue,
+                Save::Preferences(prefs, edits) => preferences.save(&profile, prefs, edits),
+                Save::Reread => preferences.reread(&profile),
                 Save::Csv { path, bytes, done } => {
                     let _ = done.try_send(platform::csv::persist(&path, &bytes).is_ok());
                     continue;
@@ -158,5 +216,101 @@ fn main() -> std::process::ExitCode {
             startup_error();
             std::process::ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::prefs::Schedule;
+
+    #[test]
+    fn stale_schedule_writer_discards_queued_grants_but_saves_other_edits() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        fs::write(&file, r#"{"schedule_minutes":15,"schedule_pricing":true}"#)?;
+        let window = prefs::load(&paths);
+        let mut writer = PreferenceWriter::default();
+        fs::write(&file, r#"{"schedule_minutes":15}"#)?;
+        let revoked = Schedule {
+            minutes: Some(15),
+            ..Schedule::default()
+        };
+        let first = Edit::Schedule {
+            expected: window.schedule,
+            value: revoked,
+        };
+        assert!(matches!(
+            writer.save(&paths, window.prefs, vec![first, Edit::Locale(true)]),
+            Report::ScheduleConflict { unsaved: false }
+        ));
+        // 第一笔恰巧与外部修改相同，也不能让已经排队的下一笔重新授权。
+        let queued = Edit::Schedule {
+            expected: revoked,
+            value: window.schedule,
+        };
+        writer.save(&paths, window.prefs, vec![queued]);
+        writer.save(&paths, window.prefs, vec![Edit::Refresh(60_000)]);
+        let saved = prefs::load(&paths);
+        assert_eq!(saved.schedule, revoked);
+        assert!(saved.prefs.english);
+        assert_eq!(saved.auto_refresh_ms, 60_000);
+        let Report::ScheduleReloaded(expected) = writer.reread(&paths) else {
+            panic!("expected to recover the saved schedule");
+        };
+        assert_eq!(expected, revoked);
+        let retry = Edit::Schedule {
+            expected,
+            value: window.schedule,
+        };
+        assert!(matches!(
+            writer.save(&paths, window.prefs, vec![retry]),
+            Report::Saved
+        ));
+        assert_eq!(prefs::load(&paths).schedule, window.schedule);
+        Ok(())
+    }
+
+    #[test]
+    fn schedule_writer_retries_consecutive_edits_and_reopens_offline() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        let mut writer = PreferenceWriter::default();
+        let prefs = Preferences::default();
+        let off = Schedule::default();
+        let local = Schedule {
+            minutes: Some(30),
+            ..off
+        };
+        let online = Schedule {
+            ssh: true,
+            pricing: true,
+            ..local
+        };
+        let edit = |expected, value| vec![Edit::Schedule { expected, value }];
+        fs::create_dir(&file)?;
+        assert!(matches!(
+            writer.save(&paths, prefs, edit(off, local)),
+            Report::Unsaved
+        ));
+        assert!(matches!(
+            writer.save(&paths, prefs, edit(local, online)),
+            Report::Unsaved
+        ));
+        fs::remove_dir(&file)?;
+        assert!(matches!(
+            writer.save(&paths, prefs, Vec::new()),
+            Report::Saved
+        ));
+        assert_eq!(prefs::load(&paths).schedule, online);
+        writer.save(&paths, prefs, edit(online, off));
+        assert_eq!(prefs::load(&paths).schedule, off);
+        writer.save(&paths, prefs, edit(off, local));
+        assert_eq!(prefs::load(&paths).schedule, local);
+        Ok(())
     }
 }

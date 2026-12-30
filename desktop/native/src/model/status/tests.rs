@@ -160,7 +160,14 @@ fn scheduled_import_rechecks_saved_grants_and_never_waits_for_manual_work() -> a
             life.cancel();
             assert_eq!(receive(&manual, Phase::terminal), Phase::Cancelled);
 
-            prefs::update(&paths, Default::default(), &[Edit::Schedule(config)])?;
+            prefs::update(
+                &paths,
+                Default::default(),
+                &[Edit::Schedule {
+                    expected: Schedule::default(),
+                    value: config,
+                }],
+            )?;
             for _ in 0..2 {
                 let skipped = receive(&tick(), |_| true);
                 assert_eq!(skipped, Phase::ScheduleBusy);
@@ -330,7 +337,10 @@ fn remote_failure_partial_commit_and_retry() -> anyhow::Result<()> {
             crate::prefs::update(
                 &paths,
                 Default::default(),
-                &[crate::prefs::Edit::Schedule(value)],
+                &[crate::prefs::Edit::Schedule {
+                    expected: crate::prefs::load(&paths).schedule,
+                    value,
+                }],
             )
         };
         save(config)?;

@@ -54,15 +54,19 @@ pub(super) fn actions(p: Preferences) -> [(&'static str, &'static str, Change); 
 
 impl Workbench {
     pub(super) fn change_schedule(&mut self, change: Change, cx: &mut Context<Self>) {
-        if self.prefs.damaged {
+        if self.prefs.damaged || self.schedule_conflict {
             return;
         }
-        let schedule = change.apply(self.schedule_state.config());
+        let expected = self.schedule_state.config();
+        let schedule = change.apply(expected);
         // 先使旧计时事件失效。执行前还须核对已落盘的计划，保存失败不能扩大授权。
         self.reschedule_sync(schedule, cx);
         self.save(Save::Preferences(
             self.prefs,
-            vec![Edit::Schedule(schedule)],
+            vec![Edit::Schedule {
+                expected,
+                value: schedule,
+            }],
         ));
         cx.notify();
     }
@@ -75,6 +79,9 @@ impl Workbench {
                 "Next run: Paused, damaged preferences",
             )
             .to_owned()
+        } else if self.schedule_conflict {
+            p.tr("下次运行：等待重新读取", "Next run: Waiting for reload")
+                .to_owned()
         } else {
             format!(
                 "{}{}",
