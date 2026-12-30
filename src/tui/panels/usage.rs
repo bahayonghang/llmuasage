@@ -125,7 +125,7 @@ fn render_provider_statuses(frame: &mut Frame, area: Rect, report: &UsageFetchRe
                 text("Not signed in", "未登录")
             };
             lines.push(Line::styled(
-                format!("  {name} · {status}"),
+                format!("  {name} / {status}"),
                 theme::muted_style(),
             ));
         }
@@ -154,8 +154,8 @@ fn render_empty(frame: &mut Frame, area: Rect, report: &UsageFetchReport) {
     {
         let message = if access.valid() {
             text(
-                "All disabled · Enable a provider in Settings",
-                "全部停用 · 请在设置中启用服务商",
+                "All disabled / Enable a provider in Settings",
+                "全部停用 / 请在设置中启用服务商",
             )
         } else {
             text(
@@ -307,8 +307,8 @@ fn render_summary(frame: &mut Frame, area: Rect, report: &UsageFetchReport, hide
                 Span::styled(format!("  {provider:<16}"), theme::bold_style()),
                 Span::styled(
                     text(
-                        &format!("{count} managed · {ready} ready"),
-                        &format!("{count} 个托管账号 · {ready} 个可用"),
+                        &format!("{count} managed / {ready} ready"),
+                        &format!("{count} 个托管账号 / {ready} 个可用"),
                     )
                     .to_string(),
                     theme::muted_style(),
@@ -344,7 +344,7 @@ fn render_selected_account(
         &mut lines,
         q(Msg::Status),
         &format!(
-            "{} · {}",
+            "{} / {}",
             plan_label(selected),
             readiness_label(readiness_status(selected))
         ),
@@ -505,7 +505,7 @@ fn account_row(
             Cell::from(Line::from(vec![
                 Span::raw(format!("{number:>2}  ")),
                 Span::styled(output.provider.clone(), theme::bold_style()),
-                Span::raw(" · "),
+                Span::raw(" / "),
                 Span::styled(readiness_label(readiness), readiness_style(readiness)),
             ])),
             Cell::from(limit),
@@ -544,7 +544,7 @@ fn section(label: &str) -> Line<'static> {
 
 fn diagnostic_line(diagnostic: &UsageFetchDiagnostic, width: usize) -> Line<'static> {
     let text = format!(
-        "  {} · {} · {}",
+        "  {} / {} / {}",
         q(Msg::Diagnostics),
         diagnostic.display_name(),
         diagnostic_message(diagnostic)
@@ -757,8 +757,8 @@ fn capacity_label(outputs: &[UsageOutput]) -> String {
         .filter(|output| readiness_status(output) == UsageReadiness::Critical)
         .count();
     text(
-        &format!("{ready} ready · {watch} watch · {critical} critical"),
-        &format!("{ready} 个可用 · {watch} 个需关注 · {critical} 个额度偏低"),
+        &format!("{ready} ready / {watch} watch / {critical} critical"),
+        &format!("{ready} 个可用 / {watch} 个需关注 / {critical} 个额度偏低"),
     )
     .to_string()
 }
@@ -788,7 +788,7 @@ fn fallback_label(outputs: &[UsageOutput], hide_emails: bool) -> String {
         .max_by(|left, right| output_score(left).total_cmp(&output_score(right)))
         .map(|output| {
             format!(
-                "{} · {}",
+                "{} / {}",
                 account_name(output, hide_emails),
                 copy::percent_left(output_score(output))
             )
@@ -839,11 +839,11 @@ fn snapshot_label(report: &UsageFetchReport) -> String {
         .count();
     text(
         &format!(
-            "  Snapshot  {ready} ready · {risk} at risk · {} managed · emails hidden",
+            "  Snapshot  {ready} ready / {risk} at risk / {} managed / emails hidden",
             report.outputs.len()
         ),
         &format!(
-            "  快照  {ready} 个可用 · {risk} 个需关注 · {} 个托管账号 · 邮箱已隐藏",
+            "  快照  {ready} 个可用 / {risk} 个需关注 / {} 个托管账号 / 邮箱已隐藏",
             report.outputs.len()
         ),
     )
@@ -855,18 +855,18 @@ pub fn status_label(report: &UsageFetchReport) -> String {
     let issues = report.diagnostics.len();
     if issues == 0 {
         text(
-            &format!("{providers} providers · {} managed", report.outputs.len()),
-            &format!("{providers} 个服务商 · {} 个托管账号", report.outputs.len()),
+            &format!("{providers} providers / {} managed", report.outputs.len()),
+            &format!("{providers} 个服务商 / {} 个托管账号", report.outputs.len()),
         )
         .to_string()
     } else {
         text(
             &format!(
-                "{providers} providers · {} managed · {issues} issues",
+                "{providers} providers / {} managed / {issues} issues",
                 report.outputs.len()
             ),
             &format!(
-                "{providers} 个服务商 · {} 个托管账号 · {issues} 个问题",
+                "{providers} 个服务商 / {} 个托管账号 / {issues} 个问题",
                 report.outputs.len()
             ),
         )
@@ -1278,7 +1278,12 @@ mod tests {
             false,
             true,
         );
-        assert!(known.contains("额度请求失败（HTTP 429）"), "{known}");
+        let row = known
+            .lines()
+            .find(|line| line.contains("额度请求失败（HTTP 429）"))
+            .unwrap_or_else(|| panic!("{known}"))
+            .trim_matches(['│', ' ']);
+        assert_eq!(row.width(), row.width_cjk(), "{row}");
         assert!(!known.contains("Original detail"));
         assert!(!known.contains("usage request failed"));
         assert!(
@@ -1293,6 +1298,48 @@ mod tests {
             assert_eq!(format_reset_time("2000-01-01T00:00:00Z"), "即将重置");
             assert_eq!(truncate("中文abc", 5), "中文…");
         });
+    }
+
+    #[test]
+    fn quota_sign_in_hints_keep_their_columns_on_cjk_terminals() {
+        let mut report = UsageFetchReport::default();
+        let mut hints = QuotaPresentationHints::default();
+        for (provider, hint) in [
+            ("Claude", DiagnosticHint::MissingOauth),
+            ("Kimi", DiagnosticHint::MissingToken),
+            ("Grok Build", DiagnosticHint::MissingToken),
+            ("Codex", DiagnosticHint::MissingCredentials),
+        ] {
+            report
+                .diagnostics
+                .push(UsageFetchDiagnostic::error(provider, "synthetic-private"));
+            hints.diagnostics.push(Some(hint));
+        }
+        hints.bind(&report);
+        for (language, message) in [
+            (Language::Chinese, "请先在服务商客户端登录"),
+            (Language::English, "Sign in first in the provider CLI"),
+        ] {
+            let shown = draw(
+                Some(report.clone()),
+                Some(&hints),
+                language,
+                120,
+                30,
+                false,
+                true,
+            );
+            for name in crate::subscription::PROVIDER_NAMES {
+                let row = shown
+                    .lines()
+                    .find(|line| line.contains(name) && line.contains(message))
+                    .unwrap_or_else(|| panic!("Missing {name}: {message}\n{shown}"))
+                    .trim_matches(['│', ' ']);
+                // TestBackend 不模拟控制台光标。两种列宽下提示都应从同一格开始。
+                let (prefix, _) = row.split_once(message).unwrap();
+                assert_eq!(prefix.width(), prefix.width_cjk(), "{row}");
+            }
+        }
     }
 
     #[test]

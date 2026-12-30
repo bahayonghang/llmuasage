@@ -305,7 +305,7 @@ impl QuotaView {
             .collect::<Vec<_>>();
         (!names.is_empty()).then(|| {
             format!(
-                "{} · {}",
+                "{} / {}",
                 crate::common::i18n::text("Refresh to check (r)", "请刷新以查询（r）"),
                 names.join(", ")
             )

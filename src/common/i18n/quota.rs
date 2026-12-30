@@ -192,7 +192,7 @@ pub(crate) fn diagnostic(hint: &DiagnosticHint) -> String {
         ),
         DiagnosticHint::Http { status: 429 } => text(
             "Rate limited (HTTP 429). Try again later.",
-            "额度请求失败（HTTP 429）· 已限流，请稍后重试",
+            "额度请求失败（HTTP 429），已限流，请稍后重试",
         ),
         DiagnosticHint::Http { status } => {
             let message = if matches!(status, 401 | 403) {
