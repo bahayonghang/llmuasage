@@ -2,7 +2,7 @@ use std::{ops::Range, sync::Arc};
 
 use gpui::{
     Context, Div, Entity, FocusHandle, KeyDownEvent, Role, ScrollStrategy, Subscription,
-    UniformListScrollHandle, Window, div, prelude::*, rgb, uniform_list,
+    UniformListScrollHandle, Window, div, prelude::*, px, rgb, uniform_list,
 };
 
 use super::{Dimension, Editor, Field, Options, Preferences, Sky, Workbench, first_body};
@@ -188,6 +188,7 @@ impl Picker {
                         let key = row.key.clone();
                         let name = row.name();
                         let selected = Some(rank) == active;
+                        let underline = !selected && !sky.high_contrast;
                         div()
                             .when(selected && focused && cursor != active, |el| {
                                 // A wheel can move focus without a key event. Record only
@@ -211,8 +212,11 @@ impl Picker {
                             .h(sky.metrics.target())
                             .w_full()
                             .min_w_0()
-                            .px(sky.metrics.gap(8.))
-                            .border_2()
+                            // 普通悬停只画下沿，给其余三边留出与焦点框相同的空间。
+                            .when(underline, |el| {
+                                el.border_b_2().pt(px(2.)).px(sky.metrics.gap(8.) + px(2.))
+                            })
+                            .when(!underline, |el| el.border_2().px(sky.metrics.gap(8.)))
                             .border_color(gpui::transparent_black())
                             .rounded(sky.metrics.gap(4.))
                             .flex()
@@ -226,8 +230,10 @@ impl Picker {
                                 let s = s.rounded(sky.metrics.gap(12.));
                                 if selected {
                                     s
-                                } else {
+                                } else if sky.high_contrast {
                                     s.border_color(rgb(sky.focus))
+                                } else {
+                                    s.bg(rgb(sky.rail)).border_color(rgb(sky.secondary))
                                 }
                             })
                             .active(move |s| {

@@ -14,6 +14,7 @@ from PIL import Image
 
 from fixtures import kimi_inputs
 from sessions_window import ContrastWindow, open_large
+from shell_material import ratio
 from shell_window import USER, assert_private, check_exe, digest, fixture, launch, private_desktop, require, save
 
 
@@ -52,6 +53,33 @@ def open_filter(win, dimension="模型"):
     win.focus("search", "edit-value", "使用此值", "清空", "返回")
 
 
+def picker_cues(win, mode, focus, hover=None):
+    """Match the normal-theme focus outline to UIA, independently of the pointer."""
+    proof = win.receipt["images"][-1]
+    nodes = win.receipt["steps"][proof["step_count"] - 1]["uia"]
+    require([n["id"] for n in nodes if n["focused"]] == [focus], "Unexpected picker focus")
+    items = [n for n in nodes if n["role"] == "ControlType.ListItem"]
+    selected = [] if focus == "edit-value" else [focus]
+    require([n["id"] for n in items if n["selected"]] == selected, "Unexpected picker selection")
+    blue = (130, 192, 255) if mode == "dark" else (31, 108, 176)
+    view, = [n for n in nodes if n["id"] == "filter-list"]
+    field, = [n for n in nodes if n["id"] == "edit-value"]
+    edges = proof["picker_edges"] = {}
+    with Image.open(win.out / proof["file"]) as image:
+        for node in [field, *items]:
+            key = node["id"]
+            height = node["height"]
+            if key != "edit-value" and abs(node["y"] - view["y"]) * 2 + height > view["height"] + 2:
+                continue  # UIA includes clipped boundary rows.
+            x, y = gui.ScreenToClient(win.hwnd, (round(node["x"]), round(node["y"] - height / 2)))
+            edges[key] = [image.getpixel((x, y + dy))[:3] for dy in (1, round(height) - 2)]
+            if key != focus:
+                require(blue not in edges[key], f"Extra focus edge on {key}: {edges[key]}")
+    require(edges[focus] == [blue, blue], f"Missing focus outline on {focus}")
+    if hover:
+        require(ratio(*edges[hover]) >= 3, f"Missing distinct hover underline on {hover}")
+
+
 def wide(args, env, db, receipt):
     root = args.db.parents[1]
     manifest = json.loads((root / "manifest.json").read_bytes())
@@ -64,8 +92,18 @@ def wide(args, env, db, receipt):
     total = manifest["expected"]["wide"]["all"]["tokens"]
     with open_large(args, env, receipt, "dark", total) as win:
         open_filter(win)
-        rows(win, "wide", 1440, "model-1439-")
+        first, second = rows(win, "wide", 1440, "model-1439-")[:2]
+        win.hover(second["id"])
         win.shot("wide", 1280, "dark", "找到 1440 项")
+        picker_cues(win, "dark", "edit-value", second["id"])
+        win.key(wc.VK_DOWN)
+        # Keyboard navigation suppresses hover until the pointer actually moves.
+        win.hover("edit-value")
+        win.hover(second["id"])
+        win.shot("first", 1280, "dark", "找到 1440 项")
+        picker_cues(win, "dark", first["id"], second["id"])
+        win.key(wc.VK_UP)
+        win.focus("back to search", "edit-value")
         win.enter("MODEL-1439")
         rows(win, "unique", 1, "model-1439-")
         win.enter("x")
@@ -82,6 +120,7 @@ def wide(args, env, db, receipt):
         require(last["name"].startswith("model-1438-") and last["selected"] and last["focused"],
                 "End did not reveal and announce the final model")
         win.shot("last", 1280, "dark", "找到 1440 项")
+        picker_cues(win, "dark", last["id"])
         win.key(wc.VK_RETURN)
         win.see("confirmed", "模型 · " + last["name"])
         win.click("应用")
@@ -314,9 +353,13 @@ def english(args, env, db, receipt):
         win.click("Model · Any")
         win.enter("GPT-5")
         nodes = win.focus("English search", "edit-value", "1 match", "gpt-5")
+        match, = [n for n in nodes if n["role"] == "ControlType.ListItem"]
+        win.hover(match["id"])
+        nodes = win.focus("hover match", "edit-value", "1 match", "gpt-5")
         # The populated picker has no secondary text. Sample the field, its
         # focus ring and the heading against each local background instead.
         win.capture_zoom("match", 720, nodes)
+        picker_cues(win, "light", "edit-value", match["id"])
         win.ctrl("L")
         win.focus("relocalized", "edit-value", "找到 1 项", "使用此值")
         win.key(wc.VK_ESCAPE)
