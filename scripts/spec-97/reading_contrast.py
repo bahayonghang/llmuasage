@@ -16,7 +16,7 @@ BLUE_FOCUS_CONTENT = {"larger", "roomy", "zoom", "restart", "big-cost", "big-det
                       "big-details-scrolled", "big-details-model-end", "big-change"}
 ENLARGED = CHARTS | BLUE_FOCUS_CONTENT | {
     "big-records", "big-custom", "big-next", "big-rows", "big-row-focus", "big-reading",
-    "big-result-focus", "big-font-focus", "big-search",
+    "big-result-focus", "big-font-focus", "big-search", "big-period-head", "big-period-tail",
 }
 
 
@@ -68,7 +68,13 @@ def samples(image, nodes, name):
         node = ids[key]
         left = node["left"] - pane["left"]
         top = round(node["y"] - node["height"] / 2 - pane["y"] + image.height / 2)
-        box = left, top, left + node["width"], top + node["height"]
+        bottom = top + node["height"]
+        if key == "record-period-1":
+            # The enlarged November period spans two shots. Sample only the visible part of each.
+            view = ids["record-breakdown"]
+            start = round(view["y"] - view["height"] / 2 - pane["y"] + image.height / 2)
+            top, bottom = max(start, top), min(start + view["height"], bottom)
+        box = left, top, left + node["width"], bottom
         label = key + ("-focus" if ring else "")
         result[label] = local_sample(image, box, ink, minimum, ring=ring)
 
@@ -76,6 +82,8 @@ def samples(image, nodes, name):
     check(focus, BLUE, 3, ring=True)
     check(focus, BLUE if name in BLUE_FOCUS_CONTENT else INK,
           3 if focus in {"reading", "nav-overview", "nav-records"} else 4.5)
+    if name == "big-period-tail":
+        check("record-period-1", INK)
     if name in CHARTS:
         check("trend-tab", BLUE)
         selected = "metric-5" if name.endswith("cost") else "metric-3"

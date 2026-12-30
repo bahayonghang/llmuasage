@@ -309,6 +309,24 @@ def journey(args, env, receipt, file):
         win.key(wc.VK_RETURN)
         win.see("show cost", contains=["Estimated cost · By model"])
         win.shot("big-cost", 720, "light")
+        # 趋势区由 Tab 自动滚动到下一焦点；PageDown 只绑定在事件表和详情上。
+        win.tab_to("record-period-0", "record-breakdown")
+        win.key(wc.VK_TAB)
+        before = win.shot("big-period-head", 720, "light")
+        win.key(wc.VK_TAB)
+        after = win.shot("big-period-tail", 720, "light")
+        require(before["record-period-1"]["focused"] and after["record-rank-0"]["focused"],
+                "Expected November then the first rank")
+        visible(after.values(), "record-rank-0", "record-breakdown")
+        head, tail = before["record-period-1"], after["record-period-1"]
+        view = after["record-breakdown"]
+        require(head["y"] > tail["y"] and "Unpriced · Priced 0/84" in tail["value"],
+                "Missing November pricing coverage after scrolling")
+        # 放大后时段可高于视口，两帧须连起来覆盖首尾。
+        top, bottom = view["y"] - view["height"] / 2, view["y"] + view["height"] / 2
+        require(top <= head["y"] - head["height"] / 2 < bottom
+                and top < tail["y"] + tail["height"] / 2 <= bottom
+                and head["y"] - tail["y"] <= view["height"], "Clipped cost period")
         win.rank("big-rank-cost")
         with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
             win.tab_to("events-tab", "reading-sheet")
