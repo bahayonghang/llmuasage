@@ -205,6 +205,11 @@ impl JobRegistry {
 
     /// Creates a `JobRegistry` with a caller-provided executor.
     pub fn new(executor: Arc<dyn crate::sync::executor::SyncExecutor>) -> Self {
+        // 显式注入默认引擎也要按引擎实际中断判定取消；包装器仍遵循自定义执行器契约。
+        let concrete: &dyn std::any::Any = executor.as_ref();
+        if concrete.is::<crate::sync::DefaultSyncExecutor>() {
+            return Self::default();
+        }
         Self {
             executor: JobExecutor::Custom(executor),
             ..Self::default()
@@ -1263,6 +1268,7 @@ mod tests {
 
     #[tokio::test]
     async fn manual_cancel_only_interrupts_unfinished_work() -> anyhow::Result<()> {
+        use crate::sync::engine::presentation_tests::isolated_preview_env;
         use tracing_subscriber::layer::SubscriberExt;
 
         // Observe the worker synchronously on this current-thread runtime.
@@ -1290,12 +1296,18 @@ mod tests {
             }
         }
 
-        for jobs in [JobRegistry::default(), JobRegistry::with_source_outcomes()] {
+        for jobs in [
+            JobRegistry::default(),
+            JobRegistry::with_source_outcomes(),
+            JobRegistry::new(Arc::new(crate::sync::DefaultSyncExecutor)),
+        ] {
             // Both boundaries follow the shard commit. Only the first still
             // has accounting certification and recent completion left to do.
             for boundary in ["driver_ms", "pipeline_ms"] {
                 let temp = TempDir::new()?;
-                let paths = AppPaths::with_root(temp.path().to_owned())?;
+                let _env = isolated_preview_env(temp.path());
+                let paths = AppPaths::discover()?;
+                std::fs::create_dir_all(&paths.root_dir)?;
                 let root = temp.path().join("projects");
                 std::fs::create_dir_all(root.join("example"))?;
                 let record = serde_json::json!({

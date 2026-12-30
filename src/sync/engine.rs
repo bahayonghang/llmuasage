@@ -1337,7 +1337,7 @@ pub(crate) fn rebuild_sources(
 }
 
 #[cfg(test)]
-mod presentation_tests {
+pub(super) mod presentation_tests {
     use super::*;
     use crate::{
         models::{UsageEvent, UsageTokens},
@@ -1380,13 +1380,11 @@ mod presentation_tests {
         Ok(())
     }
 
-    #[cfg(windows)]
     mod test_env {
         include!("../../tests/support/env.rs");
     }
 
-    #[cfg(windows)]
-    fn isolated_preview_env(home: &std::path::Path) -> test_env::ScopedEnv {
+    pub(in crate::sync) fn isolated_preview_env(home: &std::path::Path) -> test_env::ScopedEnv {
         // 即使来源未启用，目录冲突检查也会解析其默认根。
         let overrides = [
             "CODEX_HOME",
