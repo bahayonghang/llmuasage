@@ -421,6 +421,91 @@ fn session_ranking_keeps_sources_apart_and_combines_hosts() -> Result<()> {
 }
 
 #[test]
+fn cost_coverage_breaks_ties_by_display_label_and_keeps_daily_prices_with_keys() -> Result<()> {
+    let (_home, store) = crossed_sessions()?;
+    // 两组费用相同；项目名的顺序与键相反，跨日改名后仍用全期名称。
+    store.open_connection()?.execute_batch(
+        "UPDATE usage_event SET project_ref = CASE event_key
+             WHEN 'analysis:a' THEN 'Old'
+             WHEN 'analysis:b' THEN 'Bravo'
+             WHEN 'analysis:c' THEN 'Free'
+             ELSE 'Alpha' END;
+         UPDATE usage_event SET pricing_status='static', cost_with_cache_usd=0.375
+             WHERE event_key='analysis:d';
+         UPDATE usage_event SET cost_with_cache_usd=9 WHERE event_key='analysis:e';",
+    )?;
+    let db = Dashboard::open(&store)?;
+    let mut query = ExplorerQuery {
+        filter: QueryFilter {
+            timezone: ReportTimezone::Utc,
+            ..Default::default()
+        },
+        metric: ExplorerMetric::AttributedCostUsd,
+        limit: 2,
+        include_other: true,
+        ..Default::default()
+    };
+    // 同一批记录按模型分组时尾项未定价，按项目分组时尾项免费。
+    for (dimension, ranked, daily) in [
+        (
+            ExplorerDimension::Model,
+            [
+                ("alpha", "alpha", 0.375, 2, 2),
+                ("beta", "beta", 0.375, 1, 2),
+                ("__other__", "Other", 0., 0, 1),
+            ],
+            [
+                ("2026-05-31", "alpha", "alpha", 0.375, 1, 1),
+                ("2026-06-01", "__other__", "Other", 0., 0, 1),
+                ("2026-06-01", "alpha", "alpha", 0., 1, 1),
+                ("2026-06-01", "beta", "beta", 0.375, 1, 2),
+            ],
+        ),
+        (
+            ExplorerDimension::Project,
+            [
+                ("unknown", "Alpha", 0.375, 1, 2),
+                ("partial", "Bravo", 0.375, 1, 2),
+                ("__other__", "Other", 0., 1, 1),
+            ],
+            [
+                ("2026-05-31", "partial", "Bravo", 0.375, 1, 1),
+                ("2026-06-01", "__other__", "Other", 0., 1, 1),
+                ("2026-06-01", "partial", "Bravo", 0., 0, 1),
+                ("2026-06-01", "unknown", "Alpha", 0.375, 1, 2),
+            ],
+        ),
+    ] {
+        query.group_by = dimension;
+        let report = db.explorer_with_coverage(&query)?;
+        let data = report.payload;
+        let pricing = report.pricing.unwrap();
+        assert_eq!((data.totals.value, report.samples), (0.75, 5));
+        assert_eq!((pricing.total.priced, pricing.total.samples), (3, 5));
+        assert_eq!((data.rows.len(), pricing.rows.len()), (3, 3));
+        assert_eq!((data.series.len(), pricing.series.len()), (4, 4));
+        for (i, (key, label, value, priced, samples)) in ranked.into_iter().enumerate() {
+            let row = &data.rows[i];
+            let count = pricing.rows[i];
+            assert_eq!((row.key.as_str(), row.label.as_str()), (key, label));
+            assert_eq!(row.is_other, i == 2);
+            assert_eq!(row.value, value);
+            assert_eq!((count.priced, count.samples), (priced, samples));
+        }
+        for (i, (bucket, key, label, value, priced, samples)) in daily.into_iter().enumerate() {
+            let point = &data.series[i];
+            let count = pricing.series[i];
+            assert_eq!(point.bucket, bucket);
+            assert_eq!((point.key.as_str(), point.label.as_str()), (key, label));
+            assert_eq!(point.is_other, i == 1);
+            assert_eq!(point.value, value);
+            assert_eq!((count.priced, count.samples), (priced, samples));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn other_cost_sums_only_prices_in_the_hidden_groups() -> Result<()> {
     let (_home, store) = crossed_sessions()?;
     let conn = store.open_connection()?;

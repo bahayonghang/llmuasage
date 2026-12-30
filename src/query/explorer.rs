@@ -1251,6 +1251,12 @@ fn cost_report(
             "e.event_at",
         )
     };
+    // 键本身就是标签时直接复用分组结果；同一键可能有多个标签时仍取最小值。
+    let (label_column, group_label) = if spec.key_expr == spec.label_expr {
+        (String::new(), "group_key")
+    } else {
+        (format!(", {} AS label", spec.label_expr), "MIN(label)")
+    };
     let projection = |series: bool| {
         let (bucket, by, totals, limit) = if series {
             let bucket = bucket_expr(query.granularity, time, &query.filter);
@@ -1270,15 +1276,14 @@ fn cost_report(
         };
         let aggregate = |source: &str, predicate: &str| {
             format!(
-                "SELECT {bucket}group_key, MIN(label) AS group_label, COALESCE(SUM(cost), 0) AS metric_value,
+                "SELECT {bucket}group_key, {group_label} AS group_label, COALESCE(SUM(cost), 0) AS metric_value,
                     COUNT(*), COUNT(cost) {totals}
-             FROM (SELECT {} AS group_key, {} AS label, {time},
+             FROM (SELECT {} AS group_key{label_column}, {time},
                           CASE WHEN {PRICED} THEN {amount} END AS cost
                    FROM {source} {predicate}) AS {}
              GROUP BY {by}group_key
              ORDER BY {by}metric_value DESC, group_label ASC, group_key ASC {limit}",
                 spec.key_expr,
-                spec.label_expr,
                 if attributed { "a" } else { "e" }
             )
         };
@@ -1962,6 +1967,7 @@ mod tests {
         })?;
         let pricing = report.pricing.unwrap();
         let data = report.payload;
+        assert_eq!(data.rows[0].label, "__other__");
         assert_eq!(data.series.len(), 2);
         assert_eq!(pricing.series.len(), 2);
         for (point, coverage) in data.series.iter().zip(&pricing.series) {
@@ -2007,6 +2013,7 @@ mod tests {
             assert_eq!(payload.totals.value, 3.5);
             assert_eq!(payload.rows.len(), 2);
             assert_eq!(payload.rows[0].key, "local");
+            assert_eq!(payload.rows[0].label, "new");
             assert_eq!(payload.rows[0].value, 3.0);
             assert!(payload.rows[1].is_other);
             assert_eq!(payload.rows[1].value, 0.5);
