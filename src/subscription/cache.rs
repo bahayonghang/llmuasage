@@ -198,8 +198,11 @@ pub(super) fn save(path: &Path, rows: &Readings, cancelled: impl FnOnce() -> boo
     }
 }
 
+#[cfg(any(feature = "testing", test))]
+pub(super) use crate::testing::QUOTA_CLOCK as CLOCK;
+
 pub(super) fn started_ns() -> u64 {
-    #[cfg(test)]
+    #[cfg(any(feature = "testing", test))]
     if let Some(t) = CLOCK.get() {
         return t.saturating_mul(1_000_000_000);
     }
@@ -211,10 +214,8 @@ pub(super) fn started_ns() -> u64 {
         .unwrap_or(u64::MAX)
 }
 
-#[cfg(test)]
-thread_local! {pub(super) static CLOCK:std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };}
 pub(super) fn unix_now() -> u64 {
-    #[cfg(test)]
+    #[cfg(any(feature = "testing", test))]
     if let Some(t) = CLOCK.get() {
         return t;
     }

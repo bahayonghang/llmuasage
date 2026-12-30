@@ -202,6 +202,7 @@ fn queued_desktop_disclosure_rechecks_expiry_and_keeps_the_selected_provider() -
 {
     isolated(|| {
         use super::presentation::Offer;
+        use llmusage::testing::with_quota_clock;
 
         let runtime = Fixture::new()?;
         let paths = runtime.paths();
@@ -211,7 +212,8 @@ fn queued_desktop_disclosure_rechecks_expiry_and_keeps_the_selected_provider() -
         let cache = paths.subscription_cache_path();
         fs::create_dir_all(cache.parent().unwrap())?;
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-        let oldest = now - 299;
+        // 工作线程先读两条新鲜缓存，只有消费展示授权的线程推进到有效期边界。
+        let oldest = now - 60;
         fs::write(
             cache,
             serde_json::json!({
@@ -228,15 +230,13 @@ fn queued_desktop_disclosure_rechecks_expiry_and_keeps_the_selected_provider() -
             .to_string(),
         )?;
         let reader = Reader::default();
-        let present = |mut queued: Option<_>, reveal| {
+        let present = |mut queued: Option<_>, reveal, age: u64| {
             for _ in 0..8 {
                 let (send, receive) = async_channel::bounded(1);
                 let profile = paths.clone();
                 let worker = thread::spawn(move || Offer::publish(&profile, send));
-                let frame = receive
-                    .recv_blocking()
-                    .unwrap()
-                    .present(&mut queued, reveal);
+                let offer = receive.recv_blocking().unwrap();
+                let frame = with_quota_clock(oldest + age, || offer.present(&mut queued, reveal));
                 worker.join().unwrap();
                 if let Some(frame) = frame {
                     return frame;
@@ -249,17 +249,8 @@ fn queued_desktop_disclosure_rechecks_expiry_and_keeps_the_selected_provider() -
                 .quota(ctx.clone(), false, &Cancel::default())
                 .unwrap()
         };
-        let first = read();
-        let second = read();
-        let at_age = |age| {
-            let at = UNIX_EPOCH + Duration::from_secs(oldest + age);
-            if let Ok(remaining) = at.duration_since(SystemTime::now()) {
-                thread::sleep(remaining);
-            }
-        };
-        at_age(300);
-        let initial = [first, second].map(|data| {
-            let frame = present(Some(data), None);
+        let initial = [read(), read()].map(|data| {
+            let frame = present(Some(data), None, 300);
             assert_eq!(frame.data.observation("Claude"), Some((oldest, true)));
             assert_eq!(frame.data.observation("Codex"), Some((now, true)));
             assert!(frame.reveal.is_none());
@@ -267,10 +258,10 @@ fn queued_desktop_disclosure_rechecks_expiry_and_keeps_the_selected_provider() -
         });
 
         // 不改策略。首行刚过期，点它不能显示下一行；点第二行仍应显示原服务商。
-        at_age(301);
         for (index, data) in initial.into_iter().enumerate() {
-            let frame = present(Some(data), Some(index));
+            let frame = present(Some(data), Some(index), 301);
             assert!(frame.data.observation("Claude").is_none());
+            assert_eq!(frame.data.observation("Codex"), Some((now, true)));
             let rows = &frame.data.outcome.report.outputs;
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].provider, "Codex");

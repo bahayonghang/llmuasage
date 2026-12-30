@@ -14,6 +14,23 @@ use crate::{
     store::{BootstrapOptions, Store},
 };
 
+thread_local! {
+    pub(crate) static QUOTA_CLOCK: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run a synchronous adapter check at a fixed quota-cache timestamp.
+/// The override stays on this thread and restores the previous clock on unwind.
+pub fn with_quota_clock<T>(unix_seconds: u64, check: impl FnOnce() -> T) -> T {
+    struct Restore(Option<u64>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            QUOTA_CLOCK.set(self.0);
+        }
+    }
+    let _restore = Restore(QUOTA_CLOCK.replace(Some(unix_seconds)));
+    check()
+}
+
 #[cfg(test)]
 pub(crate) fn trace_statements(
     conn: &mut rusqlite::Connection,
