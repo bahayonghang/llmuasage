@@ -248,6 +248,31 @@ def interactions(win, locale, theme, db):
     win.see("reload result", contains=["3,029", expand + " 1 ·"])
     change_one_token(db, -1)
 
+
+def check_pointer_focus(win, theme, expected):
+    from PIL import Image
+
+    shot = win.receipt["images"][-1]
+    nodes = win.receipt["steps"][shot["step_count"] - 1]["uia"]
+    focused = [n["id"] for n in nodes if n["focused"]]
+    require(focused == [expected], f"{shot['file']}: expected focus on {expected}, got {focused}")
+    ink = (130, 192, 255) if theme == "dark" else (31, 108, 176)
+    # 标签选中下划线不能代替焦点框。按本帧 UIA 坐标核对两个目标的上下边。
+    edges = shot["focus_edges_px"] = {}
+    with Image.open(win.out / shot["file"]) as image:
+        for key in ("events-tab", "event-row-0"):
+            node, = [n for n in nodes if n["id"] == key]
+            width, height = round(node["width"]), round(node["height"])
+            x, y = gui.ScreenToClient(win.hwnd, (round(node["x"] - node["width"] / 2),
+                                                 round(node["y"] - node["height"] / 2)))
+            require(0 <= x < x + width <= image.width and 0 <= y < y + height <= image.height,
+                    f"{key} outside captured client")
+            edges[key] = [sum(image.getpixel((col, row)) == ink for col in range(x, x + width))
+                          for row in (y + 1, y + height - 2)]
+            require((min(edges[key]) > width / 2) == (key == expected),
+                    f"{shot['file']}: {key} focus edges {edges[key]} disagree with UIA")
+
+
 def pointer(win, nodes, locale, theme):
     first = next(n for n in nodes if n["id"] == "event-row-0")
     point = gui.ScreenToClient(win.hwnd, (round(first["x"]), round(first["y"])))
@@ -258,7 +283,9 @@ def pointer(win, nodes, locale, theme):
         win.check()
         gui.PostMessage(win.hwnd, msg, state, pos)
         sleep(.18)
+        win.see(f"pointer {name}", first["name"])
         win.capture(720, theme, f"{locale}-{name}")
+        check_pointer_focus(win, theme, "events-tab" if msg == wc.WM_MOUSEMOVE else "event-row-0")
     win.check()
     gui.PostMessage(win.hwnd, wc.WM_LBUTTONUP, 0, pos)
     win.see("pointer activation", contains=["codex:boundary:3"])
@@ -304,6 +331,7 @@ class SetupWindow(ShellWindow):
         # 准备失败时还没有总览，不能按总览控件的坐标取样。
         require(not active and not hovered, "Expected setup before private input")
         capture_private_startup(self, theme, "setup")
+        self.receipt["images"][-1]["uia_scope"] = "image and input only; captured before the first UIA snapshot"
 
 
 def states(args, env, db, receipt):
