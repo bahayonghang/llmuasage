@@ -281,7 +281,30 @@ impl Workbench {
             if self.reveal.targets(&focus) {
                 focused = Some(if state.fields.is_some() { 2 } else { 0 });
             }
-            let control = if save {
+            let disabled = busy || (save && (state.policy.is_none() || state.failed.is_some()));
+            let control = if save && disabled {
+                // 保留原焦点和按钮尺寸，不继承主按钮的悬停、按压和点击聚焦。
+                div()
+                    .id(id)
+                    .accessibility_id(id)
+                    .role(gpui::Role::Button)
+                    .aria_label(label)
+                    .track_focus(&focus)
+                    .capture_any_mouse_down(|_, window, _| window.prevent_default())
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .h(sky.metrics.target())
+                    .px(px(12.))
+                    .rounded(px(4.))
+                    .bg(rgb(sky.rail))
+                    .text_color(rgb(sky.secondary))
+                    .border_2()
+                    .border_color(gpui::transparent_black())
+                    .focus(move |s| sky.focus_outline(s))
+                    .child(label)
+            } else if save {
                 sky.primary(id, label, &focus)
             } else {
                 action(id, label, order, false, sky)
@@ -295,7 +318,7 @@ impl Workbench {
             }
             .min_h(px(45.))
             .min_w(px(45.));
-            if busy || (save && (state.policy.is_none() || state.failed.is_some())) {
+            if disabled {
                 buttons = buttons.child(Unavailable(control.cursor_not_allowed(), busy));
             } else {
                 buttons = buttons.child(control.on_click(cx.listener(
