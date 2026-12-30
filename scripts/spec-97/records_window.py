@@ -260,8 +260,10 @@ def states(args, env, db, receipt):
             win = SetupWindow(pid, env, args.out, receipt)
             win.layout(1280)
             win.private_input(args.desktop, "dark", "solid")
-            nodes = win.see("busy startup", "数据库准备失败", "重试数据库准备",
-                            absent=["总览", "用量记录", "同步", "刷新"])
+            nodes = win.see("busy startup", "数据库准备失败", "重试数据库准备", "Ctrl+R",
+                            contains=["数据库正忙"], absent=["总览", "用量记录", "同步", "刷新"])
+            require([n["role"] for n in nodes if "数据库正忙" in n["name"]] == ["ControlType.Text"],
+                    "Expected one setup failure reason")
             require([n["id"] for n in nodes if n["focused"]] == ["retry-setup"],
                     "Setup retry did not receive focus")
             win.capture(1280, "dark", "setup-failed")

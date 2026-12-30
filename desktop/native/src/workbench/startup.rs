@@ -83,6 +83,14 @@ impl Workbench {
                 step.target,
             ),
         };
+        let detail = |id: &'static str, text: &'static str| {
+            div()
+                .id(id)
+                .role(gpui::Role::Label)
+                .aria_value(text)
+                .text_color(rgb(sky.secondary))
+                .child(text)
+        };
         let retry = filters::action(
             "retry-setup",
             p.tr("重试数据库准备", "Retry database setup"),
@@ -109,14 +117,14 @@ impl Workbench {
                 .bg(rgb(sky.sheet))
                 .rounded(px(12.))
                 .child(live_status("database-startup", status))
-                .child(div().text_color(rgb(sky.secondary)).child(error.message(p)))
+                .child(detail("database-startup-reason", error.message(p)))
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap(sky.metrics.gap(12.))
                         .child(retry)
-                        .child(div().text_color(rgb(sky.secondary)).child("Ctrl+R")),
+                        .child(detail("retry-setup-shortcut", "Ctrl+R")),
                 ),
         )
     }
