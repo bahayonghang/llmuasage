@@ -1,17 +1,57 @@
 //! 计划仅属于窗口。每次只挂一个到期事件，与报表刷新、切页和绘制无关。
-use chrono::{DateTime, Local, TimeDelta, Utc};
+use std::time::Duration;
+
+use chrono::{DateTime, Local, Utc};
 use gpui::{Context, Task};
+use windows::Win32::System::WindowsProgramming::{
+    QueryInterruptTimePrecise, QueryUnbiasedInterruptTimePrecise,
+};
 
 use super::{Preferences, Workbench, startup::Startup};
 use crate::{model::status::Phase, prefs::Schedule};
 
 // 允许平台定时器和 UI 分发有少量抖动。过期事件只重排，不补跑。
-const MAX_LATENESS: TimeDelta = TimeDelta::seconds(5);
+const MAX_LATENESS: Duration = Duration::from_secs(5);
+
+fn uptime() -> Duration {
+    // 两个 Windows 时钟都以 100 ns 为单位，只有普通中断时钟计入休眠。
+    Duration::from_nanos(unsafe { QueryInterruptTimePrecise() } * 100)
+}
+
+#[derive(Clone, Copy)]
+struct Clock {
+    wall: DateTime<Utc>,
+    uptime: Duration,
+    min_sleep: Duration,
+    max_sleep: Duration,
+}
+
+impl Clock {
+    fn now() -> Self {
+        let before = uptime();
+        let active = Duration::from_nanos(unsafe { QueryUnbiasedInterruptTimePrecise() } * 100);
+        let after = uptime();
+        Self::sample(Utc::now(), before, active, after)
+    }
+
+    fn sample(wall: DateTime<Utc>, before: Duration, active: Duration, after: Duration) -> Self {
+        // 在活动时钟读数前后各取一次中断时间，夹住累计休眠量。
+        // 仅当两次采样区间不再重叠才判定休眠，避免把读取开销当成休眠。
+        Self {
+            wall,
+            uptime: after,
+            min_sleep: before.saturating_sub(active),
+            max_sleep: after.saturating_sub(active),
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Alarm {
     serial: u64,
     at: DateTime<Utc>,
+    due: Duration,
+    max_sleep: Duration,
 }
 
 enum ResultNote {
@@ -68,7 +108,7 @@ impl State {
         self.running = None;
     }
 
-    fn configure(&mut self, config: Schedule, now: DateTime<Utc>) -> bool {
+    fn configure(&mut self, config: Schedule, now: Clock) -> bool {
         // 运行中重复保存不推迟截止时间；暂停后显式重选同一间隔可恢复。
         if self.config == config && (config.minutes.is_none() || self.alarm.is_some()) {
             return false;
@@ -79,24 +119,33 @@ impl State {
         true
     }
 
-    fn advance(&mut self, now: DateTime<Utc>) {
+    fn advance(&mut self, now: Clock) {
         self.serial += 1;
-        self.alarm = self.config.minutes.map(|minutes| Alarm {
-            serial: self.serial,
-            at: now + TimeDelta::minutes(i64::from(minutes)),
+        self.alarm = self.config.minutes.map(|minutes| {
+            let interval = Duration::from_secs(u64::from(minutes) * 60);
+            Alarm {
+                serial: self.serial,
+                at: now.wall + interval,
+                due: now.uptime + interval,
+                max_sleep: now.max_sleep,
+            }
         });
     }
 
     // 先消费本轮，再决定是否执行。即使重排前后截止时间相同，旧回调也无权启动。
-    fn wake(&mut self, alarm: Alarm, now: DateTime<Utc>, busy: bool) -> Option<Schedule> {
-        if self.alarm != Some(alarm) || now < alarm.at {
+    fn wake(&mut self, alarm: Alarm, now: Clock, busy: bool) -> Option<Schedule> {
+        if self.alarm != Some(alarm) || now.uptime < alarm.due {
             return None;
         }
         self.advance(now);
-        if now - alarm.at > MAX_LATENESS {
-            self.last = Some((now, ResultNote::Delayed));
+        if now.min_sleep > alarm.max_sleep
+            || now.uptime - alarm.due > MAX_LATENESS
+            || now.wall > alarm.at + MAX_LATENESS
+            || now.wall + MAX_LATENESS < alarm.at
+        {
+            self.last = Some((now.wall, ResultNote::Delayed));
         } else if busy {
-            self.last = Some((now, ResultNote::Busy));
+            self.last = Some((now.wall, ResultNote::Busy));
         } else {
             self.running = Some(alarm);
             return Some(self.config);
@@ -123,7 +172,7 @@ fn display_time(time: DateTime<Utc>) -> String {
 impl Workbench {
     pub(super) fn reschedule_sync(&mut self, config: Schedule, cx: &mut Context<Self>) {
         let running = self.schedule_state.running.is_some();
-        if self.schedule_state.configure(config, Utc::now()) {
+        if self.schedule_state.configure(config, Clock::now()) {
             if running {
                 self.cancel_import();
             }
@@ -136,7 +185,7 @@ impl Workbench {
         let Some(alarm) = self.schedule_state.alarm else {
             return;
         };
-        let delay = (alarm.at - Utc::now()).to_std().unwrap_or_default();
+        let delay = alarm.due.saturating_sub(uptime());
         let timer = cx.background_executor().timer(delay);
         self.schedule_state.timer = Some(cx.spawn(async move |this, cx| {
             timer.await;
@@ -145,12 +194,12 @@ impl Workbench {
                     return;
                 }
                 let busy = !matches!(view.startup, Startup::Ready) || view.status.sync_busy();
-                let now = Utc::now();
+                let now = Clock::now();
                 let due = view.schedule_state.wake(alarm, now, busy);
                 view.arm_sync(cx);
                 if let Some(config) = due {
                     view.start_scheduled(alarm, config, cx);
-                } else if now >= alarm.at && view.settings.is_some() {
+                } else if now.uptime >= alarm.due && view.settings.is_some() {
                     cx.notify();
                 }
             });
@@ -159,12 +208,23 @@ impl Workbench {
 }
 
 #[cfg(test)]
+#[path = "../../../../tests/support/scheduled_writer.rs"]
+mod scheduled_writer;
+
+#[cfg(test)]
 mod tests {
+    use chrono::TimeDelta;
+
     use super::*;
     use crate::model::LoadError;
 
-    fn minute(offset: i64) -> DateTime<Utc> {
+    fn wall(offset: i64) -> DateTime<Utc> {
         "2026-04-01T12:00:00Z".parse::<DateTime<Utc>>().unwrap() + TimeDelta::minutes(offset)
+    }
+
+    fn minute(offset: i64) -> Clock {
+        let elapsed = TimeDelta::minutes(offset).to_std().unwrap();
+        Clock::sample(wall(offset), elapsed, elapsed, elapsed)
     }
 
     fn every(minutes: u16) -> Schedule {
@@ -180,7 +240,7 @@ mod tests {
         assert!(plan.alarm.is_none());
         assert!(plan.configure(every(15), minute(0)));
         let first = plan.alarm.unwrap();
-        assert_eq!(first.at, minute(15));
+        assert_eq!(first.at, wall(15));
         assert!(!plan.configure(every(15), minute(7)));
         assert_eq!(plan.wake(first, minute(14), false), None);
         assert_eq!(plan.wake(first, minute(15), false), Some(every(15)));
@@ -189,16 +249,136 @@ mod tests {
         assert!(plan.configure(every(30), minute(17)));
         assert_eq!(plan.wake(old, minute(30), false), None);
         let replacement = plan.alarm.unwrap();
-        assert_eq!(replacement.at, minute(47));
+        assert_eq!(replacement.at, wall(47));
         assert!(plan.configure(Schedule::default(), minute(31)));
         assert_eq!(plan.wake(replacement, minute(47), false), None);
         assert!(plan.alarm.is_none());
         assert!(plan.configure(every(60), minute(50)));
         let before_close = plan.alarm.unwrap();
-        assert_eq!(before_close.at, minute(110));
+        assert_eq!(before_close.at, wall(110));
         plan.close();
         assert_eq!(plan.wake(before_close, minute(110), false), None);
         assert!(plan.alarm.is_none());
+    }
+
+    #[test]
+    fn scheduled_clock_skips_resume_two_seconds_after_deadline() {
+        let mut plan = State::default();
+        plan.configure(every(15), minute(0));
+        let first = plan.alarm.unwrap();
+        let elapsed = Duration::from_secs(902);
+        let active = Duration::from_secs(899);
+        let resumed = Clock::sample(wall(15) + TimeDelta::seconds(2), elapsed, active, elapsed);
+        assert_eq!(plan.wake(first, resumed, false), None);
+        let next = plan.alarm.unwrap();
+        assert_eq!(next.at, resumed.wall + TimeDelta::minutes(15));
+        assert_eq!(plan.wake(first, resumed, false), None);
+        let due = Clock::sample(
+            next.at,
+            next.due,
+            active + Duration::from_secs(900),
+            next.due,
+        );
+        assert_eq!(plan.wake(next, due, false), Some(every(15)));
+    }
+
+    #[test]
+    fn scheduled_clock_accepts_two_seconds_of_dispatch_jitter_without_sleep() {
+        let mut plan = State::default();
+        let elapsed = Duration::from_secs(902);
+        let skew = Duration::from_micros(1);
+        let prior_sleep = Duration::from_secs(17);
+        let start = Clock::sample(wall(0), prior_sleep, skew, prior_sleep + 2 * skew);
+        plan.configure(every(15), start);
+        let late = Clock::sample(
+            wall(15) + TimeDelta::seconds(2),
+            prior_sleep + elapsed,
+            elapsed + skew,
+            prior_sleep + elapsed + 5 * skew,
+        );
+        assert_eq!(plan.wake(plan.alarm.unwrap(), late, false), Some(every(15)));
+    }
+
+    #[test]
+    fn scheduled_clock_rebases_after_wall_clock_rollback() {
+        let mut plan = State::default();
+        plan.configure(every(15), minute(0));
+        let first = plan.alarm.unwrap();
+        let rollback = Clock {
+            wall: wall(-45),
+            ..minute(15)
+        };
+        assert_eq!(plan.wake(first, rollback, false), None);
+        let next = plan.alarm.unwrap();
+        assert_eq!(next.at, wall(-30));
+        let due = Clock {
+            wall: wall(-30),
+            ..minute(30)
+        };
+        assert_eq!(plan.wake(next, due, false), Some(every(15)));
+    }
+
+    #[test]
+    fn adjacent_ticks_skip_external_writer_until_the_next_interval() -> anyhow::Result<()> {
+        use std::{fs, sync::Arc};
+
+        use crate::model::status::{Receipt, SyncLife};
+
+        scheduled_writer::exercise(
+            "workbench::schedule::tests::adjacent_ticks_skip_external_writer_until_the_next_interval",
+            |store, release| {
+                let paths = Arc::new(store.paths.clone());
+                fs::write(
+                    paths.root_dir.join("desktop.json"),
+                    br#"{"schedule_minutes":15}"#,
+                )?;
+                let sessions = paths.root_dir.join("codex/sessions/2026");
+                fs::create_dir_all(&sessions)?;
+                fs::write(
+                    sessions.join("rollout-usage.jsonl"),
+                    concat!(
+                        r#"{"timestamp":"2026-01-02T00:00:00Z","type":"event_msg","payload":{"type":"token_count","#,
+                        r#""info":{"last_token_usage":{"input_tokens":10,"output_tokens":3,"total_tokens":13}}}}"#,
+                        "\n"
+                    ),
+                )?;
+                let mut plan = State::default();
+                let life = SyncLife::default();
+                plan.configure(every(15), minute(0));
+                for offset in [15, 30] {
+                    let now = minute(offset);
+                    let alarm = plan.alarm.unwrap();
+                    assert_eq!(alarm.at, now.wall);
+                    let config = plan.wake(alarm, now, false).unwrap();
+                    let events = life.scheduled(paths.clone(), config).unwrap();
+                    let skipped = events.recv_blocking()?;
+                    assert_eq!(skipped, Phase::ScheduleBusy);
+                    assert!(events.recv_blocking().is_err());
+                    plan.finish(alarm, now.wall, &skipped);
+                    assert!(store.current_worker_lock()?.is_some());
+                }
+
+                release()?;
+                let next = plan.alarm.unwrap();
+                assert_eq!(next.at, wall(45));
+                assert_eq!(plan.wake(next, minute(44), false), None);
+                assert!(store.current_worker_lock()?.is_none());
+                let config = plan.wake(next, minute(45), false).unwrap();
+                let events = life.scheduled(paths, config).unwrap();
+                let outcome = loop {
+                    let phase = events.recv_blocking()?;
+                    assert!(!matches!(phase, Phase::Waiting(_)));
+                    if phase.terminal() {
+                        break phase;
+                    }
+                };
+                assert!(matches!(
+                    outcome,
+                    Phase::Completed(Receipt { inserted: 1, .. })
+                ));
+                life.shutdown()
+            },
+        )
     }
 
     #[test]
@@ -216,24 +396,24 @@ mod tests {
         assert_eq!(plan.wake(current, minute(30), true), None);
         assert!(plan.last(p).contains("Skipped: sync busy"));
         let missed = plan.alarm.unwrap();
-        assert_eq!(missed.at, minute(45));
+        assert_eq!(missed.at, wall(45));
         assert_eq!(plan.wake(missed, minute(133), false), None);
         assert!(plan.last(p).contains("delayed"));
         let next = plan.alarm.unwrap();
-        assert_eq!(next.at, minute(148));
+        assert_eq!(next.at, wall(148));
         assert_eq!(plan.wake(next, minute(148), false), Some(every(15)));
-        plan.finish(next, minute(149), &Phase::Failed(LoadError::Failed));
+        plan.finish(next, wall(149), &Phase::Failed(LoadError::Failed));
         assert!(plan.last(p).contains("Sync error"));
-        assert_eq!(plan.alarm.unwrap().at, minute(163));
-        plan.finish(current, minute(150), &Phase::ScheduleInvalid);
+        assert_eq!(plan.alarm.unwrap().at, wall(163));
+        plan.finish(current, wall(150), &Phase::ScheduleInvalid);
         assert!(plan.last(p).contains("Sync error"));
         let retry = plan.alarm.unwrap();
         assert_eq!(plan.wake(retry, minute(163), false), Some(every(15)));
-        plan.finish(retry, minute(164), &Phase::ScheduleInvalid);
+        plan.finish(retry, wall(164), &Phase::ScheduleInvalid);
         assert!(plan.next(p).contains("Paused"));
         assert!(plan.alarm.is_none());
         assert!(plan.configure(every(15), minute(170)));
         assert!(!plan.configure(every(15), minute(171)));
-        assert_eq!(plan.alarm.unwrap().at, minute(185));
+        assert_eq!(plan.alarm.unwrap().at, wall(185));
     }
 }

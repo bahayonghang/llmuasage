@@ -12,81 +12,37 @@ fn isolated_profile() -> Result<(Fixture, AppPaths)> {
     Ok((fixture, paths))
 }
 
+#[path = "../support/scheduled_writer.rs"]
+mod scheduled_writer;
+
 #[test]
 fn scheduled_ticks_never_queue_behind_an_external_writer() -> Result<()> {
     use llmusage::{JobStatus, sync::SyncBusy};
-    use std::{
-        env,
-        io::{BufRead, BufReader, Read},
-        process::Command,
-    };
 
-    const HOLDER: &str = "LLMUSAGE_TEST_SCHEDULE_HOLDER";
-    if env::var_os(HOLDER).is_some() {
-        let store = Store::new(&AppPaths::with_root(env::current_dir()?)?)?;
-        let _lock = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Cli)?;
-        let (tx, rx) = std::sync::mpsc::channel();
-        thread::spawn(move || tx.send(std::io::stdin().read_exact(&mut [0])).ok());
-        println!("writer ready");
-        std::io::stdout().flush()?;
-        rx.recv_timeout(Duration::from_secs(5))??;
-        return Ok(());
-    }
+    scheduled_writer::exercise(
+        "manual::scheduled_ticks_never_queue_behind_an_external_writer",
+        |store, release| {
+            let jobs = JobRegistry::default();
+            let runtime = tokio::runtime::Runtime::new()?;
+            let _enter = runtime.enter();
+            let start = || SyncPreview::scheduled(store, false, false)?.start(&jobs, store);
+            assert!(start().unwrap_err().is::<SyncBusy>());
+            assert!(jobs.list_recent(1).is_empty());
+            release()?;
+            assert!(store.current_worker_lock()?.is_none());
+            assert!(jobs.list_recent(1).is_empty());
 
-    let (_fixture, paths) = isolated_profile()?;
-    let store = Store::new(&paths)?;
-    store.bootstrap()?;
-    fs::write(
-        paths.root_dir.join("sync-policy.json"),
-        r#"{"version":1,"sources":{"enabled":["pi"]}}"#,
-    )?;
-    let exe = env::current_exe()?;
-    anyhow::ensure!(exe.is_file(), "missing sync test binary");
-    let mut command = Command::new(exe);
-    command
-        .args([
-            "--exact",
-            "manual::scheduled_ticks_never_queue_behind_an_external_writer",
-            "--nocapture",
-        ])
-        .env_clear()
-        .env(HOLDER, "1")
-        .env("HOME", &paths.root_dir)
-        .env("USERPROFILE", &paths.root_dir)
-        .env("LLMUSAGE_HOME", &paths.root_dir)
-        .env("LLMUSAGE_CINDY_SESSION_DIRS", paths.root_dir.join("cindy"))
-        .env("LLMUSAGE_PRICING_REFRESH", "off")
-        .current_dir(&paths.root_dir)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped());
-    #[cfg(windows)]
-    command.env("SystemRoot", env::var_os("SystemRoot").unwrap());
-    let mut child = command.spawn()?;
-    let ready = BufReader::new(child.stdout.as_mut().unwrap())
-        .lines()
-        .any(|line| line.is_ok_and(|s| s.ends_with("writer ready")));
-    let jobs = JobRegistry::default();
-    let runtime = tokio::runtime::Runtime::new()?;
-    let _enter = runtime.enter();
-    let attempts =
-        [15, 30].map(|_| SyncPreview::scheduled(&store, false, false)?.start(&jobs, &store));
-    child.stdin.take().unwrap().write_all(&[1])?;
-    assert!(child.wait()?.success() && ready);
-    for result in attempts {
-        assert!(result.unwrap_err().is::<SyncBusy>());
-    }
-    assert!(jobs.list_recent(1).is_empty());
-    assert!(store.current_worker_lock()?.is_none());
-
-    let (id, mut events) = SyncPreview::scheduled(&store, false, false)?.start(&jobs, &store)?;
-    runtime.block_on(async {
-        while let Some(event) = events.recv().await {
-            assert!(!matches!(event, SyncEvent::LockWaiting { .. }));
-        }
-    });
-    assert_eq!(jobs.snapshot(&id).unwrap().status, JobStatus::Completed);
-    assert_eq!(jobs.list_recent(0).len(), 1);
-    Ok(())
+            let (id, mut events) = start()?;
+            runtime.block_on(async {
+                while let Some(event) = events.recv().await {
+                    assert!(!matches!(event, SyncEvent::LockWaiting { .. }));
+                }
+            });
+            assert_eq!(jobs.snapshot(&id).unwrap().status, JobStatus::Completed);
+            assert_eq!(jobs.list_recent(0).len(), 1);
+            Ok(())
+        },
+    )
 }
 
 #[tokio::test]
