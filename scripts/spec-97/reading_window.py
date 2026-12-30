@@ -11,8 +11,9 @@ from PIL import Image
 import win32con as wc
 import win32gui as gui
 
-from records_window import capture_private_startup, check_disclosure, check_layout, stress
-from settings_window import SettingsWindow
+from records_window import (capture_private_startup, check_disclosure, check_layout,
+                            check_model_end, detail_field, stress)
+from settings_window import SettingsWindow, read_preferences
 from first_window import attribute
 from reading_contrast import ENLARGED, samples
 from status_window import pixels
@@ -199,9 +200,9 @@ def matrix(args, env, receipt, file):
             win.click("Previous page" if en else "上一页")
             win.focus("back to first", "event-row-0")
             win.key(wc.VK_RETURN)
-            nodes = win.see("original values", contains=["model-end", "project-end"])
-            check_disclosure(nodes)
+            win.see("original values", contains=["Collapse record" if en else "收起记录"])
             win.shot(language + "-detail", 720, theme)
+            check_disclosure(win, receipt["steps"][-1]["uia"], language)
             win.key(wc.VK_ESCAPE)
             win.focus("disclosure returned", "event-row-0")
             win.ctrl(",")
@@ -318,11 +319,21 @@ def journey(args, env, receipt, file):
         win.shot("big-rows", 720, "light")
         stacked_columns(win)
         win.key(wc.VK_RETURN)
-        nodes = win.see("large disclosure", contains=["project-end", "model-end"])
-        check_disclosure(nodes)
+        win.see("large disclosure", contains=["Collapse record 1 ·"])
         win.shot("big-details", 720, "light")
+        opened_detail = receipt["steps"][-1]["uia"]
+        check_disclosure(win, opened_detail, "en")
         win.key(wc.VK_NEXT)
         win.shot("big-details-scrolled", 720, "light")
+        scrolled = receipt["steps"][-1]["uia"]
+        require(detail_field(scrolled, "model-end")["y"] < detail_field(opened_detail, "model-end")["y"],
+                "PageDown did not move the model into view")
+        # 先保留原始 PageDown 对比帧，再横滚；Esc 收起时一并丢弃详情的滚动位置。
+        for _ in range(16):
+            win.press(wc.VK_RIGHT)
+            sleep(.08)
+        win.shot("big-details-model-end", 720, "light")
+        check_model_end(win, scrolled, receipt["steps"][-1]["uia"])
         win.key(wc.VK_ESCAPE)
         win.focus("large disclosure closed", "event-row-0")
         for index in range(1, 5):

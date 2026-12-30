@@ -121,7 +121,46 @@ def check_layout(win, locale, theme, width):
     win.receipt["steps"][-1].update(viewport_bottom=bottom, header_bottom=top, complete=len(complete))
 
 
-def check_disclosure(nodes):
+def detail_field(nodes, suffix):
+    fields = [n for n in nodes if n["role"] == "ControlType.Text" and n["name"].endswith(suffix)]
+    require(len(fields) == 1, f"Expected one detail line ending in {suffix}")
+    return fields[0]
+
+
+def check_detail_bounds(win, nodes, field, *, tail=False):
+    # UIA 的 IsOffscreen 不反映滚动裁剪。逐层取屏幕坐标交集，不能只看窗口边界。
+    left, top = gui.ClientToScreen(win.hwnd, (0, 0))
+    right, bottom = gui.ClientToScreen(win.hwnd, win.size())
+    x0, x1 = field["x"] - field["width"] / 2, field["x"] + field["width"] / 2
+    y0, y1 = field["y"] - field["height"] / 2, field["y"] + field["height"] / 2
+    for key in ("reading-sheet", "records-table", "record-detail"):
+        views = [n for n in nodes if n["id"] == key]
+        require(len(views) == 1, f"Expected one {key} viewport")
+        view = views[0]
+        left = max(left, view["x"] - view["width"] / 2)
+        right = min(right, view["x"] + view["width"] / 2)
+        top = max(top, view["y"] - view["height"] / 2)
+        bottom = min(bottom, view["y"] + view["height"] / 2)
+        require(x0 < x1 and left < x1 <= right and (tail or left <= x0)
+                and top <= y0 < y1 <= bottom,
+                f"{field['name']} at {x0,y0,x1,y1} clipped by {key} {left,top,right,bottom}")
+    win.receipt["images"][-1]["detail_px"] = dict(
+        viewport=[left, top, right, bottom], text=[x0, y0, x1, y1], name=field["name"])
+
+
+def check_model_end(win, before, nodes):
+    start = detail_field(before, "model-end")
+    model = detail_field(nodes, "model-end")
+    require(model["x"] < start["x"] and model["y"] == start["y"],
+            "Right did not scroll the model horizontally")
+    check_detail_bounds(win, nodes, model, tail=True)
+
+
+def check_disclosure(win, nodes, locale):
+    hint = "方向键滚动 · Esc 收起" if locale == "zh" else "Arrow keys to scroll · Esc to collapse"
+    field = detail_field(nodes, hint)
+    require(field["name"] == hint, "Unexpected detail instructions")
+    check_detail_bounds(win, nodes, field)
     text = [n["name"] for n in nodes if n["role"] == "ControlType.Text"]
     for name in ["model-end", "session-end", "project-end", "0.000000009 USD",
                  "2026-11-02 01:07:13 -05:00", "2026-11-02T06:07:13Z", "codex:boundary:3"]:
@@ -153,22 +192,24 @@ def interactions(win, locale, theme, db):
     win.click(previous, nodes)
     win.see("previous page", contains=[expand + " 1 ·"])
     win.press(wc.VK_RETURN)
-    nodes = win.see("keyboard disclosure", contains=["model-end", "session-end", "project-end",
-                    "0.000000009 USD", "2026-11-02 01:07:13 -05:00", "codex:boundary:3"])
+    collapse = tr("收起记录", "Collapse record") + " 1 ·"
+    nodes = win.see("keyboard disclosure", contains=[collapse])
     require([n["id"] for n in nodes if n["focused"]] == ["event-row-0"], "Opening lost focus")
-    check_disclosure(nodes)
     win.capture(720, theme, locale + "-detail")
-    def field(items, suffix):
-        return next(n for n in items if n["role"] == "ControlType.Text" and suffix in n["name"])
+    check_disclosure(win, nodes, locale)
 
     for _ in range(4):
         win.press(wc.VK_RIGHT)
         sleep(.08)
+    end = win.see("keyboard reads model end", contains=[collapse])
+    win.capture(720, theme, locale + "-model-end")
+    check_model_end(win, nodes, end)
     win.press(wc.VK_NEXT)
-    bottom = win.see("keyboard reads detail tail", contains=["session-end", "project-end"])
-    model, project = field(bottom, "model-end"), field(bottom, "project-end")
-    require(model["x"] < field(nodes, "model-end")["x"] and
-            project["y"] < field(nodes, "project-end")["y"], "Arrow or page scroll failed")
+    bottom = win.see("keyboard reads detail tail", contains=[collapse])
+    detail_field(bottom, "session-end")
+    require(detail_field(bottom, "model-end")["x"] < detail_field(nodes, "model-end")["x"] and
+            detail_field(bottom, "project-end")["y"] < detail_field(end, "project-end")["y"],
+            "Arrow or page scroll failed")
     win.capture(720, theme, locale + "-tail")
     win.press(wc.VK_ESCAPE)
     nodes = win.see("escape returns to row", contains=[expand + " 1 ·"])

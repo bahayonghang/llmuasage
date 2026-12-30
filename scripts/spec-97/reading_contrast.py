@@ -13,7 +13,7 @@ BLUE = (31, 108, 176)
 GREEN = (49, 122, 69)
 CHARTS = {"big-trend", "big-cost", "big-rank-tokens", "big-rank-cost"}
 BLUE_FOCUS_CONTENT = {"larger", "roomy", "zoom", "restart", "big-cost", "big-details",
-                      "big-details-scrolled", "big-change"}
+                      "big-details-scrolled", "big-details-model-end", "big-change"}
 ENLARGED = CHARTS | BLUE_FOCUS_CONTENT | {
     "big-records", "big-custom", "big-next", "big-rows", "big-row-focus", "big-reading",
     "big-result-focus", "big-font-focus", "big-search",
