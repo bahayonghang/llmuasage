@@ -1,6 +1,9 @@
 mod display;
 
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
     AnyElement, Context, Div, FocusHandle, FontWeight, KeyDownEvent, Role, ScrollHandle, Window,
@@ -13,10 +16,16 @@ use llmusage::{
 
 use super::{Page, Workbench, filters::action};
 use crate::{
-    model::{Cancel, LoadError, quota::presentation::Offer},
+    model::{
+        Cancel, LoadError,
+        quota::presentation::{Frame, Offer},
+    },
     prefs::Preferences,
     theme::Sky,
 };
+
+// 限制整次展示交接的重试时间，不延长单次授权持锁等待，也不占用服务商的查询期限。
+const PRESENTATION_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub(super) struct State {
@@ -57,6 +66,37 @@ impl State {
         }
     }
 
+    fn receive_presentation(
+        &mut self,
+        offer: Option<Offer>,
+        queued: &mut Option<QuotaFetchOutcome>,
+        reveal: Option<usize>,
+        elapsed: Duration,
+    ) -> Option<Frame> {
+        let had_data = self.data.is_some();
+        if queued.is_none() {
+            *queued = self.data.take();
+        }
+        let frame = offer
+            .filter(|_| elapsed < PRESENTATION_TIMEOUT)
+            .and_then(|offer| offer.present(queued, reveal));
+        if frame.is_none() {
+            if had_data {
+                self.data = None;
+                self.watch = None;
+                self.retire_disclosures();
+            }
+            if elapsed < PRESENTATION_TIMEOUT {
+                return None;
+            }
+            *queued = None;
+            self.error = Some(LoadError::Timeout);
+        }
+        self.presentation = None;
+        self.pending = None;
+        frame
+    }
+
     fn retire_disclosures(&mut self) {
         // Keep a disappearing button's handle until the next frame so
         // keyboard input can return to the details group on revocation.
@@ -91,7 +131,7 @@ impl Workbench {
         self.quota.watch = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
-                    .timer(std::time::Duration::from_millis(250))
+                    .timer(Duration::from_millis(250))
                     .await;
                 let profile = paths.clone();
                 let next = cx
@@ -173,12 +213,22 @@ impl Workbench {
         cx.notify();
     }
 
-    fn toggle_quota_email(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn toggle_quota_email(
+        &mut self,
+        index: usize,
+        focus: &FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let state = &mut self.quota;
         let Some(Some(control)) = state.disclosures.get_mut(index) else {
             return;
         };
-        window.focus(&control.focus, cx);
+        // 重绑后送达的旧控件事件不能操作占据同一行的新账号。
+        if &control.focus != focus {
+            return;
+        }
+        window.focus(focus, cx);
         if control.visible {
             control.visible = false;
             cx.notify();
@@ -197,6 +247,7 @@ impl Workbench {
     ) {
         let paths = self.paths.clone();
         self.quota.presentation = Some(cx.spawn(async move |this, cx| {
+            let started = Instant::now();
             loop {
                 // 由已获调度的 UI 任务发起一次核验。离页或刷新会丢弃任务和候选，
                 // 后台释放文件锁不依赖下一次绘制。
@@ -207,22 +258,18 @@ impl Workbench {
                 let retry = this.update(cx, |view, cx| {
                     let state = &mut view.quota;
                     let had_data = state.data.is_some();
-                    if queued.is_none() {
-                        queued = state.data.take();
-                    }
-                    let Some(frame) = offer.and_then(|offer| offer.present(&mut queued, reveal))
+                    let Some(frame) =
+                        state.receive_presentation(offer, &mut queued, reveal, started.elapsed())
                     else {
-                        if had_data {
-                            state.data = None;
-                            state.watch = None;
-                            state.retire_disclosures();
+                        let retry = state.presentation.is_some();
+                        if had_data || !retry {
                             cx.notify();
                         }
-                        return true;
+                        return retry;
                     };
-                    state.presentation = None;
-                    state.pending = None;
-                    let rebind = frame.reveal.is_none() || !had_data;
+                    let rebind = frame.reveal.is_none()
+                        || !had_data
+                        || state.disclosures.len() != frame.data.outcome.report.outputs.len();
                     let access = frame.data.access;
                     if rebind {
                         state.bind(frame.data, cx);
@@ -245,7 +292,7 @@ impl Workbench {
                 }
                 // 等清空通知交还给事件循环后再复核，不在慢帧期间累计授权或重绘。
                 cx.background_executor()
-                    .timer(std::time::Duration::from_millis(20))
+                    .timer(Duration::from_millis(20))
                     .await;
             }
         }));
@@ -417,13 +464,14 @@ impl Workbench {
             } else {
                 p.tr("显示邮箱", "Show email")
             };
+            let focus = control.focus.clone();
             let toggle = action(("quota-email", i), verb, 200 + i as isize, false, sky)
                 .accessibility_id(format!("quota-email-{i}"))
                 .track_focus(&control.focus)
                 .aria_label(format!("{verb} · {name}"))
                 .aria_expanded(control.visible)
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.toggle_quota_email(i, window, cx);
+                    this.toggle_quota_email(i, &focus, window, cx);
                 }));
             header = header.child(toggle);
         }
@@ -568,6 +616,72 @@ impl Workbench {
             .child(column)
             .into_any_element()
     }
+}
+
+#[cfg(test)]
+#[test]
+fn queued_desktop_presentation_times_out_under_a_continuous_policy_writer() -> anyhow::Result<()> {
+    use std::fs;
+
+    use llmusage::{
+        Fixture,
+        runtime::policy::{PROVIDERS, PolicyChange, SharedPolicy},
+        subscription::UsageEndpoints,
+    };
+
+    let runtime = Fixture::new()?;
+    let paths = runtime.paths();
+    SharedPolicy::load(paths)?
+        .save(&PROVIDERS.map(|id| PolicyChange::QuotaEnabled(id.into(), false)))?;
+    let endpoint = "http://127.0.0.1:0";
+    let context = FetchContext {
+        endpoints: UsageEndpoints {
+            claude_usage: endpoint.into(),
+            kimi_usage: endpoint.into(),
+            grok_subscriptions: endpoint.into(),
+            grok_task_usage: endpoint.into(),
+            codex_usage: endpoint.into(),
+        },
+        user_home: paths.root_dir.clone(),
+        cache_path: Some(paths.subscription_cache_path()),
+        timeout: Duration::from_secs(1),
+    };
+    let request = Arc::new(Cancel::default());
+    let mut queued = Some(
+        crate::model::Reader::default()
+            .quota(context, false, &request)
+            .unwrap(),
+    );
+    let mut state = State::default();
+    state.pending = Some(request);
+    state.presentation = Some(gpui::Task::ready(()));
+    let writer = fs::File::open(paths.root_dir.join("sync-policy.lock"))?;
+    writer.lock()?;
+    let attempt = |state: &mut State, queued: &mut _, elapsed| {
+        let (send, receive) = async_channel::bounded(1);
+        Offer::publish(paths, send);
+        let offer = receive.recv_blocking().ok();
+        assert!(offer.is_none());
+        assert!(
+            state
+                .receive_presentation(offer, queued, None, elapsed)
+                .is_none()
+        );
+        assert!(state.data.is_none());
+    };
+    attempt(&mut state, &mut queued, Duration::ZERO);
+    assert!(state.pending.is_some());
+    assert!(state.presentation.is_some());
+    assert!(queued.is_some());
+    attempt(&mut state, &mut queued, Duration::from_secs(5));
+    assert!(
+        state.pending.is_none(),
+        "refresh remains busy under a writer"
+    );
+    assert!(state.presentation.is_none());
+    assert_eq!(state.error, Some(LoadError::Timeout));
+    assert!(queued.is_none());
+    Ok(())
 }
 
 fn email(output: &UsageOutput) -> Option<&str> {

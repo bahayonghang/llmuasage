@@ -3,7 +3,7 @@ use std::{sync::mpsc, time::Duration};
 use async_channel::Sender;
 use llmusage::{
     AppPaths,
-    subscription::{QuotaAccess, QuotaFetchOutcome},
+    subscription::{PROVIDER_NAMES, QuotaAccess, QuotaFetchOutcome},
 };
 
 pub(crate) struct Offer {
@@ -38,10 +38,31 @@ impl Offer {
         // 不交给控件树，也不重新查询服务商。
         self.accept.try_send(()).ok()?;
         let mut data = queued.take()?;
-        let reveal = reveal.filter(|_| self.access == data.access);
-        if reveal.is_none() {
-            data.restrict_to(self.access);
-        }
+        // 策略未变也可能跨过缓存时限。先记住原服务商及其行序，不能把旧索引
+        // 用到过滤后的列表上；同一服务商的多条旧缓存记录也不能互相代替。
+        let rows = &data.outcome.report.outputs;
+        let target = reveal.filter(|_| self.access == data.access).and_then(|i| {
+            let selected = rows.get(i)?;
+            let provider = PROVIDER_NAMES
+                .into_iter()
+                .find(|name| *name == selected.provider)?;
+            let ordinal = rows[..i]
+                .iter()
+                .filter(|row| row.provider == provider)
+                .count();
+            Some((provider, ordinal))
+        });
+        data.restrict_to(self.access);
+        let reveal = target.and_then(|(provider, ordinal)| {
+            data.outcome
+                .report
+                .outputs
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| row.provider == provider)
+                .nth(ordinal)
+                .map(|(i, _)| i)
+        });
         Some(Frame { data, reveal })
     }
 }

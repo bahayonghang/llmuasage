@@ -197,6 +197,89 @@ fn queued_desktop_check_recovers_after_an_unrelated_save() -> anyhow::Result<()>
     })
 }
 
+#[test]
+fn queued_desktop_disclosure_rechecks_expiry_and_keeps_the_selected_provider() -> anyhow::Result<()>
+{
+    isolated(|| {
+        use super::presentation::Offer;
+
+        let runtime = Fixture::new()?;
+        let paths = runtime.paths();
+        let home = tempfile::tempdir()?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let ctx = local(&runtime, home.path(), &listener);
+        let cache = paths.subscription_cache_path();
+        fs::create_dir_all(cache.parent().unwrap())?;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let oldest = now - 299;
+        fs::write(
+            cache,
+            serde_json::json!({
+                "fetched_at": oldest,
+                "providers": {
+                    "claude": {"fetched_at": oldest, "started_ns": 0, "revision": 0},
+                    "codex": {"fetched_at": now, "started_ns": 0, "revision": 0}
+                },
+                "report": {"outputs": [
+                    {"provider":"Claude", "email":"older@example.invalid", "metrics":[]},
+                    {"provider":"Codex", "email":"newer@example.invalid", "metrics":[]}
+                ], "diagnostics":[]}
+            })
+            .to_string(),
+        )?;
+        let reader = Reader::default();
+        let present = |mut queued: Option<_>, reveal| {
+            for _ in 0..8 {
+                let (send, receive) = async_channel::bounded(1);
+                let profile = paths.clone();
+                let worker = thread::spawn(move || Offer::publish(&profile, send));
+                let frame = receive
+                    .recv_blocking()
+                    .unwrap()
+                    .present(&mut queued, reveal);
+                worker.join().unwrap();
+                if let Some(frame) = frame {
+                    return frame;
+                }
+            }
+            panic!("quota did not reach the desktop");
+        };
+        let read = || {
+            reader
+                .quota(ctx.clone(), false, &Cancel::default())
+                .unwrap()
+        };
+        let first = read();
+        let second = read();
+        let at_age = |age| {
+            let at = UNIX_EPOCH + Duration::from_secs(oldest + age);
+            if let Ok(remaining) = at.duration_since(SystemTime::now()) {
+                thread::sleep(remaining);
+            }
+        };
+        at_age(300);
+        let initial = [first, second].map(|data| {
+            let frame = present(Some(data), None);
+            assert_eq!(frame.data.observation("Claude"), Some((oldest, true)));
+            assert_eq!(frame.data.observation("Codex"), Some((now, true)));
+            assert!(frame.reveal.is_none());
+            frame.data
+        });
+
+        // 不改策略。首行刚过期，点它不能显示下一行；点第二行仍应显示原服务商。
+        at_age(301);
+        for (index, data) in initial.into_iter().enumerate() {
+            let frame = present(Some(data), Some(index));
+            assert!(frame.data.observation("Claude").is_none());
+            let rows = &frame.data.outcome.report.outputs;
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].provider, "Codex");
+            assert_eq!(frame.reveal, (index == 1).then_some(0));
+        }
+        Ok(())
+    })
+}
+
 fn queued_frame(reveal: Option<usize>, revoke: bool) -> anyhow::Result<()> {
     use super::presentation::Offer;
     use llmusage::runtime::policy::{PolicyChange, SharedPolicy};
