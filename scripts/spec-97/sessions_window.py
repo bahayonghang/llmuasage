@@ -109,6 +109,17 @@ def changed_rank(args, env, db, receipt):
         focused_in_view(win.see("Continue from new ranking"), "session-rank-1", "sessions-page")
 
 
+def refresh_activity(win, db, key, delta, total, *readings):
+    # Only the disposable copy. Wait for both panels, not a repaint of the old report.
+    focused_in_view(win.see("Before refresh: " + key), key, "sessions-page")
+    change_one_token(db, delta)
+    win.ctrl("R")
+    nodes = win.see("After refresh: " + key, f"63 个会话 · {total:,} Token",
+                    contains=["打开会话 1 · ", *readings], absent=["返回会话排行"])
+    focused_in_view(nodes, key, "sessions-page")
+    return {n["id"]: n for n in nodes if n["id"]}
+
+
 def layout(args, env, db, receipt):
     profile(db)
     with opened(args, env, receipt, "dark") as win:
@@ -135,12 +146,23 @@ def layout(args, env, db, receipt):
             require(.05*width < x < .95*width and .36*height < y < .92*height, "Rank clipped")
         require(after["sort-minutes"]["selected"], "Minutes order is not marked")
         check_rows(after, "sessions-page", "session-rank-")
-        win.click("估算费用")
-        win.see("Cost ranking", contains=["打开会话 1 · ", "$0.25"])
-        require(win.shot("cost", 1280, "dark")["sort-cost"]["selected"],
-                "Cost order is not marked")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.key(wc.VK_TAB)
+        refreshed = refresh_activity(win, db, "sort-cost", 1, 3029, "4 Token · 10 分钟")
+        require(refreshed["sort-minutes"]["selected"] and not refreshed["sort-cost"]["selected"],
+                "Refresh activated the focused sort")
+        win.key(wc.VK_RETURN)
+        nodes = win.see("Cost ranking", contains=["打开会话 1 · ", "$0.25"], absent=["返回会话排行"])
+        focused_in_view(nodes, "sort-cost", "sessions-page")
+        cost = win.shot("cost", 1280, "dark")
+        require(cost["sort-cost"]["selected"] and "$0.25" in cost["session-rank-0"]["name"],
+                "Enter did not sort by cost")
+        win.key(wc.VK_TAB)
+        focused_in_view(win.see("Tab after refresh"), "sort-minutes", "sessions-page")
+        win.tab_to("session-week-tab", "sessions-page")
         win.click("每周活动")
         win.see("Weekly", "星期与小时", absent=["日期与读数"])
+        refresh_activity(win, db, "session-week-tab", -1, 3028, "星期与小时")
         win.key(wc.VK_TAB)
         win.focus("Keyboard into weekly plot", "session-hours")
         win.key(wc.VK_HOME)
@@ -151,6 +173,29 @@ def layout(args, env, db, receipt):
         win.key(wc.VK_RETURN)
         win.click("记录")
         win.see("Daily records", contains=["2026-11-02 · 记录 · "])
+        refresh_activity(win, db, "daily-records", 1, 3029, "2026-11-02 · 记录 · ")
+
+        # Promote Shared above the old leader. Enter must still open the same
+        # session, not whichever row now occupies its former position.
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.tab_to("sort-tokens", "sessions-page")
+        win.click("按 Token")
+        win.see("Token leader", contains=["1,375 Token · 0 分钟"])
+        win.tab_to("session-rank-0", "sessions-page")
+        change_one_token(db, 1500)
+        win.ctrl("R")
+        nodes = win.see("Original leader now second", "63 个会话 · 4,529 Token",
+                        contains=["1,636 Token · ", "打开会话 2 · "])
+        focused_in_view(nodes, "session-rank-1", "sessions-page")
+        win.key(wc.VK_RETURN)
+        win.see("Original leader's members", "返回会话排行", contains=["codex:tied:00:24"])
+        win.key(wc.VK_ESCAPE)
+        nodes = win.see("Return to moved leader", contains=["打开会话 2 · "])
+        focused_in_view(nodes, "session-rank-1", "sessions-page")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.tab_to("sort-cost", "sessions-page")
+        win.click("估算费用")
+        win.see("Pointer cost ranking", contains=["打开会话 1 · ", "$0.25"])
         win.click("最近会话")
         recent = win.shot("recent", 1280, "dark", "第 1 页 · 20 个会话")
         check_rows(recent, "recent-list", "recent-session-")

@@ -88,14 +88,19 @@ struct Target {
     _reveal: Subscription,
 }
 
-// 换快照时只保留控件身份，不保留旧行或游标。下一帧仍能判断
-// 被撤下的控件是否拥有焦点，不能靠窗口失焦猜测用户去了哪里。
+// 换快照只移交控件和会话身份；旧行、游标和读取任务随快照丢弃。
 #[derive(Default)]
 enum Transfer {
     #[default]
     None,
-    Replacing,
+    Replacing {
+        ranks: Vec<String>,
+        week_plot: bool,
+    },
     FirstRow,
+    Rank(String),
+    Control(usize),
+    Reveal(usize),
 }
 
 #[derive(Default)]
@@ -157,6 +162,29 @@ impl State {
     }
 
     fn replace(&mut self, selection: Option<Arc<Sessions>>, expired: Option<Expired>) {
+        // 同一活动页可能连续重读。失效或切换到目录时必须重新判定焦点归属。
+        let transfer = if expired.is_none()
+            && !self.directory.active
+            && matches!(
+                self.transfer,
+                Transfer::Replacing { .. } | Transfer::Rank(_) | Transfer::Control(_)
+            ) {
+            std::mem::take(&mut self.transfer)
+        } else {
+            let ranks = self
+                .ranking
+                .result
+                .take()
+                .and_then(Result::ok)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|row| row.session_id)
+                .collect();
+            Transfer::Replacing {
+                ranks,
+                week_plot: matches!(self.week.result, Some(Ok(_))),
+            }
+        };
         *self = State {
             selection,
             expired,
@@ -166,7 +194,8 @@ impl State {
             weekly: self.weekly,
             stops: std::mem::take(&mut self.stops),
             targets: std::mem::take(&mut self.targets),
-            transfer: Transfer::Replacing,
+            scroll: std::mem::take(&mut self.scroll),
+            transfer,
             ..State::default()
         };
     }

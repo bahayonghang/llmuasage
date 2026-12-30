@@ -4,7 +4,9 @@ use gpui::{
 };
 use llmusage::query::{SessionAnalysis, SessionGroup, TopSessionRow, TopSessionsSort as Sort};
 
-use super::{MODELS, PERIOD, PROJECTS, ROW, SORT, State, Target, Transfer, Workbench};
+use super::{
+    DAY, METRIC, MODELS, PERIOD, PROJECTS, ROW, SORT, State, Target, Transfer, WEEK, Workbench,
+};
 use crate::{
     model::LoadError,
     prefs::Preferences,
@@ -485,30 +487,60 @@ impl State {
         self.transfer = Transfer::FirstRow;
     }
 
-    fn transfer_focus(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
-        if matches!(self.transfer, Transfer::Replacing) {
-            self.transfer = Transfer::None;
-            let stops = &self.stops;
-            let displaced = stops.reload.is_focused(window)
-                || stops.check.is_focused(window)
-                || stops.activity_retry.is_focused(window)
-                || stops.back.is_focused(window)
-                || stops.members.focused(window)
-                || stops.recent.focused(window)
-                || self.targets.iter().any(|t| t.focus.is_focused(window));
-            // 旧锚点属于旧滚动区，只能用于这一次焦点交接。
-            self.targets.clear();
-            if self.expired.is_some() {
-                if displaced || stops.tabs.iter().any(|tab| tab.is_focused(window)) {
-                    window.focus(stops.reload.handle(RELOAD_ORDER, cx), cx);
-                }
-                return;
+    fn begin_transfer(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
+        let Transfer::Replacing { ranks, week_plot } = &mut self.transfer else {
+            return;
+        };
+        let slot = self.targets.iter().position(|t| t.focus.is_focused(window));
+        let stops = &self.stops;
+        if self.expired.is_none()
+            && !self.directory.active
+            && let Some(slot) = slot
+        {
+            // 排序和周期在读取中也存在，保留原句柄及其绑定的滚动区。
+            // 行号不是会话身份，周图的重试按钮也不是周图。
+            self.transfer = if (ROW..PERIOD).contains(&slot) {
+                ranks.get_mut(slot - ROW).map_or(Transfer::FirstRow, |key| {
+                    Transfer::Rank(std::mem::take(key))
+                })
+            } else if slot == WEEK && !*week_plot {
+                Transfer::FirstRow
+            } else if slot < METRIC {
+                Transfer::Reveal(slot)
+            } else {
+                Transfer::Control(slot)
+            };
+            if !matches!(self.transfer, Transfer::Reveal(_)) {
+                window.focus(stops.tabs[0].handle(tab_order(false), cx), cx);
             }
-            if displaced {
-                self.await_first_row(window, cx);
-            }
+            return;
         }
-        if !matches!(self.transfer, Transfer::FirstRow) {
+        let displaced = slot.is_some()
+            || stops.reload.is_focused(window)
+            || stops.check.is_focused(window)
+            || stops.activity_retry.is_focused(window)
+            || stops.back.is_focused(window)
+            || stops.members.focused(window)
+            || stops.recent.focused(window);
+        self.transfer = Transfer::None;
+        self.targets.clear();
+        self.scroll = Default::default();
+        if self.expired.is_some() {
+            if displaced || stops.tabs.iter().any(|tab| tab.is_focused(window)) {
+                window.focus(stops.reload.handle(RELOAD_ORDER, cx), cx);
+            }
+        } else if displaced {
+            self.await_first_row(window, cx);
+        }
+    }
+
+    fn transfer_focus(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
+        self.begin_transfer(window, cx);
+        if matches!(self.transfer, Transfer::None) {
+            return;
+        }
+        if let Transfer::Reveal(slot) = self.transfer {
+            self.reveal_after_refresh(slot, window);
             return;
         }
         // 等待时由当前标签接住焦点；用户已移走时取消交接，空页则留在标签。
@@ -517,21 +549,86 @@ impl State {
             self.transfer = Transfer::None;
             return;
         }
-        let available = if recent {
-            self.directory.first_available()
-        } else {
-            self.ranking
-                .result
-                .as_ref()
-                .map(|result| result.as_ref().is_ok_and(|rows| !rows.is_empty()))
-        };
-        if let Some(available) = available {
-            self.transfer = Transfer::None;
-            if available {
-                self.prepare_targets(window, cx);
-                let index = if recent { 0 } else { ROW };
-                window.focus(&self.targets[index].focus, cx);
+        if let Transfer::Control(slot) = self.transfer {
+            let Some(present) = self.control_available(slot) else {
+                return;
+            };
+            if present {
+                window.focus(&self.targets[slot].focus, cx);
+                self.reveal_after_refresh(slot, window);
+                return;
             }
+            self.transfer = Transfer::FirstRow;
+        }
+        let index = if recent {
+            let Some(available) = self.directory.first_available() else {
+                return;
+            };
+            available.then_some(0)
+        } else {
+            let Some(result) = &self.ranking.result else {
+                return;
+            };
+            match result {
+                Ok(rows) if !rows.is_empty() => {
+                    if let Transfer::Rank(key) = &self.transfer
+                        && let Some(index) = rows.iter().position(|row| row.session_id == *key)
+                    {
+                        Some(ROW + index)
+                    } else {
+                        self.scroll.set_offset(Default::default());
+                        Some(ROW)
+                    }
+                }
+                _ => None,
+            }
+        };
+        self.transfer = Transfer::None;
+        if let Some(index) = index {
+            self.prepare_targets(window, cx);
+            window.focus(&self.targets[index].focus, cx);
+        }
+    }
+
+    fn control_available(&self, slot: usize) -> Option<bool> {
+        if slot == WEEK {
+            return self.week.result.as_ref().map(|result| {
+                result
+                    .as_ref()
+                    .is_ok_and(|cells| cells.iter().any(|cell| cell.event_count > 0))
+            });
+        }
+        self.analysis.result.as_ref().map(|result| {
+            result.as_ref().is_ok_and(|data| {
+                if slot <= DAY {
+                    !data.days.is_empty()
+                } else {
+                    data.summary.event_count > 0
+                }
+            })
+        })
+    }
+
+    // 窄窗的图表排在排行下方。最后一个面板落地后才有最终位置。
+    fn reveal_after_refresh(&mut self, slot: usize, window: &mut Window) {
+        let target = &self.targets[slot];
+        if !target.focus.is_focused(window) {
+            self.transfer = Transfer::None;
+        } else if self.ranking.result.is_none()
+            || self.analysis.result.is_none()
+            || (self.weekly && self.week.result.is_none())
+        {
+            self.transfer = Transfer::Reveal(slot);
+        } else {
+            self.transfer = Transfer::None;
+            let focus = target.focus.clone();
+            let anchor = target.anchor.clone();
+            window.on_next_frame(move |window, cx| {
+                if focus.is_focused(window) && window.last_input_was_keyboard() {
+                    anchor.scroll_to(window, cx);
+                    window.refresh();
+                }
+            });
         }
     }
 
