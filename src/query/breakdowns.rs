@@ -529,18 +529,44 @@ fn last_event_at_by_group(
     group_column: &str,
 ) -> Result<HashMap<String, Option<String>>> {
     let event_filter = filter.event_filter(None);
+    let selection = event_filter.where_sql();
     let instant = super::filter::utc_instant_sql("event_at");
-    let sql = format!(
-        r#"
-        /* last_event_at_grouped */
-        -- SQLite's single MAX selects the original event_at from the winning row.
-        SELECT {group_column}, event_at, MAX({instant})
-        FROM usage_event
-        {}
-        GROUP BY {group_column}
-        "#,
-        event_filter.where_sql()
-    );
+    // SQLite 的单个 MAX 返回胜出行的原始 event_at，并列时保留先读到的写法。
+    let sql = if group_column == "host_id" && selection.is_empty() {
+        // 仅当整段都按 utc_second_sql 直接取前 19 个字符时，才按原文裁到最后一秒。
+        // 其余段从首行开始：strftime 可解释儒略日等非标准原文，而 Z 后缀的日期
+        // 不做日历归一化。保留同秒所有写法，沿索引原序比较纳秒和并列行。
+        format!(
+            r#"
+            /* last_event_at_grouped */
+            WITH ranges AS (
+                SELECT host_id, source,
+                       CASE WHEN COUNT(*) FILTER (
+                           WHERE substr(event_at,20) NOT GLOB '*Z'
+                             AND substr(event_at,20) NOT GLOB '*+00:00'
+                       ) = 0 THEN substr(MAX(event_at),1,19)
+                         ELSE MIN(event_at) END AS first_stamp
+                FROM usage_event
+                GROUP BY host_id, source
+                ORDER BY host_id, source
+            )
+            SELECT e.host_id, e.event_at, MAX({instant})
+            FROM ranges CROSS JOIN usage_event AS e
+            WHERE e.host_id = ranges.host_id AND e.source = ranges.source
+              AND e.event_at >= ranges.first_stamp
+            GROUP BY e.host_id
+            "#
+        )
+    } else {
+        format!(
+            r#"
+            /* last_event_at_grouped */
+            SELECT {group_column}, event_at, MAX({instant})
+            FROM usage_event{selection}
+            GROUP BY {group_column}
+            "#
+        )
+    };
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(event_filter.params().iter()), |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
