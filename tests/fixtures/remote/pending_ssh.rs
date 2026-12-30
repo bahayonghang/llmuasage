@@ -8,6 +8,25 @@ fn main() {
         env::current_exe().unwrap().canonicalize().unwrap().parent(),
         Some(root.canonicalize().unwrap().as_path())
     );
+    if root.join("handshake").is_file() {
+        let target = env::args().find(|arg| arg.ends_with(".invalid")).unwrap();
+        let mut log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("ssh.log")
+            .unwrap();
+        if env::args().any(|arg| arg == "--version") {
+            writeln!(log, "{target} version").unwrap();
+            println!("llmusage 2.2.0");
+            return;
+        }
+        if env::args().any(|arg| arg == "handshake") {
+            writeln!(log, "{target} handshake").unwrap();
+            println!("{}", fs::read_to_string("handshake").unwrap());
+            return;
+        }
+        writeln!(log, "{target} pull").unwrap();
+    }
     assert!(env::args().any(|arg| arg == "--emit-shards"));
     if env::args().any(|arg| arg == "broken.invalid") {
         return;

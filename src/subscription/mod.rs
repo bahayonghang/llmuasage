@@ -110,11 +110,17 @@ pub async fn fetch_all_with_provider_deadline(
     fetch(ctx, bypass_cache, Some(deadline)).await
 }
 
+#[cfg(test)]
+pub(crate) static QUOTA_FETCHES: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
 async fn fetch(
     ctx: &FetchContext,
     bypass_cache: bool,
     deadline: Option<Instant>,
 ) -> QuotaFetchOutcome {
+    #[cfg(test)]
+    QUOTA_FETCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if !bypass_cache
         && let Some(path) = &ctx.cache_path
         && let Some((report, presentation)) = cache::load_with_presentation(path)

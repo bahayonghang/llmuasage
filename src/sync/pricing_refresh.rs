@@ -159,6 +159,8 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 }
 
 pub async fn fetch_production(url: &str) -> std::result::Result<String, String> {
+    #[cfg(test)]
+    let url = &super::scheduled_tests::pricing_url(url);
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
         .timeout(Duration::from_secs(FETCH_TOTAL_TIMEOUT_SECS))

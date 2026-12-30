@@ -8,6 +8,8 @@ pub(crate) mod policy;
 mod preview;
 pub(crate) mod pricing_refresh;
 mod rebuild;
+#[cfg(test)]
+mod scheduled_tests;
 pub mod types;
 
 pub use default::DefaultSyncExecutor;

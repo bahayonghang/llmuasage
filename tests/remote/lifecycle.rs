@@ -195,6 +195,10 @@ fn confirmed_remote_cancel_preserves_commits_and_retry_advances_watermark() -> R
     if env::var_os(CHILD).is_none() {
         let folder = TempDir::new()?;
         let root = folder.path().canonicalize()?;
+        anyhow::ensure!(
+            !root.as_os_str().as_encoded_bytes().contains(&b','),
+            "Cindy fixture path contains a comma"
+        );
         let fake = root.join(&binary);
         let build = Command::new("rustc")
             .arg("tests/fixtures/remote/pending_ssh.rs")
@@ -219,6 +223,8 @@ fn confirmed_remote_cancel_preserves_commits_and_retry_advances_watermark() -> R
             .current_dir(&root)
             .env_clear()
             .env(CHILD, "1")
+            .env("LLMUSAGE_HOME", root.join("profile"))
+            .env("LLMUSAGE_CINDY_SESSION_DIRS", root.join("cindy"))
             .env("LLMUSAGE_PRICING_REFRESH", "off")
             .env("PATH", &root)
             .env("USERPROFILE", &root)
@@ -239,12 +245,11 @@ fn confirmed_remote_cancel_preserves_commits_and_retry_advances_watermark() -> R
         PathBuf::from(env::var_os("PATH").unwrap()).canonicalize()? == root.canonicalize()?
     );
     anyhow::ensure!(root.join(&binary).is_file() && root.join("stream").is_file());
-    for certified in [false, true] {
-        let profile = if certified {
-            "certified"
-        } else {
-            "first-import"
-        };
+    for (profile, certified, scheduled) in [
+        ("first-import", false, false),
+        ("certified", true, false),
+        ("scheduled", true, true),
+    ] {
         let paths = AppPaths::with_root(root.join(profile))?;
         let store = Store::new(&paths)?;
         store.bootstrap()?;
@@ -260,7 +265,11 @@ fn confirmed_remote_cancel_preserves_commits_and_retry_advances_watermark() -> R
         }
         let marker = store.token_accounting_version_for_host("bench", SourceKind::Codex)?;
         fs::write(root.join("mode"), b"pending")?;
-        let preview = SyncPreview::load(&store)?;
+        let preview = if scheduled {
+            SyncPreview::scheduled(&store, true, false)?
+        } else {
+            SyncPreview::load(&store)?
+        };
         assert_eq!(preview.sources().count(), 0);
         assert_eq!(preview.hosts().collect::<Vec<_>>(), ["test.invalid"]);
         let jobs = JobRegistry::with_source_outcomes();
