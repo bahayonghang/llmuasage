@@ -572,6 +572,58 @@ fn ranked_duration_keeps_exact_totals_cost_coverage_and_order_after_writes() -> 
 }
 
 #[test]
+fn ranked_duration_preserves_cost_for_same_instant_aliases() -> Result<()> {
+    let (_temp, store) = fixture()?;
+    let z = "2026-01-01T00:00:00.123456789Z";
+    let zero = "2026-01-01T00:00:00.123456789+00:00";
+    let east = "2026-01-01T01:00:00.123456789+01:00";
+    let a = 2_f64.powi(120);
+    let b = 2_f64.powi(60);
+    // 同刻按 v24 身份、时间原文和标签累计 a, b, 1, -b, -a, 0.125。
+    // 直接按插入顺序累计会让补偿项先抵消 b，再加 1，费用变成 1.125。
+    for (key, id, time, label, cost) in [
+        ("6", "\torder-sum", z, "z", a),
+        ("5", "order-sum", zero, "z", b),
+        ("4", "order-sum", z, "b", -b),
+        ("3", " order-sum ", z, "a", 1.0),
+        ("2", "order-sum\u{3000}", z, "a", -a),
+        ("1", "\u{3000}order-sum", east, "a", 0.125),
+    ] {
+        insert_edge_event(
+            &store,
+            key,
+            "codex",
+            "m",
+            time,
+            Some(id),
+            None,
+            Some(label),
+            Some("p"),
+            None,
+            "local",
+            1,
+            1,
+            0,
+            cost,
+        )?;
+    }
+
+    let rows = Dashboard::open(&store)?.ranked_sessions(&TopSessionsQuery {
+        sort: TopSessionsSort::Duration,
+        ..Default::default()
+    })?;
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.session_id, "codex:order-sum");
+    assert_eq!((row.event_count, row.priced_records), (6, Some(6)));
+    assert_eq!(row.session_label.as_deref(), Some("a"));
+    assert_eq!(row.first_event_at, zero);
+    assert_eq!(row.last_event_at, east);
+    assert_eq!(row.cost_usd, 0.125);
+    Ok(())
+}
+
+#[test]
 fn ranked_duration_keeps_non_epoch_instants_as_adjacency_breaks() -> Result<()> {
     let (_temp, store) = fixture()?;
     for time in [

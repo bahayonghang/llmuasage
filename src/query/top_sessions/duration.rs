@@ -7,7 +7,7 @@ use crate::{
     query::statistics::{SqliteFloatSum, add_integer},
 };
 
-pub(super) fn projection(identity: &str, input: &str) -> String {
+pub(super) fn projection(identity: &str, filtered_input: Option<&str>) -> String {
     use crate::query::statistics::{PRICED, SEPARATE_REASONING};
 
     let instant = crate::query::filter::utc_instant_sql("e.event_at");
@@ -16,9 +16,9 @@ pub(super) fn projection(identity: &str, input: &str) -> String {
     // SQLite sorts the resulting report keys together, including late aliases.
     // Only a 20-byte, 20-character UTC spelling ending in Z can skip the
     // offset and fractional expressions. Keep malformed text on the old path.
-    // Keep the v24 scan order for equal instants. Adding event_at to the sort
-    // would change the compensated cost sum for equivalent timestamp spellings.
-    format!(
+    // v24 不覆盖原始 session_id 和 pricing_status；全量读取时顺表扫描，避免逐行回表。
+    let input = filtered_input.unwrap_or("usage_event AS e NOT INDEXED");
+    let mut sql = format!(
         "/* top_sessions_grouped */
         SELECT CASE WHEN llmusage_session_index_matches(e.session_id)
                     THEN {indexed} ELSE {identity} END AS session_key,
@@ -29,7 +29,21 @@ pub(super) fn projection(identity: &str, input: &str) -> String {
                e.output_tokens + {SEPARATE_REASONING},
                CASE WHEN {PRICED} THEN e.cost_with_cache_usd END
         FROM {input} ORDER BY session_key, instant"
-    )
+    );
+    if filtered_input.is_none() {
+        // 同刻的补偿求和与整数溢出都依赖原顺序。先按 v24 身份区分别名，
+        // 再按时间原文、其余索引列和隐含 rowid 还原完整扫描顺序。
+        sql.push_str(", ");
+        sql.push_str(&indexed);
+        sql.push_str(" ASC");
+        for column in super::TOP_SESSIONS_COVER_COLUMNS {
+            sql.push_str(", e.");
+            sql.push_str(column);
+            sql.push_str(" ASC");
+        }
+        sql.push_str(", e.rowid ASC");
+    }
+    sql
 }
 
 pub(super) fn load(

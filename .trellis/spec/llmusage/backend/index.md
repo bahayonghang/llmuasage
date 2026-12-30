@@ -50,7 +50,7 @@ output, and dashboard/TUI consumers.
 | [Source Sync Contracts](./source-sync-contracts.md)   | Parser/source monitor boundaries and sync stats payload contracts               | Documented |
 | [Pricing Catalog Contracts](./pricing-catalog-contracts.md) | Static pricing rows, model matchers, cost status, and context-window contracts | Documented |
 | [Codex Tracer Contracts](./codex-tracer-contracts.md) | Codex-specific usage tracker with detailed token accounting and thread tracking | Documented |
-| [Dashboard Performance Contracts](./dashboard-performance-contracts.md) | Interactive payload, query routing, cancellation, and range-refresh budgets | Documented |
+| [Dashboard Performance Contracts](./dashboard-performance-contracts.md) | Interactive payload, query routing, Top Sessions index order, cancellation, and range-refresh budgets | Documented |
 | [Token Accounting Contracts](./token-accounting-contracts.md) | Parser normalization, logical dedupe, authoritative totals, and guarded legacy rebuild | Documented |
 | [TUI Presentation Contracts](./tui-presentation-contracts.md) | Interactive theme slots, shared CLI language, display-width navigation, formatters, and terminal color fallback | Documented |
 | [TUI Runtime Contracts](./tui-runtime-contracts.md) | Dirty redraws, tick coalescing, frame snapshots, and visible-row caches | Documented |

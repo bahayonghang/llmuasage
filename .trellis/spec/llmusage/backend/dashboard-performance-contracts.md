@@ -821,10 +821,12 @@ Dashboard::hour_of_week(&QueryFilter) -> HourOfWeekPayload
   reasoning_output_tokens, cost_with_cache_usd, model, project_hash, host_id)`.
   A normalized parity test binds its first expression to
   `session_identity_sql("")`.
-- An unbounded projection forces that exact covering index, including
-  source/model/project/host-filtered shapes. If either date boundary exists,
-  the query must not add an index hint and the planner remains free to use the
-  event-time range index.
+- Without date bounds, force the v24 index for legacy projections, token/cost
+  rankings and any source, model, project or host filter. The unfiltered modern
+  duration ranking alone scans the table once: the index lacks the original
+  `session_id` and `pricing_status`. For equal report identities and instants,
+  sort by the full v24 index key followed by rowid to preserve accumulation order.
+  With a date boundary, leave the event-time index choice to the planner.
 - `hour_of_week` returns a zero-filled 7x24 grid. Each source bucket is
   converted through `ResolvedZone` before folding, so DST fallback instants may
   contribute to the same local cell.
@@ -850,6 +852,7 @@ Dashboard::hour_of_week(&QueryFilter) -> HourOfWeekPayload
 | Long idle spans outrank active span in rough order | Exact active-duration order still wins |
 | Pre-v24 scan and v24 covering scan visit costs in different order | Complete serialized rows remain byte-identical |
 | Unbounded source/host filter prefers an older non-covering index | Force the exact v24 covering index |
+| Same-instant aliases arrive in rowid order instead of v24 order | `ranked_duration_preserves_cost_for_same_instant_aliases` returns 0.125, not 1.125 |
 | `since` or `until` is present | Do not force the unbounded covering index; retain event-time planner freedom |
 | v24 index creation fails after replacing a drifted same-name index | Transaction restores schema v23 and the previous index definition |
 | DST fallback repeats a local hour | Both UTC buckets fold into the same local cell |

@@ -17,6 +17,20 @@ const DEFAULT_LIMIT: u32 = 10;
 const MAX_LIMIT: u32 = 50;
 const ACTIVE_GAP_CAP_MINUTES: i64 = 30;
 const TOP_SESSIONS_COVER_INDEX: &str = "idx_usage_event_top_sessions_cover";
+// v24 身份表达式之后的显式列，顺序由迁移定义的索引校验。
+const TOP_SESSIONS_COVER_COLUMNS: &[&str] = &[
+    "event_at",
+    "session_label",
+    "project_label",
+    "source",
+    "total_tokens",
+    "output_tokens",
+    "reasoning_output_tokens",
+    "cost_with_cache_usd",
+    "model",
+    "project_hash",
+    "host_id",
+];
 const TOP_SESSIONS_UNHINTED_FROM: &str = "usage_event AS e";
 
 /// Server-side ordering for [`Dashboard::top_sessions`].
@@ -190,14 +204,22 @@ fn grouped_sql(
     identity: &str,
 ) -> (String, super::filter::SqlFilter) {
     let filter = window.bind(&query.filter).event_filter(Some("e"));
-    let from = if window.rolling_bounds().is_none()
+    let where_sql = filter.where_sql();
+    let unbounded = window.rolling_bounds().is_none()
         && query.filter.since.is_none()
-        && query.filter.until.is_none()
-    {
-        format!("usage_event AS e INDEXED BY {TOP_SESSIONS_COVER_INDEX}")
+        && query.filter.until.is_none();
+    let priced_duration = include_pricing && query.sort == TopSessionsSort::Duration;
+    if priced_duration && unbounded && where_sql.is_empty() {
+        return (duration::projection(identity, None), filter);
+    }
+    let input = if unbounded {
+        format!("{TOP_SESSIONS_UNHINTED_FROM} INDEXED BY {TOP_SESSIONS_COVER_INDEX}{where_sql}")
     } else {
-        TOP_SESSIONS_UNHINTED_FROM.to_string()
+        format!("{TOP_SESSIONS_UNHINTED_FROM}{where_sql}")
     };
+    if priced_duration {
+        return (duration::projection(identity, Some(&input)), filter);
+    }
     let order = match query.sort {
         TopSessionsSort::Tokens => "total_tokens DESC",
         TopSessionsSort::Duration => "canonical_session_id ASC",
@@ -208,10 +230,6 @@ fn grouped_sql(
     } else {
         "LIMIT ?"
     };
-    let input = format!("{from}{}", filter.where_sql());
-    if include_pricing && query.sort == TopSessionsSort::Duration {
-        return (duration::projection(identity, &input), filter);
-    }
     let reasoning = if include_pricing {
         super::statistics::SEPARATE_REASONING
     } else {
@@ -614,9 +632,8 @@ mod tests {
 
     fn exact_top_sessions_cover_index_sql() -> String {
         let identity = session_identity_sql("");
-        format!(
-            "CREATE INDEX {TOP_SESSIONS_COVER_INDEX} ON usage_event(({identity}), event_at, session_label, project_label, source, total_tokens, output_tokens, reasoning_output_tokens, cost_with_cache_usd, model, project_hash, host_id)"
-        )
+        let columns = TOP_SESSIONS_COVER_COLUMNS.join(", ");
+        format!("CREATE INDEX {TOP_SESSIONS_COVER_INDEX} ON usage_event(({identity}), {columns})")
     }
 
     #[allow(clippy::too_many_arguments)]
