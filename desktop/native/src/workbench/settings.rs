@@ -341,9 +341,12 @@ impl Workbench {
             Report::Saved => self.save_failed = false,
             Report::Unsaved => self.save_failed = true,
             Report::ScheduleConflict { unsaved } => {
-                self.schedule_conflict = true;
                 self.save_failed = unsaved;
-                self.reschedule_sync(crate::prefs::Schedule::default(), cx);
+                // 到期核对发现冲突时，窗口已停表。保存回执不应清掉这次暂停原因。
+                if !self.schedule_conflict {
+                    self.schedule_conflict = true;
+                    self.reschedule_sync(crate::prefs::Schedule::default(), cx);
+                }
             }
             Report::ScheduleReloaded(schedule) => {
                 self.schedule_conflict = false;

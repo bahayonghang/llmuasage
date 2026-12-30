@@ -57,6 +57,23 @@ struct PreferenceWriter {
 }
 
 impl PreferenceWriter {
+    fn pause_schedule(&mut self) -> Report {
+        // 定时读取和保存都能发现冲突。后续重试其他偏好时不能带回旧授权。
+        self.schedule_conflict = true;
+        self.pending
+            .retain(|edit| !matches!(edit, Edit::Schedule { .. }));
+        Report::ScheduleConflict {
+            unsaved: !self.pending.is_empty(),
+        }
+    }
+
+    fn damaged(&mut self) -> Report {
+        self.read_only = true;
+        self.schedule_conflict = false;
+        self.pending.clear();
+        Report::Damaged
+    }
+
     fn save(&mut self, paths: &AppPaths, prefs: Preferences, edits: Vec<Edit>) -> Report {
         for edit in edits {
             // 冲突通知到达窗口前可能还有旧计划排队；重新读取之前一律丢弃。
@@ -91,22 +108,16 @@ impl PreferenceWriter {
             .as_ref()
             .is_err_and(|error| error.is::<prefs::ScheduleConflict>());
         if conflict {
-            self.schedule_conflict = true;
-            self.pending
-                .retain(|edit| !matches!(edit, Edit::Schedule { .. }));
-            // 只撤销过期的计划编辑，不能连带丢掉其他尚未落盘的偏好。
+            let report = self.pause_schedule();
             if self.pending.is_empty() {
-                return Report::ScheduleConflict { unsaved: false };
+                return report;
             }
             result = prefs::update(paths, prefs, &self.pending);
         }
         if result.is_ok() {
             self.pending.clear();
         } else if result.is_err_and(|error| error.is::<prefs::InvalidDocument>()) {
-            self.read_only = true;
-            self.schedule_conflict = false;
-            self.pending.clear();
-            return Report::Damaged;
+            return self.damaged();
         }
         let unsaved = !self.pending.is_empty();
         if conflict {
@@ -119,13 +130,22 @@ impl PreferenceWriter {
     }
 
     fn reread(&mut self, paths: &AppPaths) -> Report {
-        let restored = prefs::load(paths);
-        self.read_only = restored.prefs.damaged;
-        if std::mem::take(&mut self.schedule_conflict) && !self.read_only {
-            return Report::ScheduleReloaded(restored.schedule);
+        if self.read_only {
+            let restored = prefs::load(paths);
+            self.read_only = restored.prefs.damaged;
+            return Report::Reloaded(Box::new(restored));
         }
-        self.pending.clear();
-        Report::Reloaded(Box::new(restored))
+        match prefs::try_load_schedule(paths) {
+            Ok(Some(schedule)) => {
+                self.schedule_conflict = false;
+                Report::ScheduleReloaded(schedule)
+            }
+            Err(error) if error.is::<prefs::InvalidDocument>() => self.damaged(),
+            // 共享占用或读取失败并不代表文件损坏，保留暂停状态和待保存的编辑。
+            Ok(None) | Err(_) => Report::ScheduleConflict {
+                unsaved: !self.pending.is_empty(),
+            },
+        }
     }
 }
 
@@ -149,9 +169,14 @@ fn start() -> anyhow::Result<()> {
         };
         while let Ok(next) = changes.recv_blocking() {
             let result = match next {
-                Save::Preferences(..) if preferences.read_only => continue,
+                Save::Preferences(..) | Save::ScheduleConflict if preferences.read_only => continue,
                 Save::Preferences(prefs, edits) => preferences.save(&profile, prefs, edits),
-                Save::Reread => preferences.reread(&profile),
+                Save::ScheduleConflict => preferences.pause_schedule(),
+                Save::Reread if preferences.read_only || preferences.schedule_conflict => {
+                    preferences.reread(&profile)
+                }
+                // 成功重读后，忽略窗口收到回执前重复排队的请求。
+                Save::Reread => continue,
                 Save::Csv { path, bytes, done } => {
                     let _ = done.try_send(platform::csv::persist(&path, &bytes).is_ok());
                     continue;
@@ -271,6 +296,104 @@ mod tests {
             Report::Saved
         ));
         assert_eq!(prefs::load(&paths).schedule, window.schedule);
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn schedule_writer_retries_locale_after_a_blocked_conflict_reload() -> anyhow::Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let home = tempfile::tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        fs::write(&file, br#"{"schedule_minutes":15,"schedule_ssh":true}"#)?;
+        let window = prefs::load(&paths);
+        let mut writer = PreferenceWriter::default();
+        fs::write(&file, br#"{"schedule_minutes":15}"#)?;
+        let stale = Edit::Schedule {
+            expected: window.schedule,
+            value: Schedule {
+                minutes: Some(30),
+                ..window.schedule
+            },
+        };
+        assert!(matches!(
+            writer.save(&paths, window.prefs, vec![stale]),
+            Report::ScheduleConflict { unsaved: false }
+        ));
+
+        let exclusive = fs::File::options().read(true).share_mode(0).open(&file)?;
+        assert!(matches!(
+            writer.save(&paths, window.prefs, vec![Edit::Locale(true)]),
+            Report::Unsaved
+        ));
+        let blocked = writer.reread(&paths);
+        drop(exclusive);
+
+        let restored = writer.reread(&paths);
+        assert!(matches!(
+            writer.save(&paths, window.prefs, Vec::new()),
+            Report::Saved
+        ));
+        let saved = prefs::load(&paths);
+        assert!(saved.prefs.english);
+        assert_eq!(
+            saved.schedule,
+            Schedule {
+                minutes: Some(15),
+                ..Schedule::default()
+            }
+        );
+        assert!(matches!(
+            blocked,
+            Report::ScheduleConflict { unsaved: true }
+        ));
+        assert!(matches!(restored, Report::ScheduleReloaded(s) if s == saved.schedule));
+        Ok(())
+    }
+
+    #[test]
+    fn schedule_writer_drops_only_the_uncommitted_grant_on_tick_conflict() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        let mut writer = PreferenceWriter::default();
+        let prefs = Preferences::default();
+        let local = Schedule {
+            minutes: Some(15),
+            ..Schedule::default()
+        };
+        let grant = Edit::Schedule {
+            expected: local,
+            value: Schedule { ssh: true, ..local },
+        };
+        fs::create_dir(&file)?;
+        assert!(matches!(
+            writer.save(&paths, prefs, vec![grant, Edit::Locale(true)]),
+            Report::Unsaved
+        ));
+        fs::remove_dir(&file)?;
+        fs::write(&file, br#"{"schedule_minutes":15}"#)?;
+        // 磁盘仍与旧编辑基准一致。定时读取先发现不符，不能等下一次保存再判冲突。
+        assert!(matches!(
+            writer.pause_schedule(),
+            Report::ScheduleConflict { unsaved: true }
+        ));
+        assert!(matches!(writer.reread(&paths), Report::ScheduleReloaded(s) if s == local));
+        assert!(matches!(
+            writer.save(&paths, prefs, Vec::new()),
+            Report::Saved
+        ));
+        let saved = prefs::load(&paths);
+        assert_eq!(saved.schedule, local);
+        assert!(saved.prefs.english);
+
+        writer.pause_schedule();
+        let invalid = br#"{"schedule_minutes":5}"#;
+        fs::write(&file, invalid)?;
+        assert!(matches!(writer.reread(&paths), Report::Damaged));
+        assert_eq!(fs::read(&file)?, invalid);
         Ok(())
     }
 

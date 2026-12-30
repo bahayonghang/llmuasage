@@ -209,10 +209,17 @@ impl Workbench {
              p.tr("重新读取", "Read again"))
         } else if self.schedule_conflict {
             (
-                p.tr(
-                    "计划已在别处更改，本次未保存。定时同步已暂停，请重新读取后重试。",
-                    "Schedule changed elsewhere. Not saved. Scheduled sync is paused. Read again and retry.",
-                ),
+                if self.save_failed {
+                    p.tr(
+                        "计划已在别处更改，定时同步已暂停。请先重新读取，再重试保存其他更改。",
+                        "Schedule changed elsewhere. Scheduled sync is paused. Read again, then retry saving other changes.",
+                    )
+                } else {
+                    p.tr(
+                        "计划已在别处更改，定时同步已暂停。请重新读取并核对联网授权。",
+                        "Schedule changed elsewhere. Scheduled sync is paused. Read again and check network permissions.",
+                    )
+                },
                 p.tr("重新读取", "Read again"),
             )
         } else {
@@ -442,12 +449,16 @@ impl Workbench {
         let (id, icon) = row.identity();
         let title = row.title(p);
         let description = row.description(p);
-        let summary = row.summary(
-            p,
-            self.auto_refresh_ms,
-            &self.reading,
-            self.schedule_state.config(),
-        );
+        let summary = if row == Row::Schedule && self.schedule_conflict {
+            p.tr("已暂停", "Paused").to_owned()
+        } else {
+            row.summary(
+                p,
+                self.auto_refresh_ms,
+                &self.reading,
+                self.schedule_state.config(),
+            )
+        };
         let value = if searching {
             row.category().label(p).to_owned()
         } else {

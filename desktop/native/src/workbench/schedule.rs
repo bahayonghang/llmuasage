@@ -100,6 +100,13 @@ impl State {
             ResultNote::Finished(Phase::ScheduleBusy) => {
                 p.tr("已跳过：同步锁忙", "Skipped: sync lock busy")
             }
+            ResultNote::Finished(Phase::SchedulePreferencesBusy) => {
+                p.tr("已跳过：偏好锁忙", "Skipped: preferences lock busy")
+            }
+            ResultNote::Finished(Phase::ScheduleChanged) => p.tr(
+                "计划已在别处更改，本轮未运行",
+                "Schedule changed elsewhere. Run skipped.",
+            ),
             ResultNote::Finished(Phase::ScheduleInvalid) => p.tr(
                 "请检查设置，修复后重新选择间隔",
                 "Check settings and reselect the interval",
@@ -168,15 +175,16 @@ impl State {
         None
     }
 
-    pub(super) fn finish(&mut self, alarm: Alarm, now: DateTime<Utc>, phase: &Phase) {
+    pub(super) fn finish(&mut self, alarm: Alarm, now: DateTime<Utc>, phase: &Phase) -> bool {
         if self.running != Some(alarm) {
-            return;
+            return false;
         }
         self.running = None;
-        if *phase == Phase::ScheduleInvalid {
+        if phase.pauses_schedule() {
             self.close();
         }
         self.last = Some((now, ResultNote::Finished(phase.clone())));
+        true
     }
 }
 
@@ -490,5 +498,79 @@ mod tests {
         assert!(plan.configure(every(15), minute(170)));
         assert!(!plan.configure(every(15), minute(171)));
         assert_eq!(plan.alarm.unwrap().at, wall(185));
+    }
+
+    #[test]
+    fn scheduled_reason_identifies_the_preferences_lock_and_keeps_the_next_run()
+    -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let paths = llmusage::AppPaths::with_root(home.path().to_owned())?;
+        std::fs::write(
+            home.path().join("desktop.json"),
+            br#"{"schedule_minutes":15}"#,
+        )?;
+        let writer = std::fs::File::create(home.path().join(".desktop.json.lock"))?;
+        writer.try_lock()?;
+        let mut plan = State::default();
+        plan.configure(every(15), minute(0));
+        let alarm = plan.alarm.unwrap();
+        let config = plan.wake(alarm, minute(15), false).unwrap();
+        let life = crate::model::status::SyncLife::default();
+        let events = life.scheduled(paths.into(), config).unwrap();
+        let skipped = events.recv_blocking()?;
+        life.shutdown()?;
+        plan.finish(alarm, wall(15), &skipped);
+        for english in [false, true] {
+            let p = Preferences {
+                english,
+                ..Default::default()
+            };
+            let last = plan.last(p);
+            assert!(
+                last.contains(p.tr("偏好锁忙", "preferences lock busy")),
+                "{last}"
+            );
+        }
+        assert_eq!(plan.alarm.unwrap().at, wall(30));
+        Ok(())
+    }
+
+    #[test]
+    fn scheduled_reason_revocation_pauses_until_the_saved_schedule_is_read() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let paths = std::sync::Arc::new(llmusage::AppPaths::with_root(home.path().to_owned())?);
+        let file = home.path().join("desktop.json");
+        std::fs::write(&file, br#"{"schedule_minutes":15,"schedule_ssh":true}"#)?;
+        let mut plan = State::default();
+        plan.configure(crate::prefs::load(&paths).schedule, minute(0));
+        let alarm = plan.alarm.unwrap();
+        std::fs::write(&file, br#"{"schedule_minutes":15}"#)?;
+        let config = plan.wake(alarm, minute(15), false).unwrap();
+        assert!(config.ssh);
+        let queued = plan.alarm.unwrap();
+        let life = crate::model::status::SyncLife::default();
+        let events = life.scheduled(paths.clone(), config).unwrap();
+        let changed = events.recv_blocking()?;
+        life.shutdown()?;
+        plan.finish(alarm, wall(15), &changed);
+        for english in [false, true] {
+            let p = Preferences {
+                english,
+                ..Default::default()
+            };
+            assert_eq!(plan.next(p), p.tr("已暂停", "Paused"));
+            let last = plan.last(p);
+            assert!(
+                last.contains(p.tr("计划已在别处更改", "Schedule changed elsewhere")),
+                "{last}"
+            );
+        }
+        assert_eq!(plan.wake(queued, minute(30), false), None);
+        let fresh = crate::prefs::load(&paths).schedule;
+        assert!(plan.configure(fresh, minute(31)));
+        let next = plan.alarm.unwrap();
+        plan.finish(alarm, wall(32), &changed);
+        assert_eq!(plan.wake(next, minute(46), false), Some(every(15)));
+        Ok(())
     }
 }

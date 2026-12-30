@@ -56,6 +56,8 @@ pub(crate) enum Phase {
     Partial(Receipt),
     Skipped,
     ScheduleBusy,
+    SchedulePreferencesBusy,
+    ScheduleChanged,
     ScheduleInvalid,
     Protected,
     SourceFailed,
@@ -185,6 +187,8 @@ impl Phase {
                 | Self::Partial(_)
                 | Self::Skipped
                 | Self::ScheduleBusy
+                | Self::SchedulePreferencesBusy
+                | Self::ScheduleChanged
                 | Self::ScheduleInvalid
                 | Self::Protected
                 | Self::SourceFailed
@@ -384,8 +388,12 @@ fn run(
                 return Ok(Phase::Cancelled);
             }
             match prefs::try_load_schedule(&paths) {
-                Ok(None) => return Ok(Phase::ScheduleBusy),
-                Ok(Some(saved)) if config.minutes.is_some() && saved == config => {}
+                Ok(None) => return Ok(Phase::SchedulePreferencesBusy),
+                Ok(Some(saved)) if config.minutes.is_some() => {
+                    if saved != config {
+                        return Ok(Phase::ScheduleChanged);
+                    }
+                }
                 _ => return Ok(Phase::ScheduleInvalid),
             }
             let opened = preflight(&paths, None)?;
@@ -541,7 +549,7 @@ mod schedule_read {
 
         let start = Instant::now();
         let busy = tick();
-        assert_eq!(busy.recv_blocking()?, Phase::ScheduleBusy);
+        assert_eq!(busy.recv_blocking()?, Phase::SchedulePreferencesBusy);
         assert!(start.elapsed() < Duration::from_millis(500));
         assert_eq!(fs::read(&file)?, staged);
         assert_eq!(fs::read(&recovery)?, saved);

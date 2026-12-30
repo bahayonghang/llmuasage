@@ -51,7 +51,7 @@ impl State {
     }
 
     pub(super) fn clear_schedule_pause(&mut self) {
-        if self.task.phase == Phase::ScheduleInvalid {
+        if self.task.phase.pauses_schedule() {
             self.task.phase = Phase::Idle;
         }
     }
@@ -140,6 +140,10 @@ impl CurrentTask {
 }
 
 impl Phase {
+    pub(super) fn pauses_schedule(&self) -> bool {
+        matches!(self, Self::ScheduleInvalid | Self::ScheduleChanged)
+    }
+
     pub(super) fn progress(&self, p: Preferences) -> (&'static str, Icon) {
         match self {
             Phase::Idle => (p.tr("同步空闲", "Sync idle"), Icon::Idle),
@@ -147,10 +151,12 @@ impl Phase {
             Phase::Cancelling => (p.tr("正在取消同步", "Sync stopping"), Icon::Stopping),
             Phase::Completed(_) => (p.tr("同步完成", "Sync complete"), Icon::Done),
             Phase::Partial(_) => (p.tr("部分成功", "Partial success"), Icon::Status),
-            Phase::Skipped | Phase::ScheduleBusy => {
+            Phase::Skipped | Phase::ScheduleBusy | Phase::SchedulePreferencesBusy => {
                 (p.tr("已跳过同步", "Sync skipped"), Icon::Next)
             }
-            Phase::ScheduleInvalid => (p.tr("计划已暂停", "Schedule paused"), Icon::Warning),
+            Phase::ScheduleChanged | Phase::ScheduleInvalid => {
+                (p.tr("计划已暂停", "Schedule paused"), Icon::Warning)
+            }
             Phase::Protected => (p.tr("已保护旧账", "History protected"), Icon::Next),
             Phase::SourceFailed | Phase::RemoteFailed(_) | Phase::Unverified | Phase::Failed(_) => {
                 (p.tr("同步出错", "Sync error"), Icon::Warning)
@@ -212,6 +218,8 @@ impl Phase {
             }
             Self::Skipped => tr("已跳过同步。未找到可用输入，请检查来源设置和文件位置。", "Sync skipped. No inputs found. Check source settings and file locations.").into(),
             Self::ScheduleBusy => tr("已跳过定时同步：同步锁忙。", "Scheduled sync skipped: sync lock busy.").into(),
+            Self::SchedulePreferencesBusy => tr("已跳过定时同步：偏好锁忙。", "Scheduled sync skipped: preferences lock busy.").into(),
+            Self::ScheduleChanged => super::schedule_change_notice(p).into(),
             Self::ScheduleInvalid => tr("计划已暂停。请检查同步策略和桌面设置，修复后重新选择间隔。", "Schedule paused. Check the sync policy and desktop settings, then reselect the interval.").into(),
             Self::Protected => tr("已跳过旧口径来源并保留历史。修复前请核对文件诊断。", "Legacy sources skipped. History kept. Check file diagnostics before repair.").into(),
             Self::SourceFailed => tr("来源读取失败。请检查来源文件和读取权限后重试。", "Could not read source data. Check the files and read permissions, then retry.").into(),
@@ -401,11 +409,24 @@ impl Workbench {
                         }
                         if terminal {
                             let phase = &view.status.task.phase;
+                            let not_started = phase.pauses_schedule()
+                                || matches!(
+                                    phase,
+                                    Phase::ScheduleBusy | Phase::SchedulePreferencesBusy
+                                );
                             if let Trigger::Scheduled(alarm) = &trigger {
-                                view.schedule_state.finish(*alarm, Utc::now(), phase);
+                                let current = view.schedule_state.finish(*alarm, Utc::now(), phase);
+                                if !current && not_started {
+                                    // 改计划时已取消的旧任务不能暂停新计划，也不能误报其状态。
+                                    view.status.task.phase = Phase::Cancelled;
+                                } else if *phase == Phase::ScheduleChanged {
+                                    // 先封住窗口编辑，再让保存队列丢弃过期授权，不能等用户点重新读取。
+                                    view.schedule_conflict = true;
+                                    view.save(super::Save::ScheduleConflict);
+                                }
                             }
                             // 入场前跳过不改变报表。入场后即使失败也可能已提交部分分片。
-                            if !matches!(phase, Phase::ScheduleBusy | Phase::ScheduleInvalid) {
+                            if !not_started {
                                 view.show_page(Load::Sync, cx);
                             }
                             if let Trigger::Manual(invoker) = &trigger

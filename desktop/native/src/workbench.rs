@@ -57,6 +57,7 @@ pub enum Report {
 }
 
 pub enum Save {
+    ScheduleConflict,
     Reread,
     Preferences(Preferences, Vec<Edit>),
     Csv {
@@ -121,6 +122,13 @@ struct PendingSummary {
     cancel: Cancel,
     slow: bool,
     _alarm: Task<()>,
+}
+
+fn schedule_change_notice(p: Preferences) -> &'static str {
+    p.tr(
+        "计划已在别处更改，定时同步已暂停。请在设置中重新读取。",
+        "Schedule changed elsewhere. Scheduled sync is paused. Read again in Settings.",
+    )
 }
 
 impl Drop for PendingSummary {
@@ -631,10 +639,7 @@ impl Render for Workbench {
         let notice = if prefs.damaged {
             Some(prefs.tr("无法读取偏好。原文件已保留，本次更改不会保存。", "Preferences could not be read. The original file is unchanged; these changes are temporary."))
         } else if self.schedule_conflict {
-            Some(prefs.tr(
-                "计划已在别处更改，定时同步已暂停。请在设置中重新读取。",
-                "Schedule changed elsewhere. Scheduled sync is paused. Read again in Settings.",
-            ))
+            Some(schedule_change_notice(prefs))
         } else if self.save_failed {
             Some(prefs.tr(
                 "更改仅本次生效。请在设置中重试保存。",

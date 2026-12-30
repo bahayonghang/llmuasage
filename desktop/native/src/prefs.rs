@@ -299,8 +299,8 @@ fn decode<'a>(document: &'a Document<'_>) -> Result<(Profile, Document<'a>)> {
 
 fn read_profile(path: &Path, locked: bool) -> Result<Profile> {
     let bytes = read(path, locked)?;
-    let document = object(bytes.as_deref().unwrap_or(b"{}"))?;
-    Ok(decode(&document)?.0)
+    let document = object(bytes.as_deref().unwrap_or(b"{}")).context(InvalidDocument)?;
+    Ok(decode(&document).context(InvalidDocument)?.0)
 }
 
 /// 定时触发不能等待写入完成。先取锁再检查 pending，避免读到尚未提交的授权。

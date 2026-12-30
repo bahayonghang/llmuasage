@@ -186,7 +186,7 @@ fn scheduled_import_rechecks_saved_grants_and_never_waits_for_manual_work() -> a
             let mut unsaved = config;
             unsaved.ssh = true;
             let attempt = life.scheduled(paths.clone(), unsaved).unwrap();
-            assert_eq!(receive(&attempt, Phase::terminal), Phase::ScheduleInvalid);
+            assert_eq!(receive(&attempt, Phase::terminal), Phase::ScheduleChanged);
             fs::write(paths.root_dir.join("sync-policy.json"), b"{")?;
             invalid();
             fs::write(paths.root_dir.join("sync-policy.json"), br#"{"version":1}"#)?;
