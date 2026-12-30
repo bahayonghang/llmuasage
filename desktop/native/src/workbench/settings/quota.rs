@@ -1,5 +1,5 @@
 //! Only policy reads happen here. Visiting settings never starts a quota check.
-use super::{Category, Pane, Preferences, Row, Sky, Workbench, live_status};
+use super::{Category, Pane, Preferences, Row, Sky, Workbench, live_status, sync::SettingsFailure};
 use crate::workbench::{
     controls::{Reveal, Unavailable},
     filters::action,
@@ -45,7 +45,7 @@ pub(super) struct QuotaPane {
     policy: Option<Arc<SharedPolicy>>,
     pending: Option<Arc<()>>,
     saved: bool,
-    conflict: bool,
+    failed: Option<SettingsFailure>,
 }
 
 impl Workbench {
@@ -76,9 +76,10 @@ impl Workbench {
         let paths = self.paths.clone();
         let io = cx.background_spawn(async move {
             match change {
-                Some(change) => base?.save(&[change]).ok(),
-                None => SharedPolicy::load(&paths).ok(),
+                Some(change) => base.ok_or(SettingsFailure::Conflict)?.try_save(&[change]),
+                None => SharedPolicy::try_load(&paths),
             }
+            .map_err(|error| SettingsFailure::from_error(error, saving))
         });
         cx.spawn(async move |this, cx| {
             let result = io.await;
@@ -95,9 +96,17 @@ impl Workbench {
                     return;
                 }
                 state.pending = None;
-                state.saved = saving && result.is_some();
-                state.conflict = saving && result.is_none();
-                state.policy = result.map(Arc::new);
+                state.saved = saving && result.is_ok();
+                match result {
+                    Ok(policy) => {
+                        state.failed = None;
+                        state.policy = Some(Arc::new(policy));
+                    }
+                    Err(error) => {
+                        state.failed = Some(error);
+                        state.policy = None;
+                    }
+                }
                 cx.notify();
             });
         })
@@ -150,16 +159,8 @@ impl Workbench {
         };
         let notice = if state.pending.is_some() {
             p.tr("正在处理…", "Working…")
-        } else if state.conflict {
-            p.tr(
-                "未保存。请重新加载，检查其他客户端的修改后再试。",
-                "Not saved. Reload and check for changes from other clients.",
-            )
-        } else if state.policy.is_none() {
-            p.tr(
-                "无法读取共享配置。请还原有效的版本 1 配置后重新加载。",
-                "Cannot read sync-policy.json. Restore a valid version 1 copy and reload.",
-            )
+        } else if let Some(error) = state.failed {
+            error.message(p)
         } else if state.saved {
             p.tr(
                 "已保存。桌面和 TUI 共用此设置。",

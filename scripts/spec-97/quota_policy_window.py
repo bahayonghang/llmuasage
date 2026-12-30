@@ -1,6 +1,7 @@
 """Exercise quota in an isolated GPUI desktop using a synthetic legacy cache."""
 import argparse
 import json
+import msvcrt
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -174,11 +175,23 @@ def exercise(args, env, db, receipt):
         win.capture(720, "light", "settings")
         win.layout(1280)
         win.capture(1280, "light", "settings")
+        original = policy_snapshot(policy)
+        with (db.parent / "sync-policy.lock").open("a+b") as lock:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            win.choose_id("quota-ttl-600")
+            verify_tree(win, "busy save", "Not saved. Shared settings are busy. Reload when ready.",
+                        timeout=4)
+            win.choose_id("quota-reload")
+            verify_tree(win, "busy reload", "Shared settings are busy. Reload when ready.", timeout=4)
+        win.choose_id("quota-reload")
+        verify_tree(win, "reload after contention", "Cache lifetime · 5 min")
+        require(policy_snapshot(policy) == original, "A blocked save ran after lock release")
         external = json.loads(policy.read_bytes())
         external["quota"]["ttl_seconds"] = 3600
         save(policy, external)
         win.choose_id("quota-ttl-600")
-        verify_tree(win, "concurrent edit", contains=["Not saved"])
+        verify_tree(win, "concurrent edit", "Not saved. Settings changed in another client. Reload and retry.")
         require(json.loads(policy.read_bytes()) == external, "Lost concurrent edit")
         win.choose_id("quota-reload")
         verify_tree(win, "reread", "Cache lifetime · 1 h")
