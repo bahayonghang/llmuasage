@@ -162,13 +162,10 @@ impl State {
     }
 
     fn replace(&mut self, selection: Option<Arc<Sessions>>, expired: Option<Expired>) {
-        // 同一活动页可能连续重读。失效或切换到目录时必须重新判定焦点归属。
+        // 连续重读时，标签暂收的首行焦点仍要交给新结果。失效或换页则重新判定归属。
         let transfer = if expired.is_none()
-            && !self.directory.active
-            && matches!(
-                self.transfer,
-                Transfer::Replacing { .. } | Transfer::Rank(_) | Transfer::Control(_)
-            ) {
+            && !matches!(self.transfer, Transfer::None | Transfer::Reveal(_))
+        {
             std::mem::take(&mut self.transfer)
         } else {
             let ranks = self
@@ -401,6 +398,21 @@ mod tests {
         state.week = Panel::default();
         state.weekly = false;
         assert!(!state.needs_week());
+    }
+
+    #[test]
+    fn superseding_a_first_page_read_keeps_its_focus_handoff_until_expiry() {
+        for recent in [false, true] {
+            let mut state = State {
+                directory: recent::Directory::new(recent),
+                transfer: Transfer::FirstRow,
+                ..State::default()
+            };
+            state.replace(None, None);
+            assert!(matches!(state.transfer, Transfer::FirstRow));
+            state.expire();
+            assert!(!matches!(state.transfer, Transfer::FirstRow));
+        }
     }
 
     #[test]

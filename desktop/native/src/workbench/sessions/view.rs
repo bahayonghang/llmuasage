@@ -383,6 +383,7 @@ impl Workbench {
                     let tab = &view.sessions.stops.tabs[usize::from(recent)];
                     window.focus(tab.handle(tab_order(recent), cx), cx);
                     if view.sessions.directory.active != recent {
+                        view.sessions.transfer = Transfer::None;
                         view.sessions.directory.active = recent;
                         view.load_sessions(true, cx);
                     }
