@@ -229,12 +229,25 @@ def busy_record_read(lock):
         lock.commit()
 
 
+def capture_private_startup(win, theme, panel):
+    # 私有输入队列的激活与键盘焦点互相独立，均不能证明窗口处于真实前台。
+    require(not win.interactive, "Expected a private desktop")
+    active, focus = win.input_state()
+    require(not (active and focus), "Private input already active and focused")
+    suffix = "unfocused" if active else "focus-only" if focus else "inactive"
+    win.capture(1280, theme, f"{panel}-{suffix}")
+    after = win.input_state()
+    require(after == (active, focus), f"Startup input changed: {(active, focus)} -> {after}")
+    shot = win.receipt["images"][-1]
+    require(shot["foreground_clear"] is False, "Private capture reported foreground")
+    shot.update(active=active, keyboard_focus=focus)
+
+
 class SetupWindow(ShellWindow):
     def capture_overview(self, theme, backdrop, *, hovered=False, active=True):
         # 准备失败时还没有总览，不能按总览控件的坐标取样。
-        require(not active and not hovered, "Expected inactive setup screen")
-        self.capture(1280, theme, "setup-inactive")
-        self.receipt["images"][-1]["active"] = False
+        require(not active and not hovered, "Expected setup before private input")
+        capture_private_startup(self, theme, "setup")
 
 
 def states(args, env, db, receipt):

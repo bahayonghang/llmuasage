@@ -11,7 +11,7 @@ from PIL import Image
 import win32con as wc
 import win32gui as gui
 
-from records_window import check_disclosure, check_layout, stress
+from records_window import capture_private_startup, check_disclosure, check_layout, stress
 from settings_window import SettingsWindow
 from first_window import attribute
 from reading_contrast import ENLARGED, samples
@@ -83,9 +83,8 @@ class ReadingWindow(SettingsWindow):
     def capture_overview(self, theme, backdrop, *, hovered=False, active=True):
         # The #99 material sampler assumes the default scale and offsets.
         # Record other sizes without labelling them material measurements.
-        require(not active and not hovered, "Expected the inactive startup frame")
-        self.capture(1280, theme, "startup-inactive")
-        self.receipt["images"][-1]["active"] = False
+        require(not active and not hovered, "Expected startup before private input")
+        capture_private_startup(self, theme, "startup")
 
     def capture_zoom(self, name, width, nodes):
         self.check()

@@ -50,7 +50,7 @@ class BehaviorWindow(ReadingWindow):
         frame.save(path)
         self.receipt["images"].append(dict(file=path.name, sha256=digest(path), client_px=size,
             foreground_clear=False, step_count=len(self.receipt["steps"])))
-        if panel != "startup-inactive":
+        if panel not in ("startup-inactive", "startup-unfocused", "startup-focus-only"):
             checked = {}
             for node in self.snapshot():
                 match = (node["id"] in RECORD_TABS if hovered_record else
