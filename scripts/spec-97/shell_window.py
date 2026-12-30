@@ -162,7 +162,7 @@ class ShellWindow(ScopeWindow):
         until("Popup did not close", lambda: not menu(), timeout=3)
         self.receipt.setdefault("menus", []).append("Alt+Space" if keyboard else "right click")
 
-    def invoke(self, control):
+    def invoke(self, control, *, expanded=None):
         self.check()
         script = self.query.split("# A refresh")[0] + """
 $key = [System.Windows.Automation.AutomationElement]::AutomationIdProperty
@@ -170,8 +170,17 @@ $condition = [System.Windows.Automation.PropertyCondition]::new($key, '__CONTROL
 $nodes = $element.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
 if ($nodes.Count -ne 1) { throw 'Nonunique AutomationId' }
 $button = $nodes[0]
-$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+if ($button.Current.ProcessId -ne $element.Current.ProcessId) { throw 'Foreign control' }
+if ('__EXPAND__') {
+    $pattern = $button.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if ('__EXPAND__' -eq 'Expand') { $pattern.Expand() } else { $pattern.Collapse() }
+} elseif ($button.Current.ControlType -eq [System.Windows.Automation.ControlType]::TabItem) {
+    $button.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+} else {
+    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
 """.replace("__CONTROL__", control)
+        script = script.replace("__EXPAND__", "" if expanded is None else "Expand" if expanded else "Collapse")
         subprocess.run([self.ps, "-NoProfile", "-NonInteractive", "-Command", script],
                        cwd=self.env["USERPROFILE"], env=self.env, check=True, timeout=8,
                        creationflags=subprocess.CREATE_NO_WINDOW)

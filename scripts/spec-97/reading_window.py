@@ -327,7 +327,34 @@ def journey(args, env, receipt, file):
         win.focus("large disclosure closed", "event-row-0")
         for index in range(1, 5):
             win.tab_to(f"event-row-{index}", "reading-sheet")
-        win.shot("big-row-focus", 720, "light")
+        ids = win.shot("big-row-focus", 720, "light")
+        # The first row is above the table. Its ExpandCollapse action must still target record 1.
+        row, table = ids["event-row-0"], ids["records-table"]
+        require(row["y"] + row["height"] / 2 <= table["y"] - table["height"] / 2,
+                "Expected the first row to be clipped")
+        win.invoke("event-row-0", expanded=True)
+        event = "Event ID · codex:boundary:3"
+        nodes = win.focus("expand clipped record", "event-row-0", event)
+        visible(nodes, "event-row-0", "records-table")
+        visible(nodes, "event-row-0", "reading-sheet")
+        win.invoke("event-row-0", expanded=False)
+        closed = win.see("collapse record", contains=["Expand record 1 ·"], absent=[event])
+        require([n["id"] for n in closed if n["focused"]] == ["event-row-0"], "Lost record focus")
+        # A simulated click at the clipped tab's center would hit Export.
+        ids = {n["id"]: n for n in closed if n["id"]}
+        tab, sheet, export = (ids[key] for key in ("trend-tab", "reading-sheet", "export"))
+        require(tab["y"] + tab["height"] / 2 <= sheet["y"] - sheet["height"] / 2
+                and export["left"] < tab["x"] < export["right"]
+                and abs(tab["y"] - export["y"]) < export["height"] / 2,
+                "Need a clipped trend tab over Export")
+        win.invoke("trend-tab")
+        nodes = win.focus("direct tab selection", "trend-tab", "Estimated cost")
+        visible(nodes, "trend-tab", "reading-sheet")
+        require([n["id"] for n in nodes if n["selected"] and n["id"].endswith("-tab")] == ["trend-tab"]
+                and not any(n["id"].startswith("csv-") or n["id"] == "records-table" for n in nodes),
+                "Selection reached another control")
+        win.invoke("events-tab")
+        win.focus("return to events", "events-tab", "Next page")
         win.click("Settings")
         win.focus("settings at 150%", "settings-back")
         win.click("Reading")
