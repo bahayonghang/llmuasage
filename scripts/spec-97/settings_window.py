@@ -266,6 +266,15 @@ def return_paths(args, env, db, receipt):
     require(not failures, f"Lost revision or focus: {failures}")
 
 
+def read_preferences(path):
+    # ReplaceFileW needs DELETE access while the observer reads the previous version.
+    share = wc.FILE_SHARE_READ | wc.FILE_SHARE_WRITE | wc.FILE_SHARE_DELETE
+    with closing(win32file.CreateFile(str(path), wc.GENERIC_READ, share, None,
+                                      wc.OPEN_EXISTING, 0, None)) as handle:
+        _, data = win32file.ReadFile(handle, win32file.GetFileSize(handle))
+    return json.loads(data)
+
+
 def refresh_interval_saved(prefs, interval):
     try:
         raw = prefs.read_bytes()
