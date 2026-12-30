@@ -87,6 +87,12 @@ During an import, call `Dashboard::open_record_first(&store, &observer, timeout,
 
 ## In-process sync jobs
 
+For a confirmation UI, call `llmusage::sync::SyncPreview::load(&store)`. Present its local source names and path counts, UTC window, concurrency, SSH hosts and possible price refresh. For a nonempty, confirmed preview, `preview.start(&jobs, &store)` validates the same inputs again and returns the job ID and event receiver. Reload and show a new preview if the inputs changed. The preview never initiates a network request. Admission also verifies the selected OpenCode database when a directory contains multiple channels.
+
+If the job fails after admission, check `jobs.preview_invalidated(&id)` for that job ID. A changed input path or a removed or replaced SSH registration produces `LlmusageError::StaleSyncPreview`. Refresh the report to show committed work and request a fresh confirmation. The local reason stays with the job in memory. The event stream and serialized snapshot keep their existing formats.
+
+`SharedPolicy::try_load` and `policy.try_save(&changes)` return an error immediately when the required policy lock is busy. The preview uses `try_load`. Interactive editors can call `try_save` to avoid leaving an edit queued after the editor closes. It applies the same conflict checks and atomic replacement as `save`.
+
 `SyncOptions::default()` uses the current runtime’s [shared settings](./sync-policy). Callers can override a single `source`, `recent_days` or `parallelism` for that run. `JobRegistry` pins the policy at admission. A damaged policy produces a failed job before parsing. Read a snapshot with `llmusage::runtime::policy::SharedPolicy::load` and pass only changed `PolicyChange` fields to `save`. Reload and review edits on conflict.
 
 `JobRegistry` provides start/get/cancel for in-process sync jobs. It is not a persistent job queue; restart recovery still comes from SQLite usage/cursor/run-log state.

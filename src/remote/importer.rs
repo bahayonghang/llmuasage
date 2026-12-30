@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     domain::source_diagnostics::SourceIssues,
@@ -36,15 +37,19 @@ pub(crate) struct ImportWithFacts {
 }
 
 impl RemoteImporter {
+    /// Import only the requested SSH registration. A caller's snapshot may
+    /// predate another sync, so resume from the current stored watermark.
     pub fn import(
         host: &Host,
         store: &Store,
         writer: &mut SyncRunWriter,
         source: &dyn ShardSource,
     ) -> Result<ImportOutcome> {
-        Self::import_with_facts(host, store, writer, source)
-            .map(|result| result.outcome)
-            .map_err(|failure| failure.error)
+        writer.with_import_store(store, |store, writer| {
+            Self::import_with_facts(host, store, writer, source)
+                .map(|result| result.outcome)
+                .map_err(|failure| failure.error)
+        })
     }
 
     pub(crate) fn import_with_facts(
@@ -53,10 +58,43 @@ impl RemoteImporter {
         writer: &mut SyncRunWriter,
         source: &dyn ShardSource,
     ) -> ImportResult<ImportWithFacts> {
+        Self::import_for_job(
+            host,
+            store,
+            writer,
+            source,
+            &CancellationToken::new(),
+            &mut 0,
+        )
+    }
+
+    pub(crate) fn import_for_job(
+        host: &Host,
+        store: &Store,
+        writer: &mut SyncRunWriter,
+        source: &dyn ShardSource,
+        cancel: &CancellationToken,
+        shards_committed: &mut usize,
+    ) -> ImportResult<ImportWithFacts> {
+        let check = || -> Result<()> {
+            if cancel.is_cancelled() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::Interrupted,
+                    "remote import cancelled",
+                )
+                .into());
+            }
+            Ok(())
+        };
+        check()?;
+        // Use the current watermark and recheck registration under the worker
+        // lease for both the public importer and background sync jobs.
+        let current = store.hosts().current_ssh(host)?;
+        let host = &current;
+        check()?;
         let since = since_from_watermark(host.import_watermark.as_deref());
         let mut session = source.open(host, since.as_deref())?;
         let mut max_event_at: Option<DateTime<Utc>> = None;
-        let mut shards_committed = 0usize;
         let mut trailer_sources: Option<Vec<SourceSyncStats>> = None;
         let mut listed_sources: Option<BTreeMap<SourceKind, u32>> = None;
         let mut empty_sources = BTreeSet::new();
@@ -72,6 +110,7 @@ impl RemoteImporter {
                 .meta_value(&format!("omp_split_migrated.{}", host.host_id))?
                 .is_some();
             while let Some(record) = decoder.next_record_with_facts()? {
+                check()?;
                 match record {
                     ShardRecord::Header {
                         source_accounting_versions,
@@ -125,7 +164,7 @@ impl RemoteImporter {
                         }
                         let shard_source = shard.source;
                         writer.commit_shard(shard)?;
-                        shards_committed += 1;
+                        *shards_committed += 1;
                         if shard_source == SourceKind::Omp {
                             omp_split_migrated = true;
                             if pi_awaiting_omp_reset {
@@ -133,8 +172,9 @@ impl RemoteImporter {
                                 pi_awaiting_omp_reset = false;
                             }
                             for pi_shard in deferred_pi.drain(..) {
+                                check()?;
                                 writer.commit_shard(pi_shard)?;
-                                shards_committed += 1;
+                                *shards_committed += 1;
                             }
                         }
                     }
@@ -152,8 +192,9 @@ impl RemoteImporter {
                 ));
             }
             for pi_shard in deferred_pi {
+                check()?;
                 writer.commit_shard(pi_shard)?;
-                shards_committed += 1;
+                *shards_committed += 1;
             }
             skipped_lines = decoder.skipped_lines();
             saw_header = decoder.saw_header();
@@ -161,16 +202,22 @@ impl RemoteImporter {
             source_issues = decoder.source_issues().clone();
         }
         let exit = session.finish()?;
+        // A trailer may already be buffered when cancellation stops ssh.
+        // Keep committed shards but do not certify or advance this stream.
+        check()?;
         if !saw_header {
+            let status = (exit.status != 0 && exit.stderr.trim().is_empty()).then_some(exit.status);
+            let suffix =
+                status.map_or_else(|| exit.stderr_suffix(), |code| format!(" (exit {code})"));
             return Err(ImportFailure::config(
                 format!(
-                    "remote shard stream from host {} had no header record: {}",
-                    host.host_id,
-                    exit.stderr.trim()
+                    "remote shard stream from host {} had no header record{suffix}",
+                    host.host_id
                 ),
                 Fact::NoHeader {
                     host: host.host_id.clone(),
                     stderr: exit.stderr.trim().to_string(),
+                    status,
                 },
             ));
         }
@@ -179,7 +226,7 @@ impl RemoteImporter {
                 format!(
                     "remote shard stream from host {} ended without a trailer; imported events were kept but the host watermark was not advanced{}",
                     host.host_id,
-                    format_stderr_suffix(&exit.stderr)
+                    exit.stderr_suffix()
                 ),
                 Fact::NoTrailer {
                     host: host.host_id.clone(),
@@ -254,7 +301,7 @@ impl RemoteImporter {
             outcome: ImportOutcome {
                 host_id: host.host_id.clone(),
                 skipped_lines,
-                shards_committed,
+                shards_committed: *shards_committed,
                 warnings,
                 sources,
             },
@@ -465,15 +512,6 @@ fn unlisted_shard_source_error(host_id: &str, source: SourceKind) -> ImportFailu
             source,
         },
     )
-}
-
-fn format_stderr_suffix(stderr: &str) -> String {
-    let trimmed = stderr.trim();
-    if trimmed.is_empty() {
-        String::new()
-    } else {
-        format!(": {trimmed}")
-    }
 }
 
 #[cfg(test)]

@@ -284,6 +284,7 @@ impl Workbench {
     fn schedule(&mut self, cx: &mut Context<Self>) {
         self.timer = None;
         if self.settings.is_some()
+            || self.reviewing_sync()
             || !matches!(self.startup, startup::Startup::Ready)
             || self.expired
             || self.page == Page::Quota
@@ -402,6 +403,9 @@ impl Workbench {
     }
 
     fn activate(&mut self, control: Control, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reviewing_sync() {
+            return;
+        }
         if !matches!(self.startup, startup::Startup::Ready) {
             if control == Control::Refresh && matches!(self.startup, startup::Startup::Failed(..)) {
                 window.focus(&self.focus[Control::Refresh as usize], cx);
@@ -495,14 +499,18 @@ impl Workbench {
                 view.activate(Control::Settings, window, cx)
             }))
             .on_action(cx.listener(|view, _: &Back, window, cx| {
-                if view.settings.is_some() {
+                if view.reviewing_sync() {
+                    view.exit_sync_review(window, cx);
+                } else if view.settings.is_some() {
                     view.back_settings(window, cx);
                 } else if !view.cancel_export(window, cx) && !view.back_records(window, cx) {
                     cx.propagate();
                 }
             }))
             .on_action(cx.listener(|view, _: &Dismiss, window, cx| {
-                if view.settings.is_some() {
+                if view.reviewing_sync() {
+                    view.exit_sync_review(window, cx);
+                } else if view.settings.is_some() {
                     view.back_settings(window, cx);
                 } else if !view.cancel_export(window, cx) && !view.back_records(window, cx) {
                     view.dismiss(window, cx);
@@ -583,6 +591,9 @@ impl Render for Workbench {
                 window.focus(&self.focus[Control::Refresh as usize], cx);
             }
             return root.child(failure);
+        }
+        if self.reviewing_sync() {
+            return root.child(self.sync_review(chrome, window, cx));
         }
         if self.settings.is_some() {
             return root.child(self.settings_panel(chrome, appearance, window, cx));

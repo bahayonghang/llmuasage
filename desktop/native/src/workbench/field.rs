@@ -13,6 +13,9 @@ use crate::theme::Sky;
 pub(super) struct Field {
     pub value: String,
     pub focus: FocusHandle,
+    id: &'static str,
+    masked: bool,
+    pub revision: u64,
     label: &'static str,
     hint: &'static str,
     anchor: usize,
@@ -31,6 +34,9 @@ impl Field {
     ) -> Self {
         Self {
             focus: cx.focus_handle().tab_index(order).tab_stop(true),
+            id: "edit-value",
+            masked: false,
+            revision: 0,
             cursor: value.len(),
             anchor: 0,
             mark: None,
@@ -38,6 +44,22 @@ impl Field {
             value,
             label,
             hint,
+        }
+    }
+
+    pub fn named(mut self, id: &'static str, masked: bool) -> Self {
+        self.id = id;
+        self.masked = masked;
+        self
+    }
+
+    // Preserve byte offsets in shaped text. Never pass the hidden target
+    // to the accessibility tree or the clipboard.
+    fn display_value(&self) -> String {
+        if self.masked {
+            "*".repeat(self.value.len())
+        } else {
+            self.value.clone()
         }
     }
 
@@ -101,6 +123,7 @@ impl Field {
         let start = range.start;
         let inserted = text.lines().next().unwrap_or_default();
         self.value.replace_range(range, inserted);
+        self.revision = self.revision.wrapping_add(1);
         self.cursor = start + inserted.len();
         self.anchor = self.cursor;
         self.mark = None;
@@ -141,7 +164,11 @@ impl Field {
                 }
             }
             (true, "x" | "c") if !selection.is_empty() => {
-                cx.write_to_clipboard(ClipboardItem::new_string(self.value[selection].to_owned()));
+                if !self.masked {
+                    cx.write_to_clipboard(ClipboardItem::new_string(
+                        self.value[selection].to_owned(),
+                    ));
+                }
                 if key == "x" {
                     self.replace(None, "", window, cx);
                 }
@@ -188,7 +215,11 @@ impl EntityInputHandler for Field {
     ) -> Option<String> {
         let bytes = self.bytes(r.start)..self.bytes(r.end);
         *adjusted = Some(self.to_units(bytes.clone()));
-        Some(self.value[bytes].to_owned())
+        if self.masked {
+            Some("*".repeat(self.value[bytes].encode_utf16().count()))
+        } else {
+            Some(self.value[bytes].to_owned())
+        }
     }
     fn selected_text_range(
         &mut self,
@@ -258,12 +289,8 @@ impl EntityInputHandler for Field {
         _: &mut Context<Self>,
     ) -> Option<usize> {
         let (origin, line) = self.layout.as_ref()?;
-        Some(
-            self.units(
-                line.closest_index_for_x(point.x - origin.x)
-                    .min(self.value.len()),
-            ),
-        )
+        let index = line.closest_index_for_x(point.x - origin.x);
+        Some(self.units(self.value.floor_char_boundary(index)))
     }
 }
 
@@ -282,11 +309,11 @@ impl gpui::View for FieldView {
         let entity = self.field;
         let field = entity.read(cx);
         div()
-            .id("edit-value")
-            .accessibility_id("edit-value")
+            .id(field.id)
+            .accessibility_id(field.id)
             .role(Role::TextInput)
             .aria_label(field.label)
-            .aria_value(field.value.clone())
+            .aria_value(field.display_value())
             .aria_placeholder(field.hint)
             .track_focus(&field.focus)
             .cursor(CursorStyle::IBeam)
@@ -306,9 +333,9 @@ impl gpui::View for FieldView {
                 window.listener_for(&entity, |this, event: &gpui::MouseDownEvent, window, cx| {
                     window.focus(&this.focus, cx);
                     if let Some((origin, line)) = &this.layout {
-                        this.cursor = line
-                            .closest_index_for_x(event.position.x - origin.x)
-                            .min(this.value.len());
+                        this.cursor = this.value.floor_char_boundary(
+                            line.closest_index_for_x(event.position.x - origin.x),
+                        );
                         if !event.modifiers.shift {
                             this.anchor = this.cursor;
                         }
@@ -333,7 +360,7 @@ impl gpui::View for FieldView {
                             let value = if empty {
                                 field.hint.into()
                             } else {
-                                gpui::SharedString::from(field.value.clone())
+                                gpui::SharedString::from(field.display_value())
                             };
                             let run = TextRun {
                                 len: value.len(),

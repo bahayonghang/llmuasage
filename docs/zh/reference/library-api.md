@@ -87,6 +87,12 @@ fn load_dashboard(store: &Store) -> Result<()> {
 
 ## 进程内 sync jobs
 
+制作确认界面时，先调用 `llmusage::sync::SyncPreview::load(&store)`，展示本地来源及路径数量、UTC 时间窗、并发数、SSH 主机和价格联网提示。预览不会发起网络请求。目标非空并经用户确认后，调用 `preview.start(&jobs, &store)` 再次校验，返回任务 ID 与事件接收端。若输入有变，请重读并再次展示预览。同一目录有多个 OpenCode 通道库时还会校验实际选中的数据库。
+
+若任务在启动后失败，用本次任务 ID 调用 `jobs.preview_invalidated(&id)`。输入路径变化、SSH 主机被移除或替换都会触发 `LlmusageError::StaleSyncPreview`。先刷新报表显示已提交的记录，再加载新预览并请用户确认。失效原因随任务保存在内存中。事件流和序列化快照的格式不变。
+
+预览和确认使用 `SharedPolicy::try_load`，交互式编辑器可调用 `policy.try_save(&changes)`。所需的策略锁被占用时，两者都立即返回错误，避免编辑器关闭后仍有修改排队等待写入。`try_save` 与 `save` 执行相同的冲突检查和原子替换。
+
 `SyncOptions::default()` 使用当前运行目录的[共享策略](./sync-policy)。调用者可传入单个 `source`、`recent_days` 或 `parallelism` 仅覆盖本轮的对应项。`JobRegistry` 在接收请求时固定策略，配置损坏会产生失败任务，解析器不会运行。用 `llmusage::runtime::policy::SharedPolicy::load` 读取快照，只将变化的 `PolicyChange` 交给 `save`。发生冲突时重新读取，再核对修改。
 
 `JobRegistry` 提供进程内 sync job 的 start/get/cancel。它不是持久 job 队列；重启后的可恢复状态仍来自 SQLite 中的 usage、cursor、source-file diagnostics 和 run log。

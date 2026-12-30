@@ -5,6 +5,7 @@ pub(crate) mod failure;
 pub mod job_registry;
 pub(crate) mod notices;
 pub(crate) mod policy;
+mod preview;
 pub(crate) mod pricing_refresh;
 mod rebuild;
 pub mod types;
@@ -20,6 +21,7 @@ pub use job_registry::{
     JobEvent, JobId, JobRegistry, JobSnapshot, JobSourceCounts, JobStartError, JobStartRejected,
     JobStatus, SyncOptions,
 };
+pub use preview::SyncPreview;
 pub use pricing_refresh::enable_live_pricing_refresh;
 pub use types::{
     MAX_RECENT_DAYS, MAX_SYNC_PARALLELISM, SyncRequestError, SyncRequestErrorCode,

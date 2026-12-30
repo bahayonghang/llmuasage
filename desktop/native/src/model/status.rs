@@ -7,7 +7,7 @@ use llmusage::{
     store::{UsageRevisionObserver, WorkerLockMeta, latest_schema_version},
 };
 
-pub(crate) use import::{Phase, SyncLife, import_options};
+pub(crate) use import::{Phase, Receipt, SyncLife, import_preview};
 
 use super::{Budget, Cancel, LOAD_TIMEOUT, LoadError, Reader, Store};
 use crate::scope::Scope;

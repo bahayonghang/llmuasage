@@ -2,7 +2,6 @@ use crate::{
     error::{LlmusageError, Result},
     registry,
     store::{Host, Store},
-    util::now_utc,
 };
 
 use super::protocol::{HandshakeResponse, SHARD_PROTOCOL_VERSION, protocol_mismatch_error};
@@ -13,6 +12,10 @@ use super::transport::{
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum RegistrationFact {
+    InvalidLabel {},
+    InvalidTarget {},
+    RetainedHistory {},
+    Changed {},
     EmptyLabel {},
     SourceCollision { host: String, source: String },
     Duplicate { host: String },
@@ -58,14 +61,15 @@ pub fn normalize_host_id(label: &str) -> String {
 }
 
 pub fn validate_new_host_id(store: &Store, host_id: &str) -> Result<()> {
-    validate_new_host_id_with_facts(store, host_id).map_err(|failure| failure.error)
+    validate_new_host_id_with_facts(&store.hosts().list()?, host_id)
+        .map_err(|failure| failure.error)
 }
 
 fn validate_new_host_id_with_facts(
-    store: &Store,
+    registrations: &[Host],
     host_id: &str,
 ) -> std::result::Result<(), RegistrationFailure> {
-    if host_id.is_empty() {
+    if !host_id.bytes().any(|b| b.is_ascii_alphanumeric()) {
         return Err(RegistrationFailure::known(
             LlmusageError::ConfigInvalid {
                 detail: "host label normalizes to an empty host_id".to_string(),
@@ -74,7 +78,9 @@ fn validate_new_host_id_with_facts(
         ));
     }
     for descriptor in registry::registered_source_descriptors() {
-        if descriptor.kind.as_str() == host_id {
+        if descriptor.kind.as_str() == host_id
+            || descriptor.kind.as_str().replace('_', "-") == host_id
+        {
             return Err(RegistrationFailure::known(
                 LlmusageError::ConfigInvalid {
                     detail: format!(
@@ -89,19 +95,19 @@ fn validate_new_host_id_with_facts(
             ));
         }
     }
-    for host in store.hosts().list()? {
-        if host.host_id == host_id {
-            return Err(RegistrationFailure::known(
-                LlmusageError::ConfigInvalid {
-                    detail: format!(
-                        "host_id '{host_id}' is already registered; choose a different label"
-                    ),
-                },
-                RegistrationFact::Duplicate {
-                    host: host_id.into(),
-                },
-            ));
-        }
+    if host_id == crate::store::LOCAL_HOST_ID
+        || registrations.iter().any(|host| host.host_id == host_id)
+    {
+        return Err(RegistrationFailure::known(
+            LlmusageError::ConfigInvalid {
+                detail: format!(
+                    "host_id '{host_id}' is already registered; choose a different label"
+                ),
+            },
+            RegistrationFact::Duplicate {
+                host: host_id.into(),
+            },
+        ));
     }
     Ok(())
 }
@@ -140,21 +146,116 @@ pub(crate) fn register_remote_host_with_facts(
     command: &str,
     runner: &dyn RemoteCommandRunner,
 ) -> std::result::Result<Host, RegistrationFailure> {
+    let operation = store.write_operation(crate::store::HolderKind::Library)?;
+    let store = &operation.store;
+    let policy = crate::runtime::policy::SharedPolicy::try_load(&store.paths)
+        .map_err(super::hosts::policy_error)?;
+    let host = draft(&store.hosts().list()?, label, ssh_target, command)?;
+    // The draft already excludes local and duplicate IDs. The remaining
+    // configuration refusal here is a retained destination mismatch.
+    store
+        .hosts()
+        .check_history(&host)
+        .map_err(|error| match error {
+            LlmusageError::ConfigInvalid { .. } => {
+                RegistrationFailure::known(error, RegistrationFact::RetainedHistory {})
+            }
+            other => other.into(),
+        })?;
+    handshake(&host, runner)?;
+    commit(store, &policy, &host, None)?;
+    Ok(host)
+}
+
+/// Acquire the policy lock before opening the fenced insert transaction.
+/// A desktop operation can still time out or be cancelled while waiting.
+pub(super) fn commit(
+    store: &Store,
+    policy: &crate::runtime::policy::SharedPolicy,
+    host: &Host,
+    probe: Option<(&super::SshOperation, &super::TestedHost)>,
+) -> Result<()> {
+    let writer = loop {
+        if let Some((operation, _)) = probe {
+            operation.check()?;
+        }
+        match policy.try_host_writer() {
+            Ok(writer) => break writer,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && probe.is_some() => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    };
+    let registrations = store.hosts().list()?;
+    store.hosts().register_ssh(host, || {
+        if let Some((operation, tested)) = probe {
+            if !tested.matches(&host.label, host.ssh_target.as_deref().unwrap_or_default()) {
+                return Err(LlmusageError::ConfigInvalid {
+                    detail: "SSH test expired".into(),
+                });
+            }
+            operation.finish()?;
+        }
+        writer
+            .publish_host(&registrations, host, Some(true))
+            .map_err(super::hosts::policy_error)
+    })
+}
+
+pub(super) fn draft(
+    registrations: &[Host],
+    label: &str,
+    ssh_target: &str,
+    command: &str,
+) -> std::result::Result<Host, RegistrationFailure> {
     let host_id = normalize_host_id(label);
-    validate_new_host_id_with_facts(store, &host_id)?;
-    validate_ssh_target(ssh_target).map_err(|error| {
-        RegistrationFailure::known(
-            error,
-            RegistrationFact::SshTarget {
-                target: ssh_target.into(),
+    if label.trim() != label || label.len() > 128 || label.chars().any(char::is_control) {
+        return Err(RegistrationFailure::known(
+            LlmusageError::ConfigInvalid {
+                detail: "Invalid SSH label.".into(),
             },
-        )
+            RegistrationFact::InvalidLabel {},
+        ));
+    }
+    validate_new_host_id_with_facts(registrations, &host_id)?;
+    validate_ssh_target(ssh_target).map_err(|error| {
+        if ssh_target.starts_with('-') {
+            RegistrationFailure::known(
+                error,
+                RegistrationFact::SshTarget {
+                    target: "…".into()
+                },
+            )
+        } else {
+            RegistrationFailure::known(error, RegistrationFact::InvalidTarget {})
+        }
     })?;
     let command = if command.trim().is_empty() {
         "llmusage"
     } else {
         command
     };
+    let host = Host {
+        host_id,
+        label: label.to_string(),
+        transport: "ssh".to_string(),
+        ssh_target: Some(ssh_target.to_string()),
+        command: command.to_string(),
+        added_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
+        last_contacted_at: None,
+        last_error: None,
+        import_watermark: None,
+    };
+    Ok(host)
+}
+
+pub(super) fn handshake(
+    host: &Host,
+    runner: &dyn RemoteCommandRunner,
+) -> std::result::Result<HandshakeResponse, RegistrationFailure> {
+    let command = &host.command;
+    let ssh_target = host.ssh_target.as_deref().unwrap_or_default();
     let command_argv = split_remote_command(command);
     if command_argv.is_empty() {
         return Err(RegistrationFailure::known(
@@ -175,9 +276,9 @@ pub(crate) fn register_remote_host_with_facts(
         return Err(RegistrationFailure::known(
             LlmusageError::ConfigInvalid {
                 detail: format!(
-                    "remote llmusage was not found or --version failed (exit {}): {}",
+                    "remote llmusage was not found or --version failed (exit {}){}",
                     version.status,
-                    version.stderr.trim()
+                    version.stderr_suffix()
                 ),
             },
             RegistrationFact::Version {
@@ -198,9 +299,9 @@ pub(crate) fn register_remote_host_with_facts(
         return Err(RegistrationFailure::known(
             LlmusageError::ConfigInvalid {
                 detail: format!(
-                    "remote handshake failed (exit {}): {}",
+                    "remote handshake failed (exit {}){}",
                     handshake_out.status,
-                    handshake_out.stderr.trim()
+                    handshake_out.stderr_suffix()
                 ),
             },
             RegistrationFact::Handshake {
@@ -220,19 +321,7 @@ pub(crate) fn register_remote_host_with_facts(
         ));
     }
 
-    let host = Host {
-        host_id,
-        label: label.to_string(),
-        transport: "ssh".to_string(),
-        ssh_target: Some(ssh_target.to_string()),
-        command: command.to_string(),
-        added_at: now_utc(),
-        last_contacted_at: None,
-        last_error: None,
-        import_watermark: None,
-    };
-    store.hosts().upsert(&host)?;
-    Ok(host)
+    Ok(handshake)
 }
 
 #[cfg(test)]
@@ -299,7 +388,7 @@ mod tests {
             transport: "ssh".to_string(),
             ssh_target: Some("me@devbox".to_string()),
             command: "llmusage".to_string(),
-            added_at: now_utc(),
+            added_at: crate::util::now_utc(),
             last_contacted_at: None,
             last_error: None,
             import_watermark: None,

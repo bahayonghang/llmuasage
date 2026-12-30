@@ -230,18 +230,24 @@ impl Workbench {
                     .child(live_status("preference-warning", message)),
             )
             .child(
-                super::super::filters::action("recover-preferences", label, 15, false, sky)
-                    .on_click(cx.listener(|view, _, window, cx| {
-                        if let Some(pane) = &view.settings {
-                            // This action disappears on success. Preserve keyboard routing.
-                            window.focus(&pane.back, cx);
-                        }
-                        if view.prefs.damaged {
-                            let _ = view.save.try_send(Save::Reread);
-                        } else {
-                            view.save(Save::Preferences(view.prefs, Vec::new()));
-                        }
-                    })),
+                super::super::filters::action(
+                    "recover-preferences",
+                    label,
+                    super::RESET_ORDER + 1,
+                    false,
+                    sky,
+                )
+                .on_click(cx.listener(|view, _, window, cx| {
+                    if let Some(pane) = &view.settings {
+                        // This action disappears on success. Preserve keyboard routing.
+                        window.focus(&pane.back, cx);
+                    }
+                    if view.prefs.damaged {
+                        let _ = view.save.try_send(Save::Reread);
+                    } else {
+                        view.save(Save::Preferences(view.prefs, Vec::new()));
+                    }
+                })),
             )
     }
 
@@ -424,7 +430,11 @@ impl Workbench {
         } else {
             summary.clone()
         };
-        let below = stack || matches!(row, Row::Family | Row::Sources | Row::Quota);
+        let below = stack
+            || matches!(
+                row,
+                Row::Family | Row::Sources | Row::Ssh | Row::Sync | Row::Quota
+            );
         let header = div()
             .id(id)
             .group("setting-row")
@@ -500,6 +510,12 @@ impl Workbench {
             })
             .child(header)
             .when(expanded, |el| {
+                if row == Row::Ssh {
+                    return el.child(self.ssh_list(pane, sky, stack, cx));
+                }
+                if row == Row::Sync {
+                    return el.child(self.sync_form(pane, sky, cx));
+                }
                 if row == Row::Quota {
                     return el.child(self.quota_settings(pane, sky, cx));
                 }

@@ -49,11 +49,12 @@ macro_rules! message {
     (OriginalRun $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Original run detail", "原始运行详情" $(, $($args)*)?) };
     (DiagnosticsWrote $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Wrote diagnostics to {}", "已写出诊断到 {}" $(, $($args)*)?) };
     (ForgotFile $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Marked {} as deleted_by_user for source {}", "已将 {} 标记为 {} 源的 deleted_by_user" $(, $($args)*)?) };
-    (RemoteRegistered $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Registered host {} (host_id={}, target={})", "已注册主机 {}（host_id={}，目标={}）" $(, $($args)*)?) };
-    (RemoteList $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "{}\thost_id={}\ttransport={}\ttarget={}\tcommand={}\tlast_contacted={}\twatermark={}\terror={}", "{}\thost_id={}\t传输={}\t目标={}\t命令={}\t最近联系={}\t水位={}\t原始错误={}" $(, $($args)*)?) };
+    (RemoteRegistered $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Registered host {} (host_id={})", "已注册主机 {}（host_id={}）" $(, $($args)*)?) };
+    (RemoteList $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "{}\thost_id={}\ttransport={}\tenabled={}\tlast_contacted={}\twatermark={}\tstatus={}", "{}\thost_id={}\t传输={}\t启用={}\t最近联系={}\t水位={}\t状态={}" $(, $($args)*)?) };
     (RemoteRemovedUsage $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Removed host '{}' and deleted its imported usage rows.", "已移除主机 '{}' 并删除其导入的用量记录。" $(, $($args)*)?) };
-    (RemoteRemoved $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Removed host '{}'. Imported usage rows were kept.\nTo delete them, run: llmusage remote remove {} --delete-usage --yes", "已移除主机 '{}'，已保留导入的用量记录。\n要删除这些记录，请运行：llmusage remote remove {} --delete-usage --yes" $(, $($args)*)?) };
+    (RemoteRemoved $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Removed host '{}'. Imported usage was kept.", "已移除主机 '{}'，已保留导入的用量记录。" $(, $($args)*)?) };
     (RemoteNone $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "No ssh hosts registered.", "尚未注册 SSH 主机。" $(, $($args)*)?) };
+    (RemoteDisabled $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "No SSH hosts enabled.", "没有启用的 SSH 主机。" $(, $($args)*)?) };
     (RemoteImported $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Imported host {} (shards={}, skipped_lines={})", "已导入主机 {}（分片={}，跳过行={}）" $(, $($args)*)?) };
     (CleanEmpty $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Nothing to clean\n", "没有可清理内容\n" $(, $($args)*)?) };
     (CleanPreview $(, $($args:tt)*)?) => { $crate::common::i18n::commands::message!(@pair "Disk unchanged. To delete Deletable items, run llmusage clean --yes.\n", "未修改磁盘。要删除「可删除」项，请运行 llmusage clean --yes。\n" $(, $($args)*)?) };
@@ -577,7 +578,7 @@ impl DomainDiagnostic {
     pub(crate) fn from_error(error: &crate::LlmusageError) -> Self {
         use crate::LlmusageError::*;
         match error {
-            InvalidSessionCursor | StaleSessionCursor => Self::Config {
+            InvalidSessionCursor | StaleSessionCursor | StaleSyncPreview => Self::Config {
                 detail: error.to_string(),
             },
             NotInitialized => Self::NotInitialized,
@@ -868,12 +869,51 @@ fn cleanup_failure_detail(
     }
 }
 
+fn ssh_hint(language: super::Language) -> &'static str {
+    language.select(
+        "Check SSH trust, authentication and the remote installation.",
+        "请检查 SSH 信任、认证与远端安装。",
+    )
+}
+
+fn probe_detail(detail: &str, language: super::Language) -> String {
+    if detail.is_empty() {
+        format!("{}{}", language.select(". ", "。"), ssh_hint(language))
+    } else {
+        format!(
+            "{}{detail}",
+            language.select("; Original detail: ", "；原始详情：")
+        )
+    }
+}
+
 fn registration_detail(
     fact: &crate::remote::register::RegistrationFact,
     language: super::Language,
 ) -> String {
     use crate::remote::{SHARD_PROTOCOL_VERSION, register::RegistrationFact::*};
     match fact {
+        InvalidLabel {} => language
+            .select("Invalid SSH label.", "主机标识无效。")
+            .into(),
+        InvalidTarget {} => language
+            .select(
+                "Use an SSH alias or user@host without a password.",
+                "请输入 SSH 别名或 user@host，不要包含密码。",
+            )
+            .into(),
+        RetainedHistory {} => language
+            .select(
+                "This label has retained history. Use a new label for a different destination.",
+                "该标识存在保留的历史，更换目标请使用新标识。",
+            )
+            .into(),
+        Changed {} => language
+            .select(
+                "Host registration changed. Check the label and retry.",
+                "主机登记已变更，请核对标识后重试。",
+            )
+            .into(),
         EmptyLabel {} => language
             .select(
                 "host label normalizes to an empty host_id",
@@ -905,22 +945,26 @@ fn registration_detail(
         EmptyCommand {} => language
             .select("remote command is empty", "远程命令为空")
             .into(),
-        Version { status, detail } => match language {
-            super::Language::English => format!(
-                "remote llmusage was not found or --version failed (exit {status}); Original detail: {detail}"
-            ),
-            super::Language::Chinese => format!(
-                "未找到远程 llmusage 或 --version 失败（退出码 {status}）；原始详情：{detail}"
-            ),
-        },
-        Handshake { status, detail } => match language {
-            super::Language::English => {
-                format!("remote handshake failed (exit {status}); Original detail: {detail}")
+        Version { status, detail } => {
+            let suffix = probe_detail(detail, language);
+            match language {
+                super::Language::English => format!(
+                    "remote llmusage was not found or --version failed (exit {status}){suffix}"
+                ),
+                super::Language::Chinese => {
+                    format!("未找到远程 llmusage 或 --version 失败（退出码 {status}）{suffix}")
+                }
             }
-            super::Language::Chinese => {
-                format!("远程握手失败（退出码 {status}）；原始详情：{detail}")
+        }
+        Handshake { status, detail } => {
+            let suffix = probe_detail(detail, language);
+            match language {
+                super::Language::English => {
+                    format!("remote handshake failed (exit {status}){suffix}")
+                }
+                super::Language::Chinese => format!("远程握手失败（退出码 {status}）{suffix}"),
             }
-        },
+        }
         Protocol { remote, schema } => match language {
             super::Language::English => format!(
                 "shard protocol mismatch: local={SHARD_PROTOCOL_VERSION} remote={remote} (remote schema_version={schema}); upgrade llmusage so both sides share shard_protocol {SHARD_PROTOCOL_VERSION}"

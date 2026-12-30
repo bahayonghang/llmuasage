@@ -332,6 +332,12 @@ fn domain_error(error: &LlmusageError, language: Language) -> String {
         StaleSessionCursor => language
             .select("Reload the session directory", "请重新加载会话列表")
             .into(),
+        StaleSyncPreview => language
+            .select(
+                "Sync inputs changed. Review the paths and hosts again.",
+                "同步范围已变更，请重新核对路径和主机。",
+            )
+            .into(),
         NotInitialized => language
             .select(
                 "Not initialized; run `llmusage init`",

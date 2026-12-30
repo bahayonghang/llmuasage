@@ -42,7 +42,7 @@ verified payload evidence or count both representations.
 | V2 streaming message lacks completion | No immutable partial usage; later completion remains eligible |
 | Same completion timestamp, later lower message id | Imported on next sync, then deduplicated |
 | Legacy DB replaced by v2 | Schema-specific anchor recovery, old usage retained |
-| `--recent-days` | Completion-window import, persistent cursor unchanged |
+| Explicit or inherited `recent_days` | Completion-window import, persistent cursor unchanged |
 
 ### 5. Good/Base/Bad Cases
 
@@ -311,6 +311,12 @@ unchanged, and let the human adapter choose its language.
 - Web, TUI, and other non-command consumers construct `JobRegistry::default()`
   or inject a `SyncExecutor` from `crate::sync`; they never depend on
   `crate::commands::sync`.
+- Per ADR 0019 and #112, `SharedPolicy::resolve` applies ordinary sync defaults
+  before the command chooses a recovery prompt. Each explicit field overrides
+  its shared value once. With `sync.recent_days = 7` and `sync.parallelism = 2`,
+  `llmusage sync --parallelism 1` still imports seven days. Explicit rebuild
+  inherits no time window. Its existing replay and loss checks still apply.
+  Reporting filters never override import options.
 - A `recent_days` run uses one UTC cutoff. File-backed sources must filter by
   normalized event time when metadata cannot safely exclude a file. OpenCode
   must apply the cutoff in its SQLite page queries. Bounded runs may reuse an
@@ -564,7 +570,7 @@ unchanged, and let the human adapter choose its language.
   truncate only the display label, never numeric cells. `SyncEvent`/`SourceSyncStats`
   wire shapes are unaffected by display changes.
 - Interactive recovery prompting: when stdin, stdout, and stderr are all
-  terminals, without `--json-events`, `--rebuild`, or `--recent-days`, and read-only
+  terminals, without `--json-events`, `--rebuild` or any effective window, and read-only
   coverage detects recoverable loss for `antigravity` or `antigravity_ide`, the user
   may interactively accept loss (`r`) or keep history (`k` or empty input/Enter).
   Accepted products are rebuilt in the same worker lock and process via lossy
@@ -615,10 +621,11 @@ unchanged, and let the human adapter choose its language.
 - Stream capabilities: stdin, stdout, or stderr redirected, stdin pipe, or
   `--json-events` -> never prompts, never reads stdin.
 - Windowed ordinary sync discovers Antigravity gap -> does not prompt or rebuild;
-  post-table notice advises running `llmusage sync` without `--recent-days`
+  post-table notice advises clearing shared `sync.recent_days` and running
+  `llmusage sync` without `--recent-days`
   (interactive) or explicit rebuild without `--recent-days` (non-interactive).
   Interactive wording follows the three terminal streams, not whether a prompt
-  callback is installed. `--recent-days` must not install a callback, and an
+  callback is installed. Neither window source may install a callback, and an
   injected callback must not be called or flip the notice.
 - Existing tracked input absent from current discovery -> explain the coverage
   gap without claiming physical deletion; preserve the affected history.
@@ -659,7 +666,7 @@ unchanged, and let the human adapter choose its language.
 - Bad: treating an existing tracked JSON file outside native DB discovery as
   physically deleted, or ignoring an inaccessible unselected product root.
 - Good: interactive ordinary sync prompts for Antigravity loss, user enters 'r', rebuilding Antigravity in the same run while keeping skipped Codex.
-- Bad: ordinary sync prompts when stdout or stderr is redirected, stdin is a pipe, or `--recent-days` is specified.
+- Bad: ordinary sync prompts when stdout or stderr is redirected, stdin is a pipe, or either an explicit or inherited time window is in effect.
 - Bad: treating an installed prompt callback as an interactive terminal, so a windowed terminal prints the explicit lossy command, or a windowed non-terminal run with a callback prints the choice notice.
 
 ### 6. Tests Required
@@ -685,7 +692,10 @@ unchanged, and let the human adapter choose its language.
 - Sync-summary unit/subprocess tests covering the `TOTAL` row, absent and empty
   sources, ANSI-free redirected output, stderr/stdout separation, removed
   completion sentences, and narrow/wide column budgets.
-- Interactive recovery tests assert that only confirmed Antigravity CLI/IDE products rebuild, direct enter keeps all, rebuild failure rolls back events and marker together, other legacy sources (e.g. Codex) are not prompted, windowed sync never prompts, and redirected streams or stdin pipes do not read stdin. Windowed notice tests cover both sentences: three terminals say to run `llmusage sync` without `--recent-days`; a redirected stream gives `llmusage sync --rebuild --source <source> --allow-lossy-rebuild` without `--recent-days`. An injected callback must neither be called nor change that wording.
+- Test both the command guard (`windowed_terminal_notice_does_not_read_stdin`)
+  and engine guard (`inherited_window_keeps_both_legacy_products_without_prompting`).
+  See [token accounting](token-accounting-contracts.md) for the history assertions.
+- Interactive recovery tests assert that only confirmed Antigravity CLI/IDE products rebuild, direct enter keeps all, rebuild failure rolls back events and marker together, other legacy sources (e.g. Codex) are not prompted, windowed sync never prompts, and redirected streams or stdin pipes do not read stdin. Windowed notice tests cover both sentences: three terminals say to clear `sync.recent_days` and run `llmusage sync` without `--recent-days`. A redirected stream gives `llmusage sync --rebuild --source <source> --allow-lossy-rebuild` without `--recent-days`. An injected callback must neither be called nor change that wording.
 - Claude multi-project tests proving unchanged projects remain skipped while
   cross-file streaming/sidechain dedupe inside the changed project is stable.
 - Codex append tests asserting only the changed file and appended byte range are

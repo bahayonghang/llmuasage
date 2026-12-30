@@ -257,6 +257,7 @@ impl Store {
             pricing_catalog,
             provider_index,
             resume_candidates: Vec::new(),
+            local_input_guard: None,
             collect_sink: None,
         })
     }
@@ -278,12 +279,45 @@ impl Store {
             pricing_catalog: PricingCatalog::embedded().clone(),
             provider_index: None,
             resume_candidates: Vec::new(),
+            local_input_guard: None,
             collect_sink: Some(Box::new(on_shard)),
         })
     }
 }
 
 impl SyncRunWriter {
+    pub(crate) fn verify_local_input(&self, source: SourceKind) -> Result<()> {
+        if let Some(verify) = &self.local_input_guard {
+            verify(source)?;
+        }
+        Ok(())
+    }
+
+    /// Standalone callers normally take a permit per shard. A remote import
+    /// needs one permit from the registration check through the trailer.
+    pub(crate) fn with_import_store<T>(
+        &mut self,
+        store: &Store,
+        import: impl FnOnce(&Store, &mut Self) -> Result<T>,
+    ) -> Result<T> {
+        if self.store.paths.db_path != store.paths.db_path || self.collect_sink.is_some() {
+            return Err(LlmusageError::ConfigInvalid {
+                detail: "Remote imports require a writer for the same database.".into(),
+            });
+        }
+        if let Some(permit) = &self.permit {
+            if !std::sync::Arc::ptr_eq(&permit.lost, &store.write_permit()?.lost) {
+                return Err(LlmusageError::LockLost);
+            }
+            return import(store, self);
+        }
+        let operation = store.write_operation(HolderKind::Library)?;
+        self.permit = Some(operation.store.write_permit()?.clone());
+        let result = import(&operation.store, self);
+        self.permit = None;
+        result
+    }
+
     fn reset_file_events_batch_tx(
         tx: &Transaction<'_>,
         source: SourceKind,
@@ -849,6 +883,9 @@ impl SyncRunWriter {
     ) -> Result<Vec<ShardCommitStats>> {
         let mut selected = HashSet::new();
         for shard in &shards {
+            if shard.host_id == LOCAL_HOST_ID {
+                self.verify_local_input(shard.source)?;
+            }
             if !shard.source.is_antigravity()
                 || !selected.insert((shard.source, shard.host_id.clone()))
             {
@@ -1093,6 +1130,9 @@ impl SyncRunWriter {
         let raw_archive_enabled = self.raw_archive_enabled;
         let run_started_at = self.run_started_at.clone();
         let host_id = shard.host_id.clone();
+        if host_id == LOCAL_HOST_ID {
+            self.verify_local_input(shard.source)?;
+        }
         let operation = writer_stage!(
             "operation",
             if self.permit.is_none() {

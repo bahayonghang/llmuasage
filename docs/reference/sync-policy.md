@@ -2,7 +2,27 @@
 
 Open **Settings → Data sources** in the Windows app. Search for a tool with **Ctrl+F**. Use **Check paths** to test whether the app can open the expected directory or file and to check for protected legacy history. A directory can be readable even when it has no usage. Monitor-only tools have no parser and cannot be selected.
 
-Changes save automatically. The next ordinary CLI sync, **Sync** on Windows, **x** in the terminal dashboard and **Sync** on the local web dashboard all use the same settings when pointed at the same runtime directory. Running jobs keep their original selection. Filters change reports only. Disabling a source preserves its records and cursors. A new location changes discovery for future imports. It leaves login, quota and third-party settings alone.
+Source selections save automatically. The next ordinary CLI sync, **Sync** on Windows, **x** in the terminal dashboard and **Sync** on the local web dashboard all use the same settings when pointed at the same runtime directory. Running jobs keep their original selection. Filters change reports only. Disabling a source preserves its records and cursors. A new location changes discovery for future imports. It leaves login, quota and third-party settings alone.
+
+## Set the import window
+
+In **Settings → Sync**, enter a whole number from 1 to 3650 in **Recent days** and 1 to 32 in **Concurrency**, then select **Save**. A blank field restores all time or automatic concurrency. Search for “parallelism” with **Ctrl+F**. If settings are busy, wait for the other client to finish, then select **Reload**. No edit stays queued. If another client changed the same field, reload and review the new value before editing again. Restore a valid version 1 copy if the policy is damaged.
+
+For example, save 7 days and 2 workers. A report filtered to one model today still syncs seven rolling UTC days from the enabled local sources. SSH imports use each host’s watermark. **Refresh** and the automatic statistics timer only read stored usage.
+
+On Windows, **Sync** shows the effective scope before any import. Review the local parsers, UTC window, concurrency, SSH hosts and whether prices may refresh online. **Back** dismisses the preview. With no targets there is no **Start sync** button. Recheck the preview if inputs or permissions change. After starting, edits apply to the next task.
+
+On the **Status** page, local counts show how many records were found and added. Remote counts show completed hosts and the records those hosts reported before local deduplication. The stored count covers the whole database. If a host in the preview was removed or replaced while waiting, review the new scope and confirm again. If a parser could not read some records, check the partial result before retrying.
+
+When only remote hosts run and every host fails before committing a shard, the status shows **Sync error**. Check host diagnostics and retry. If some hosts fail but others finish, or a failing host committed a shard, **Partial success** reports the work retained. A shard can update the file inventory without adding records.
+
+If a confirmed directory points elsewhere or a missing input appears while the job waits, sync stops when it detects the change. Previously committed records stay in the report. Check **Settings → Data sources** and review the new scope. If you are editing settings or filters, finish the edit and choose **Retry sync** to reopen the preview. Only **Start sync** authorizes another import.
+
+## Cancel and retry
+
+Choose **Cancel** on any report. **Stopping** means the request has reached the workbench. The job can interrupt a pending price download or stop its local SSH process. Active readers may need time to finish. Wait for the final result before retrying. After **Sync cancelled**, choose **Resume** to review the scope of a new job.
+
+Cancellation keeps committed records. An interrupted SSH stream does not advance its watermark. A host with a trusted accounting version can replay those records without duplicates. If the first import stops after writing rows but before certification, the next run may skip that source to protect its history. Check the host diagnostics before retrying. Do not clear the history or edit the accounting version.
 
 ## Select a profile
 
@@ -19,6 +39,18 @@ With no policy, all registered parsers participate. This example selects two loc
 ```
 
 An empty `sources.enabled` array disables **local scans**. SSH is independent. Omitting `ssh.hosts` retains the existing behavior of contacting registered hosts. An explicit map requires matching enabled registrations. A queued job can only contact identities already allowed when it was submitted and still registered when it starts. SQLite owns registration and watermarks. For all fields, bounds and identity checks see [ADR 0019](../adr/0019-runtime-policy).
+
+## Manage SSH hosts
+
+In Windows **Settings → SSH**, enter a unique label and an SSH alias or `user@host`. Keep passwords and private keys out of both fields. The system SSH client needs working non-interactive authentication, a trusted host key, and a compatible remote installation. Configure those separately. Opening Settings and searching only read local state.
+
+**Test connection** checks the remote version and shard protocol. It leaves registrations, policy, watermarks and usage untouched. Editing either field invalidates the result. **Save host** checks the connection again before registering and enabling it. If a sync is running, wait for it to finish, reload and retry. Reload after an external edit. If another client is saving settings, reload when it finishes. You can cancel a check or a pending save. A successful test expires after five minutes. Each connection attempt has a 20-second limit.
+
+If Settings reports **Saved** and asks you to reload, the change has already taken effect. Choose **Reload** to see the current list. This reads local data without repeating the write or contacting the host.
+
+Disable a host to skip it in future bulk imports. Confirm **Remove** to forget it while retaining history. Use another label for a changed target or a label with unverifiable history. Registering the same destination again starts with a fresh grant and an empty watermark. Replayed events still deduplicate by host and source. A missing last successful contact means that no success can be verified. Earlier clients also timestamped failures.
+
+After rolling back to an older client, use a new label for any host whose history you cannot verify. Older clients can change registrations without checking who owns the data. When no history remains, a new registration discards stale accounting markers for that label. If an import stops partway through, the previous host’s markers cannot certify the partial data.
 
 ## Change a location
 

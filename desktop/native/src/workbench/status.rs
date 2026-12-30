@@ -1,3 +1,4 @@
+mod confirm;
 mod details;
 
 use std::cell::OnceCell;
@@ -12,7 +13,7 @@ pub(crate) use crate::model::status::SyncLife;
 use crate::{
     model::{
         Cancel, LoadError,
-        status::{Phase, Report, Section, import_options},
+        status::{Phase, Receipt, Report, Section},
     },
     prefs::Preferences,
     scope::Scope,
@@ -24,6 +25,7 @@ use super::{Chrome, Load, Page, Workbench, icon::Icon};
 pub(super) struct State {
     sync: SyncLife,
     task: CurrentTask,
+    review: Option<confirm::Review>,
     toolbar_focus: OnceCell<FocusHandle>,
     scope: Option<(Scope, DateTime<Utc>)>,
     section: Section,
@@ -52,6 +54,7 @@ impl State {
         Self {
             sync,
             task: CurrentTask::default(),
+            review: None,
             toolbar_focus: OnceCell::new(),
             scope: None,
             section: Section::Sync,
@@ -127,16 +130,23 @@ impl Phase {
             Phase::Idle => (p.tr("同步空闲", "Sync idle"), Icon::Idle),
             Phase::Waiting(_) => (p.tr("等待同步", "Sync waiting"), Icon::Waiting),
             Phase::Cancelling => (p.tr("正在取消同步", "Sync stopping"), Icon::Stopping),
-            Phase::Completed { .. } => (p.tr("同步完成", "Sync complete"), Icon::Done),
-            Phase::Partial { .. } => (p.tr("部分成功", "Partial success"), Icon::Status),
+            Phase::Completed(_) => (p.tr("同步完成", "Sync complete"), Icon::Done),
+            Phase::Partial(_) => (p.tr("部分成功", "Partial success"), Icon::Status),
             Phase::Skipped => (p.tr("已跳过同步", "Sync skipped"), Icon::Next),
             Phase::Protected => (p.tr("已保护旧账", "History protected"), Icon::Next),
-            Phase::SourceFailed | Phase::Failed(_) => {
+            Phase::SourceFailed | Phase::RemoteFailed(_) | Phase::Unverified | Phase::Failed(_) => {
                 (p.tr("同步出错", "Sync error"), Icon::Warning)
             }
             Phase::Cancelled => (p.tr("同步已取消", "Sync cancelled"), Icon::Close),
             _ => (p.tr("正在同步", "Sync running"), Icon::Sync),
         }
+    }
+
+    fn changed_notice(p: Preferences) -> &'static str {
+        p.tr(
+            "范围或权限已改变。已提交记录保留。请核对路径和主机后重新确认。",
+            "Scope or permissions changed. Committed records were kept. Review paths and hosts before starting.",
+        )
     }
 
     fn active(&self) -> bool {
@@ -155,12 +165,40 @@ impl Phase {
             Self::Progress { source, files, imported } => format!("{} · {} · {} {files} · {} {imported}", tr("正在同步", "Syncing"), source.as_str(), tr("已扫描", "Scanned"), tr("已导入", "Imported")),
             Self::Remote => tr("正在导入远程主机…", "Importing remote usage…").into(),
             Self::Cancelling => tr("正在取消，等待已启动的读取结束…", "Cancelling · Waiting for readers to stop…").into(),
-            Self::Completed { seen, inserted, stored } => format!("{} · {} {seen} · {} {inserted} · {} {stored}", tr("同步完成", "Sync complete"), tr("发现", "Seen"), tr("新增", "Added"), tr("已存", "Stored")),
-            Self::Partial { seen, inserted, stored, affected } => format!("{} · {} {seen} · {} {inserted} · {} {stored} · {affected} {}", tr("部分成功", "Partial success"), tr("发现", "Seen"), tr("新增", "Added"), tr("已存", "Stored"), tr("个来源需要检查", "sources need attention")),
+            Self::Completed(receipt) | Self::Partial(receipt) => {
+                let Receipt { seen, inserted, stored, affected, remote, issues } = receipt;
+                let status = if matches!(self, Self::Partial(_)) {
+                    tr("部分成功", "Partial success")
+                } else {
+                    tr("同步完成", "Sync complete")
+                };
+                let mut values = vec![
+                    status.to_owned(),
+                    format!("{} {seen} · {} {inserted}", tr("本地发现", "Local seen"), tr("本地新增", "Local added")),
+                ];
+                if remote.expected != 0 {
+                    values.push(format!("{} {}/{} · {} {}", tr("远端完成", "Hosts completed"),
+                        remote.finished, remote.expected, tr("远端报告发现", "Remote reported"), remote.seen));
+                    if remote.retained_shards > 0 {
+                        values.push(format!("{} {}", tr("未完成主机已提交分片", "Shards kept from interrupted hosts"), remote.retained_shards));
+                    }
+                }
+                if *affected != 0 {
+                    values.push(format!("{affected} {}", tr("个本地来源需要检查", "local sources need attention")));
+                }
+                if *issues != 0 {
+                    values.push(format!("{} {issues}", tr("解析异常", "Parse issues")));
+                }
+                values.push(format!("{} {stored}", tr("总计已存", "Total stored")));
+                values.join(" · ")
+            }
             Self::Skipped => tr("已跳过同步。未找到可用输入，请检查来源设置和文件位置。", "Sync skipped. No inputs found. Check source settings and file locations.").into(),
             Self::Protected => tr("已跳过旧口径来源并保留历史。修复前请核对文件诊断。", "Legacy sources skipped. History kept. Check file diagnostics before repair.").into(),
             Self::SourceFailed => tr("来源读取失败。请检查来源文件和读取权限后重试。", "Could not read source data. Check the files and read permissions, then retry.").into(),
+            Self::RemoteFailed(expected) => format!("{} 0/{expected} · {}", tr("远端完成", "Hosts completed"), tr("远端同步失败。请检查主机诊断后重试。", "Remote sync failed. Check host diagnostics and retry.")),
             Self::Cancelled => tr("同步已取消，已提交记录保留。", "Sync cancelled. Committed records were kept.").into(),
+            Self::Unverified => tr("无法核对范围。同步未启动，请重试。", "Cannot verify scope. Sync did not start. Please retry.").into(),
+            Self::Failed(LoadError::Changed) => Self::changed_notice(p).into(),
             Self::Failed(LoadError::Failed) => tr("同步失败。请检查来源状态、诊断和目录权限后重试。", "Sync failed. Check source status, diagnostics and folder permissions before retrying.").into(),
             Self::Failed(error) => format!("{} · {}", tr("同步失败", "Sync failed"), error.message(p)),
         }
@@ -203,11 +241,13 @@ impl Workbench {
         match self.status.task.phase {
             Phase::Cancelling => p.tr("取消中", "Stopping"),
             _ if self.syncing() => p.tr("取消", "Cancel"),
-            Phase::Partial { .. } | Phase::SourceFailed | Phase::Failed(_) => {
-                p.tr("重试同步", "Retry sync")
-            }
+            Phase::Partial(_)
+            | Phase::SourceFailed
+            | Phase::RemoteFailed(_)
+            | Phase::Unverified
+            | Phase::Failed(_) => p.tr("重试同步", "Retry sync"),
             Phase::Cancelled => p.tr("继续同步", "Resume"),
-            Phase::Completed { .. } => p.tr("再次同步", "Sync again"),
+            Phase::Completed(_) => p.tr("再次同步", "Sync again"),
             _ => p.tr("同步", "Sync"),
         }
     }
@@ -262,19 +302,23 @@ impl Workbench {
                         cx.notify();
                     }
                 } else {
-                    view.start_import(cx);
+                    view.review_sync(focus.clone(), confirm::Preview::Checking, cx);
                 }
             }))
             .into_any_element()
     }
 
-    fn start_import(&mut self, cx: &mut Context<Self>) {
+    fn start_import(
+        &mut self,
+        preview: llmusage::sync::SyncPreview,
+        invoker: FocusHandle,
+        cx: &mut Context<Self>,
+    ) {
         let task_id = self.status.task.begin();
-        let options = import_options(&self.scope);
         let result = self
             .status
             .sync
-            .start(&self.reader, self.paths.clone(), options);
+            .start(&self.reader, self.paths.clone(), preview);
         let events = match result {
             Ok(events) => events,
             Err(error) => {
@@ -294,11 +338,28 @@ impl Workbench {
                 let terminal = phase.terminal();
                 if this
                     .update(cx, |view, cx| {
+                        let stopping = view.status.task.phase == Phase::Cancelling;
                         if !view.status.task.publish(task_id, phase) {
                             return;
                         }
                         if terminal {
+                            // A later batch can fail after earlier ones committed.
                             view.show_page(Load::Sync, cx);
+                            let review = match view.status.task.phase {
+                                Phase::Failed(LoadError::Changed) => {
+                                    Some(confirm::Preview::Checking)
+                                }
+                                Phase::Unverified => Some(confirm::Preview::Unverified),
+                                _ => None,
+                            };
+                            if let Some(preview) = review
+                                && !stopping
+                                && view.settings.is_none()
+                                && view.editor.is_none()
+                                && !view.export.previewing()
+                            {
+                                view.review_sync(invoker.clone(), preview, cx);
+                            }
                         }
                         cx.notify();
                     })
@@ -608,6 +669,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn remote_only_failure_offers_diagnostics_and_a_new_attempt() {
+        let mut task = CurrentTask::default();
+        let failed = task.begin();
+        assert!(task.publish(failed, Phase::RemoteFailed(1)));
+        for english in [true, false] {
+            let p = Preferences {
+                english,
+                ..Default::default()
+            };
+            assert_eq!(task.phase.progress(p).0, p.tr("同步出错", "Sync error"));
+            let detail = task.phase.label(p);
+            assert!(detail.contains("0/1"));
+            assert!(detail.contains(p.tr("主机诊断", "host diagnostics")));
+        }
+        assert!(!task.phase.active());
+        let retry = task.begin();
+        assert!(!task.publish(failed, Phase::RemoteFailed(1)));
+        assert!(task.publish(retry, Phase::Acquired));
+    }
+
+    #[test]
     fn task_projection_shares_safe_progress_and_rejects_late_messages() {
         use llmusage::parsers::{SourceSyncStats, SyncSummaryEvent};
         use llmusage::sync::{JobSourceCounts, SyncSummary};
@@ -709,11 +791,14 @@ mod tests {
             Phase::Waiting(None),
             Phase::Acquired,
             Phase::Cancelling,
-            Phase::Completed {
+            Phase::Completed(Receipt {
                 seen: 1,
                 inserted: 1,
                 stored: 1,
-            },
+                issues: 0,
+                remote: Default::default(),
+                affected: 0,
+            }),
             Phase::Cancelled,
             Phase::Failed(LoadError::Failed),
         ];

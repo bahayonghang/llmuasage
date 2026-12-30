@@ -2,7 +2,10 @@ use std::{
     collections::VecDeque,
     error::Error,
     fmt,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -57,8 +60,8 @@ impl Error for RegistryFailure {}
 
 #[derive(Clone)]
 enum JobExecutor {
-    Standard(Arc<dyn crate::sync::executor::SyncExecutor>),
-    PresentationDefault,
+    Custom(Arc<dyn crate::sync::executor::SyncExecutor>),
+    Engine { source_outcomes: bool },
 }
 
 pub use crate::parsers::SyncEvent as JobEvent;
@@ -75,7 +78,7 @@ pub enum JobStatus {
     Completed,
     /// The job failed.
     Failed,
-    /// Cancellation was requested.
+    /// Cancellation interrupted the job.
     Cancelled,
 }
 
@@ -143,6 +146,8 @@ impl From<&SyncSummary> for JobSourceCounts {
 
 #[derive(Debug)]
 struct JobState {
+    preview_invalidated: bool,
+    retained_remote_shards: usize,
     source_counts: Option<JobSourceCounts>,
     snapshot: JobSnapshot,
     cancel: CancellationToken,
@@ -184,21 +189,30 @@ impl JobRegistry {
     /// Runs the default engine with typed source notices for local status displays.
     /// The public event stream and serialized snapshots stay unchanged.
     pub fn with_source_outcomes() -> Self {
-        Self {
-            executor: JobExecutor::PresentationDefault,
-            ..Self::default()
-        }
+        Self::with_engine(true)
     }
 
-    /// Creates a `JobRegistry` with a caller-provided executor.
-    pub fn new(executor: Arc<dyn crate::sync::executor::SyncExecutor>) -> Self {
+    pub(super) fn with_engine(source_outcomes: bool) -> Self {
         Self {
             inner: Arc::default(),
             admission: Arc::default(),
             terminal_hooks: TerminalHooks::default(),
             terminal_order: Arc::default(),
-            executor: JobExecutor::Standard(executor),
+            executor: JobExecutor::Engine { source_outcomes },
             observer: None,
+        }
+    }
+
+    /// Creates a `JobRegistry` with a caller-provided executor.
+    pub fn new(executor: Arc<dyn crate::sync::executor::SyncExecutor>) -> Self {
+        // 显式注入默认引擎也要按引擎实际中断判定取消；包装器仍遵循自定义执行器契约。
+        let concrete: &dyn std::any::Any = executor.as_ref();
+        if concrete.is::<crate::sync::DefaultSyncExecutor>() {
+            return Self::default();
+        }
+        Self {
+            executor: JobExecutor::Custom(executor),
+            ..Self::default()
         }
     }
 }
@@ -279,6 +293,25 @@ impl JobRegistry {
         options: SyncOptions,
     ) -> Result<(JobId, mpsc::Receiver<JobEvent>), JobStartError> {
         let request = ValidatedSyncRequest::new(options).map_err(JobStartError::InvalidRequest)?;
+        self.admit(store, request, None)
+    }
+
+    pub(super) fn start_preview(
+        &self,
+        store: &Store,
+        preview: super::SyncPreview,
+        policy: crate::runtime::policy::SharedPolicy,
+    ) -> anyhow::Result<(JobId, mpsc::Receiver<JobEvent>)> {
+        let request = ValidatedSyncRequest::new(SyncOptions::default())?;
+        Ok(self.admit(store, request, Some((preview, policy)))?)
+    }
+
+    fn admit(
+        &self,
+        store: &Store,
+        request: ValidatedSyncRequest,
+        approval: Option<(super::SyncPreview, crate::runtime::policy::SharedPolicy)>,
+    ) -> Result<(JobId, mpsc::Receiver<JobEvent>), JobStartError> {
         let _admission = self
             .admission
             .lock()
@@ -289,7 +322,14 @@ impl JobRegistry {
             }));
         }
 
-        Ok(self.spawn_start(store, request))
+        let (preview, snapshot) = match approval {
+            Some((preview, policy)) => (Some(preview), Some(policy)),
+            None => (
+                None,
+                crate::runtime::policy::SharedPolicy::admitted(&store.paths).ok(),
+            ),
+        };
+        Ok(self.spawn_start(store, request, preview, snapshot))
     }
 
     /// Starts a real in-process sync task and returns its id plus a progress
@@ -318,12 +358,16 @@ impl JobRegistry {
         &self,
         store: &Store,
         request: ValidatedSyncRequest,
+        preview: Option<super::SyncPreview>,
+        snapshot: Option<crate::runtime::policy::SharedPolicy>,
     ) -> (JobId, mpsc::Receiver<JobEvent>) {
         let job_id = new_job_id();
         let (tx, rx) = mpsc::channel(128);
         let now = crate::util::now_utc();
         let cancel = CancellationToken::new();
         let state = JobState {
+            preview_invalidated: false,
+            retained_remote_shards: 0,
             source_counts: None,
             snapshot: JobSnapshot {
                 job_id: job_id.clone(),
@@ -350,13 +394,22 @@ impl JobRegistry {
             observer: self.observer.clone(),
         };
         // A failed read is a failed job, never an implicit all-sources run.
-        let snapshot = crate::runtime::policy::SharedPolicy::admitted(&store.paths).ok();
-        tokio::spawn(super::policy::scope(
+        let interactive = preview.is_some();
+        let task = super::policy::scope(
             snapshot,
             Box::pin(async move {
-                run_job(job_id_for_task, store, request, cancel, tx, state, ctx).await;
+                let job = run_job(job_id_for_task, store, request, cancel, tx, state, ctx);
+                super::preview::APPROVED.scope(preview, job).await;
             }),
-        ));
+        );
+        if interactive {
+            // Synchronous discovery and SQLite writes cannot monopolize the
+            // worker whose local queue holds the freshly woken event forwarder.
+            let runtime = tokio::runtime::Handle::current();
+            tokio::task::spawn_blocking(move || runtime.block_on(task));
+        } else {
+            tokio::spawn(task);
+        }
         (job_id, rx)
     }
 
@@ -369,6 +422,8 @@ impl JobRegistry {
         let now = crate::util::now_utc();
         let message = rejected.to_string();
         let state = JobState {
+            preview_invalidated: false,
+            retained_remote_shards: 0,
             source_counts: None,
             snapshot: JobSnapshot {
                 job_id: job_id.clone(),
@@ -404,6 +459,34 @@ impl JobRegistry {
         } else {
             None
         }
+    }
+
+    /// Number of shards committed by hosts that subsequently failed.
+    /// Only registries built with source outcomes collect these notices.
+    /// Counts inventory-only shards as well as usage, never historical stock.
+    pub fn retained_remote_shards(&self, id: &str) -> Option<usize> {
+        if !matches!(
+            self.executor,
+            JobExecutor::Engine {
+                source_outcomes: true
+            }
+        ) {
+            return None;
+        }
+        let entry = self.inner.get(id)?;
+        let state = entry.lock().ok()?;
+        (state.snapshot.status == JobStatus::Completed).then_some(state.retained_remote_shards)
+    }
+
+    /// True only when this job failed because a confirmed input changed.
+    /// Ask for fresh confirmation. Earlier batches may already be committed.
+    /// This local reason is independent of the serialized error text.
+    pub fn preview_invalidated(&self, id: &str) -> bool {
+        self.inner.get(id).is_some_and(|entry| {
+            entry.lock().is_ok_and(|state| {
+                state.snapshot.status == JobStatus::Failed && state.preview_invalidated
+            })
+        })
     }
 
     /// Requests cancellation for a registered job.
@@ -470,6 +553,7 @@ enum JobRunOutcome {
     Completed {
         summary: SyncSummary,
         protected: usize,
+        retained_remote_shards: usize,
     },
     Failed(anyhow::Error),
 }
@@ -565,22 +649,31 @@ async fn run_job(
                             Ok(run_id) => {
                                 // Exactly one LegacySkipped per protected source. Both
                                 // skips and failures carry last_error, not a typed reason.
-                                let protected = std::sync::atomic::AtomicUsize::new(0);
-                                let notice = |notice| {
+                                let protected = AtomicUsize::new(0);
+                                let retained = AtomicUsize::new(0);
+                                let source_notice = |notice| {
+                                    if let super::notices::RunNotice::RemoteSkipped {
+                                        retained_shards,
+                                        ..
+                                    } = &notice
+                                    {
+                                        retained.fetch_add(*retained_shards, Ordering::Relaxed);
+                                    }
                                     if matches!(
                                         notice,
                                         super::notices::RunNotice::LegacySkipped { .. }
                                     ) {
-                                        protected
-                                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                        protected.fetch_add(1, Ordering::Relaxed);
                                     }
                                     if let Some(observer) = &ctx.observer {
                                         observer(&job_id, JobPresentation::Notice(&notice));
                                     }
                                 };
-                                let execution = match &ctx.executor {
-                                    JobExecutor::Standard(executor) => {
-                                        executor
+                                let (execution, interrupted) = match &ctx.executor {
+                                    JobExecutor::Custom(executor) => {
+                                        // The public executor contract has no separate
+                                        // interruption outcome. Preserve its token semantics.
+                                        let result = executor
                                             .run_once(
                                                 &app,
                                                 &fenced_store,
@@ -589,10 +682,23 @@ async fn run_job(
                                                 Some(&mut internal_tx),
                                                 &cancel,
                                             )
-                                            .await
+                                            .await;
+                                        (result, cancel.is_cancelled())
                                     }
-                                    JobExecutor::PresentationDefault => {
-                                        crate::sync::engine::run_once_locked_with_feedback(
+                                    JobExecutor::Engine { source_outcomes } => {
+                                        // Only the engine knows whether cancellation stopped
+                                        // work. A request during final statistics is too late.
+                                        let interrupted = AtomicBool::new(false);
+                                        let notice = |event| {
+                                            if matches!(event, super::notices::RunNotice::Cancelled)
+                                            {
+                                                interrupted.store(true, Ordering::Relaxed);
+                                            }
+                                            if *source_outcomes {
+                                                source_notice(event);
+                                            }
+                                        };
+                                        let result = super::engine::run_once_locked_with_feedback(
                                             &fenced_store,
                                             lock_wait_ms,
                                             &sync_options,
@@ -600,11 +706,12 @@ async fn run_job(
                                             &cancel,
                                             Some(&notice),
                                         )
-                                        .await
+                                        .await;
+                                        (result, interrupted.into_inner())
                                     }
                                 };
                                 let (status, summary, error, outcome) = match execution {
-                                    Ok(summary) if cancel.is_cancelled() => (
+                                    Ok(summary) if interrupted => (
                                         "cancelled",
                                         Some(summary.summary_text()),
                                         Some("cancelled by user".to_string()),
@@ -617,6 +724,7 @@ async fn run_job(
                                         JobRunOutcome::Completed {
                                             summary,
                                             protected: protected.into_inner(),
+                                            retained_remote_shards: retained.into_inner(),
                                         },
                                     ),
                                     Err(err) => {
@@ -703,8 +811,13 @@ async fn finish_job(
                 None,
             );
         }
-        JobRunOutcome::Completed { summary, protected } => {
+        JobRunOutcome::Completed {
+            summary,
+            protected,
+            retained_remote_shards,
+        } => {
             if let Ok(mut state) = state.lock() {
+                state.retained_remote_shards = retained_remote_shards;
                 state.source_counts = Some(JobSourceCounts {
                     protected,
                     ..JobSourceCounts::from(&summary)
@@ -727,6 +840,13 @@ async fn finish_job(
             );
         }
         JobRunOutcome::Failed(err) => {
+            if matches!(
+                err.downcast_ref::<crate::LlmusageError>(),
+                Some(crate::LlmusageError::StaleSyncPreview)
+            ) && let Ok(mut state) = state.lock()
+            {
+                state.preview_invalidated = true;
+            }
             if let Some(observer) = &ctx.observer {
                 observer(
                     &job_id,
@@ -825,7 +945,6 @@ fn _keep_sync_summary_public_contract(_: Option<SyncSummary>) {}
 #[cfg(test)]
 mod tests {
     use anyhow::Context as _;
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
     use crate::paths::AppPaths;
@@ -1080,6 +1199,196 @@ mod tests {
     }
 
     struct FencedAssertionExecutor;
+
+    struct SynchronousParser;
+
+    impl crate::sync::executor::SyncExecutor for SynchronousParser {
+        fn run_once<'a>(
+            &'a self,
+            _app: &'a AppContext,
+            _store: &'a Store,
+            _lock_wait_ms: u64,
+            _options: &'a SyncRunOptions,
+            sender: Option<&'a mut mpsc::Sender<SyncEvent>>,
+            cancel: &'a CancellationToken,
+        ) -> crate::sync::executor::BoxFuture<'a, anyhow::Result<SyncSummary>> {
+            Box::pin(async move {
+                sender
+                    .unwrap()
+                    .send(SyncEvent::Progress {
+                        source: crate::SourceKind::Pi,
+                        files_scanned: 1,
+                        records_imported: 1,
+                        current_file: None,
+                    })
+                    .await?;
+                // The receiver cancels in response to progress, while this parser
+                // does synchronous work and never yields to the event forwarder.
+                let start = Instant::now();
+                while !cancel.is_cancelled() && start.elapsed() < Duration::from_secs(2) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                anyhow::ensure!(
+                    cancel.is_cancelled(),
+                    "progress did not reach the consumer while parsing"
+                );
+                Ok(SyncSummary {
+                    sources: Vec::new(),
+                    total_seen: 1,
+                    total_inserted: 1,
+                    stored_events: 1,
+                })
+            })
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn manual_progress_and_cancel_during_synchronous_parser_work() -> anyhow::Result<()> {
+        let temp = TempDir::new()?;
+        let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+        let registry = JobRegistry::new(Arc::new(SynchronousParser));
+        let preview = crate::sync::SyncPreview::load(&store)?;
+        let (id, mut events) = preview.start(&registry, &store)?;
+        let mut acquired = false;
+        let mut cancelled = false;
+        while let Some(event) = events.recv().await {
+            match event {
+                SyncEvent::LockAcquired { .. } => acquired = true,
+                SyncEvent::Progress { .. } => {
+                    assert!(acquired);
+                    assert!(registry.cancel(&id), "too late to cancel on progress");
+                }
+                SyncEvent::Cancelled => cancelled = true,
+                _ => {}
+            }
+        }
+        assert!(cancelled);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn manual_cancel_only_interrupts_unfinished_work() -> anyhow::Result<()> {
+        crate::sync::engine::isolated_sync_test(
+            "sync::job_registry::tests::manual_cancel_only_interrupts_unfinished_work",
+            check_manual_cancellation(),
+        )
+        .await
+    }
+
+    async fn check_manual_cancellation() -> anyhow::Result<()> {
+        use tracing_subscriber::layer::SubscriberExt;
+
+        // Observe the worker synchronously on this current-thread runtime.
+        // Waiting for a forwarded progress event would race the final receipt.
+        struct CancelAt {
+            jobs: JobRegistry,
+            id: JobId,
+            boundary: &'static str,
+            requested: Arc<AtomicBool>,
+        }
+
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for CancelAt {
+            fn on_event(
+                &self,
+                event: &tracing::Event<'_>,
+                _: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                if event.fields().any(|field| field.name() == self.boundary) {
+                    assert!(self.jobs.cancel(&self.id));
+                    let pending = self.jobs.snapshot(&self.id).unwrap();
+                    assert_eq!(pending.status, JobStatus::Cancelling);
+                    assert!(pending.finished_at.is_none());
+                    self.requested.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+
+        for jobs in [
+            JobRegistry::default(),
+            JobRegistry::with_source_outcomes(),
+            JobRegistry::new(Arc::new(crate::sync::DefaultSyncExecutor)),
+        ] {
+            // Both boundaries follow the shard commit. Only the first still
+            // has accounting certification and recent completion left to do.
+            for boundary in ["driver_ms", "pipeline_ms"] {
+                let temp = TempDir::new()?;
+                let paths = AppPaths::with_root(temp.path().join("profile"))?;
+                std::fs::create_dir_all(&paths.root_dir)?;
+                let root = temp.path().join("projects");
+                std::fs::create_dir_all(root.join("example"))?;
+                let record = serde_json::json!({
+                    "uuid":"one", "timestamp":crate::util::now_utc(),
+                    "message":{"model":"claude-sonnet-4","usage":{
+                        "input_tokens":10,"output_tokens":3,"total_tokens":13
+                    }}
+                });
+                std::fs::write(root.join("example/session.jsonl"), format!("{record}\n"))?;
+                let policy = serde_json::json!({
+                    "version":1, "sync":{"recent_days":7},
+                    "sources":{"enabled":["claude"],"paths":{"claude":{"folders":[root]}}}
+                });
+                std::fs::write(paths.root_dir.join("sync-policy.json"), policy.to_string())?;
+                let store = Store::new(&paths)?;
+                let (id, mut events) = jobs.try_start(&store, SyncOptions::default())?;
+                let requested = Arc::new(AtomicBool::new(false));
+                let subscriber = tracing_subscriber::registry().with(CancelAt {
+                    jobs: jobs.clone(),
+                    id: id.clone(),
+                    boundary,
+                    requested: requested.clone(),
+                });
+                let _scope = tracing::subscriber::set_default(subscriber);
+                let mut ready = false;
+                let mut terminal = Vec::new();
+                while let Some(event) = events.recv().await {
+                    match event {
+                        SyncEvent::RecentReady { .. } => ready = true,
+                        SyncEvent::Finished { .. }
+                        | SyncEvent::Cancelled
+                        | SyncEvent::Failed { .. } => terminal.push(event),
+                        _ => {}
+                    }
+                }
+                let snapshot = jobs.snapshot(&id).unwrap();
+                assert!(
+                    requested.load(Ordering::Relaxed),
+                    "{boundary}: {snapshot:?}"
+                );
+                assert!(snapshot.finished_at.is_some());
+                assert_eq!(
+                    store.host_source_event_count("local", crate::SourceKind::Claude)?,
+                    1
+                );
+                let run = store.run_log().recent_runs(1)?.remove(0);
+                assert_eq!(run.summary, snapshot.summary);
+                if boundary == "driver_ms" {
+                    assert_eq!(snapshot.status, JobStatus::Cancelled);
+                    assert!(!ready);
+                    assert_eq!(terminal, [SyncEvent::Cancelled]);
+                    assert_eq!(run.status, "cancelled");
+                    assert_eq!(run.error.as_deref(), Some("cancelled by user"));
+                } else {
+                    assert_eq!(snapshot.status, JobStatus::Completed);
+                    assert!(ready);
+                    assert_eq!(
+                        terminal,
+                        [SyncEvent::Finished {
+                            summary: SyncSummaryEvent {
+                                sources: 1,
+                                total_seen: 1,
+                                total_inserted: 1,
+                                stored_events: 1,
+                            },
+                        }]
+                    );
+                    assert_eq!(run.status, "success");
+                    assert!(run.error.is_none());
+                    assert_eq!(jobs.completed_source_counts(&id).unwrap().available, 1);
+                }
+            }
+        }
+        Ok(())
+    }
 
     struct IdleExecutor;
 
@@ -1516,6 +1825,17 @@ mod tests {
         let file = paths.root_dir.join("sync-policy.json");
         let (tx, mut rx) = mpsc::unbounded_channel();
         let registry = JobRegistry::new(Arc::new(Capture(tx)));
+        std::fs::write(
+            &file,
+            include_bytes!("../../tests/fixtures/policy/subset.json"),
+        )?;
+        let preview = crate::sync::SyncPreview::load(&store)?;
+        let (_, mut events) = preview.start(&registry, &store)?;
+        std::fs::write(&file, r#"{"version":1}"#)?;
+        while events.recv().await.is_some() {}
+        let pinned = rx.recv().await.unwrap();
+        assert_eq!((pinned.recent_days, pinned.parallelism), (Some(7), Some(2)));
+
         for (requested_days, requested_workers) in [(None, None), (None, Some(1)), (Some(4), None)]
         {
             std::fs::write(
@@ -1652,6 +1972,8 @@ mod tests {
             let job_id = format!("test-job-{i}");
             let now = crate::util::now_utc();
             let state = JobState {
+                preview_invalidated: false,
+                retained_remote_shards: 0,
                 source_counts: None,
                 snapshot: JobSnapshot {
                     job_id: job_id.clone(),

@@ -301,8 +301,10 @@ pub fn argument_description(
         "allow_lossy_rebuild" => {
             "允许 --rebuild 丢弃输入缺失或超出发现范围的历史。Grok 仍须完整读取并校验现存输入。"
         }
-        "recent_days" => "只导入最近 N 天 UTC 窗口；不推进全历史游标。",
-        "parallelism" => "解析工作线程并发数（1 到 32）。",
+        "recent_days" => {
+            "本次覆盖共享天数（1–3650 天 UTC），不推进全历史游标。重建不继承共享天数。"
+        }
+        "parallelism" => "本次覆盖共享解析并发数（1 到 32，默认自动）。",
         "provider_map" => "用于中继提供商归属的 CCR 激活 JSONL 路径。",
         "json_events" => "在 stdout 输出同步生命周期 NDJSON。",
         "verbose" => "显示按来源的管线明细表（文件、事件、字节、耗时），替代 token 与费用汇总。",

@@ -70,7 +70,7 @@ On the first sync after an embedded pricing catalog upgrade, `sync` reprices his
 
 OpenCode sync supports both the legacy SQLite tables and OpenCode v2 `session_message` records. It imports completed assistant usage and inline tools; a later sync picks up messages that finish after the current run. Console WARN tags are yellow and ERROR tags red on a terminal. Set `NO_COLOR` or `LLMUSAGE_NO_COLOR` to disable these colors; redirected output and structured log files contain no ANSI styling.
 
-Select parsers and check paths in **Settings → Data sources** on Windows. The next ordinary CLI, desktop, terminal or local browser sync uses `sync-policy.json` from the same runtime directory. Turning off every local parser stops local scans and preserves history. Report filters do not affect imports. `--source` and supported path variables override only their own fields for that run. Older clients ignore this file. Upgrade before relying on it. See [shared sync settings](./docs/reference/sync-policy.md).
+Select parsers and check paths in **Settings → Data sources** on Windows. The next ordinary CLI, desktop, terminal or local browser sync uses `sync-policy.json` from the same runtime directory. In **Settings → Sync**, save recent days and concurrency. Leave both blank for all history and automatic concurrency. Review sources, the UTC window, SSH hosts and possible online price updates before choosing **Start sync**. If a confirmed directory changes, check the path and confirm again. Records already imported are kept. Turning off every local parser stops local scans and preserves history. Report filters do not affect imports. `--source` and supported path variables override only their own fields for that run. Older clients ignore this file. Upgrade before relying on it. See [shared sync settings](./docs/reference/sync-policy.md).
 
 ## Supported local sources
 
@@ -118,6 +118,8 @@ llmusage export html --out .\llmusage-report
 ```
 
 Report commands are read-only SQLite queries; run `llmusage sync` when the database is stale.
+
+In Windows **Settings → SSH**, test a destination, then save it to enable imports. `llmusage remote list` shows the shared selection. Both `sync` and `remote sync` skip disabled hosts. `remote sync --host devbox` opts in for one run. Removing a registration keeps its usage history. Registering it again starts with a new identity and an empty watermark. Choose another label to keep a different destination’s data separate.
 
 ## Reports
 
@@ -200,8 +202,8 @@ llmusage codex-tracer --rebuild
 - Empty Antigravity CLI sessions sync quietly. When a request needs the CLI directory to identify its product, sync reports that its tokens were counted. Check `llmusage source-status` for a sample from the latest sync.
 - `llmusage sync` ends with the last seven days of tokens and estimated cost, grouped by date and source. Token counts use decimal `k/m/b` after summing. Use `llmusage daily --json` for exact counts. `llmusage sync --verbose` shows the per-source pipeline table (files, events, bytes, timings) instead.
 - Antigravity checks tracked-input coverage before usage decoding. When every selected product is blocked, sync preserves history and returns without decoding usage. The check still discovers and fingerprints files. A tracked path outside current discovery is reported separately from a physically missing file.
-- `llmusage sync --recent-days N` imports only the latest UTC event window (`1..=3650`) without advancing full-history cursors; `--parallelism` accepts `1..=32`.
-- Bounded ordinary sync also skips+warns for legacy sources. It must not reset full history.
+- `llmusage sync --recent-days N` imports only the latest UTC event window (`1..=3650`) without advancing full-history cursors. `--parallelism` accepts `1..=32`. Each flag overrides just its field for this run. An explicit rebuild ignores the saved day limit.
+- Ordinary sync with a saved or explicit day limit skips older accounting and preserves history. For an interactive Antigravity CLI or IDE recovery choice, clear shared `sync.recent_days` and run `llmusage sync` without `--recent-days` or `--json-events`, with all three streams attached to a terminal. Redirected runs never prompt.
 - `llmusage sync --rebuild` refuses lossy rebuilds unless you also pass `--allow-lossy-rebuild`.
 - Grok keeps older usage queryable during ordinary sync. Restore the original `~/.grok/sessions` tree or set `GROK_HOME` to its parent, then run `llmusage sync --rebuild --source grok`. A complete replay replaces local Grok history and its accounting marker in one transaction. Loss consent for one missing sidecar still requires the remaining files to cover their stored turns.
 - `llmusage sync --rebuild --source antigravity` stages native input before atomically repairing CLI parser history; hook-era rows are retained with a historical-accounting warning. Use `--source antigravity_ide` for IDE. Ordinary sync preserves older accounting and asks for explicit repair, unless confirmed via the interactive terminal prompt.

@@ -4,6 +4,8 @@ mod catalog;
 mod quota;
 mod reading;
 mod sources;
+mod ssh;
+mod sync;
 mod view;
 
 use std::time::Duration;
@@ -17,6 +19,8 @@ use super::{
     Control, Edit, Page, Preferences, Report, Save, Sky, Workbench, field::Field, live_status,
 };
 use catalog::{Category, Row};
+
+const RESET_ORDER: isize = 8 + Category::ALL.len() as isize;
 
 pub(super) struct Pane {
     invoker: WeakFocusHandle,
@@ -34,6 +38,8 @@ pub(super) struct Pane {
     expanded: Option<Row>,
     font_page: usize,
     sources: sources::SourcePane,
+    ssh: ssh::SshPane,
+    sync: sync::SyncPane,
     quota: quota::QuotaPane,
     reset: FocusHandle,
     actions: super::controls::CommandStops,
@@ -122,7 +128,7 @@ impl Workbench {
         let back = handle(4);
         let trigger = handle(5);
         let clear_search = handle(7);
-        let reset = handle(8 + Category::ALL.len() as isize);
+        let reset = handle(RESET_ORDER);
         let pane = Pane {
             invoker,
             category: Category::General,
@@ -138,6 +144,8 @@ impl Workbench {
             rows,
             font_page: 0,
             sources: Default::default(),
+            ssh: ssh::SshPane::new(p, cx),
+            sync: Default::default(),
             quota: Default::default(),
             reset,
             actions: Default::default(),
@@ -150,6 +158,7 @@ impl Workbench {
         self.settings = Some(pane);
         self.load_families(cx);
         self.request_sources(sources::Action::Reload, cx);
+        self.sync_settings(false, cx);
         self.request_quota_setting(None, cx);
         cx.notify();
     }
@@ -173,12 +182,18 @@ impl Workbench {
         };
         pane.clear(window, cx);
         pane.category = category;
+        pane.ssh.dismiss();
         pane.expanded = match category {
             Category::Sources => Some(Row::Sources),
+            Category::Ssh => Some(Row::Ssh),
+            Category::Sync => Some(Row::Sync),
             Category::Quota => Some(Row::Quota),
             _ => None,
         };
         window.focus(&pane.categories[category as usize], cx);
+        if category == Category::Ssh {
+            self.load_ssh(cx);
+        }
         cx.notify();
     }
 
@@ -208,11 +223,22 @@ impl Workbench {
         pane.font_page = 0;
         pane.scroll[pane.category as usize].scroll_to_top_of_item(row.position());
         window.focus(&pane.rows[row as usize], cx);
+        if pane.expanded == Some(Row::Ssh) {
+            self.load_ssh(cx);
+        } else {
+            pane.ssh.dismiss();
+        }
         cx.notify();
     }
 
     pub(super) fn back_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let narrow = self.reading.metrics().narrow(window.viewport_size().width);
+        let Some(pane) = &mut self.settings else {
+            return;
+        };
+        if pane.expanded == Some(Row::Ssh) && !pane.searching(cx) && self.back_ssh(window, cx) {
+            return;
+        }
         let Some(pane) = &mut self.settings else {
             return;
         };
@@ -340,6 +366,8 @@ impl Workbench {
     fn localize_search(&self, cx: &mut Context<Self>) {
         self.localize_picker(cx);
         if let Some(pane) = &self.settings {
+            pane.ssh.localize(self.prefs, cx);
+            pane.sync.translate(self.prefs, cx);
             pane.search.update(cx, |field, _| {
                 field.set_labels(search_label(self.prefs), search_hint(self.prefs))
             });
@@ -379,7 +407,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let change = match row {
-            Row::Sources | Row::Quota => return,
+            Row::Sources | Row::Ssh | Row::Sync | Row::Quota => return,
             Row::Language => return self.change_locale(index == 1, cx),
             Row::Theme => {
                 self.prefs.follow_system = index == 0;

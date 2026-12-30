@@ -19,7 +19,7 @@ use crate::{
     models::SourceKind,
     parsers::{SourceSyncStats, SyncEvent, driver},
     registry,
-    remote::{RemoteImporter, ShardSource, SshShardSource},
+    remote::{RemoteImporter, ShardSource, SshShardSource, transport::JobSshSource},
     store::{HolderKind, LOCAL_HOST_ID, SourceSyncStatus, Store, SyncStatusStore},
     sync::types::{SyncRunOptions, SyncSummary},
 };
@@ -185,7 +185,7 @@ pub(crate) async fn run_once_with_feedback(
             &resolved,
             sender,
             cancel,
-            &SshShardSource::default(),
+            &JobSshSource(cancel),
             feedback,
         )),
     )
@@ -228,7 +228,7 @@ pub(super) async fn run_once_locked_with_feedback(
         options,
         sender,
         cancel,
-        &SshShardSource::default(),
+        &JobSshSource(cancel),
         feedback,
     )
     .await
@@ -285,19 +285,35 @@ async fn run_with_discovery(
         .into_iter()
         .filter(|host| policy.host_enabled(host))
         .collect::<Vec<_>>();
-    if !options.rebuild
+    // 等锁期间被移除或替换的主机不能当作同步成功，也不能沿用旧确认。
+    super::preview::verify_hosts(&remote_hosts)?;
+    let no_targets = !options.rebuild
         && options.source.is_none()
         && policy.enabled_sources().is_empty()
-        && remote_hosts.is_empty()
-    {
+        && remote_hosts.is_empty();
+    if !no_targets {
+        // Drop both pending requests on cancellation, before discovery can
+        // read inputs or a rebuild can reset any history.
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {}
+            result = crate::sync::pricing_refresh::refresh_pricing_if_needed(store, options) => result?,
+        }
+    }
+    if no_targets || cancel.is_cancelled() {
+        if cancel.is_cancelled() {
+            notices::emit(feedback, RunNotice::Cancelled);
+        }
         return Ok(SyncSummary {
             sources: Vec::new(),
             total_seen: 0,
             total_inserted: 0,
-            stored_events: stored_event_count(store, None)?,
+            stored_events: stored_event_count(store, options.source)?,
         });
     }
-    crate::sync::pricing_refresh::refresh_pricing_if_needed(store, options).await?;
+    // An approved directory may have been repointed during an online fetch.
+    // Compare against the original policy without loading later settings.
+    super::preview::verify_inputs(policy)?;
     /*
      * ========================================================================
      * 步骤2：执行三阶段同步流水线
@@ -421,6 +437,7 @@ async fn run_with_discovery(
         options.provider_map.as_deref(),
     )?;
     let mut writer = store.begin_sync_run_with_provider_index(provider_index)?;
+    super::preview::bind_writer(&mut writer);
     if !options.rebuild {
         writer.resume_candidates = parser_sources;
     }
@@ -562,6 +579,9 @@ async fn run_with_discovery(
         }
     }
 
+    // 首个解析器开始前就可能中断，此时甚至没有来源统计可供收尾判断。
+    let local_interrupted =
+        cancel.is_cancelled() && (!parsers.is_empty() || !rebuild_sources.is_empty());
     for source in &sources {
         if !cancel.is_cancelled() && source.last_error.is_none() {
             source_issues.entry(source.source).or_default();
@@ -818,7 +838,7 @@ async fn run_with_discovery(
             .copied()
             .unwrap_or(usize::MAX)
     });
-    import_registered_remotes(
+    let remote_interrupted = import_registered_remotes(
         store,
         &mut writer,
         sender.as_deref_mut(),
@@ -842,7 +862,10 @@ async fn run_with_discovery(
         stored_queries,
         "stored_events queries finished"
     );
-    if !cancel.is_cancelled() {
+    let mut interrupted = local_interrupted || remote_interrupted;
+    if !interrupted {
+        // 保持整批认证共用一次取消判定；只有确实跳过认证才算中断。
+        let cancel_accounting = cancel.is_cancelled();
         for source in &source_stats {
             // Record-level faults (malformed/oversized lines) skip single lines;
             // every row this run wrote still follows the current contract.
@@ -865,12 +888,15 @@ async fn run_with_discovery(
             if registry::source_descriptor(source.source)
                 .is_some_and(|descriptor| descriptor.capabilities.parser)
             {
+                if cancel_accounting {
+                    interrupted = true;
+                    break;
+                }
                 store.mark_current_token_accounting(source.source)?;
             }
         }
-    } else {
-        // The existing outcome branch withheld accounting certification because
-        // cancellation was observed here. A later token flip is not this outcome.
+    }
+    if interrupted {
         notices::emit(feedback, RunNotice::Cancelled);
     }
     store.sync_status().save_source_sync_statuses_with_issues(
@@ -878,7 +904,8 @@ async fn run_with_discovery(
         &sync_statuses,
         &source_issues,
     )?;
-    if recent_cutoff.is_some() && !cancel.is_cancelled() {
+    if recent_cutoff.is_some() && !interrupted {
+        let cancel_recent = cancel.is_cancelled();
         for source in &source_stats {
             if skipped_legacy.contains(&source.source) {
                 continue;
@@ -890,6 +917,10 @@ async fn run_with_discovery(
                         .is_some_and(|issues| !issues.is_empty()))
             {
                 continue;
+            }
+            if cancel_recent {
+                notices::emit(feedback, RunNotice::Cancelled);
+                break;
             }
             store.sync_status().mark_recent_completed(
                 source.source,
@@ -1119,6 +1150,7 @@ fn lossy_rebuild_risks(
     Ok(risks)
 }
 
+/// 仅当取消阻止了某台主机开始或完成导入时返回 true。
 async fn import_registered_remotes(
     store: &Store,
     writer: &mut crate::store::SyncRunWriter,
@@ -1127,18 +1159,14 @@ async fn import_registered_remotes(
     remote_source: &dyn ShardSource,
     outcome: &mut RemoteRunOutcome,
     feedback: Option<NoticeSink<'_>>,
-) -> Result<()> {
-    if cancel.is_cancelled() {
-        return Ok(());
-    }
-    let hosts = std::mem::take(&mut outcome.targets);
-    if hosts.is_empty() {
-        return Ok(());
+) -> Result<bool> {
+    if outcome.targets.is_empty() || cancel.is_cancelled() {
+        return Ok(!outcome.targets.is_empty());
     }
     let run_started_at = writer.run_started_at().to_string();
-    for host in hosts {
+    for host in std::mem::take(&mut outcome.targets) {
         if cancel.is_cancelled() {
-            break;
+            return Ok(true);
         }
         emit_sync_event(
             sender.as_deref_mut(),
@@ -1148,7 +1176,17 @@ async fn import_registered_remotes(
             },
         )
         .await?;
-        match RemoteImporter::import_with_facts(&host, store, writer, remote_source) {
+        // A failed trailer does not roll back earlier shard commits.
+        let mut retained_shards = 0;
+        match RemoteImporter::import_for_job(
+            &host,
+            store,
+            writer,
+            remote_source,
+            cancel,
+            &mut retained_shards,
+        ) {
+            Err(_) if cancel.is_cancelled() => return Ok(true),
             Ok(imported) => {
                 let imported = imported.outcome;
                 for warning in &imported.warnings {
@@ -1171,6 +1209,7 @@ async fn import_registered_remotes(
                 notices::emit(
                     feedback,
                     RunNotice::RemoteSkipped {
+                        retained_shards,
                         host_id: host.host_id.clone(),
                         facts: err.facts,
                         label: host.label.clone(),
@@ -1191,7 +1230,7 @@ async fn import_registered_remotes(
             }
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 fn sweep_imported_host(
@@ -1303,6 +1342,62 @@ pub(crate) fn rebuild_sources(
     Ok(parser_sources.to_vec())
 }
 
+// 来源发现会读取进程环境，目录冲突检查还会解析未启用来源的根目录。
+// 只给当前用例的子进程设置合成目录，避免与其他模块的环境修改相互影响。
+#[cfg(test)]
+pub(super) async fn isolated_sync_test(
+    name: &str,
+    check: impl Future<Output = anyhow::Result<()>>,
+) -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    use std::{env, process::Command};
+
+    const CHILD: &str = "LLMUSAGE_ISOLATED_SYNC_TEST";
+    const DONE: &str = "isolated sync assertions passed";
+    if env::var(CHILD).as_deref() == Ok(name) {
+        check.await?;
+        println!("{DONE}");
+        return Ok(());
+    }
+
+    let home = tempfile::tempdir()?;
+    let root = home.path();
+    anyhow::ensure!(
+        !root.as_os_str().as_encoded_bytes().contains(&b','),
+        "Cindy fixture path contains a comma"
+    );
+    let exe = env::current_exe().context("locating sync test binary")?;
+    anyhow::ensure!(exe.is_file(), "missing sync test binary");
+    let mut command = Command::new(exe);
+    command
+        .args(["--exact", name, "--nocapture"])
+        .current_dir(root)
+        .env_clear()
+        .env(CHILD, name)
+        .env("HOME", root)
+        .env("USERPROFILE", root)
+        .env("TMPDIR", root)
+        .env("TMP", root)
+        .env("TEMP", root)
+        .env("LLMUSAGE_HOME", root.join("profile"))
+        .env("LLMUSAGE_CINDY_SESSION_DIRS", root.join("cindy"))
+        .env("LLMUSAGE_PRICING_REFRESH", "off");
+    #[cfg(windows)]
+    command.env(
+        "SystemRoot",
+        env::var_os("SystemRoot").context("missing SystemRoot")?,
+    );
+    let output = command
+        .output()
+        .with_context(|| format!("starting {name}"))?;
+    // --exact 在用例改名后可能匹配零项，退出码不足以证明断言已运行。
+    anyhow::ensure!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains(DONE),
+        "{name}: {output:?}"
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod presentation_tests {
     use super::*;
@@ -1312,6 +1407,491 @@ mod presentation_tests {
         store::{Host, SyncShard},
     };
     use std::sync::Mutex;
+
+    #[tokio::test]
+    async fn cancelling_during_price_download_stops_before_parsing() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let app = AppContext::with_cli_home(Some(home.path().to_owned()))?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        let cancel = CancellationToken::new();
+        let trigger = cancel.clone();
+        let options = SyncRunOptions {
+            source: Some(SourceKind::Codex),
+            pricing_fetcher: Some(crate::sync::pricing_refresh::mock_pricing_fetcher(
+                move |_| {
+                    let trigger = trigger.clone();
+                    async move {
+                        trigger.cancel();
+                        std::future::pending().await
+                    }
+                },
+            )),
+            ..Default::default()
+        };
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            run_once_with_cancel(&app, &store, 0, &options, None, &cancel),
+        )
+        .await
+        .expect("cancellation must interrupt the pending catalog fetch")?;
+        assert!(cancel.is_cancelled());
+        assert!(result.sources.is_empty());
+        assert_eq!(result.total_inserted, 0);
+        assert!(store.current_worker_lock()?.is_none());
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    mod test_env {
+        include!("../../tests/support/env.rs");
+    }
+
+    #[cfg(windows)]
+    fn isolated_preview_env(home: &std::path::Path) -> test_env::ScopedEnv {
+        // 即使来源未启用，目录冲突检查也会解析其默认根。
+        let overrides = [
+            "CODEX_HOME",
+            "OPENCODE_HOME",
+            "OPENCODE_DB",
+            "PI_AGENT_DIR",
+            "GEMINI_CLI_HOME",
+            "GROK_HOME",
+            "KIMI_CODE_HOME",
+            "DSH_HOME",
+            "ZCODE_HOME",
+        ];
+        let mut keys = vec![
+            "HOME",
+            "USERPROFILE",
+            "LLMUSAGE_HOME",
+            "LLMUSAGE_CINDY_SESSION_DIRS",
+            "LLMUSAGE_PRICING_REFRESH",
+        ];
+        keys.extend(overrides);
+        let env = test_env::ScopedEnv::capture(&keys);
+        unsafe {
+            for key in overrides {
+                std::env::remove_var(key);
+            }
+            std::env::set_var("HOME", home);
+            std::env::set_var("USERPROFILE", home);
+            std::env::set_var("LLMUSAGE_HOME", home.join("profile"));
+            std::env::set_var("LLMUSAGE_CINDY_SESSION_DIRS", home.join("cindy"));
+            std::env::set_var("LLMUSAGE_PRICING_REFRESH", "off");
+        }
+        env
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn confirmed_directory_colliding_with_enabled_root_while_waiting_invalidates_preview()
+    -> anyhow::Result<()> {
+        use crate::sync::SyncPreview;
+        use crate::testing::fixture_junction;
+        use crate::{JobRegistry, JobStatus};
+        use std::fs;
+
+        let home = tempfile::tempdir()?;
+        let _env = isolated_preview_env(home.path());
+        let app = AppContext::with_cli_home(Some(home.path().join("profile")))?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        let (alias, replacement) =
+            seed_batch_inputs(home.path(), SourceKind::Claude, &app.paths.root_dir)?;
+        let sessions = home.path().join("codex").join("sessions");
+        fs::create_dir(&sessions)?;
+        let jobs = JobRegistry::default();
+        let preview = SyncPreview::load(&store)?;
+        let lock = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Library)?;
+        let (id, mut events) = preview.start(&jobs, &store)?;
+        loop {
+            let event = events.recv().await.expect("job must reach worker wait");
+            if matches!(event, SyncEvent::LockWaiting { .. }) {
+                break;
+            }
+        }
+        fs::remove_dir(&alias)?;
+        fixture_junction(&alias, &sessions)?;
+        drop(lock);
+        while let Some(event) = events.recv().await {
+            assert!(!matches!(event, SyncEvent::SourceStarted { .. }));
+        }
+        let failed = jobs.snapshot(&id).unwrap();
+        assert_eq!(failed.status, JobStatus::Failed);
+        assert!(jobs.preview_invalidated(&id), "{:?}", failed.error);
+        assert!(SyncPreview::load(&store).is_err());
+        fs::remove_dir(&alias)?;
+        fixture_junction(&alias, &replacement)?;
+        let (retry, mut events) = SyncPreview::load(&store)?.start(&jobs, &store)?;
+        while events.recv().await.is_some() {}
+        assert_eq!(jobs.snapshot(&retry).unwrap().status, JobStatus::Completed);
+        fs::remove_dir(alias)?;
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn confirmed_directory_replaced_before_next_codex_batch_is_rejected_before_read()
+    -> anyhow::Result<()> {
+        check_replaced_directory(SwitchAt::CodexBatchLocked).await
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn confirmed_directory_replaced_between_batches_keeps_only_approved_usage()
+    -> anyhow::Result<()> {
+        check_replaced_directory(SwitchAt::FirstBatch).await
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn confirmed_directory_replaced_before_next_batch_is_rejected_before_read()
+    -> anyhow::Result<()> {
+        check_replaced_directory(SwitchAt::FirstBatchLocked).await
+    }
+
+    #[cfg(windows)]
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum SwitchAt {
+        Pricing,
+        EarlierParser,
+        FirstBatch,
+        FirstBatchLocked,
+        CodexBatchLocked,
+    }
+
+    #[cfg(windows)]
+    impl SwitchAt {
+        fn after_first_batch(self) -> bool {
+            matches!(
+                self,
+                Self::FirstBatch | Self::FirstBatchLocked | Self::CodexBatchLocked
+            )
+        }
+
+        fn source(self) -> SourceKind {
+            if self == Self::CodexBatchLocked {
+                SourceKind::Codex
+            } else {
+                SourceKind::Claude
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn confirmed_directory_replaced_during_pricing_needs_new_consent() -> anyhow::Result<()> {
+        check_replaced_directory(SwitchAt::Pricing).await
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn confirmed_directory_replaced_during_an_earlier_parser_needs_new_consent()
+    -> anyhow::Result<()> {
+        check_replaced_directory(SwitchAt::EarlierParser).await
+    }
+
+    #[cfg(windows)]
+    fn seed_batch_inputs(
+        home: &std::path::Path,
+        source: SourceKind,
+        profile: &std::path::Path,
+    ) -> anyhow::Result<(std::path::PathBuf, std::path::PathBuf)> {
+        use crate::testing::fixture_junction;
+        use std::fs;
+
+        let approved = home.join("approved");
+        let replacement = home.join("replacement");
+        let codex = home.join("codex");
+        let claude = home.join("claude");
+        fs::create_dir(&codex)?;
+        let alias = if source == SourceKind::Codex {
+            codex.join("sessions")
+        } else {
+            claude.clone()
+        };
+        for (root, project, tokens) in [
+            (&approved, "a", 10),
+            (&approved, "b", 20),
+            (&replacement, "b", 100),
+        ] {
+            let dir = root.join(project);
+            fs::create_dir_all(&dir)?;
+            let usage = serde_json::json!({
+                "input_tokens":tokens, "output_tokens":3, "total_tokens":tokens+3
+            });
+            let record = if source == SourceKind::Codex {
+                serde_json::json!({
+                    "timestamp":"2026-04-22T02:00:00Z",
+                    "payload":{"type":"token_count","info":{"last_token_usage":usage}}
+                })
+            } else {
+                serde_json::json!({
+                    "uuid": project, "timestamp":"2026-04-22T02:00:00Z",
+                    "message":{"model":"claude-sonnet-4","usage":usage}
+                })
+            };
+            fs::write(dir.join("rollout-session.jsonl"), format!("{record}\n"))?;
+        }
+        fixture_junction(&alias, &approved)?;
+        fs::write(
+            profile.join("sync-policy.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "version":1, "sync":{"parallelism":1}, "sources":{"enabled":["codex","claude"],"paths":{
+                    "codex":{"folders":[codex]}, "claude":{"folders":[claude]}
+                }}
+            }))?,
+        )?;
+        Ok((alias, replacement))
+    }
+
+    #[cfg(windows)]
+    async fn check_replaced_directory(switch: SwitchAt) -> anyhow::Result<()> {
+        use crate::sync::{DefaultSyncExecutor, SyncExecutor, SyncPreview};
+        use crate::testing::fixture_junction;
+        use crate::{Dashboard, JobRegistry, JobStatus};
+        use std::{fs, sync::Arc};
+
+        struct InputFixture {
+            switch: SwitchAt,
+            replace: Arc<dyn Fn() + Send + Sync>,
+        }
+
+        impl SyncExecutor for InputFixture {
+            fn run_once<'a>(
+                &'a self,
+                app: &'a AppContext,
+                store: &'a Store,
+                wait: u64,
+                options: &'a SyncRunOptions,
+                sender: Option<&'a mut mpsc::Sender<SyncEvent>>,
+                cancel: &'a CancellationToken,
+            ) -> crate::sync::executor::BoxFuture<'a, anyhow::Result<SyncSummary>> {
+                let mut options = options.clone();
+                let replace = (self.switch == SwitchAt::Pricing).then(|| self.replace.clone());
+                options.pricing_fetcher = Some(crate::sync::pricing_refresh::mock_pricing_fetcher(
+                    move |_| {
+                        if let Some(replace) = &replace {
+                            replace();
+                        }
+                        async { Err("offline fixture".into()) }
+                    },
+                ));
+                Box::pin(async move {
+                    // Interactive jobs run on a dedicated blocking worker. Install
+                    // the thread-local observer where the writer actually runs.
+                    let _hook = self.switch.after_first_batch().then(|| {
+                        let replace = self.replace.clone();
+                        let source = self.switch.source();
+                        crate::store::set_after_commit_shard_hook(move |_, shard| {
+                            if shard.source == source {
+                                replace();
+                            }
+                        })
+                    });
+                    // The one-slot event channel holds Codex's start. Its
+                    // completion waits for us before Claude can discover files.
+                    let (mut tx, mut rx) = mpsc::channel(1);
+                    let run = async {
+                        let result = DefaultSyncExecutor
+                            .run_once(app, store, wait, &options, Some(&mut tx), cancel)
+                            .await;
+                        drop(tx);
+                        result
+                    };
+                    let forward = async {
+                        while let Some(event) = rx.recv().await {
+                            if self.switch == SwitchAt::EarlierParser
+                                && matches!(
+                                    event,
+                                    SyncEvent::SourceStarted {
+                                        source: SourceKind::Codex,
+                                        ..
+                                    }
+                                )
+                            {
+                                (self.replace)();
+                            }
+                            if let Some(sender) = sender.as_deref() {
+                                sender.send(event).await.unwrap();
+                            }
+                        }
+                    };
+                    tokio::join!(run, forward).0
+                })
+            }
+        }
+
+        let home = tempfile::tempdir()?;
+        let _env = isolated_preview_env(home.path());
+        let app = AppContext::with_cli_home(Some(home.path().join("profile")))?;
+        let store = Store::new(&app.paths)?;
+        store.bootstrap()?;
+        let (alias, replacement) =
+            seed_batch_inputs(home.path(), switch.source(), &app.paths.root_dir)?;
+        // 若读取替换后的文件，共享冲突会先于写入守卫报错，任务就不会标记预览失效。
+        let exclusive = if matches!(
+            switch,
+            SwitchAt::FirstBatchLocked | SwitchAt::CodexBatchLocked
+        ) {
+            use std::os::windows::fs::OpenOptionsExt;
+            Some(
+                fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(0)
+                    .open(replacement.join("b/rollout-session.jsonl"))?,
+            )
+        } else {
+            None
+        };
+        let link = alias.clone();
+        let replace = Arc::new(move || {
+            if link.canonicalize().unwrap() != replacement.canonicalize().unwrap() {
+                fs::remove_dir(&link).unwrap();
+                fixture_junction(&link, &replacement).unwrap();
+            }
+        });
+        let jobs = JobRegistry::new(Arc::new(InputFixture { switch, replace }));
+        let preview = SyncPreview::load(&store)?;
+        let (first, mut events) = preview.start(&jobs, &store)?;
+        while events.recv().await.is_some() {}
+        let totals = || Dashboard::open(&store)?.statistics_summary(&Default::default());
+        let saved = totals()?;
+        let kept = i64::from(switch.after_first_batch());
+        assert_eq!((saved.event_count, saved.total_tokens), (kept, kept * 13));
+        let failed = jobs.snapshot(&first).unwrap();
+        assert_eq!(failed.status, JobStatus::Failed);
+        assert!(jobs.preview_invalidated(&first), "{:?}", failed.error);
+        drop(exclusive);
+        let cursors = store
+            .cursors()
+            .load_file_cursors(switch.source(), "local")?;
+        assert_eq!(cursors.len() as i64, kept);
+        if kept == 1 {
+            let original = alias.join("a").join("rollout-session.jsonl");
+            assert!(cursors.contains_key(original.to_str().unwrap()));
+        }
+        assert!(preview.start(&jobs, &store).is_err());
+
+        let (retry, mut events) = SyncPreview::load(&store)?.start(&jobs, &store)?;
+        while events.recv().await.is_some() {}
+        assert_eq!(jobs.snapshot(&retry).unwrap().status, JobStatus::Completed);
+        assert!(!jobs.preview_invalidated(&retry));
+        assert!(jobs.preview_invalidated(&first));
+        let saved = totals()?;
+        assert_eq!(
+            (saved.event_count, saved.total_tokens),
+            (kept + 1, kept * 13 + 103)
+        );
+        fs::remove_dir(alias)?;
+        Ok(())
+    }
+
+    fn host(id: &str, target: &str) -> Host {
+        Host {
+            host_id: id.into(),
+            label: id.into(),
+            transport: "ssh".into(),
+            ssh_target: Some(target.into()),
+            command: "unused".into(),
+            added_at: "2026-08-20T00:00:00Z".into(),
+            last_contacted_at: None,
+            last_error: None,
+            import_watermark: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn remote_only_cancellation_requires_unfinished_import() -> anyhow::Result<()> {
+        isolated_sync_test(
+            "sync::engine::presentation_tests::remote_only_cancellation_requires_unfinished_import",
+            check_remote_only_cancellation(),
+        )
+        .await
+    }
+
+    async fn check_remote_only_cancellation() -> anyhow::Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        use tracing_subscriber::layer::{Context, SubscriberExt};
+
+        struct CancelAt(&'static str, CancellationToken);
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for CancelAt {
+            fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+                if event.metadata().fields().field(self.0).is_some() {
+                    self.1.cancel();
+                }
+            }
+        }
+
+        let fixture = crate::testing::Fixture::new()?;
+        SharedPolicy::load(fixture.paths())?.save(&[PolicyChange::Enabled(Default::default())])?;
+        let lock = fixture
+            .store()
+            .acquire_worker_lock_with(Duration::from_secs(1), HolderKind::Library)?;
+        let store = lock.fenced_store();
+        store.hosts().upsert(&host("devbox", "unused"))?;
+        let source = MemoryShardSource {
+            stdout: [
+                ShardRecord::header(
+                    "2026-08-20T02:00:00Z",
+                    crate::remote::source_accounting_versions([SourceKind::Codex]),
+                ),
+                ShardRecord::Trailer {
+                    sources: Vec::new(),
+                    parse_issues: Default::default(),
+                },
+            ]
+            .iter()
+            .map(encode_record)
+            .collect::<crate::error::Result<Vec<_>>>()?
+            .join("\n"),
+            stderr: String::new(),
+            status: 0,
+        };
+        let provider_map = fixture.paths().root_dir.join("providers.jsonl");
+        std::fs::write(&provider_map, "")?;
+        let options = SyncRunOptions {
+            provider_map: Some(provider_map),
+            recent_days: Some(7),
+            pricing_fetcher: Some(crate::sync::pricing_refresh::mock_pricing_fetcher(
+                |_| async { Err("offline".into()) },
+            )),
+            ..Default::default()
+        };
+
+        // 同一远端分别在导入前、末台完成且 writer 收尾后收到取消。
+        for (field, interrupted) in [("driver_ms", true), ("stored_query_ms", false)] {
+            let cancel = CancellationToken::new();
+            let subscriber = tracing_subscriber::registry().with(CancelAt(field, cancel.clone()));
+            let _guard = tracing::subscriber::set_default(subscriber);
+            let notices = Mutex::new(Vec::new());
+            let (mut tx, mut rx) = mpsc::channel(16);
+            run_once_locked_with_remote_source(
+                &store,
+                0,
+                &options,
+                Some(&mut tx),
+                &cancel,
+                &source,
+                Some(&|notice| notices.lock().unwrap().push(notice)),
+            )
+            .await?;
+            assert!(cancel.is_cancelled(), "{field}");
+            let mut finished = false;
+            while let Ok(event) = rx.try_recv() {
+                finished |= matches!(event, SyncEvent::RemoteHostFinished { .. });
+            }
+            assert_eq!(finished, !interrupted, "{field}");
+            let notices = notices.into_inner().unwrap();
+            if interrupted {
+                assert!(matches!(notices.as_slice(), [RunNotice::Cancelled]));
+            } else {
+                assert!(notices.is_empty(), "{notices:?}");
+            }
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn shared_policy_queued_job_cannot_contact_new_or_replaced_ssh_registrations()
@@ -1339,17 +1919,6 @@ mod presentation_tests {
             stderr: String::new(),
             status: 1,
         })));
-        let host = |id: &str, target: &str| Host {
-            host_id: id.into(),
-            label: id.into(),
-            transport: "ssh".into(),
-            ssh_target: Some(target.into()),
-            command: "unused".into(),
-            added_at: "2026-08-20T00:00:00Z".into(),
-            last_contacted_at: None,
-            last_error: None,
-            import_watermark: None,
-        };
         for existing in [false, true] {
             let temp = tempfile::tempdir()?;
             let app = AppContext::with_cli_home(Some(temp.path().join("home")))?;
@@ -1505,6 +2074,7 @@ mod presentation_tests {
                         let notices = notices.lock().unwrap();
                         assert_eq!(notices.len(), 1);
                         let RunNotice::RemoteSkipped {
+                            retained_shards,
                             host_id,
                             detail,
                             facts,
@@ -1514,6 +2084,7 @@ mod presentation_tests {
                             panic!("remote notice")
                         };
                         assert_eq!(host_id, "devbox");
+                        assert_eq!(*retained_shards, expected_rows as usize);
                         assert_eq!(Some(detail), host.last_error.as_ref());
                         assert!(facts.is_some());
                     }

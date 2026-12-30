@@ -402,8 +402,8 @@ pub fn host_lifecycle_status(host: &Host) -> &'static str {
         host.last_contacted_at.as_deref(),
         host.last_error.as_deref(),
     ) {
-        (None, _) => "never_contacted",
         (_, Some(error)) if !error.is_empty() => "unreachable",
+        (None, _) => "never_contacted",
         _ => "idle",
     }
 }

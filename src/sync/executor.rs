@@ -1,7 +1,7 @@
 //! `SyncExecutor` trait — the boundary between the sync application layer and
 //! transport adapters and the sync-owned default engine (ARCH-002).
 
-use std::{future::Future, pin::Pin};
+use std::{any::Any, future::Future, pin::Pin};
 
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -20,7 +20,7 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 ///
 /// [`crate::sync::DefaultSyncExecutor`] provides the canonical implementation;
 /// composition roots and tests may inject another implementation.
-pub trait SyncExecutor: Send + Sync + 'static {
+pub trait SyncExecutor: Send + Sync + Any {
     fn run_once<'a>(
         &'a self,
         app: &'a AppContext,

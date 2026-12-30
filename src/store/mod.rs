@@ -771,6 +771,8 @@ pub struct SyncRunWriter {
     provider_index: Option<crate::domain::provider_map::ProviderIndex>,
     // Ordinary engine imports only, never arbitrary Store or remote shards.
     pub(crate) resume_candidates: Vec<SourceKind>,
+    pub(crate) local_input_guard:
+        Option<Box<dyn Fn(SourceKind) -> crate::error::Result<()> + Send>>,
     collect_sink: Option<Box<dyn FnMut(SyncShard) -> crate::error::Result<()> + Send>>,
 }
 

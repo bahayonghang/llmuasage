@@ -1,7 +1,5 @@
 //! Default sync executor and JobRegistry composition.
 
-use std::sync::Arc;
-
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -43,6 +41,6 @@ impl SyncExecutor for DefaultSyncExecutor {
 
 impl Default for JobRegistry {
     fn default() -> Self {
-        Self::new(Arc::new(DefaultSyncExecutor))
+        Self::with_engine(false)
     }
 }

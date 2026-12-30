@@ -432,9 +432,19 @@ pub(crate) fn notice_lines(notice: &RunNotice, language: Language) -> Vec<String
                 lines.push(format!("  {}", text("Group writes skipped; restore access and retry sync. Loss acceptance cannot bypass this protection.", "已跳过该组写入；请恢复访问后重试同步。接受数据丢失不能绕过此保护。")));
             } else {
                 lines.push(format!("  {}", text("Rebuilding discards missing/out-of-scope history and retains only currently parseable inputs.", "重建会丢弃缺失或范围外输入的历史，只保留当前可解析输入的重建结果。")));
-                if *windowed { lines.push(format!("  {}", text("Run sync without --recent-days to choose recovery interactively.", "去掉 --recent-days 后运行同步，可交互选择恢复方案。"))); }
-                else if !interactive && !kept { lines.push(format!("  {}", text("Run sync in a terminal to choose recovery; this noninteractive run kept history.", "在终端中运行同步以选择恢复方案；本轮非交互同步已保留历史。"))); }
-                lines.push(if zh { format!("  先恢复输入，或明确接受历史丢失：llmusage sync --rebuild --source {source} --allow-lossy-rebuild") } else { format!("  Restore inputs, or explicitly accept history loss: llmusage sync --rebuild --source {source} --allow-lossy-rebuild") });
+                if *windowed && *interactive {
+                    lines.push(format!("  {}", text(
+                        "Clear shared sync.recent_days and run llmusage sync without --recent-days to choose recovery interactively.",
+                        "将共享 sync.recent_days 改为不限，去掉 --recent-days 后运行 llmusage sync，可交互选择恢复方案。"
+                    )));
+                } else {
+                    if *windowed {
+                        lines.push(format!("  {}", text("For explicit repair, omit --recent-days.", "显式修复时请去掉 --recent-days。")));
+                    } else if !interactive && !kept {
+                        lines.push(format!("  {}", text("Run sync in a terminal to choose recovery; this noninteractive run kept history.", "在终端中运行同步以选择恢复方案；本轮非交互同步已保留历史。")));
+                    }
+                    lines.push(if zh { format!("  先恢复输入，或明确接受历史丢失：llmusage sync --rebuild --source {source} --allow-lossy-rebuild") } else { format!("  Restore inputs, or explicitly accept history loss: llmusage sync --rebuild --source {source} --allow-lossy-rebuild") });
+                }
             }
             return lines;
         },
@@ -590,6 +600,7 @@ mod notice_tests {
             ),
             (
                 RunNotice::RemoteSkipped {
+                    retained_shards: 0,
                     host_id: "devbox".into(),
                     label: "My host".into(),
                     detail: "EXTERNAL_DETAIL".into(),

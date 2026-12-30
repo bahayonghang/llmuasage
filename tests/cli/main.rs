@@ -274,6 +274,7 @@ impl ReportCliFixture {
             .args(args)
             .env("HOME", &self.home)
             .env("USERPROFILE", &self.home)
+            .env("LLMUSAGE_HOME", &self.paths.root_dir)
             .env("CODEX_HOME", self.home.join(".codex"))
             .env("OPENCODE_HOME", self.home.join("opencode"));
         for (key, value) in envs {

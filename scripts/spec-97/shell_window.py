@@ -411,7 +411,8 @@ def fixture(db, work):
     env = isolate(work / "profile")
     check_folders(env)
     home = Path(env["LLMUSAGE_HOME"])
-    for key in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "OPENCODE_CONFIG_DIR"):
+    require("," not in str(home), "Cindy fixture path contains a comma")
+    for key in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "OPENCODE_CONFIG_DIR", "LLMUSAGE_CINDY_SESSION_DIRS"):
         (home / key).mkdir()
         env[key] = str(home / key)
     target = home / "llmusage.db"

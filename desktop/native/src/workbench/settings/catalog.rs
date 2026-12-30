@@ -7,15 +7,19 @@ pub(super) enum Category {
     Appearance,
     Reading,
     Sources,
+    Ssh,
+    Sync,
     Quota,
 }
 
 impl Category {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::General,
         Self::Appearance,
         Self::Reading,
         Self::Sources,
+        Self::Ssh,
+        Self::Sync,
         Self::Quota,
     ];
 
@@ -26,6 +30,8 @@ impl Category {
             Self::Reading => p.tr("阅读", "Reading"),
             Self::Quota => p.tr("额度", "Quota"),
             Self::Sources => p.tr("数据来源", "Data sources"),
+            Self::Ssh => "SSH",
+            Self::Sync => p.tr("同步", "Sync"),
         }
     }
 
@@ -34,8 +40,10 @@ impl Category {
             Self::General => ("general", Icon::Settings),
             Self::Appearance => ("appearance", Icon::Theme),
             Self::Reading => ("reading", Icon::Reading),
+            Self::Sources => ("sources", Icon::Sources),
+            Self::Ssh => ("ssh", Icon::Host),
+            Self::Sync => ("sync", Icon::Sync),
             Self::Quota => ("quota-settings", Icon::Quota),
-            Self::Sources => ("sources", Icon::Sync),
         }
     }
 }
@@ -51,6 +59,8 @@ pub(super) enum Row {
     Scale,
     Density,
     Sources,
+    Ssh,
+    Sync,
     Quota,
 }
 
@@ -58,7 +68,7 @@ pub(super) const SIZES: [u8; 7] = [12, 13, 14, 15, 16, 17, 18];
 pub(super) const SCALES: [u8; 9] = [80, 90, 100, 110, 120, 125, 130, 140, 150];
 
 impl Row {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Language,
         Self::Refresh,
         Self::Theme,
@@ -68,6 +78,8 @@ impl Row {
         Self::Scale,
         Self::Density,
         Self::Sources,
+        Self::Ssh,
+        Self::Sync,
         Self::Quota,
     ];
 
@@ -76,6 +88,8 @@ impl Row {
             Self::Language | Self::Refresh => Category::General,
             Self::Quota => Category::Quota,
             Self::Sources => Category::Sources,
+            Self::Ssh => Category::Ssh,
+            Self::Sync => Category::Sync,
             Self::Theme | Self::Material => Category::Appearance,
             Self::Family | Self::Size | Self::Scale | Self::Density => Category::Reading,
         }
@@ -103,8 +117,10 @@ impl Row {
             Self::Size => ("text-size", Icon::Size),
             Self::Scale => ("ui-scale", Icon::Scale),
             Self::Density => ("density", Icon::Density),
+            Self::Sources => ("local-sources", Icon::Sources),
+            Self::Ssh => ("remote-hosts", Icon::Host),
+            Self::Sync => ("sync-defaults", Icon::Sync),
             Self::Quota => ("quota-providers", Icon::Quota),
-            Self::Sources => ("local-sources", Icon::Sync),
         }
     }
 
@@ -128,6 +144,8 @@ impl Row {
             Self::Density => p.tr("密度", "Density"),
             Self::Quota => p.tr("额度服务商与缓存", "Quota providers and cache"),
             Self::Sources => p.tr("本地同步来源", "Local sync sources"),
+            Self::Ssh => p.tr("SSH 主机", "SSH hosts"),
+            Self::Sync => p.tr("同步范围与并发", "Sync window and concurrency"),
         }
     }
 
@@ -136,6 +154,14 @@ impl Row {
             Self::Quota => p.tr(
                 "仅在查看额度时使用已启用服务商的现有登录。停用后不再显示旧读数。",
                 "Quota uses existing sign-ins on demand. Turning a provider off hides its saved readings.",
+            ),
+            Self::Ssh => p.tr(
+                "同步仅联系已启用的主机。远端按主机水位续传，不受本地最近天数限制。",
+                "Sync contacts enabled hosts only. Each uses its own watermark, independent of local recent days.",
+            ),
+            Self::Sync => p.tr(
+                "仅影响下次普通同步。报表筛选不再限制导入，统计刷新只读。",
+                "Applies to the next ordinary sync. Report filters no longer limit imports. Refresh only reads statistics.",
             ),
             Self::Sources => p.tr(
                 "更改自动保存，下次同步生效。停用后仍可查询历史。",
@@ -196,6 +222,8 @@ impl Row {
             ],
             Self::Quota => return super::quota::labels(p),
             Self::Sources => super::sources::action_labels(p),
+            Self::Ssh => super::ssh::action_labels(p),
+            Self::Sync => super::sync::labels(p),
             Self::Family => vec![],
         }
         .into_iter()
@@ -206,7 +234,7 @@ impl Row {
     pub fn summary(self, p: Preferences, interval: u64, reading: &crate::prefs::Reading) -> String {
         let index = match self {
             Self::Quota => return p.tr("桌面 · TUI", "Desktop · TUI").into(),
-            Self::Sources => {
+            Self::Sources | Self::Ssh | Self::Sync => {
                 return p
                     .tr(
                         "桌面 · CLI · TUI · 本地 Web",
@@ -248,6 +276,12 @@ impl Row {
             Self::Density => "density spacing 行高 间距",
             Self::Quota => {
                 "quota providers ttl_seconds cache 授权 启用 停用 缓存有效期 已启用 已停用 enabled disabled"
+            }
+            Self::Ssh => {
+                "ssh remote host label target handshake version protocol watermark enable disable remove add register 远端 远程 标识 目标 连接 测试 握手 协议 启用 停用 登记 移除 水位"
+            }
+            Self::Sync => {
+                "sync.recent_days parallelism auto unlimited days threads 自动 不限 并发 线程 天数"
             }
             Self::Sources => {
                 "local folders paths shared passive file directory sync monitor auto detect 启用 停用 同步 目录 文件 监测 检测 被动 共享 自动发现"

@@ -8,20 +8,25 @@ use std::{
 
 use async_channel::{Receiver, Sender};
 use llmusage::{
-    AppPaths, JobEvent, JobRegistry, JobStatus, SourceKind, Store, SyncOptions,
+    AppPaths, JobEvent, JobRegistry, JobStatus, SourceKind, Store,
     store::{UsageRevisionObserver, latest_schema_version, read_schema_version},
+    sync::SyncPreview,
 };
 use rusqlite::{Connection, OpenFlags};
 
-use crate::{
-    model::{BUSY_TIMEOUT, Cancel, LOAD_TIMEOUT, LoadError, Reader},
-    scope::Scope,
-};
+use crate::model::{BUSY_TIMEOUT, Cancel, LOAD_TIMEOUT, LoadError, Reader};
 
 /// The report scope is presentation state only. Supplying a source or a
 /// lookback would override the shared policy for this run.
-pub(crate) fn import_options(_scope: &Scope) -> SyncOptions {
-    SyncOptions::default()
+pub(crate) fn import_preview(paths: &AppPaths) -> Result<SyncPreview, LoadError> {
+    // Resolve the network ceiling before the first preview, not after consent.
+    // No network I/O until a confirmed job has targets and a worker lease.
+    llmusage::sync::enable_live_pricing_refresh();
+    let mut store = Store::new(paths)?;
+    if store.paths.db_path.try_exists()? {
+        store.paths.db_path = store.paths.db_path.canonicalize()?;
+    }
+    SyncPreview::load(&store).map_err(|_| LoadError::Failed)
 }
 
 // Only typed, display-safe values cross into GPUI. A progress event can carry
@@ -44,65 +49,140 @@ pub(crate) enum Phase {
     },
     Remote,
     Cancelling,
-    Completed {
-        seen: usize,
-        inserted: usize,
-        stored: usize,
-    },
-    Partial {
-        seen: usize,
-        inserted: usize,
-        stored: usize,
-        affected: usize,
-    },
+    Completed(Receipt),
+    Partial(Receipt),
     Skipped,
     Protected,
     SourceFailed,
+    RemoteFailed(usize),
+    Unverified,
     Cancelled,
     Failed(LoadError),
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct RemoteReport {
+    pub expected: usize,
+    pub finished: usize,
+    pub retained_shards: usize,
+    /// Trailer totals come from the remote parser, before local deduplication.
+    pub seen: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Receipt {
+    pub seen: usize,
+    pub inserted: usize,
+    pub stored: usize,
+    pub affected: usize,
+    pub remote: RemoteReport,
+    pub issues: u64,
+}
+
+#[derive(Default)]
+struct Outcome<'a> {
+    sources: std::collections::BTreeSet<SourceKind>,
+    hosts: std::collections::BTreeSet<&'a str>,
+    remote: RemoteReport,
+    issues: u64,
+    partial: bool,
+    host_failed: bool,
+}
+
+impl<'a> Outcome<'a> {
+    fn expected(preview: &'a SyncPreview) -> Self {
+        Self {
+            sources: preview.sources().map(|(source, _)| source).collect(),
+            hosts: preview.hosts().collect(),
+            remote: RemoteReport {
+                expected: preview.hosts().count(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    fn source(&mut self, stats: &llmusage::parsers::SourceSyncStats) {
+        self.issues = self.issues.saturating_add(stats.parse_issues.total());
+        self.partial |= !stats.absent && stats.last_error.is_some();
+    }
+
+    fn host(&mut self, label: &str, stats: &[llmusage::parsers::SourceSyncStats]) {
+        if !self.hosts.remove(label) {
+            self.partial = true;
+            return;
+        }
+        self.remote.finished += 1;
+        for source in stats {
+            self.source(source);
+            self.remote.seen = self.remote.seen.saturating_add(source.events_seen);
+        }
+    }
+
+    fn finish(
+        &self,
+        summary: llmusage::parsers::SyncSummaryEvent,
+        counts: llmusage::sync::JobSourceCounts,
+    ) -> Phase {
+        // The registry knows about history protection decided after parsing.
+        // A remote-only job, however, can succeed with no local parser at all.
+        if self.host_failed
+            && self.remote.finished == 0
+            && self.remote.retained_shards == 0
+            && counts.available == 0
+            && summary.total_seen == 0
+        {
+            return Phase::RemoteFailed(self.remote.expected);
+        }
+        if summary.total_seen == 0 && counts.available == 0 && self.remote.expected == 0 {
+            return if counts.unavailable > counts.protected {
+                Phase::SourceFailed
+            } else if counts.protected > 0 {
+                Phase::Protected
+            } else {
+                Phase::Skipped
+            };
+        }
+        let receipt = Receipt {
+            seen: summary.total_seen,
+            inserted: summary.total_inserted,
+            stored: summary.stored_events,
+            affected: counts.unavailable + counts.warnings,
+            issues: self.issues,
+            remote: self.remote.clone(),
+        };
+        if self.partial
+            || receipt.affected != 0
+            || receipt.issues != 0
+            || !self.sources.is_empty()
+            || !self.hosts.is_empty()
+        {
+            Phase::Partial(receipt)
+        } else {
+            Phase::Completed(receipt)
+        }
+    }
+}
+
 impl Phase {
+    #[cfg(test)]
     pub(crate) fn finish(
         summary: &llmusage::parsers::SyncSummaryEvent,
         counts: llmusage::sync::JobSourceCounts,
     ) -> Self {
-        let seen = summary.total_seen;
-        let inserted = summary.total_inserted;
-        let stored = summary.stored_events;
-        let affected = counts.unavailable + counts.warnings;
-        if seen == 0 && counts.available == 0 {
-            if counts.unavailable > counts.protected {
-                Self::SourceFailed
-            } else if counts.protected > 0 {
-                Self::Protected
-            } else {
-                Self::Skipped
-            }
-        } else if affected > 0 {
-            Self::Partial {
-                seen,
-                inserted,
-                stored,
-                affected,
-            }
-        } else {
-            Self::Completed {
-                seen,
-                inserted,
-                stored,
-            }
-        }
+        Outcome::default().finish(summary.clone(), counts)
     }
 
     pub(crate) fn terminal(&self) -> bool {
         matches!(
             self,
-            Self::Completed { .. }
-                | Self::Partial { .. }
+            Self::Completed(_)
+                | Self::Partial(_)
                 | Self::Skipped
                 | Self::Protected
                 | Self::SourceFailed
+                | Self::RemoteFailed(_)
+                | Self::Unverified
                 | Self::Cancelled
                 | Self::Failed(_)
         )
@@ -155,7 +235,7 @@ impl SyncLife {
         &self,
         reader: &Reader,
         paths: Arc<AppPaths>,
-        options: SyncOptions,
+        preview: SyncPreview,
     ) -> Result<Receiver<Phase>, LoadError> {
         let mut worker = self.worker.lock().map_err(|_| LoadError::Failed)?;
         if worker
@@ -176,7 +256,7 @@ impl SyncLife {
         let handle = thread::Builder::new()
             .name("local-import".into())
             .spawn(move || {
-                let result = run(&reader, paths, options, &registry, &running, &tx);
+                let result = run(&reader, paths, preview, &registry, &running, &tx);
                 done.store(true, Ordering::Release);
                 let _ = tx.force_send(match result {
                     Ok(phase) => phase,
@@ -214,7 +294,7 @@ impl SyncLife {
 fn run(
     reader: &Reader,
     paths: Arc<AppPaths>,
-    options: SyncOptions,
+    preview: SyncPreview,
     registry: &JobRegistry,
     control: &Control,
     updates: &Sender<Phase>,
@@ -259,14 +339,24 @@ fn run(
         if control.cancelled.load(Ordering::SeqCst) {
             return Ok(Phase::Cancelled);
         }
-        llmusage::sync::enable_live_pricing_refresh();
-        let (id, mut events) =
-            registry
-                .try_start(&store, options)
-                .map_err(|error| match error {
-                    llmusage::JobStartError::Active(_) => LoadError::Locked,
-                    llmusage::JobStartError::InvalidRequest(_) => LoadError::Failed,
-                })?;
+        let (id, mut events) = match preview.start(registry, &store) {
+            Ok(started) => started,
+            Err(error) => {
+                // 只有核对成功且快照不符才算变更。锁争用或读取失败时没有可比较的快照。
+                return match error.downcast_ref::<llmusage::JobStartError>() {
+                    Some(llmusage::JobStartError::Active(_)) => Err(LoadError::Locked),
+                    _ if matches!(
+                        error.downcast_ref::<llmusage::LlmusageError>(),
+                        Some(llmusage::LlmusageError::StaleSyncPreview)
+                    ) =>
+                    {
+                        Err(LoadError::Changed)
+                    }
+                    _ => Ok(Phase::Unverified),
+                };
+            }
+        };
+        let mut outcome = Outcome::expected(&preview);
         let id = control.id.get_or_init(|| id);
         // Close the race between admission and publishing the job ID.
         if control.cancelled.load(Ordering::SeqCst) {
@@ -295,7 +385,21 @@ fn run(
                     files: files_scanned,
                     imported: records_imported,
                 },
+                JobEvent::SourceFinished { source, stats } => {
+                    outcome.sources.remove(&source);
+                    outcome.source(&stats);
+                    continue;
+                }
                 JobEvent::RemoteHostStarted { .. } => Phase::Remote,
+                JobEvent::RemoteHostSkipped { .. } => {
+                    outcome.host_failed = true;
+                    outcome.partial = true;
+                    continue;
+                }
+                JobEvent::RemoteHostFinished { label, stats, .. } => {
+                    outcome.host(&label, &stats);
+                    continue;
+                }
                 JobEvent::Finished { summary } => {
                     completion = Some(summary);
                     continue;
@@ -307,17 +411,79 @@ fn run(
             }
         }
         match registry.snapshot(id).map(|s| s.status) {
-            Some(JobStatus::Completed) => Ok(Phase::finish(
-                &completion.ok_or(LoadError::Failed)?,
-                registry
-                    .completed_source_counts(id)
-                    .ok_or(LoadError::Failed)?,
-            )),
+            Some(JobStatus::Completed) => {
+                outcome.remote.retained_shards = registry
+                    .retained_remote_shards(id)
+                    .ok_or(LoadError::Failed)?;
+                Ok(outcome.finish(
+                    completion.ok_or(LoadError::Failed)?,
+                    registry
+                        .completed_source_counts(id)
+                        .ok_or(LoadError::Failed)?,
+                ))
+            }
             Some(JobStatus::Cancelled) => Ok(Phase::Cancelled),
+            Some(JobStatus::Failed) if registry.preview_invalidated(id) => Err(LoadError::Changed),
             Some(JobStatus::Failed) if store.current_worker_lock()?.is_some() => {
                 Err(LoadError::Locked)
             }
             _ => Err(LoadError::Failed),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use llmusage::parsers::{SourceSyncStats, SyncSummaryEvent};
+
+    #[test]
+    fn host_reports_count_once_and_keep_local_totals_separate() {
+        let mut receipt = Outcome {
+            hosts: ["bench"].into(),
+            remote: RemoteReport {
+                expected: 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut stats = SourceSyncStats {
+            events_seen: 1,
+            events_inserted: 1,
+            ..Default::default()
+        };
+        stats.parse_issues.skipped_lines = 1;
+        assert_eq!(stats.parse_issues.informational_total(), 1);
+        receipt.host("bench", &[stats]);
+        let summary = SyncSummaryEvent {
+            sources: 0,
+            total_seen: 0,
+            total_inserted: 0,
+            stored_events: 1,
+        };
+        assert!(matches!(
+            receipt.finish(summary.clone(), Default::default()),
+            Phase::Completed(Receipt {
+                seen: 0,
+                inserted: 0,
+                stored: 1,
+                issues: 0,
+                affected: 0,
+                remote: RemoteReport {
+                    expected: 1,
+                    finished: 1,
+                    retained_shards: 0,
+                    seen: 1
+                }
+            })
+        ));
+        receipt.host("bench", &[]);
+        assert!(matches!(
+            receipt.finish(summary, Default::default()),
+            Phase::Partial(Receipt {
+                remote: RemoteReport { finished: 1, .. },
+                ..
+            })
+        ));
+    }
 }

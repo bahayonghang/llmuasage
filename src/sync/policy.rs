@@ -39,7 +39,9 @@ impl Discovery {
         policy: &SharedPolicy,
         options: &super::SyncRunOptions,
     ) -> anyhow::Result<Self> {
-        let paths = policy.effective_locations();
+        // 等锁时联接可能改指另一来源。先报告预览失效，再按原始目录检查冲突。
+        super::preview::verify_inputs(policy)?;
+        let mut paths = policy.effective_locations();
         // Preserve the historical three-root reconciliation for legacy
         // profiles and explicit repair. A configured subset authorizes only
         // those passive input roots, even when a parser is shared.
@@ -62,6 +64,9 @@ impl Discovery {
             && parsers.clone().any(|d| selected(d.kind))
         {
             crate::runtime::policy::validate_discovery(&paths, selected)?;
+        }
+        if let Some(channel) = super::preview::approved_opencode() {
+            paths.insert(SourceKind::Opencode, channel);
         }
         Ok(Self { paths, allowed })
     }

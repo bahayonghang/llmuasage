@@ -1472,6 +1472,47 @@ fn codex_legacy_has_no_prompt_choice_in_ordinary_sync() -> Result<()> {
 }
 
 #[test]
+fn inherited_window_keeps_both_legacy_products_without_prompting() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_antigravity_usage()?;
+    fixture.seed_antigravity_ide_usage()?;
+    let app = AppContext::discover()?;
+    let store = Store::new(&app.paths)?;
+    store.bootstrap()?;
+    seed_antigravity_history(&store)?;
+    seed_antigravity_ide_history(&store)?;
+    store.set_meta_value("token_accounting_version.antigravity", "2")?;
+    store.set_meta_value("token_accounting_version.antigravity_ide", "2")?;
+    std::fs::write(
+        app.paths.root_dir.join("sync-policy.json"),
+        r#"{"version":1,"sources":{"enabled":["antigravity","antigravity_ide"]},"sync":{"recent_days":7,"parallelism":2}}"#,
+    )?;
+    let options = commands::sync::SyncRunOptions {
+        interactive_terminal: true,
+        recovery_prompt: Some(std::sync::Arc::new(|source, _| {
+            panic!("prompt for {source}")
+        })),
+        ..Default::default()
+    };
+    let summary = tokio::runtime::Runtime::new()?.block_on(
+        commands::sync::run_once_with_options(&app, &store, 0, &options, None),
+    )?;
+    for product in [SourceKind::Antigravity, SourceKind::AntigravityIde] {
+        let row = summary
+            .sources
+            .iter()
+            .find(|s| s.source == product)
+            .unwrap();
+        assert_eq!(row.events_inserted, 0);
+        assert_eq!(store.token_accounting_version(product)?, Some(2));
+        let notice = row.last_error.as_deref().unwrap();
+        assert!(notice.contains("sync.recent_days"), "{notice}");
+        assert!(!notice.contains("--allow-lossy-rebuild"));
+    }
+    Ok(())
+}
+
+#[test]
 fn windowed_ordinary_sync_never_prompts_or_rebuilds_legacy() -> Result<()> {
     let fixture = Fixture::new()?;
     fixture.seed_antigravity_usage()?;
@@ -2088,6 +2129,7 @@ impl Fixture {
         let env = crate::test_env::ScopedEnv::capture(&[
             "HOME",
             "USERPROFILE",
+            "LLMUSAGE_HOME",
             "CODEX_HOME",
             "OPENCODE_HOME",
             "GEMINI_CLI_HOME",
@@ -2096,6 +2138,7 @@ impl Fixture {
         unsafe {
             std::env::set_var("HOME", &home);
             std::env::set_var("USERPROFILE", &home);
+            std::env::set_var("LLMUSAGE_HOME", home.join(".llmusage"));
             std::env::set_var("CODEX_HOME", &codex_home);
             std::env::set_var("OPENCODE_HOME", &opencode_home);
             std::env::set_var("GEMINI_CLI_HOME", home.join(".gemini"));

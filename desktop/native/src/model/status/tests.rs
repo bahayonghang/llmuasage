@@ -7,24 +7,20 @@ use super::*;
 use crate::{model::Reader, scope::Scope};
 
 #[test]
-fn ordinary_sync_ignores_every_report_preset_and_source() {
-    for preset in ["today", "rolling24h", "1d", "7d", "30d", "all", "custom"] {
-        let options = import_options(&Scope {
-            source: "codex".into(),
-            model: "other-model".into(),
-            project_hash: "other-project".into(),
-            host_id: "other-host".into(),
-            preset: preset.into(),
-            since: "2026-01-01".into(),
-            until: "2026-01-03".into(),
-            ..Scope::default()
-        });
-        assert_eq!(options.recent_days, None);
-        assert_eq!(options.source, None);
-        assert!(!options.rebuild);
-        assert_eq!(options.parallelism, None);
-    }
-    assert_eq!(import_options(&Scope::default()).source, None);
+fn ordinary_sync_previews_shared_sources_and_limits() -> anyhow::Result<()> {
+    isolated_import("ordinary_sync_previews_shared_sources_and_limits", |root| {
+        let paths = AppPaths::with_root(root.join("data"))?;
+        fs::write(
+            paths.root_dir.join("sync-policy.json"),
+            include_bytes!("../../../../../tests/fixtures/policy/subset.json"),
+        )?;
+        let options = import_preview(&paths).unwrap();
+        assert_eq!(options.recent_days(), Some(7));
+        assert_eq!(options.parallelism(), Some(2));
+        assert_eq!(options.sources().count(), 3);
+        assert_eq!(options.hosts().count(), 0);
+        Ok(())
+    })
 }
 
 // Exercise the real source discovery path without mutating the test runner's
@@ -52,6 +48,7 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
             "USERPROFILE",
             "CODEX_HOME",
             "LLMUSAGE_HOME",
+            "LLMUSAGE_CINDY_SESSION_DIRS",
             "APPDATA",
             "LOCALAPPDATA",
         ] {
@@ -68,10 +65,24 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
     }
     let sandbox = tempfile::tempdir()?;
     let home = sandbox.path();
+    anyhow::ensure!(
+        !home.as_os_str().as_encoded_bytes().contains(&b','),
+        "Cindy fixture path contains a comma"
+    );
     fs::write(home.join("synthetic-only"), b"test")?;
     let exe = std::env::current_exe()?;
     assert!(exe.is_file(), "missing test executable {}", exe.display());
     let mut child = Command::new(&exe);
+    if name == "remote_failure_partial_commit_and_retry" {
+        let fake = home.join(format!("ssh{}", std::env::consts::EXE_SUFFIX));
+        let built = Command::new("rustc")
+            .arg("../../tests/fixtures/remote/pending_ssh.rs")
+            .arg("-o")
+            .arg(&fake)
+            .status()
+            .context("starting rustc to compile the pending_ssh.rs fixture")?;
+        anyhow::ensure!(built.success() && fake.is_file());
+    }
     child.current_dir(home).env_clear().args([
         "--exact",
         &format!("model::status::tests::{name}"),
@@ -87,6 +98,7 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
         ("USERPROFILE", ""),
         ("CODEX_HOME", "codex"),
         ("LLMUSAGE_HOME", "data"),
+        ("LLMUSAGE_CINDY_SESSION_DIRS", "cindy"),
         ("APPDATA", "roaming"),
         ("LOCALAPPDATA", "local"),
         ("TEMP", "tmp"),
@@ -97,10 +109,232 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
     }
     let result = child
         .env(CHILD, "1")
+        .env("PATH", home)
         .env("LLMUSAGE_PRICING_REFRESH", "off")
         .status()
         .with_context(|| format!("starting status fixture {name} with {}", exe.display()))?;
     anyhow::ensure!(result.success() && home.join("verified").is_file());
+    Ok(())
+}
+
+#[test]
+fn input_changed_while_waiting_requires_a_fresh_preview() -> anyhow::Result<()> {
+    isolated_import(
+        "input_changed_while_waiting_requires_a_fresh_preview",
+        |root| {
+            use llmusage::runtime::policy::{PolicyChange, SharedPolicy, SourceLocation};
+
+            let paths = Arc::new(AppPaths::discover()?);
+            let store = Store::new(&paths)?;
+            store.bootstrap()?;
+            let folder = root.join("late-input");
+            SharedPolicy::load(&paths)?.save(&[
+                PolicyChange::Enabled([SourceKind::Claude].into()),
+                PolicyChange::Location(
+                    SourceKind::Claude,
+                    Some(SourceLocation::Folders(vec![folder.clone()])),
+                ),
+            ])?;
+            let life = SyncLife::default();
+            let reader = Reader::default();
+            let start = || {
+                let preview = import_preview(&paths).unwrap();
+                life.start(&reader, paths.clone(), preview).unwrap()
+            };
+            let lock = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Cli)?;
+            let pending = start();
+            receive(&pending, |p| matches!(p, Phase::Waiting(_)));
+            fs::create_dir(&folder)?;
+            fs::write(
+                folder.join("session.jsonl"),
+                r#"{"timestamp":"2026-04-22T02:00:00Z","message":{"model":"claude-sonnet-4","usage":{"input_tokens":10,"output_tokens":3}}}
+"#,
+            )?;
+            drop(lock);
+            assert_eq!(
+                receive(&pending, Phase::terminal),
+                Phase::Failed(crate::model::LoadError::Changed)
+            );
+            let totals = || Dashboard::open(&store)?.statistics_summary(&Default::default());
+            assert_eq!(totals()?.event_count, 0);
+            assert!(matches!(
+                receive(&start(), Phase::terminal),
+                Phase::Completed(Receipt { inserted: 1, .. })
+            ));
+            assert_eq!(totals()?.total_tokens, 13);
+            life.shutdown()
+        },
+    )
+}
+
+#[test]
+fn remote_failure_partial_commit_and_retry() -> anyhow::Result<()> {
+    isolated_import("remote_failure_partial_commit_and_retry", |root| {
+        use llmusage::{
+            remote::{ShardRecord, encode_record, source_accounting_versions},
+            store::{Host, SyncShard},
+        };
+        let fake = format!("ssh{}", std::env::consts::EXE_SUFFIX);
+        anyhow::ensure!(root.join(fake).is_file());
+        anyhow::ensure!(
+            Path::new(&std::env::var_os("PATH").unwrap()).canonicalize()? == root.canonicalize()?
+        );
+        let paths = Arc::new(AppPaths::with_root(root.join("remote"))?);
+        let store = Store::new(&paths)?;
+        store.bootstrap()?;
+        fs::write(
+            paths.root_dir.join("sync-policy.json"),
+            r#"{"version":1,"sources":{"enabled":[]}}"#,
+        )?;
+        let host = |name: &str| Host {
+            host_id: name.into(),
+            label: name.into(),
+            transport: "ssh".into(),
+            ssh_target: Some(format!("{name}.invalid")),
+            command: "llmusage".into(),
+            added_at: "2026-01-01T12:00:00Z".into(),
+            last_contacted_at: None,
+            last_error: None,
+            import_watermark: None,
+        };
+        store.hosts().upsert(&host("bench"))?;
+        store.mark_current_token_accounting_for_host("bench", SourceKind::Codex)?;
+        let life = SyncLife::default();
+        let reader = Reader::default();
+        fs::write(root.join("mode"), b"complete")?;
+        let run = |stream: &str| -> anyhow::Result<Phase> {
+            fs::write(root.join("stream"), stream)?;
+            let preview = import_preview(&paths).unwrap();
+            assert_eq!(preview.sources().count(), 0);
+            let events = life.start(&reader, paths.clone(), preview).unwrap();
+            Ok(receive(&events, Phase::terminal))
+        };
+        let failed = run("")?;
+        assert_eq!(failed, Phase::RemoteFailed(1));
+        let mut shard = SyncShard::new(SourceKind::Codex);
+        shard.seen_file_paths.push("/fixture/seen".into());
+        let header = ShardRecord::header(
+            "2026-08-20T02:00:00Z",
+            source_accounting_versions([SourceKind::Codex]),
+        );
+        let mut stream = format!(
+            "{}\n{}\n",
+            encode_record(&header)?,
+            encode_record(&ShardRecord::Shard { shard })?
+        );
+        // A committed inventory shard need not change the usage count.
+        assert!(matches!(
+            run(&stream)?,
+            Phase::Partial(Receipt {
+                remote: import::RemoteReport {
+                    finished: 0,
+                    retained_shards: 1,
+                    ..
+                },
+                ..
+            })
+        ));
+        stream.push_str(&encode_record(&ShardRecord::Trailer {
+            sources: vec![],
+            parse_issues: Default::default(),
+        })?);
+        stream.push('\n');
+        assert!(matches!(run(&stream)?, Phase::Completed(_)));
+        store.hosts().upsert(&host("broken"))?;
+        assert!(matches!(
+            run(&stream)?,
+            Phase::Partial(Receipt {
+                remote: import::RemoteReport {
+                    finished: 1,
+                    expected: 2,
+                    ..
+                },
+                ..
+            })
+        ));
+        life.shutdown()?;
+        Ok(())
+    })
+}
+
+#[test]
+fn removed_host_requires_review_but_parser_warning_keeps_partial_result() -> anyhow::Result<()> {
+    isolated_import(
+        "removed_host_requires_review_but_parser_warning_keeps_partial_result",
+        exercise_partial_imports,
+    )
+}
+
+fn exercise_partial_imports(root: &Path) -> anyhow::Result<()> {
+    let paths = Arc::new(AppPaths::with_root(root.join("partial"))?);
+    let store = Store::new(&paths)?;
+    store.bootstrap()?;
+    let reader = Reader::default();
+    let life = SyncLife::default();
+    let start = || {
+        let preview = import_preview(&paths).unwrap();
+        assert!(!preview.online_pricing());
+        life.start(&reader, paths.clone(), preview).unwrap()
+    };
+    let file = paths.root_dir.join("sync-policy.json");
+    fs::write(&file, r#"{"version":1,"sources":{"enabled":[]}}"#)?;
+    store.hosts().upsert(&llmusage::store::Host {
+        host_id: "test".into(),
+        label: "fixture".into(),
+        transport: "ssh".into(),
+        ssh_target: Some("invalid.local".into()),
+        command: "llmusage".into(),
+        added_at: "2026-01-01T12:00:00Z".into(),
+        last_contacted_at: None,
+        last_error: None,
+        import_watermark: None,
+    })?;
+    let lock = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Cli)?;
+    let pending = start();
+    receive(&pending, |p| matches!(p, Phase::Waiting(_)));
+    lock.fenced_store().hosts().remove("test")?;
+    assert!(
+        store
+            .hosts()
+            .list()?
+            .iter()
+            .all(|host| host.host_id == "local")
+    );
+    drop(lock);
+    let removed = receive(&pending, Phase::terminal);
+    let folder = root.join("pi");
+    fs::create_dir_all(&folder)?;
+    fs::write(
+        &file,
+        serde_json::to_vec(&serde_json::json!({
+            "version":1,"sources":{"enabled":["pi"],"paths":{"pi":{"folders":[folder]}}}
+        }))?,
+    )?;
+    let message = |text: &str| {
+        serde_json::json!({
+            "type":"message","timestamp":"2026-01-02T00:00:00.000Z",
+            "message":{"role":"assistant","model":"gpt-5","content":text,"usage":{"input":3,"output":7}}
+        })
+    };
+    fs::write(
+        folder.join("sample.jsonl"),
+        format!(
+            "{}\n{}\n",
+            message(&"z".repeat(4 * 1024 * 1024 + 1)),
+            message("short")
+        ),
+    )?;
+    let warning = receive(&start(), Phase::terminal);
+    life.shutdown()?;
+    assert_eq!(removed, Phase::Failed(crate::model::LoadError::Changed));
+    assert!(matches!(
+        warning,
+        Phase::Partial(Receipt {
+            issues: 1,
+            inserted: 1,
+            ..
+        })
+    ));
     Ok(())
 }
 
@@ -122,7 +356,7 @@ fn exercise_outcomes(root: &Path) -> anyhow::Result<()> {
     ])?;
     let run = || {
         let events = life
-            .start(&reader, paths.clone(), import_options(&Scope::default()))
+            .start(&reader, paths.clone(), import_preview(&paths).unwrap())
             .unwrap();
         receive(&events, Phase::terminal)
     };
@@ -162,12 +396,13 @@ fn exercise_outcomes(root: &Path) -> anyhow::Result<()> {
     life.shutdown()?;
     assert_eq!(
         partial,
-        Phase::Partial {
+        Phase::Partial(Receipt {
             seen: 1,
             inserted: 1,
             stored: 3,
-            affected: 2
-        }
+            affected: 2,
+            ..Default::default()
+        })
     );
     let rows = Dashboard::open(store)?.source_breakdown(&Default::default())?;
     let totals: Vec<_> = rows
@@ -201,9 +436,28 @@ fn exercise_import(root: &Path) -> anyhow::Result<()> {
         ..Scope::default()
     };
     let start = |life: &SyncLife| {
-        life.start(&reader, paths.clone(), import_options(&scope))
+        life.start(&reader, paths.clone(), import_preview(&paths).unwrap())
             .unwrap()
     };
+    assert!(!import_preview(&paths).unwrap().online_pricing());
+    // This child has its own synthetic process environment. Preview-only online
+    // grants deliberately never start a job or touch the public network.
+    let offline = import_preview(&paths).unwrap();
+    unsafe {
+        std::env::set_var("LLMUSAGE_PRICING_REFRESH", "on");
+    }
+    let online = import_preview(&paths).unwrap();
+    assert!(online.online_pricing());
+    let never = llmusage::JobRegistry::default();
+    let mut pinned = store.clone();
+    pinned.paths.db_path = pinned.paths.db_path.canonicalize()?;
+    assert!(offline.start(&never, &pinned).is_err());
+    unsafe {
+        std::env::set_var("LLMUSAGE_PRICING_REFRESH", "off");
+    }
+    assert!(online.start(&never, &pinned).is_err());
+    assert!(never.list_recent(1).is_empty());
+    assert!(!paths.root_dir.join("pricing-cache-litellm.json").exists());
     let session = root.join("codex/sessions");
     for i in 0..96 {
         let folder = session.join(format!("{i:03}"));
@@ -234,7 +488,7 @@ fn exercise_import(root: &Path) -> anyhow::Result<()> {
     let wait = receive(&pending, |p| matches!(p, Phase::Waiting(Some(_))));
     assert!(matches!(wait, Phase::Waiting(Some(holder)) if holder.contains("cli")));
     assert!(
-        life.start(&reader, paths.clone(), import_options(&scope))
+        life.start(&reader, paths.clone(), import_preview(&paths).unwrap())
             .is_err()
     );
     life.cancel();
@@ -281,12 +535,12 @@ fn exercise_import(root: &Path) -> anyhow::Result<()> {
     let restarted = SyncLife::default();
     assert!(matches!(
         receive(&start(&restarted), Phase::terminal),
-        Phase::Completed { .. }
+        Phase::Completed(_)
     ));
     assert_eq!(totals()?, (96, 1248));
     assert!(matches!(
         receive(&start(&restarted), Phase::terminal),
-        Phase::Completed { inserted: 0, .. }
+        Phase::Completed(Receipt { inserted: 0, .. })
     ));
     assert_eq!(totals()?, (96, 1248));
     store.clear_token_accounting_version(SourceKind::Codex)?;
@@ -335,7 +589,7 @@ fn sync_refuses_a_newer_database_before_taking_a_write_lease() -> anyhow::Result
         .start(
             &Reader::default(),
             paths.clone(),
-            import_options(&Scope::default()),
+            import_preview(&paths).unwrap(),
         )
         .unwrap();
     assert_eq!(
