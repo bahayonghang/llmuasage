@@ -285,7 +285,10 @@ impl Store {
     fn try_acquire_worker_lock_inner(&self, kind: HolderKind) -> Result<Option<WorkerLock>> {
         info!(event_code = "store.lock.06", holder_kind = %kind, "尝试申请 SQLite worker 锁");
 
-        self.ensure_worker_lock_table()?;
+        // 等待和取消由外层决定；SQLite 默认的 30 秒等待会让单次尝试悄悄排队。
+        std::fs::create_dir_all(&self.paths.root_dir)?;
+        let mut conn = self.open_connection_with_busy_timeout(Duration::ZERO)?;
+        Self::ensure_worker_lock_table(&mut conn)?;
 
         let owner_id = format!(
             "{}:{}:{}",
@@ -296,7 +299,6 @@ impl Store {
         let now = Utc::now();
         let acquired_at = now.to_rfc3339();
         let holder_pid = i64::from(std::process::id());
-        let mut conn = self.open_connection()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let existing = load_worker_lock_for_update(&tx)?;
 
@@ -442,9 +444,7 @@ impl Store {
 
     /// Creates only the coordination table needed to acquire the first fence.
     /// Full schema migration still runs after the lock has been acquired.
-    fn ensure_worker_lock_table(&self) -> Result<()> {
-        std::fs::create_dir_all(&self.paths.root_dir)?;
-        let mut conn = self.open_connection()?;
+    fn ensure_worker_lock_table(conn: &mut rusqlite::Connection) -> Result<()> {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch(
             r#"
@@ -469,7 +469,7 @@ impl Store {
     }
 }
 
-fn sqlite_lock_contention(error: &LlmusageError) -> bool {
+pub(super) fn sqlite_lock_contention(error: &LlmusageError) -> bool {
     matches!(
         error,
         LlmusageError::Db(rusqlite::Error::SqliteFailure(code, _))

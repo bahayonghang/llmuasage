@@ -65,6 +65,18 @@ impl<'a> HostStore<'a> {
     /// Snapshot registrations without initializing or migrating an empty
     /// profile on the thread submitting a job.
     pub(crate) fn registered_before_sync(path: &std::path::Path) -> Result<Vec<Host>> {
+        Self::read_registrations(path, false)
+    }
+
+    /// None 表示数据库正忙，不等上一轮写入结束，也不把争用当作空登记表。
+    pub(crate) fn try_registered_before_sync(path: &std::path::Path) -> Result<Option<Vec<Host>>> {
+        match Self::read_registrations(path, true) {
+            Err(error) if super::lock::sqlite_lock_contention(&error) => Ok(None),
+            result => result.map(Some),
+        }
+    }
+
+    fn read_registrations(path: &std::path::Path, no_wait: bool) -> Result<Vec<Host>> {
         if !path.try_exists()? {
             return Ok(Vec::new());
         }
@@ -72,6 +84,9 @@ impl<'a> HostStore<'a> {
             path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )?;
+        if no_wait {
+            conn.busy_timeout(std::time::Duration::ZERO)?;
+        }
         let has_hosts: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'host')",
             [],

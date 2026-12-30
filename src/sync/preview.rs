@@ -19,8 +19,20 @@ struct LocalInput {
     selected_db: Option<(PathBuf, Option<PathBuf>)>,
 }
 
+/// Scheduled admission was skipped. No job was created or queued.
+#[derive(Debug, thiserror::Error)]
+#[error("sync busy")]
+pub struct SyncBusy;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trigger {
+    Manual,
+    Scheduled { ssh: bool, pricing: bool },
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct SyncPreview {
+    trigger: Trigger,
     root: PathBuf,
     database: PathBuf,
     local: Vec<LocalInput>,
@@ -63,12 +75,53 @@ impl SyncPreview {
     /// Reads the same profile and registered SSH identities used for admission.
     /// Never bootstraps, contacts a host, or updates pricing.
     pub fn load(store: &Store) -> Result<Self> {
-        Self::read(store).map(|(preview, _)| preview)
+        Self::read(store, Trigger::Manual).map(|(preview, _)| preview)
     }
 
-    fn read(store: &Store) -> Result<(Self, SharedPolicy)> {
-        let (policy, registered) =
-            SharedPolicy::try_load(&store.paths)?.with_registered_hosts(&store.paths)?;
+    /// Read a fresh ordinary import scope for one tick. Neither grant is
+    /// inherited from an earlier job. [`SyncBusy`] means skip this tick.
+    pub fn scheduled(store: &Store, allow_ssh: bool, allow_pricing: bool) -> Result<Self> {
+        let trigger = Trigger::Scheduled {
+            ssh: allow_ssh,
+            pricing: allow_pricing,
+        };
+        Self::read(store, trigger).map(|(preview, _)| preview)
+    }
+
+    pub(super) fn is_scheduled(&self) -> bool {
+        matches!(self.trigger, Trigger::Scheduled { .. })
+    }
+
+    fn read(store: &Store, trigger: Trigger) -> Result<(Self, SharedPolicy)> {
+        let policy = SharedPolicy::try_load(&store.paths).map_err(|error| {
+            if trigger != Trigger::Manual
+                && error
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|e| e.kind() == std::io::ErrorKind::WouldBlock)
+            {
+                error.context(SyncBusy)
+            } else {
+                error
+            }
+        })?;
+        let ((policy, registered), online) = match trigger {
+            Trigger::Manual => (
+                policy.with_registered_hosts(&store.paths)?,
+                super::pricing_refresh::is_live_refresh_enabled(),
+            ),
+            Trigger::Scheduled { ssh, pricing } => {
+                let hosts = if ssh {
+                    crate::store::HostStore::try_registered_before_sync(&store.paths.db_path)?
+                        .ok_or(SyncBusy)?
+                } else {
+                    Vec::new()
+                };
+                (
+                    policy.with_host_snapshot(hosts),
+                    pricing && super::pricing_refresh::environment_allows_refresh(),
+                )
+            }
+        };
         super::policy::Discovery::new(&policy, &SyncRunOptions::default())?;
         let local = inputs(&policy);
         let hosts = registered
@@ -76,13 +129,14 @@ impl SyncPreview {
             .map(|host| (host.label.clone(), host_identity(host)))
             .collect();
         let preview = Self {
+            trigger,
             root: store.paths.root_dir.clone(),
             database: store.paths.db_path.clone(),
             local,
             hosts,
             recent_days: policy.recent_days(),
             parallelism: policy.parallelism(),
-            online: super::pricing_refresh::is_live_refresh_enabled(),
+            online,
         };
         Ok((preview, policy))
     }
@@ -120,7 +174,7 @@ impl SyncPreview {
     /// admission. On mismatch ask again. No second unbound policy read.
     pub fn start(&self, jobs: &JobRegistry, store: &Store) -> Result<(JobId, Receiver<JobEvent>)> {
         ensure!(self.has_targets(), "no sync targets");
-        let (current, policy) = Self::read(store)?;
+        let (current, policy) = Self::read(store, self.trigger)?;
         ensure!(*self == current, LlmusageError::StaleSyncPreview);
         jobs.start_preview(store, current, policy)
     }
@@ -128,6 +182,19 @@ impl SyncPreview {
 
 tokio::task_local! {
     pub(super) static APPROVED: Option<SyncPreview>;
+}
+
+/// 定时授权只属于当前任务，不能被进程内较早的手动同步扩大。
+pub(super) fn scheduled_pricing() -> Option<bool> {
+    APPROVED
+        .try_with(|scope| {
+            scope
+                .as_ref()
+                .filter(|preview| preview.is_scheduled())
+                .map(SyncPreview::online_pricing)
+        })
+        .ok()
+        .flatten()
 }
 
 pub(super) fn pricing_permitted() -> bool {

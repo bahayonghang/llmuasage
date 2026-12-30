@@ -21,7 +21,7 @@ pub use job_registry::{
     JobEvent, JobId, JobRegistry, JobSnapshot, JobSourceCounts, JobStartError, JobStartRejected,
     JobStatus, SyncOptions,
 };
-pub use preview::SyncPreview;
+pub use preview::{SyncBusy, SyncPreview};
 pub use pricing_refresh::enable_live_pricing_refresh;
 pub use types::{
     MAX_RECENT_DAYS, MAX_SYNC_PARALLELISM, SyncRequestError, SyncRequestErrorCode,

@@ -197,13 +197,18 @@ impl SharedPolicy {
             .map(|(policy, _)| policy)
     }
 
-    pub(crate) fn with_registered_hosts(mut self, paths: &AppPaths) -> Result<(Self, Vec<Host>)> {
+    pub(crate) fn with_registered_hosts(self, paths: &AppPaths) -> Result<(Self, Vec<Host>)> {
         ensure!(self.belongs_to(paths), INVALID);
-        let mut hosts = crate::store::HostStore::registered_before_sync(&paths.db_path)
+        let hosts = crate::store::HostStore::registered_before_sync(&paths.db_path)
             .map_err(|_| anyhow::anyhow!(INVALID))?;
+        Ok(self.with_host_snapshot(hosts))
+    }
+
+    /// 空快照明确禁止远端；不能退回到未配置时允许所有已登记主机的规则。
+    pub(crate) fn with_host_snapshot(mut self, mut hosts: Vec<Host>) -> (Self, Vec<Host>) {
         hosts.retain(|host| self.host_enabled(host));
         self.admitted_hosts = Some(hosts.iter().map(host_identity).collect());
-        Ok((self, hosts))
+        (self, hosts)
     }
 
     pub(crate) fn belongs_to(&self, paths: &AppPaths) -> bool {

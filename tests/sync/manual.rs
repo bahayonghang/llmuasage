@@ -3,9 +3,174 @@ use llmusage::{AppPaths, JobRegistry, sync::SyncPreview};
 
 fn isolated_profile() -> Result<(Fixture, AppPaths)> {
     let fixture = Fixture::new()?;
+    anyhow::ensure!(
+        !fixture.home.as_os_str().as_encoded_bytes().contains(&b','),
+        "Cindy fixture path contains a comma"
+    );
     let paths = AppPaths::with_root(fixture.home.join("profile"))?;
     fs::create_dir_all(&paths.root_dir)?;
     Ok((fixture, paths))
+}
+
+#[test]
+fn scheduled_ticks_never_queue_behind_an_external_writer() -> Result<()> {
+    use llmusage::{JobStatus, sync::SyncBusy};
+    use std::{
+        env,
+        io::{BufRead, BufReader, Read},
+        process::Command,
+    };
+
+    const HOLDER: &str = "LLMUSAGE_TEST_SCHEDULE_HOLDER";
+    if env::var_os(HOLDER).is_some() {
+        let store = Store::new(&AppPaths::with_root(env::current_dir()?)?)?;
+        let _lock = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Cli)?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        thread::spawn(move || tx.send(std::io::stdin().read_exact(&mut [0])).ok());
+        println!("writer ready");
+        std::io::stdout().flush()?;
+        rx.recv_timeout(Duration::from_secs(5))??;
+        return Ok(());
+    }
+
+    let (_fixture, paths) = isolated_profile()?;
+    let store = Store::new(&paths)?;
+    store.bootstrap()?;
+    fs::write(
+        paths.root_dir.join("sync-policy.json"),
+        r#"{"version":1,"sources":{"enabled":["pi"]}}"#,
+    )?;
+    let exe = env::current_exe()?;
+    anyhow::ensure!(exe.is_file(), "missing sync test binary");
+    let mut command = Command::new(exe);
+    command
+        .args([
+            "--exact",
+            "manual::scheduled_ticks_never_queue_behind_an_external_writer",
+            "--nocapture",
+        ])
+        .env_clear()
+        .env(HOLDER, "1")
+        .env("HOME", &paths.root_dir)
+        .env("USERPROFILE", &paths.root_dir)
+        .env("LLMUSAGE_HOME", &paths.root_dir)
+        .env("LLMUSAGE_CINDY_SESSION_DIRS", paths.root_dir.join("cindy"))
+        .env("LLMUSAGE_PRICING_REFRESH", "off")
+        .current_dir(&paths.root_dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    #[cfg(windows)]
+    command.env("SystemRoot", env::var_os("SystemRoot").unwrap());
+    let mut child = command.spawn()?;
+    let ready = BufReader::new(child.stdout.as_mut().unwrap())
+        .lines()
+        .any(|line| line.is_ok_and(|s| s.ends_with("writer ready")));
+    let jobs = JobRegistry::default();
+    let runtime = tokio::runtime::Runtime::new()?;
+    let _enter = runtime.enter();
+    let attempts =
+        [15, 30].map(|_| SyncPreview::scheduled(&store, false, false)?.start(&jobs, &store));
+    child.stdin.take().unwrap().write_all(&[1])?;
+    assert!(child.wait()?.success() && ready);
+    for result in attempts {
+        assert!(result.unwrap_err().is::<SyncBusy>());
+    }
+    assert!(jobs.list_recent(1).is_empty());
+    assert!(store.current_worker_lock()?.is_none());
+
+    let (id, mut events) = SyncPreview::scheduled(&store, false, false)?.start(&jobs, &store)?;
+    runtime.block_on(async {
+        while let Some(event) = events.recv().await {
+            assert!(!matches!(event, SyncEvent::LockWaiting { .. }));
+        }
+    });
+    assert_eq!(jobs.snapshot(&id).unwrap().status, JobStatus::Completed);
+    assert_eq!(jobs.list_recent(0).len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn scheduled_and_manual_jobs_share_one_slot_and_cancel_only_the_owner() -> Result<()> {
+    use llmusage::{
+        JobStatus,
+        sync::{SyncBusy, SyncExecutor, SyncRunOptions, SyncSummary, executor::BoxFuture},
+    };
+    use std::sync::{Arc, Barrier};
+    use tokio::sync::mpsc;
+    use tokio_util::sync::CancellationToken;
+
+    struct UntilCancelled(mpsc::UnboundedSender<(Option<u32>, Option<usize>)>);
+    impl SyncExecutor for UntilCancelled {
+        fn run_once<'a>(
+            &'a self,
+            _: &'a AppContext,
+            _: &'a Store,
+            _: u64,
+            options: &'a SyncRunOptions,
+            _: Option<&'a mut mpsc::Sender<SyncEvent>>,
+            cancel: &'a CancellationToken,
+        ) -> BoxFuture<'a, Result<SyncSummary>> {
+            Box::pin(async move {
+                self.0.send((options.recent_days, options.parallelism))?;
+                tokio::time::timeout(Duration::from_secs(5), cancel.cancelled()).await?;
+                Ok(SyncSummary {
+                    sources: vec![],
+                    total_seen: 0,
+                    total_inserted: 0,
+                    stored_events: 0,
+                })
+            })
+        }
+    }
+
+    let (_fixture, paths) = isolated_profile()?;
+    let file = paths.root_dir.join("sync-policy.json");
+    fs::write(&file, include_bytes!("../fixtures/policy/subset.json"))?;
+    let store = Store::new(&paths)?;
+    store.bootstrap()?;
+    let (tx, mut entered) = mpsc::unbounded_channel();
+    let jobs = JobRegistry::new(Arc::new(UntilCancelled(tx)));
+    let manual = SyncPreview::load(&store)?;
+    let scheduled = SyncPreview::scheduled(&store, false, false)?;
+    let gate = Barrier::new(2);
+    let runtime = tokio::runtime::Handle::current();
+    let race = |preview: &SyncPreview| {
+        let _enter = runtime.enter();
+        gate.wait();
+        preview.start(&jobs, &store)
+    };
+    let (first, mut events) = thread::scope(|scope| {
+        let other = scope.spawn(|| race(&manual));
+        let tick = race(&scheduled);
+        match (other.join().unwrap(), tick) {
+            (Ok(started), Err(error)) if error.is::<SyncBusy>() => started,
+            (Err(error), Ok(started)) if error.is::<llmusage::JobStartError>() => started,
+            _ => panic!("expected a single admission"),
+        }
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        assert_eq!(entered.recv().await, Some((Some(7), Some(2))));
+        assert!(scheduled.start(&jobs, &store).unwrap_err().is::<SyncBusy>());
+        assert_eq!(jobs.list_recent(0).len(), 1);
+        assert!(jobs.cancel(&first));
+        while events.recv().await.is_some() {}
+        assert_eq!(jobs.snapshot(&first).unwrap().status, JobStatus::Cancelled);
+
+        fs::write(&file, r#"{"version":1,"sync":{"parallelism":3}}"#)?;
+        assert!(scheduled.start(&jobs, &store).is_err());
+        let fresh = SyncPreview::scheduled(&store, false, false)?;
+        let (second, mut events) = fresh.start(&jobs, &store)?;
+        assert_eq!(entered.recv().await, Some((None, Some(3))));
+        assert!(jobs.cancel(&first));
+        assert_eq!(jobs.snapshot(&second).unwrap().status, JobStatus::Running);
+        assert!(jobs.cancel(&second));
+        while events.recv().await.is_some() {}
+        assert_eq!(jobs.snapshot(&second).unwrap().status, JobStatus::Cancelled);
+        assert!(store.current_worker_lock()?.is_none());
+        Ok::<_, anyhow::Error>(())
+    })
+    .await??;
+    Ok(())
 }
 
 #[tokio::test]
@@ -185,6 +350,43 @@ fn while_policy_locked<T>(paths: &AppPaths, attempt: impl FnOnce() -> T) -> Resu
         "operation waited for the policy lock"
     );
     Ok(result)
+}
+
+#[tokio::test]
+async fn scheduled_lock_contention_is_distinct_from_damaged_settings() -> Result<()> {
+    use llmusage::sync::SyncBusy;
+
+    let (_fixture, paths) = isolated_profile()?;
+    let store = Store::new(&paths)?;
+    store.bootstrap()?;
+    let jobs = JobRegistry::default();
+    let file = paths.root_dir.join("sync-policy.json");
+    fs::write(&file, include_bytes!("../fixtures/policy/subset.json"))?;
+    let tick = SyncPreview::scheduled(&store, true, false)?;
+    let busy = while_policy_locked(&paths, || tick.start(&jobs, &store))?;
+    assert!(busy.unwrap_err().is::<SyncBusy>());
+
+    // SQLite 的写事务可能早于 worker_lock 行。不能阻塞到事务结束再抢占。
+    let conn = store.open_connection()?;
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    let (release, wait) = std::sync::mpsc::channel();
+    let owner = thread::spawn(move || {
+        let done = wait.recv_timeout(Duration::from_secs(2));
+        drop(conn);
+        done.is_ok()
+    });
+    let result = tick.start(&jobs, &store);
+    let _ = release.send(());
+    assert!(owner.join().unwrap(), "scheduled start waited on SQLite");
+    assert!(result.unwrap_err().is::<SyncBusy>());
+
+    fs::write(&file, b"{")?;
+    let damaged = tick.start(&jobs, &store).unwrap_err();
+    assert!(!damaged.is::<SyncBusy>());
+    assert!(SyncPreview::scheduled(&store, false, false).is_err());
+    assert_eq!(fs::read(&file)?, b"{");
+    assert!(jobs.list_recent(1).is_empty());
+    Ok(())
 }
 
 #[test]

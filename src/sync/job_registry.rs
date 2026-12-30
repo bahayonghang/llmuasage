@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     app::AppContext,
     parsers::{SyncEvent, SyncSummaryEvent},
-    store::{HolderKind, Store},
+    store::{HolderKind, Store, WorkerLock},
     sync::types::{
         SyncRequestError, SyncRequestInput, SyncRunOptions, SyncSummary, ValidatedSyncRequest,
     },
@@ -303,7 +303,24 @@ impl JobRegistry {
         policy: crate::runtime::policy::SharedPolicy,
     ) -> anyhow::Result<(JobId, mpsc::Receiver<JobEvent>)> {
         let request = ValidatedSyncRequest::new(SyncOptions::default())?;
-        Ok(self.admit(store, request, Some((preview, policy)))?)
+        if !preview.is_scheduled() {
+            return Ok(self.admit(store, request, Some((preview, policy)))?);
+        }
+
+        // 定时触发必须同时持有进程槽和写许可才登记。直接把许可交给任务，
+        // 不能先探测再释放，否则接手时可能已经有另一个进程在写。
+        let _admission = match self.admission.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::WouldBlock) => anyhow::bail!(super::SyncBusy),
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                panic!("job registry admission mutex poisoned")
+            }
+        };
+        anyhow::ensure!(self.active_job_id().is_none(), super::SyncBusy);
+        let worker = store
+            .try_acquire_worker_lock_once(HolderKind::Library)?
+            .ok_or(super::SyncBusy)?;
+        Ok(self.spawn_start(store, request, Some(preview), Some(policy), Some(worker)))
     }
 
     fn admit(
@@ -329,7 +346,7 @@ impl JobRegistry {
                 crate::runtime::policy::SharedPolicy::admitted(&store.paths).ok(),
             ),
         };
-        Ok(self.spawn_start(store, request, preview, snapshot))
+        Ok(self.spawn_start(store, request, preview, snapshot, None))
     }
 
     /// Starts a real in-process sync task and returns its id plus a progress
@@ -360,6 +377,7 @@ impl JobRegistry {
         request: ValidatedSyncRequest,
         preview: Option<super::SyncPreview>,
         snapshot: Option<crate::runtime::policy::SharedPolicy>,
+        worker: Option<WorkerLock>,
     ) -> (JobId, mpsc::Receiver<JobEvent>) {
         let job_id = new_job_id();
         let (tx, rx) = mpsc::channel(128);
@@ -387,6 +405,7 @@ impl JobRegistry {
         let request = request.clone();
         let job_id_for_task = job_id.clone();
         let ctx = JobContext {
+            worker,
             hooks: self.terminal_hooks.clone(),
             jobs: Arc::clone(&self.inner),
             order: Arc::clone(&self.terminal_order),
@@ -538,8 +557,8 @@ impl JobRegistry {
 }
 
 /// Per-job context: retirement handles and the executor that does the sync work.
-#[derive(Clone)]
 struct JobContext {
+    worker: Option<WorkerLock>,
     hooks: TerminalHooks,
     jobs: Arc<DashMap<JobId, Arc<Mutex<JobState>>>>,
     order: Arc<Mutex<VecDeque<JobId>>>,
@@ -574,7 +593,7 @@ async fn run_job(
     cancel: CancellationToken,
     outbound: mpsc::Sender<JobEvent>,
     state: Arc<Mutex<JobState>>,
-    ctx: JobContext,
+    mut ctx: JobContext,
 ) {
     let sync_options = SyncRunOptions {
         rebuild: request.rebuild(),
@@ -607,16 +626,22 @@ async fn run_job(
             files_total: 0,
         })
         .await;
-    let _ = internal_tx
-        .send(SyncEvent::LockWaiting { timeout_ms: 30_000 })
-        .await;
+    let worker = ctx.worker.take();
+    if worker.is_none() {
+        let _ = internal_tx
+            .send(SyncEvent::LockWaiting { timeout_ms: 30_000 })
+            .await;
+    }
     let lock_started = Instant::now();
     let mut pricing_failure = None;
     let resolved =
         super::policy::current(&store.paths).and_then(|policy| policy.resolve(&sync_options));
     let outcome = match async {
         let options = resolved?;
-        let lock = acquire_worker_lock_for_job(&store, Duration::from_secs(30), &cancel).await?;
+        let lock = match worker {
+            Some(lock) => (!cancel.is_cancelled()).then_some(lock),
+            None => acquire_worker_lock_for_job(&store, Duration::from_secs(30), &cancel).await?,
+        };
         Ok(lock.map(|lock| (lock, options)))
     }
     .await

@@ -55,24 +55,31 @@ static LIVE_REFRESH_ENABLED: AtomicBool = AtomicBool::new(false);
 /// Enables live network fetching for production sync.
 /// Honored only if `LLMUSAGE_PRICING_REFRESH` is not `off` or `0`.
 pub fn enable_live_pricing_refresh() {
-    if let Ok(val) = std::env::var("LLMUSAGE_PRICING_REFRESH") {
-        let trimmed = val.trim();
-        if trimmed.eq_ignore_ascii_case("off") || trimmed == "0" {
-            return;
-        }
+    if environment_allows_refresh() {
+        LIVE_REFRESH_ENABLED.store(true, Ordering::Relaxed);
     }
-    LIVE_REFRESH_ENABLED.store(true, Ordering::Relaxed);
+}
+
+pub(super) fn environment_allows_refresh() -> bool {
+    match std::env::var("LLMUSAGE_PRICING_REFRESH") {
+        Ok(value) => !value.trim().eq_ignore_ascii_case("off") && value.trim() != "0",
+        Err(std::env::VarError::NotPresent) => true,
+        Err(std::env::VarError::NotUnicode(_)) => false,
+    }
 }
 
 /// Checks if live network fetching is enabled.
 pub fn is_live_refresh_enabled() -> bool {
-    if let Ok(val) = std::env::var("LLMUSAGE_PRICING_REFRESH") {
-        let trimmed = val.trim();
-        if trimmed.eq_ignore_ascii_case("off") || trimmed == "0" {
-            return false;
-        }
+    environment_allows_refresh()
+        && super::preview::pricing_permitted()
+        && LIVE_REFRESH_ENABLED.load(Ordering::Relaxed)
+}
+
+fn may_fetch(options: &SyncRunOptions) -> bool {
+    match super::preview::scheduled_pricing() {
+        Some(granted) => granted && environment_allows_refresh(),
+        None => options.pricing_fetcher.is_some() || is_live_refresh_enabled(),
     }
-    super::preview::pricing_permitted() && LIVE_REFRESH_ENABLED.load(Ordering::Relaxed)
 }
 
 /// Helper to create a test double fetcher closure for `SyncRunOptions`.
@@ -162,6 +169,9 @@ pub async fn fetch_production(url: &str) -> std::result::Result<String, String> 
         if attempt > 1 {
             tokio::time::sleep(FETCH_RETRY_DELAY).await;
         }
+        if !environment_allows_refresh() {
+            return Err("live pricing refresh is disabled".to_string());
+        }
         match fetch_once(&client, url).await {
             Ok(body) => return Ok(body),
             Err((error, retryable)) => {
@@ -206,12 +216,13 @@ async fn fetch_once(
 }
 
 async fn do_fetch(options: &SyncRunOptions, url: &str) -> std::result::Result<String, String> {
+    if !may_fetch(options) {
+        return Err("live pricing refresh is disabled".to_string());
+    }
     if let Some(fetcher) = &options.pricing_fetcher {
         fetcher(url).await
-    } else if is_live_refresh_enabled() {
-        fetch_production(url).await
     } else {
-        Err("live pricing refresh is disabled".to_string())
+        fetch_production(url).await
     }
 }
 
@@ -788,7 +799,7 @@ pub async fn refresh_pricing_if_needed(store: &Store, options: &SyncRunOptions) 
     let litellm_cache_path = store.paths.root_dir.join(CACHE_LITELLM_FILE);
     let models_dev_cache_path = store.paths.root_dir.join(CACHE_MODELS_DEV_FILE);
 
-    let has_network = options.pricing_fetcher.is_some() || is_live_refresh_enabled();
+    let has_network = may_fetch(options);
 
     // Both sources are independent; fetch them concurrently.
     let (litellm_body, models_dev_body) = tokio::join!(
