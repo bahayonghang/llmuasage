@@ -8,11 +8,13 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::mem::size_of_val;
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use async_channel::Sender;
 use gpui::{Window, WindowBackgroundAppearance};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use tokio::sync::watch;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::ViewManagement::UISettings;
 use windows::Wdk::System::SystemServices::RtlGetVersion;
@@ -29,14 +31,16 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::SystemInformation::OSVERSIONINFOEXW;
 use windows::Win32::System::SystemServices::VER_NT_WORKSTATION;
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
+use windows::Win32::System::WindowsProgramming::QueryInterruptTimePrecise;
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetPropW, GetSystemMenu, HTCAPTION, IsIconic,
-    IsWindowVisible, PostMessageW, RemovePropW, SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETHIGHCONTRAST,
-    SW_RESTORE, SW_SHOWNOACTIVATE, SendMessageTimeoutW, SetForegroundWindow, SetPropW, ShowWindow,
-    ShowWindowAsync, SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-    WM_ACTIVATE, WM_APP, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY, WM_NCRBUTTONDOWN, WM_NCRBUTTONUP,
+    IsWindowVisible, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, PostMessageW, RemovePropW,
+    SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETHIGHCONTRAST, SW_RESTORE, SW_SHOWNOACTIVATE,
+    SendMessageTimeoutW, SetForegroundWindow, SetPropW, ShowWindow, ShowWindowAsync,
+    SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_ACTIVATE, WM_APP,
+    WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY, WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WM_POWERBROADCAST,
     WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_SYSCOMMAND, WM_THEMECHANGED,
 };
 use windows::core::{BOOL, HSTRING, IInspectable, Owned, PCWSTR};
@@ -238,6 +242,23 @@ fn activate(hwnd: HWND, foreground_at_launch: HWND) -> Result<()> {
 // across a Win32 call: showing a window can synchronously dispatch messages.
 thread_local! {
     static WINDOWS: RefCell<HashMap<*mut std::ffi::c_void, Rc<WindowState>>> = RefCell::default();
+    static SUSPENDED: Cell<Option<Duration>> = const { Cell::new(None) };
+    static RESUMED: watch::Sender<Resume> = watch::Sender::new(Resume::default());
+}
+
+pub(crate) fn uptime() -> Duration {
+    Duration::from_nanos(unsafe { QueryInterruptTimePrecise() } * 100)
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Resume {
+    pub(crate) suspended: Option<Duration>,
+    pub(crate) resumed: Duration,
+}
+
+// 只订阅本轮之后的恢复消息，不向新计划重放旧事件。
+pub(crate) fn resume_events() -> watch::Receiver<Resume> {
+    RESUMED.with(watch::Sender::subscribe)
 }
 
 struct WindowState {
@@ -317,6 +338,19 @@ unsafe extern "system" fn window_proc(
             }
             return LRESULT(1);
         },
+        WM_POWERBROADCAST if wparam.0 == PBT_APMSUSPEND as usize => {
+            SUSPENDED.set(Some(uptime()));
+        }
+        WM_POWERBROADCAST if wparam.0 == PBT_APMRESUMEAUTOMATIC as usize => {
+            // 消息到达时取样，避免把 GPUI 分发延迟算进休眠窗口。
+            let resume = Resume {
+                suspended: SUSPENDED.take(),
+                resumed: uptime(),
+            };
+            RESUMED.with(|events| {
+                let _ = events.send(resume);
+            });
+        }
         WM_NCDESTROY => {
             let _ = unsafe { RemoveWindowSubclass(hwnd, Some(window_proc), id) };
             if let Some(state) = WINDOWS.with_borrow_mut(|windows| windows.remove(&hwnd.0)) {

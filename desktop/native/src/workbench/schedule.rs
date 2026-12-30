@@ -3,20 +3,17 @@ use std::time::Duration;
 
 use chrono::{DateTime, Local, Utc};
 use gpui::{Context, Task};
-use windows::Win32::System::WindowsProgramming::{
-    QueryInterruptTimePrecise, QueryUnbiasedInterruptTimePrecise,
-};
+use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTimePrecise;
 
 use super::{Preferences, Workbench, startup::Startup};
-use crate::{model::status::Phase, prefs::Schedule};
+use crate::{
+    model::status::Phase,
+    platform::{Resume, resume_events, uptime},
+    prefs::Schedule,
+};
 
 // 允许平台定时器和 UI 分发有少量抖动。过期事件只重排，不补跑。
 const MAX_LATENESS: Duration = Duration::from_secs(5);
-
-fn uptime() -> Duration {
-    // 两个 Windows 时钟都以 100 ns 为单位，只有普通中断时钟计入休眠。
-    Duration::from_nanos(unsafe { QueryInterruptTimePrecise() } * 100)
-}
 
 #[derive(Clone, Copy)]
 struct Clock {
@@ -24,6 +21,7 @@ struct Clock {
     uptime: Duration,
     min_sleep: Duration,
     max_sleep: Duration,
+    resume: Option<Resume>,
 }
 
 impl Clock {
@@ -42,7 +40,16 @@ impl Clock {
             uptime: after,
             min_sleep: before.saturating_sub(active),
             max_sleep: after.saturating_sub(active),
+            resume: None,
         }
+    }
+
+    fn slept_through(self, alarm: Alarm) -> bool {
+        // 定时器可能先于恢复消息到达；没有消息时仍要识别跨截止的短休眠。
+        self.min_sleep > alarm.max_sleep
+            && self.resume.is_none_or(|event| {
+                event.suspended.is_none_or(|start| start <= alarm.due) && event.resumed >= alarm.due
+            })
     }
 }
 
@@ -134,11 +141,19 @@ impl State {
 
     // 先消费本轮，再决定是否执行。即使重排前后截止时间相同，旧回调也无权启动。
     fn wake(&mut self, alarm: Alarm, now: Clock, busy: bool) -> Option<Schedule> {
-        if self.alarm != Some(alarm) || now.uptime < alarm.due {
+        if self.alarm != Some(alarm) {
+            return None;
+        }
+        if now.uptime < alarm.due {
+            // 提前恢复：保留原截止，只从这次取样重新计算休眠增量和剩余等待。
+            self.alarm = Some(Alarm {
+                max_sleep: now.max_sleep,
+                ..alarm
+            });
             return None;
         }
         self.advance(now);
-        if now.min_sleep > alarm.max_sleep
+        if now.slept_through(alarm)
             || now.uptime - alarm.due > MAX_LATENESS
             || now.wall > alarm.at + MAX_LATENESS
             || now.wall + MAX_LATENESS < alarm.at
@@ -187,14 +202,22 @@ impl Workbench {
         };
         let delay = alarm.due.saturating_sub(uptime());
         let timer = cx.background_executor().timer(delay);
+        let mut resumes = resume_events();
         self.schedule_state.timer = Some(cx.spawn(async move |this, cx| {
-            timer.await;
+            let resume = tokio::select! {
+                biased;
+                Ok(()) = resumes.changed() => Some(*resumes.borrow_and_update()),
+                _ = timer => None,
+            };
             let _ = this.update(cx, |view, cx| {
                 if view.schedule_state.alarm != Some(alarm) {
                     return;
                 }
                 let busy = !matches!(view.startup, Startup::Ready) || view.status.sync_busy();
-                let now = Clock::now();
+                let now = Clock {
+                    resume,
+                    ..Clock::now()
+                };
                 let due = view.schedule_state.wake(alarm, now, busy);
                 view.arm_sync(cx);
                 if let Some(config) = due {
@@ -259,6 +282,58 @@ mod tests {
         plan.close();
         assert_eq!(plan.wake(before_close, minute(110), false), None);
         assert!(plan.alarm.is_none());
+    }
+
+    #[test]
+    fn scheduled_clock_runs_on_time_after_early_resume() {
+        let mut plan = State::default();
+        plan.configure(every(15), minute(0));
+        let elapsed = Duration::from_secs(62);
+        let resumed = Clock::sample(
+            wall(1) + TimeDelta::seconds(2),
+            elapsed,
+            Duration::from_secs(60),
+            elapsed,
+        );
+        for _ in 0..2 {
+            assert_eq!(plan.wake(plan.alarm.unwrap(), resumed, false), None);
+            assert_eq!(plan.alarm.unwrap().at, wall(15));
+        }
+        let current = plan.alarm.unwrap();
+        let due = Clock::sample(
+            wall(15),
+            Duration::from_secs(900),
+            Duration::from_secs(898),
+            Duration::from_secs(900),
+        );
+        assert_eq!(plan.wake(current, due, false), Some(every(15)));
+        assert_eq!(plan.wake(current, due, false), None);
+        assert_eq!(plan.alarm.unwrap().at, wall(30));
+    }
+
+    #[test]
+    fn scheduled_clock_distinguishes_sleep_windows_when_dispatch_is_late() {
+        // 三次采样同为迟到 4 秒、累计休眠 3 秒，只有中间一次睡过了截止。
+        for (start, end, expected) in [
+            (896, 899, Some(every(15))),
+            (899, 902, None),
+            (901, 904, Some(every(15))),
+        ] {
+            let mut plan = State::default();
+            plan.configure(every(15), minute(0));
+            let elapsed = Duration::from_secs(904);
+            let mut now = Clock::sample(
+                wall(15) + TimeDelta::seconds(4),
+                elapsed,
+                Duration::from_secs(901),
+                elapsed,
+            );
+            now.resume = Some(Resume {
+                suspended: Some(Duration::from_secs(start)),
+                resumed: Duration::from_secs(end),
+            });
+            assert_eq!(plan.wake(plan.alarm.unwrap(), now, false), expected);
+        }
     }
 
     #[test]
