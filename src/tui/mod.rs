@@ -1420,6 +1420,7 @@ mod tests {
             ("models", include_str!("panels/models.rs")),
             ("monthly", include_str!("panels/monthly.rs")),
             ("stats", include_str!("panels/stats.rs")),
+            ("usage", include_str!("panels/usage.rs")),
         ];
         for (name, source) in selected_tables {
             assert!(
@@ -1432,15 +1433,11 @@ mod tests {
             );
         }
 
-        for (name, source) in [
-            ("usage", include_str!("panels/usage.rs")),
-            ("sync_status", include_str!("panels/sync_status.rs")),
-        ] {
-            assert!(
-                source.contains(".skip(") && source.contains(".take("),
-                "{name} must bound each scrolled iterator before formatting rows"
-            );
-        }
+        let sync_status = include_str!("panels/sync_status.rs");
+        assert!(
+            sync_status.contains(".skip(") && sync_status.contains(".take("),
+            "sync_status must bound each scrolled iterator before formatting rows"
+        );
     }
 
     #[test]
