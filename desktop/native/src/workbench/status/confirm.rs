@@ -34,7 +34,7 @@ impl Workbench {
         preview: Preview,
         cx: &mut Context<Self>,
     ) {
-        if self.syncing() || self.status.review.is_some() {
+        if self.status.sync_busy() {
             return;
         }
         self.timer = None;

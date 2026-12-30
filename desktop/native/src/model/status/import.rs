@@ -14,7 +14,10 @@ use llmusage::{
 };
 use rusqlite::{Connection, OpenFlags};
 
-use crate::model::{BUSY_TIMEOUT, Cancel, LOAD_TIMEOUT, LoadError, Reader};
+use crate::{
+    model::{BUSY_TIMEOUT, Cancel, LOAD_TIMEOUT, LoadError, Reader, Task},
+    prefs::{self, Schedule},
+};
 
 /// The report scope is presentation state only. Supplying a source or a
 /// lookback would override the shared policy for this run.
@@ -52,6 +55,8 @@ pub(crate) enum Phase {
     Completed(Receipt),
     Partial(Receipt),
     Skipped,
+    ScheduleBusy,
+    ScheduleInvalid,
     Protected,
     SourceFailed,
     RemoteFailed(usize),
@@ -179,6 +184,8 @@ impl Phase {
             Self::Completed(_)
                 | Self::Partial(_)
                 | Self::Skipped
+                | Self::ScheduleBusy
+                | Self::ScheduleInvalid
                 | Self::Protected
                 | Self::SourceFailed
                 | Self::RemoteFailed(_)
@@ -212,13 +219,26 @@ struct Active {
     handle: JoinHandle<()>,
 }
 
+#[derive(Default)]
+enum Worker {
+    #[default]
+    Idle,
+    Running(Active),
+    Closed,
+}
+
+enum Request {
+    Manual(Reader, SyncPreview),
+    Scheduled(Schedule),
+}
+
 // The application retains a clone beyond the GPUI event loop. Window teardown
 // only signals cancellation. Joining here, *after* the loop, lets blocking
 // parsers finish and the registry retire its own fenced lease before exit.
 #[derive(Clone)]
 pub(crate) struct SyncLife {
     registry: JobRegistry,
-    worker: Arc<Mutex<Option<Active>>>,
+    worker: Arc<Mutex<Worker>>,
 }
 
 impl Default for SyncLife {
@@ -237,14 +257,26 @@ impl SyncLife {
         paths: Arc<AppPaths>,
         preview: SyncPreview,
     ) -> Result<Receiver<Phase>, LoadError> {
+        self.launch(paths, Request::Manual(reader.clone(), preview))
+    }
+
+    pub(crate) fn scheduled(
+        &self,
+        paths: Arc<AppPaths>,
+        config: Schedule,
+    ) -> Result<Receiver<Phase>, LoadError> {
+        self.launch(paths, Request::Scheduled(config))
+    }
+
+    fn launch(&self, paths: Arc<AppPaths>, request: Request) -> Result<Receiver<Phase>, LoadError> {
         let mut worker = self.worker.lock().map_err(|_| LoadError::Failed)?;
-        if worker
-            .as_ref()
-            .is_some_and(|w| !w.drained.load(Ordering::Acquire))
-        {
-            return Err(LoadError::Locked);
+        match &*worker {
+            Worker::Closed => return Err(LoadError::Cancelled),
+            Worker::Running(active) if !active.drained.load(Ordering::Acquire) => {
+                return Err(LoadError::Locked);
+            }
+            _ => {}
         }
-        let reader = reader.clone();
         let registry = self.registry.clone();
         let control = Arc::new(Control::default());
         let running = control.clone();
@@ -256,15 +288,17 @@ impl SyncLife {
         let handle = thread::Builder::new()
             .name("local-import".into())
             .spawn(move || {
-                let result = run(&reader, paths, preview, &registry, &running, &tx);
+                let scheduled = matches!(request, Request::Scheduled(_));
+                let result = run(paths, request, &registry, &running, &tx);
                 done.store(true, Ordering::Release);
                 let _ = tx.force_send(match result {
                     Ok(phase) => phase,
                     Err(LoadError::Cancelled) => Phase::Cancelled,
+                    Err(LoadError::Locked) if scheduled => Phase::ScheduleBusy,
                     Err(error) => Phase::Failed(error),
                 });
             })?;
-        *worker = Some(Active {
+        *worker = Worker::Running(Active {
             control,
             drained,
             handle,
@@ -273,14 +307,17 @@ impl SyncLife {
     }
 
     pub(crate) fn cancel(&self) {
-        if let Some(worker) = self.worker.lock().expect("import worker poisoned").as_ref() {
+        if let Worker::Running(worker) = &*self.worker.lock().expect("import worker poisoned") {
             worker.control.cancel(&self.registry);
         }
     }
 
     pub(crate) fn shutdown(&self) -> anyhow::Result<()> {
-        let worker = self.worker.lock().expect("import worker poisoned").take();
-        if let Some(worker) = worker {
+        let worker = std::mem::replace(
+            &mut *self.worker.lock().expect("import worker poisoned"),
+            Worker::Closed,
+        );
+        if let Worker::Running(worker) = worker {
             worker.control.cancel(&self.registry);
             worker
                 .handle
@@ -291,46 +328,76 @@ impl SyncLife {
     }
 }
 
+// 只读检查版本并保留连接，禁止向不支持的数据库写入协调表。
+// 只有允许等待的手动导入才使用查询工作池并读取锁持有人。
+fn preflight(
+    paths: &AppPaths,
+    task: Option<&Task>,
+) -> Result<(Store, Option<String>, Option<Connection>), LoadError> {
+    let mut store = Store::new(paths)?;
+    if !store.paths.db_path.try_exists()? {
+        return Ok((store, None, None));
+    }
+    store.paths.db_path = store.paths.db_path.canonicalize()?;
+    let db = Connection::open_with_flags(&store.paths.db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    if let Some(task) = task {
+        db.busy_timeout(BUSY_TIMEOUT)?;
+        task.register(db.get_interrupt_handle())?;
+    } else {
+        db.busy_timeout(std::time::Duration::ZERO)?;
+    }
+    let version = read_schema_version(&db)?;
+    if version > latest_schema_version() {
+        return Err(LoadError::TooNew);
+    }
+    let holder = if task.is_some() && version == latest_schema_version() {
+        UsageRevisionObserver::default()
+            .observe_runtime(&store)?
+            .worker_lock
+            .map(super::holder)
+    } else {
+        None
+    };
+    Ok((store, holder, Some(db)))
+}
+
 fn run(
-    reader: &Reader,
     paths: Arc<AppPaths>,
-    preview: SyncPreview,
+    request: Request,
     registry: &JobRegistry,
     control: &Control,
     updates: &Sender<Phase>,
 ) -> Result<Phase, LoadError> {
-    // Reader::read takes a bootstrap lease on a cold profile. Admission must
-    // instead allow a genuine CLI lock waiter, but never let lock acquisition
-    // write even its coordination table into a newer database.
-    let (store, holder, _pin) =
-        reader
-            .workers
-            .run(&control.preflight, LOAD_TIMEOUT, move |task| {
-                let mut store = Store::new(&paths)?;
-                if !store.paths.db_path.try_exists()? {
-                    return Ok((store, None, None));
+    let scheduled = matches!(request, Request::Scheduled(_));
+    let ((store, holder, _pin), preview) = match request {
+        Request::Manual(reader, approved) => {
+            let opened = reader
+                .workers
+                .run(&control.preflight, LOAD_TIMEOUT, move |task| {
+                    preflight(&paths, Some(task))
+                })?;
+            (opened, approved)
+        }
+        Request::Scheduled(config) => {
+            // 偏好保存尚未完成或失败时，内存里的新授权不能替代已保存的授权。
+            if control.cancelled.load(Ordering::SeqCst) {
+                return Ok(Phase::Cancelled);
+            }
+            let saved = prefs::load(&paths);
+            if saved.prefs.damaged || config.minutes.is_none() || saved.schedule != config {
+                return Ok(Phase::ScheduleInvalid);
+            }
+            let opened = preflight(&paths, None)?;
+            match SyncPreview::scheduled(&opened.0, config.ssh, config.pricing) {
+                Ok(preview) if preview.has_targets() => (opened, preview),
+                Ok(_) => return Ok(Phase::Skipped),
+                Err(error) if error.is::<llmusage::sync::SyncBusy>() => {
+                    return Ok(Phase::ScheduleBusy);
                 }
-                store.paths.db_path = store.paths.db_path.canonicalize()?;
-                let db = Connection::open_with_flags(
-                    &store.paths.db_path,
-                    OpenFlags::SQLITE_OPEN_READ_ONLY,
-                )?;
-                db.busy_timeout(BUSY_TIMEOUT)?;
-                task.register(db.get_interrupt_handle())?;
-                let version = read_schema_version(&db)?;
-                if version > latest_schema_version() {
-                    return Err(LoadError::TooNew);
-                }
-                let holder = if version == latest_schema_version() {
-                    UsageRevisionObserver::default()
-                        .observe_runtime(&store)?
-                        .worker_lock
-                        .map(super::holder)
-                } else {
-                    None
-                };
-                Ok((store, holder, Some(db)))
-            })?;
+                Err(_) => return Ok(Phase::ScheduleInvalid),
+            }
+        }
+    };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -341,6 +408,9 @@ fn run(
         }
         let (id, mut events) = match preview.start(registry, &store) {
             Ok(started) => started,
+            Err(error) if error.is::<llmusage::sync::SyncBusy>() => {
+                return Ok(Phase::ScheduleBusy);
+            }
             Err(error) => {
                 // 只有核对成功且快照不符才算变更。锁争用或读取失败时没有可比较的快照。
                 return match error.downcast_ref::<llmusage::JobStartError>() {
@@ -352,6 +422,7 @@ fn run(
                     {
                         Err(LoadError::Changed)
                     }
+                    _ if scheduled => Ok(Phase::ScheduleInvalid),
                     _ => Ok(Phase::Unverified),
                 };
             }
@@ -424,7 +495,7 @@ fn run(
             }
             Some(JobStatus::Cancelled) => Ok(Phase::Cancelled),
             Some(JobStatus::Failed) if registry.preview_invalidated(id) => Err(LoadError::Changed),
-            Some(JobStatus::Failed) if store.current_worker_lock()?.is_some() => {
+            Some(JobStatus::Failed) if !scheduled && store.current_worker_lock()?.is_some() => {
                 Err(LoadError::Locked)
             }
             _ => Err(LoadError::Failed),

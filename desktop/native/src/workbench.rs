@@ -9,6 +9,7 @@ mod insights;
 mod navigation;
 mod quota;
 mod records;
+mod schedule;
 mod sessions;
 mod settings;
 mod shell;
@@ -139,6 +140,7 @@ pub struct Workbench {
     cutoff: DateTime<Utc>,
     auto_refresh_ms: u64,
     timer: Option<Task<()>>,
+    schedule_state: schedule::State,
     editor: Option<Editor>,
     reader: Reader,
     startup: startup::Startup,
@@ -219,6 +221,7 @@ impl Workbench {
             auto_refresh_ms: initial.auto_refresh_ms,
             cutoff: Utc::now(),
             timer: None,
+            schedule_state: schedule::State::default(),
             editor: None,
             reader: Reader::default(),
             startup: startup::Startup::Ready,
@@ -270,6 +273,7 @@ impl Workbench {
         })
         .detach();
         view.prepare_profile(cx);
+        view.reschedule_sync(initial.schedule, cx);
         view
     }
 
@@ -561,6 +565,7 @@ impl Workbench {
 
 impl Drop for Workbench {
     fn drop(&mut self) {
+        self.schedule_state.close();
         self.stop_sync();
         self.leave_page();
     }

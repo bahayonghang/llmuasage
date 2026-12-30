@@ -20,7 +20,12 @@ use crate::{
     theme::Sky,
 };
 
-use super::{Chrome, Load, Page, Workbench, icon::Icon};
+use super::{Chrome, Load, Page, Workbench, icon::Icon, schedule::Alarm};
+
+enum Trigger {
+    Manual(FocusHandle),
+    Scheduled(Alarm),
+}
 
 pub(super) struct State {
     sync: SyncLife,
@@ -41,6 +46,16 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn sync_busy(&self) -> bool {
+        self.review.is_some() || self.task.phase.active()
+    }
+
+    pub(super) fn clear_schedule_pause(&mut self) {
+        if self.task.phase == Phase::ScheduleInvalid {
+            self.task.phase = Phase::Idle;
+        }
+    }
+
     fn needs_restart(&self) -> bool {
         self.error == Some(LoadError::Changed)
             && !matches!(self.section, Section::Sync | Section::Diagnostics)
@@ -125,14 +140,17 @@ impl CurrentTask {
 }
 
 impl Phase {
-    fn progress(&self, p: Preferences) -> (&'static str, Icon) {
+    pub(super) fn progress(&self, p: Preferences) -> (&'static str, Icon) {
         match self {
             Phase::Idle => (p.tr("同步空闲", "Sync idle"), Icon::Idle),
             Phase::Waiting(_) => (p.tr("等待同步", "Sync waiting"), Icon::Waiting),
             Phase::Cancelling => (p.tr("正在取消同步", "Sync stopping"), Icon::Stopping),
             Phase::Completed(_) => (p.tr("同步完成", "Sync complete"), Icon::Done),
             Phase::Partial(_) => (p.tr("部分成功", "Partial success"), Icon::Status),
-            Phase::Skipped => (p.tr("已跳过同步", "Sync skipped"), Icon::Next),
+            Phase::Skipped | Phase::ScheduleBusy => {
+                (p.tr("已跳过同步", "Sync skipped"), Icon::Next)
+            }
+            Phase::ScheduleInvalid => (p.tr("计划已暂停", "Schedule paused"), Icon::Warning),
             Phase::Protected => (p.tr("已保护旧账", "History protected"), Icon::Next),
             Phase::SourceFailed | Phase::RemoteFailed(_) | Phase::Unverified | Phase::Failed(_) => {
                 (p.tr("同步出错", "Sync error"), Icon::Warning)
@@ -193,6 +211,8 @@ impl Phase {
                 values.join(" · ")
             }
             Self::Skipped => tr("已跳过同步。未找到可用输入，请检查来源设置和文件位置。", "Sync skipped. No inputs found. Check source settings and file locations.").into(),
+            Self::ScheduleBusy => tr("已跳过定时同步：同步锁忙。", "Scheduled sync skipped: sync lock busy.").into(),
+            Self::ScheduleInvalid => tr("计划已暂停。请检查同步策略和桌面设置，修复后重新选择间隔。", "Schedule paused. Check the sync policy and desktop settings, then reselect the interval.").into(),
             Self::Protected => tr("已跳过旧口径来源并保留历史。修复前请核对文件诊断。", "Legacy sources skipped. History kept. Check file diagnostics before repair.").into(),
             Self::SourceFailed => tr("来源读取失败。请检查来源文件和读取权限后重试。", "Could not read source data. Check the files and read permissions, then retry.").into(),
             Self::RemoteFailed(expected) => format!("{} 0/{expected} · {}", tr("远端完成", "Hosts completed"), tr("远端同步失败。请检查主机诊断后重试。", "Remote sync failed. Check host diagnostics and retry.")),
@@ -212,6 +232,13 @@ impl Workbench {
 
     pub(super) fn stop_sync(&mut self) {
         self.status.sync.cancel();
+    }
+
+    pub(super) fn cancel_import(&mut self) {
+        let task = &mut self.status.task;
+        if task.publish(task.generation, Phase::Cancelling) {
+            self.status.sync.cancel();
+        }
     }
 
     // Project the same phase that drives the status center, including
@@ -254,6 +281,7 @@ impl Workbench {
 
     fn import_button(&self, folded: bool, chrome: Chrome, cx: &Context<Self>) -> AnyElement {
         let cancel = self.syncing();
+        let generation = self.status.task.generation;
         let label = self.sync_label();
         let id = "toolbar-sync";
         let order = super::Slot::Sync.order();
@@ -290,17 +318,15 @@ impl Workbench {
         button
             .on_click(cx.listener(move |view, _, window, cx| {
                 window.focus(&focus, cx);
-                if cancel != view.status.task.phase.active()
+                if generation != view.status.task.generation
+                    || cancel != view.status.task.phase.active()
                     || view.status.task.phase == Phase::Cancelling
                 {
                     return;
                 }
                 if cancel {
-                    let task = &mut view.status.task;
-                    if task.publish(task.generation, Phase::Cancelling) {
-                        view.status.sync.cancel();
-                        cx.notify();
-                    }
+                    view.cancel_import();
+                    cx.notify();
                 } else {
                     view.review_sync(focus.clone(), confirm::Preview::Checking, cx);
                 }
@@ -314,20 +340,51 @@ impl Workbench {
         invoker: FocusHandle,
         cx: &mut Context<Self>,
     ) {
-        let task_id = self.status.task.begin();
-        let result = self
+        match self
             .status
             .sync
-            .start(&self.reader, self.paths.clone(), preview);
-        let events = match result {
-            Ok(events) => events,
+            .start(&self.reader, self.paths.clone(), preview)
+        {
+            Ok(events) => self.observe_import(events, Trigger::Manual(invoker), cx),
             Err(error) => {
+                let task_id = self.status.task.begin();
                 self.status.task.publish(task_id, Phase::Failed(error));
                 self.show_page(Load::Sync, cx);
                 cx.notify();
-                return;
             }
-        };
+        }
+    }
+
+    pub(super) fn start_scheduled(
+        &mut self,
+        alarm: Alarm,
+        config: crate::prefs::Schedule,
+        cx: &mut Context<Self>,
+    ) {
+        match self.status.sync.scheduled(self.paths.clone(), config) {
+            Ok(events) => self.observe_import(events, Trigger::Scheduled(alarm), cx),
+            Err(error) => {
+                let phase = match error {
+                    LoadError::Locked => Phase::ScheduleBusy,
+                    LoadError::Cancelled => Phase::Cancelled,
+                    _ => Phase::Failed(error),
+                };
+                self.schedule_state.finish(alarm, Utc::now(), &phase);
+                if self.settings.is_some() {
+                    cx.notify();
+                }
+            }
+        }
+    }
+
+    fn observe_import(
+        &mut self,
+        events: async_channel::Receiver<Phase>,
+        trigger: Trigger,
+        cx: &mut Context<Self>,
+    ) {
+        // 仅取得同一执行槽的任务可更新侧栏、状态页及取消目标。
+        let task_id = self.status.task.begin();
         cx.notify();
         cx.spawn(async move |this, cx| {
             loop {
@@ -343,22 +400,30 @@ impl Workbench {
                             return;
                         }
                         if terminal {
-                            // A later batch can fail after earlier ones committed.
-                            view.show_page(Load::Sync, cx);
-                            let review = match view.status.task.phase {
-                                Phase::Failed(LoadError::Changed) => {
-                                    Some(confirm::Preview::Checking)
-                                }
-                                Phase::Unverified => Some(confirm::Preview::Unverified),
-                                _ => None,
-                            };
-                            if let Some(preview) = review
+                            let phase = &view.status.task.phase;
+                            if let Trigger::Scheduled(alarm) = &trigger {
+                                view.schedule_state.finish(*alarm, Utc::now(), phase);
+                            }
+                            // 入场前跳过不改变报表。入场后即使失败也可能已提交部分分片。
+                            if !matches!(phase, Phase::ScheduleBusy | Phase::ScheduleInvalid) {
+                                view.show_page(Load::Sync, cx);
+                            }
+                            if let Trigger::Manual(invoker) = &trigger
                                 && !stopping
                                 && view.settings.is_none()
                                 && view.editor.is_none()
                                 && !view.export.previewing()
                             {
-                                view.review_sync(invoker.clone(), preview, cx);
+                                let review = match view.status.task.phase {
+                                    Phase::Failed(LoadError::Changed) => {
+                                        Some(confirm::Preview::Checking)
+                                    }
+                                    Phase::Unverified => Some(confirm::Preview::Unverified),
+                                    _ => None,
+                                };
+                                if let Some(preview) = review {
+                                    view.review_sync(invoker.clone(), preview, cx);
+                                }
                             }
                         }
                         cx.notify();
@@ -667,6 +732,28 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scheduled_tick_preserves_the_manual_progress_id_and_cancel_target() {
+        let mut state = State::new(SyncLife::default());
+        let manual = state.task.begin();
+        let progress = Phase::Progress {
+            source: llmusage::SourceKind::Codex,
+            files: 9,
+            imported: 7,
+        };
+        assert!(state.task.publish(manual, progress.clone()));
+        assert!(state.sync_busy());
+        assert_eq!(state.task.phase, progress);
+        assert!(state.task.publish(manual, Phase::Cancelling));
+        assert!(state.sync_busy());
+        assert!(state.task.publish(manual, Phase::Cancelled));
+        assert!(!state.sync_busy());
+        let scheduled = state.task.begin();
+        assert!(!state.task.publish(manual, Phase::Failed(LoadError::Failed)));
+        assert!(state.task.publish(scheduled, Phase::Acquired));
+        assert_eq!(state.task.phase, Phase::Acquired);
+    }
 
     #[test]
     fn remote_only_failure_offers_diagnostics_and_a_new_attempt() {

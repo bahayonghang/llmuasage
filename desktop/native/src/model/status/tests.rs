@@ -118,6 +118,86 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
 }
 
 #[test]
+fn scheduled_import_rechecks_saved_grants_and_never_waits_for_manual_work() -> anyhow::Result<()> {
+    isolated_import(
+        "scheduled_import_rechecks_saved_grants_and_never_waits_for_manual_work",
+        |root| {
+            use crate::prefs::{self, Edit, Schedule};
+            use llmusage::runtime::policy::{PolicyChange, SharedPolicy};
+
+            let paths = Arc::new(AppPaths::discover()?);
+            let store = Store::new(&paths)?;
+            store.bootstrap()?;
+            let session = root.join("codex/sessions/2026");
+            fs::create_dir_all(&session)?;
+            fs::write(
+                session.join("rollout-usage.jsonl"),
+                concat!(
+                    r#"{"timestamp":"2026-01-02T00:00:00Z","type":"event_msg","payload":{"type":"token_count","#,
+                    r#""info":{"last_token_usage":{"input_tokens":10,"output_tokens":3,"total_tokens":13}}}}"#,
+                    "\n"
+                ),
+            )?;
+            let policy =
+                |sources| SharedPolicy::load(&paths)?.save(&[PolicyChange::Enabled(sources)]);
+            policy([SourceKind::Codex].into())?;
+            let config = Schedule {
+                minutes: Some(15),
+                ..Default::default()
+            };
+            let reader = Reader::default();
+            let life = SyncLife::default();
+            let tick = || life.scheduled(paths.clone(), config).unwrap();
+            let lease = store.acquire_worker_lock_with(Duration::ZERO, HolderKind::Cli)?;
+            let manual = life
+                .start(&reader, paths.clone(), import_preview(&paths).unwrap())
+                .unwrap();
+            receive(&manual, |phase| matches!(phase, Phase::Waiting(_)));
+            assert!(matches!(
+                life.scheduled(paths.clone(), config),
+                Err(LoadError::Locked)
+            ));
+            life.cancel();
+            assert_eq!(receive(&manual, Phase::terminal), Phase::Cancelled);
+
+            prefs::update(&paths, Default::default(), &[Edit::Schedule(config)])?;
+            for _ in 0..2 {
+                let skipped = receive(&tick(), |_| true);
+                assert_eq!(skipped, Phase::ScheduleBusy);
+                assert_eq!(store.current_worker_lock()?.as_ref(), Some(lease.meta()));
+            }
+            drop(lease);
+            policy(Default::default())?;
+            assert_eq!(receive(&tick(), Phase::terminal), Phase::Skipped);
+            policy([SourceKind::Codex].into())?;
+            assert!(matches!(
+                receive(&tick(), Phase::terminal),
+                Phase::Completed(Receipt { inserted: 1, .. })
+            ));
+            assert!(store.current_worker_lock()?.is_none());
+            let invalid = || assert_eq!(receive(&tick(), Phase::terminal), Phase::ScheduleInvalid);
+            let mut unsaved = config;
+            unsaved.ssh = true;
+            let attempt = life.scheduled(paths.clone(), unsaved).unwrap();
+            assert_eq!(receive(&attempt, Phase::terminal), Phase::ScheduleInvalid);
+            fs::write(paths.root_dir.join("sync-policy.json"), b"{")?;
+            invalid();
+            fs::write(paths.root_dir.join("sync-policy.json"), br#"{"version":1}"#)?;
+            fs::write(paths.root_dir.join("desktop.json"), b"{")?;
+            invalid();
+            let late_tick = life.clone();
+            life.shutdown()?;
+            assert!(matches!(
+                late_tick.scheduled(paths.clone(), config),
+                Err(LoadError::Cancelled)
+            ));
+            assert!(store.current_worker_lock()?.is_none());
+            Ok(())
+        },
+    )
+}
+
+#[test]
 fn input_changed_while_waiting_requires_a_fresh_preview() -> anyhow::Result<()> {
     isolated_import(
         "input_changed_while_waiting_requires_a_fresh_preview",
@@ -240,6 +320,36 @@ fn remote_failure_partial_commit_and_retry() -> anyhow::Result<()> {
         })?);
         stream.push('\n');
         assert!(matches!(run(&stream)?, Phase::Completed(_)));
+        // 同一进程刚完成手动远端同步，定时默认仍不能继承它的授权。
+        let scheduled = SyncLife::default();
+        let mut config = crate::prefs::Schedule {
+            minutes: Some(15),
+            ..Default::default()
+        };
+        let save = |value| {
+            crate::prefs::update(
+                &paths,
+                Default::default(),
+                &[crate::prefs::Edit::Schedule(value)],
+            )
+        };
+        save(config)?;
+        let offline = scheduled.scheduled(paths.clone(), config).unwrap();
+        assert_eq!(receive(&offline, Phase::terminal), Phase::Skipped);
+        config.ssh = true;
+        save(config)?;
+        fs::write(root.join("mode"), b"pending")?;
+        let closing = scheduled.scheduled(paths.clone(), config).unwrap();
+        receive(&closing, |phase| *phase == Phase::Remote);
+        assert!(matches!(
+            scheduled.start(&reader, paths.clone(), import_preview(&paths).unwrap()),
+            Err(LoadError::Locked)
+        ));
+        scheduled.shutdown()?;
+        assert_eq!(receive(&closing, Phase::terminal), Phase::Cancelled);
+        assert!(store.current_worker_lock()?.is_none());
+        assert!(!root.join("not-stopped").exists());
+        fs::write(root.join("mode"), b"complete")?;
         store.hosts().upsert(&host("broken"))?;
         assert!(matches!(
             run(&stream)?,
