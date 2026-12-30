@@ -1,7 +1,7 @@
 use chrono::DateTime;
 use gpui::{
-    AnyElement, Context, Div, FontWeight, KeyDownEvent, Role, ScrollHandle, Stateful, Window, div,
-    prelude::*, px, rgb, text,
+    AccessibleAction, AnyElement, Context, Div, FontWeight, KeyDownEvent, Role, ScrollHandle,
+    Stateful, Window, div, prelude::*, px, rgb, text,
 };
 use llmusage::{ReportTimezone, query::LogRecord};
 
@@ -320,6 +320,10 @@ impl Workbench {
 }
 
 impl State {
+    fn row_expanded(&self, index: usize) -> bool {
+        self.detail.as_ref().is_some_and(|d| d.index == index)
+    }
+
     fn result_focused(&self, window: &Window) -> bool {
         self.explorer.result_focused(window)
             || self.previous.is_focused(window)
@@ -570,7 +574,7 @@ impl Columns {
         cx: &Context<Workbench>,
     ) -> AnyElement {
         let busy = state.navigating();
-        let expanded = state.detail.as_ref().is_some_and(|d| d.index == index);
+        let expanded = state.row_expanded(index);
         let number = state.history.len() * PAGE_SIZE as usize + index + 1;
         let verb = if expanded {
             p.tr("收起记录", "Collapse record")
@@ -675,7 +679,22 @@ impl Columns {
             )
             .into_any_element();
         }
+        // UIA 对有展开状态的行发送 Expand/Collapse，而不是 Click。只接收当前
+        // 可用的动作，执行时再核对状态，避免重绘前重复送达的同一请求反向切换。
+        let action = if expanded {
+            AccessibleAction::Collapse
+        } else {
+            AccessibleAction::Expand
+        };
+        let view = cx.weak_entity();
         button
+            .on_a11y_action(action, move |_, window, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    if this.records.row_expanded(index) == expanded {
+                        this.toggle_record(index, window, cx);
+                    }
+                });
+            })
             .hover(move |s| s.bg(rgb(sky.rail)).text_color(rgb(sky.ink)))
             .active(move |s| {
                 s.bg(rgb(sky.input_wash))
