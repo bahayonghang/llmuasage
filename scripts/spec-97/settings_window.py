@@ -48,8 +48,8 @@ class SettingsWindow(ShellWindow, QuotaWindow):
             gui.PostMessage(self.hwnd, wc.WM_CHAR, ord(ch), 1)
         sleep(.15)
 
-    def focus(self, step, target, *required):
-        nodes = self.see(step, *required)
+    def focus(self, step, target, *required, **conditions):
+        nodes = self.see(step, *required, **conditions)
         focused = [n["id"] or n["name"] for n in nodes if n["focused"]]
         require(focused == [target], f"{step}: {focused} instead of {target}")
         return nodes
@@ -212,33 +212,50 @@ def scope_return(args, env, db, receipt):
 def return_paths(args, env, db, receipt):
     failures = []
     with opened(args, env, receipt) as win:
-        for page, expected in (("行为分析", "已计价记录 · 3 / 96"), ("用量分析", "$0.375"),
-                               ("运行状态", "工作锁可用")):
+        def tab_to(command):
+            for _ in range(1 + sum(bool(n["focusable"]) for n in win.snapshot())):
+                win.key(wc.VK_TAB)
+                if any(n["focused"] and n["name"] == command for n in win.snapshot()):
+                    return
+            raise RuntimeError(f"Cannot tab to {command}")
+
+        for page, expected, key in (("行为分析", "已计价记录 · 3 / 96", "Enter"),
+                                    ("用量分析", "$0.375", "Enter"),
+                                    ("运行状态", "工作锁可用", "Ctrl+R")):
             win.click(page)
             win.see(f"{page} loaded", contains=[expected])
             change_one_token(db, 1)
             win.click("设置")
             win.key(wc.VK_ESCAPE)
             try:
-                win.see(f"{page} stale before Settings", "重新加载")
+                win.focus(f"{page} stale before Settings", "settings", "重新加载")
             except TimeoutError:
                 failures.append(page)
             else:
                 win.click("重新加载")
-                win.see(f"{page} new revision", contains=[expected], absent=["重新加载"])
+                win.focus(f"{page} new revision", "refresh", contains=[expected], absent=["重新加载"])
+                win.key(wc.VK_TAB)
+                win.focus(f"{page} Tab after click", "filters")
                 win.click("设置")
                 win.key(wc.VK_ESCAPE)
-                win.see(f"{page} unchanged", contains=[expected], absent=["重新加载"])
+                win.focus(f"{page} unchanged", "settings", contains=[expected], absent=["重新加载"])
             change_one_token(db, -1)
+            win.click("设置")
+            win.key(wc.VK_ESCAPE)
+            win.focus(f"{page} stale after restore", "settings", "重新加载")
+            tab_to("重新加载")
+            win.focus(f"{page} before {key}", "重新加载")
+            if key == "Enter":
+                win.key(wc.VK_RETURN)
+            else:
+                win.ctrl("R")
+            win.focus(f"{page} after {key}", "refresh", contains=[expected], absent=["重新加载"])
+            win.key(wc.VK_TAB)
+            win.focus(f"{page} Tab after {key}", "filters")
         win.click("总览")
         win.click("筛选")
         for command in ("清除筛选", "取消", "应用"):
-            for _ in range(1 + sum(bool(n["focusable"]) for n in win.snapshot())):
-                win.key(wc.VK_TAB)
-                if any(n["focused"] and n["name"] == command for n in win.snapshot()):
-                    break
-            else:
-                raise RuntimeError(f"Cannot tab to {command}")
+            tab_to(command)
             win.ctrl(",")
             win.focus(f"Settings from {command}", "settings-back")
             win.key(wc.VK_ESCAPE)
@@ -419,7 +436,7 @@ def exercise(args, env, db, receipt):
         win.key(wc.VK_ESCAPE)
         win.see("stale report", "重新加载", "3,028")
         win.click("重新加载")
-        win.see("reloaded", "3,029", absent=["重新加载"])
+        win.focus("reloaded", "refresh", "3,029", absent=["重新加载"])
         change_one_token(db, -1)
         if args.timer:
             started = monotonic()

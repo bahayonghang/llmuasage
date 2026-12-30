@@ -177,6 +177,7 @@ pub struct Workbench {
     settings: Option<settings::Pane>,
     validation: Option<Task<()>>,
     expired: bool,
+    reload_focus: controls::TabStop,
     export: export::Export,
     scope: Scope,
     cutoff: DateTime<Utc>,
@@ -260,6 +261,7 @@ impl Workbench {
             settings: None,
             validation: None,
             expired: false,
+            reload_focus: Default::default(),
             export: export::Export::default(),
             scope: initial.scope,
             auto_refresh_ms: initial.auto_refresh_ms,
@@ -635,6 +637,10 @@ impl Render for Workbench {
         sky.metrics = metrics;
         sky.numbers = self.numbers;
         let chrome = sky.chrome(appearance.mica);
+        // 点击、快捷键或同步都可能撤下重载提示，只接回仍在该按钮上的焦点。
+        if !self.expired && self.reload_focus.is_focused(window) {
+            window.focus(&self.focus[Control::Refresh as usize], cx);
+        }
         self.recover_preview_focus(window, cx);
         self.reveal.update(window, cx, metrics);
         let root = self.root_element(chrome, window, cx);

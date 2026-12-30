@@ -318,6 +318,8 @@ impl Workbench {
 
     pub(super) fn reload_notice(&self, sky: Sky, cx: &Context<Self>) -> Div {
         let p = self.prefs;
+        let order = super::Slot::Body.order();
+        let label = p.tr("重新加载", "Reload");
         div()
             .flex()
             .items_center()
@@ -331,15 +333,8 @@ impl Workbench {
                 ),
             ))
             .child(
-                self.actions
-                    .button(
-                        cx,
-                        "reload-workspace",
-                        p.tr("重新加载", "Reload"),
-                        super::Slot::Body.order(),
-                        false,
-                        sky,
-                    )
+                super::filters::action("reload-workspace", label, order, false, sky)
+                    .track_focus(self.reload_focus.handle(order, cx))
                     .on_click(cx.listener(|view, _, _, cx| view.reload(true, cx))),
             )
     }
