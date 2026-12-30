@@ -83,11 +83,21 @@ def costs(args, env, db, receipt):
         win.click("费用明细")
         def read(label, width, page):
             nodes = win.see(label, "已知费用 · USD", "上一页" if page else "下一页")
-            require(costs_ready([n["name"] for n in nodes if not n["offscreen"]],
-                                rows[page*6:page*6+6]), "Wrong coverage or row")
+            expected = rows[page*6:page*6+6]
+            shown = [n for n in nodes if not n["offscreen"]]
+            require(costs_ready([n["name"] for n in shown], expected), "Wrong coverage or row")
             ids = win.shot(label, width, "dark")
+            if page:
+                expand = [n["name"] for n in shown if n["role"] == "ControlType.Button"
+                          and n["name"].startswith("展开 · ")]
+                require(expand == ["展开 · " + " · ".join(expected[0][:2])], "Wrong expansion targets")
+            # Wide readings end together; stacked readings start under the name.
+            edge = "right" if width == 1280 else "left"
+            edges = [n[edge] for n in shown if n["name"].endswith(" 条记录")]
+            require(len(edges) == len(expected) and max(edges) - min(edges) <= 1,
+                    f"{label}: inconsistent {edge} edges of cost readings: {edges}")
             if width == 1280:
-                for i in range(len(rows[page*6:page*6+6])):
+                for i in range(len(expected)):
                     visible(ids.values(), f"status-row-{i}", "status-data")
         read("costs", 1280, 0)
         win.key(wc.VK_TAB)
@@ -98,6 +108,12 @@ def costs(args, env, db, receipt):
         read("previous", 1280, 0)
         win.layout(720)
         read("narrow", 720, 0)
+        win.key(wc.VK_END)
+        bottom = win.focus("Narrow last reading", "status-data")
+        visible(bottom, "status-row-5", "status-data")
+        win.capture(720, "dark", "narrow-end")
+        win.key(wc.VK_HOME)
+        visible(win.focus("Narrow first reading", "status-data"), "status-row-0", "status-data")
         win.click("下一页")
         read("narrow-last", 720, 1)
         win.click("模型")
@@ -352,7 +368,9 @@ def retry(args, env, db, receipt):
         win.see("External commit", "Known cost · USD", contains=["140 tokens"])
         win.shot("changed", 1280, "light")
         win.layout(720)
-        win.shot("narrow-light", 720, "light")
+        win.shot("narrow-light", 720, "light", "9 tokens · 1 record", "2 tokens · 2 records")
+        win.click("Next")
+        win.see("Single token", "1 token · 1 record", "0 tokens · 1 record")
 
 
 def main():

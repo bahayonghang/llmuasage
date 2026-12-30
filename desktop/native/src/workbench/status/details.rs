@@ -378,14 +378,24 @@ impl Workbench {
                     )
                 }),
         );
+        let can_expand = |row: &Row| row.name.chars().nth(40).is_some();
+        let expand_column = !compact && report.rows.iter().any(can_expand);
+        let gap = px(12.);
+        // 横排按较长的收起文案预留整列，短名称只留间距，不增加焦点或朗读节点。
+        let expand_width = (sky.metrics.text(if p.english { 68. } else { 32. }) + px(20.))
+            .max(sky.metrics.target());
         for (index, row) in report.rows.iter().enumerate() {
             let detail = row_detail(row, p);
-            let mut reading = format!("{} {}", grouped(row.tokens as u64), tr("Token", "tokens"));
-            if let Some(events) = row.events {
-                reading.push_str(&format!(" · {events} {}", tr("条记录", "records")));
-            }
+            let tokens = grouped(row.tokens as u64);
+            let unit = tr("Token", if row.tokens == 1 { "token" } else { "tokens" });
+            let reading = if let Some(events) = row.events {
+                let records = tr("条记录", if events == 1 { "record" } else { "records" });
+                format!("{tokens} {unit} · {events} {records}")
+            } else {
+                format!("{tokens} {unit}")
+            };
             let expanded = self.status.expanded == Some(index);
-            let expandable = row.name.chars().count() > 40;
+            let expandable = can_expand(row);
             let title = div()
                 .flex()
                 .gap(px(8.))
@@ -409,7 +419,7 @@ impl Workbench {
             if !detail.is_empty() {
                 line = line.child(metadata(detail, sky));
             }
-            let mut item = div().flex().items_center().gap(px(12.)).child(line);
+            let mut item = div().flex().items_center().gap(gap).child(line);
             if let Some(mut next) = row.filter(&self.scope) {
                 let selected = self.scope == next;
                 let label = match (section, selected) {
@@ -454,6 +464,7 @@ impl Workbench {
                             false,
                             sky,
                         )
+                        .when(expand_column, |button| button.w(expand_width))
                         .aria_expanded(expanded)
                         .aria_label(format!("{label} · {}", row.name))
                         .on_click(cx.listener(move |view, _, _, cx| {
@@ -461,6 +472,8 @@ impl Workbench {
                             cx.notify();
                         })),
                 );
+            } else if expand_column {
+                item = item.pr(expand_width + gap);
             }
             body = body.child(
                 item.id(("distribution", index))
