@@ -393,7 +393,7 @@ impl Workbench {
         let paths = self.paths.clone();
         let scope = self.scope.clone();
         let cutoff = self.cutoff;
-        let importing = self.syncing();
+        let importing = self.status.importing_overview();
         let read = cx.background_spawn(async move {
             if importing {
                 reader.import_summary(&paths, scope, cutoff, &cancel)

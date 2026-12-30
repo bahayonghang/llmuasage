@@ -50,6 +50,10 @@ impl State {
         self.review.is_some() || self.task.phase.active()
     }
 
+    pub(super) fn importing_overview(&self) -> bool {
+        self.task.admitted
+    }
+
     pub(super) fn clear_schedule_pause(&mut self) {
         if self.task.phase.pauses_schedule() {
             self.task.phase = Phase::Idle;
@@ -118,12 +122,14 @@ impl Drop for State {
 struct CurrentTask {
     generation: u64,
     phase: Phase,
+    admitted: bool,
 }
 
 impl CurrentTask {
     fn begin(&mut self) -> u64 {
         self.generation += 1;
         self.phase = Phase::Starting;
+        self.admitted = false;
         self.generation
     }
 
@@ -134,6 +140,17 @@ impl CurrentTask {
         {
             return false;
         }
+        // 预检跳过不会刷新报表，不能提前切换到无版本摘要。进度可能合并，
+        // 任一入场事件都有效；窗口发起的取消不改变入场状态。
+        self.admitted = match phase {
+            Phase::Cancelling => self.admitted,
+            Phase::Waiting(_)
+            | Phase::Acquired
+            | Phase::Source { .. }
+            | Phase::Progress { .. }
+            | Phase::Remote => true,
+            _ => false,
+        };
         self.phase = phase;
         true
     }
@@ -758,6 +775,102 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scheduled_preflight_keeps_overview_trend_and_rankings() -> anyhow::Result<()> {
+        use std::{fs, sync::Arc};
+
+        use crate::{model::Reader, prefs::Schedule};
+        use llmusage::{Fixture, SeedEvent};
+
+        let db = Fixture::new()?;
+        db.seed_event(SeedEvent {
+            event_at: "2026-11-01T00:30:00Z",
+            model: "history",
+            ..Default::default()
+        })?;
+        let paths = db.paths();
+        fs::write(
+            paths.root_dir.join("sync-policy.json"),
+            include_bytes!("../../../../tests/fixtures/policy/all-disabled.json"),
+        )?;
+        fs::write(
+            paths.root_dir.join("desktop.json"),
+            br#"{"schedule_minutes":15}"#,
+        )?;
+        let config = Schedule {
+            minutes: Some(15),
+            ..Default::default()
+        };
+        let reader = Reader::default();
+        let scope = Scope {
+            preset: "rolling24h".into(),
+            timezone: "UTC".into(),
+            ..Default::default()
+        };
+        let cutoff = "2026-11-01T01:00:00Z".parse()?;
+        let cancel = Cancel::default();
+        let mut state = State::new(SyncLife::default());
+        let events = state
+            .sync
+            .scheduled(Arc::new(paths.clone()), config)
+            .unwrap();
+        let id = state.task.begin();
+        // 先捕获预检时的读取模式，等后台退出再开库，避免夹具争锁。
+        // 暂缓发布终态，让两次读取分别在窗口收到终态的前后完成。
+        let first_mode = state.importing_overview();
+        let delayed = state.importing_overview();
+        let skipped = events.recv_blocking()?;
+        state.sync.shutdown()?;
+        assert_eq!(skipped, Phase::ScheduleNoTargets);
+        assert!(!skipped.refreshes_reports_on_finish());
+        let read = |importing| {
+            if importing {
+                reader.import_summary(paths, scope.clone(), cutoff, &cancel)
+            } else {
+                reader.summary(paths, &scope, cutoff, &cancel)
+            }
+            .unwrap()
+        };
+        let first = read(first_mode);
+        assert!(state.task.publish(id, skipped));
+
+        for summary in [first, read(delayed)] {
+            assert_eq!(summary.tokens, 1);
+            let chart = reader
+                .insights(paths, scope.clone(), cutoff, summary, &cancel)
+                .expect("预检跳过后无需手动刷新即可读取趋势和排行");
+            assert_eq!(chart.bands[0].reading.unwrap().total, 1);
+            assert_eq!(chart.models[0].name.as_deref(), Some("history"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn scheduled_preflight_preserves_committed_browsing_after_admission() {
+        let mut state = State::new(SyncLife::default());
+        for phase in [
+            Phase::Acquired,
+            Phase::Progress {
+                source: llmusage::SourceKind::Codex,
+                files: 1,
+                imported: 1,
+            },
+            Phase::Remote,
+        ] {
+            let id = state.task.begin();
+            assert!(state.task.publish(id, phase));
+            assert!(state.importing_overview());
+            assert!(state.task.publish(id, Phase::Cancelling));
+            assert!(state.importing_overview());
+            assert!(state.task.publish(id, Phase::Cancelled));
+            assert!(!state.importing_overview());
+        }
+        let id = state.task.begin();
+        assert!(state.task.publish(id, Phase::Cancelling));
+        assert!(state.sync_busy());
+        assert!(!state.importing_overview());
+    }
 
     #[test]
     fn scheduled_tick_preserves_the_manual_progress_id_and_cancel_target() {
