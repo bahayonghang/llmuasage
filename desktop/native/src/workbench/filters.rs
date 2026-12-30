@@ -248,7 +248,13 @@ pub(super) fn action_with_availability(
             el.hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
         })
         .focus(move |s| sky.focus_outline(s))
-        .child(div().min_w_0().truncate().child(label))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .when(!enabled && sky.high_contrast, |el| el.line_through())
+                .child(label),
+        )
 }
 
 impl Workbench {
