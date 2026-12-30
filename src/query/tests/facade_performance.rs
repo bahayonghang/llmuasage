@@ -676,11 +676,30 @@ fn statistics_distribution_reduces_repeated_long_keys_without_sqlite_sort() -> R
         }
     }
 
+    // 沿用 #98 wide 的 1,440 个长模型、每模型 16 条及计价分布。
+    // 逆序交错写入，跨两个月和两个来源形成 5,760 组，每组重复四次。
     let fixture = Fixture::new()?;
-    fixture.seed_dashboard(96)?;
+    let prefix = "中英文长名称-LongModelName-".repeat(5);
     fixture.store().open_connection()?.execute(
-        "UPDATE usage_event SET model = ?1 || model",
-        ["长模型名称".repeat(32)],
+        "WITH RECURSIVE
+            models(i) AS (VALUES(1439) UNION ALL SELECT i-1 FROM models WHERE i>0),
+            slots(j) AS (VALUES(15) UNION ALL SELECT j-1 FROM slots WHERE j>0),
+            events AS (
+                SELECT i, j,
+                    CASE WHEN i=1439 AND j=15 THEN 9007199254740993 ELSE 10+j END AS tokens,
+                    CASE WHEN j<8 THEN '2026-10-31T00:00:00Z'
+                         ELSE '2026-11-01T00:00:00Z' END AS stamp
+                FROM slots CROSS JOIN models
+            )
+         INSERT INTO usage_event(event_key, source, model, event_at, hour_start,
+            input_tokens, cache_creation_tokens, cache_read_tokens, output_tokens,
+            reasoning_output_tokens, total_tokens, created_at, pricing_status, cost_with_cache_usd)
+         SELECT printf('wide:%d:%d',i,j), CASE WHEN j%2=0 THEN 'pi' ELSE 'omp' END,
+            ?1 || printf('%04d',i), stamp, stamp, tokens-5, 1, 1, 3, 1, tokens, stamp,
+            CASE WHEN j<6 THEN 'source_reported' WHEN j<8 THEN 'snapshot' ELSE 'unpriced' END,
+            CASE WHEN j<6 THEN 0.125 ELSE 0 END
+         FROM events",
+        [&prefix],
     )?;
     let mut dashboard = Dashboard::open(fixture.store())?;
     dashboard
@@ -693,10 +712,47 @@ fn statistics_distribution_reduces_repeated_long_keys_without_sqlite_sort() -> R
         },
         super::StatisticsMetric::Tokens,
     )?;
-    assert_eq!(dist.periods[0].metrics.event_count, 96);
-    assert_eq!(dist.models.len(), 3);
-    assert!(dist.models.iter().all(|m| m.metrics.event_count == 32));
     assert_eq!(SORTS.take(), Some(0));
+    assert_eq!(dist.periods.len(), 2);
+    let october = &dist.periods[0];
+    let november = &dist.periods[1];
+    assert_eq!(october.label, "2026-10");
+    assert_eq!(october.metrics.event_count, 11_520);
+    assert_eq!(october.metrics.total_tokens, 155_520);
+    assert_eq!(october.metrics.priced_records, 11_520);
+    assert_eq!(october.metrics.cost_usd, Some(1_080.0));
+    assert_eq!(november.label, "2026-11");
+    assert_eq!(november.metrics.event_count, 11_520);
+    assert_eq!(november.metrics.total_tokens, 9_007_199_254_988_648);
+    assert_eq!(november.metrics.priced_records, 0);
+    assert_eq!(november.metrics.cost_usd, None);
+
+    assert_eq!(dist.sources.len(), 2);
+    assert_eq!(dist.sources[0].name.as_deref(), Some("omp"));
+    assert_eq!(dist.sources[0].metrics.total_tokens, 9_007_199_254_948_328);
+    assert_eq!(dist.sources[1].name.as_deref(), Some("pi"));
+    assert_eq!(dist.sources[1].metrics.total_tokens, 195_840);
+
+    // 极值模型排首位，其余同分按名称升序，第六行合并剩余 1,435 个模型。
+    assert_eq!(dist.models.len(), 6);
+    for (row, id) in dist.models.iter().zip([1439, 0, 1, 2, 3]) {
+        assert_eq!(row.name, Some(format!("{prefix}{id:04}")));
+        assert_eq!(row.metrics.event_count, 16);
+        assert_eq!(row.metrics.priced_records, 8);
+        assert_eq!(row.metrics.cost_usd, Some(0.75));
+        let tokens = if id == 1439 {
+            9_007_199_254_741_248
+        } else {
+            280
+        };
+        assert_eq!(row.metrics.total_tokens, tokens);
+    }
+    let other = &dist.models[5];
+    assert_eq!(other.name, None);
+    assert_eq!(other.metrics.event_count, 22_960);
+    assert_eq!(other.metrics.total_tokens, 401_800);
+    assert_eq!(other.metrics.priced_records, 11_480);
+    assert_eq!(other.metrics.cost_usd, Some(1_076.25));
     Ok(())
 }
 

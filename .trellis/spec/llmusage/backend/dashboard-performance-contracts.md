@@ -73,8 +73,36 @@ TimeWindow::query_filter(&QueryFilter)
   stable filters still match.
 - Local statistics load the usage projection and sections belonging to the
   active page. Local Overview loads its event-level statistics summary, then at most 120 time buckets and the Top 5 sources and models plus their remainders. The local clients use the canonical session key and sum unclassified and excess Token counts independently per event. Certified v3 native Antigravity reasoning is a separate known component. Other reasoning remains diagnostic. On an empty time selection the summary may include the latest event matching the non-date filters. Source evidence and diagnostics belong to runtime status.
-  Records loads logs and the applicable calendar. Its distribution groups matching events by reporting period, model and source in one aggregate query. The all-time period scale may also probe the first and last timestamps. Source options use the selected bucket projection without computing the most recent event for each source. Sessions loads its range summary, up to 120 recent active reporting dates, project/model distributions (Top 10, remainder and unknown), Top Sessions and weekly activity. Whole-range and daily distinct counts use the report session identity independently. Behavior, Explorer and runtime status have their own
+  Records loads logs and the applicable calendar. Source options use the selected
+  bucket projection without computing the most recent event for each source.
+  Sessions loads its range summary, up to 120 recent active reporting dates,
+  project/model distributions (Top 10, remainder and unknown), Top Sessions and
+  weekly activity. Whole-range and daily distinct counts use the report session
+  identity independently. Behavior, Explorer and runtime status have their own
   destinations. Old fragments resolve to the page containing their panel.
+- Overview and Records share `Dashboard::record_distribution` in
+  `src/query/statistics.rs`. In one read snapshot, scan matching `usage_event`
+  rows once for the trend, rankings and optional split series. The all-time
+  scale may also probe the first and last timestamps. Stream seven columns:
+  reporting period, model, source, input, output, stored total tokens and
+  nullable priced cost. SQLite must not sort or group the event rows.
+- Keep one accumulator per distinct `(period, model, source)` in a Rust
+  `BTreeMap`, never a buffer of events. For G distinct triples the reducer
+  retains O(G) entries plus the bytes of their keys, not a fixed Top 5 budget.
+  Repeated events reuse an entry; in the worst case every event has a distinct
+  key. Return periods in start-time order and rank by descending metric, then
+  ascending name, with a single unnamed remainder after the Top 5.
+- Preserve both cost rounding steps. Sum `cost_with_cache_usd` for `static`,
+  `snapshot` and `source_reported` rows in scan order within each triple using
+  SQLite-compatible compensated summation. Finish each group before adding its
+  rounded cost to period, model, source and split totals in binary key order,
+  again with compensation. Count priced zeroes; unpriced events contribute
+  tokens and records but no cost. No priced values means null, not zero.
+  Opposite infinities that produce an indeterminate group sum yield null for
+  that group. No matches produce empty periods, rankings and series. Check
+  integer additions within and across groups and propagate SQLite's
+  `integer overflow` error rather than wrapping, saturating or returning partial
+  totals.
 - Recent activity has its own local HTTP/IPC cursor, with a default of 20 sessions
   and a server maximum of 100 per page. Order by the last scoped event instant
   descending, then the report session identity ascending. The read transaction
@@ -222,6 +250,12 @@ TimeWindow::query_filter(&QueryFilter)
 - When comparing the three-view statistics flow, record cold Windows process launch, input feedback, IPC response bytes and the first correct rendered content separately from Web HTTP measurements. Use the same source rows and report timezone on both versions. Compare the matching 7-day, 30-day and all-time ranges. Measure Today and rolling 24 hours independently of the legacy yesterday-plus-today preset.
 - Rust contract tests assert interactive fields, one selected trend, no cursor
   array, and unchanged full/core behavior.
+- Distribution tests in `src/query/tests/facade_performance.rs` check SQL
+  statement counts, zero SQLite sorts and ordered totals with repeated long keys at the
+  [#98 wide model cardinality](../../../../docs/reports/spec-97/98.md).
+  `tests/query/statistics.rs` covers two-stage rounding and integer overflow.
+  A zero sort count does not measure process memory or replace the paired
+  performance measurements.
 - Rust cancellation tests force both an interruptible SQLite statement and an
   interrupt-ignoring closure. They assert the hard response boundary, permit
   ownership through real completion, supervisor counters/duration, matching
