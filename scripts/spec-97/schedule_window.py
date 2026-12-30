@@ -18,6 +18,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, time
+from uuid import uuid4
 
 import psutil
 import win32api
@@ -368,7 +369,8 @@ def replay(args):
         # Contain the private-desktop launchers, UIA observers and CLI as well
         # as the per-window Jobs. No launcher may outlive this replay.
         with ExitStack() as stack:
-            job = stack.enter_context(closing(win32job.CreateJobObject(None, None)))
+            name = rf"Local\llmusage-113-{uuid4().hex}"
+            job = stack.enter_context(closing(win32job.CreateJobObject(None, name)))
             key = win32job.JobObjectExtendedLimitInformation
             limits = win32job.QueryInformationJobObject(job, key)
             limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
