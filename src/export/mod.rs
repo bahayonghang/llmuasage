@@ -49,6 +49,8 @@ fn strip_export_path_fields(value: &mut Value) {
     match value {
         Value::Object(map) => {
             map.remove("archive_root");
+            // 文件游标以来源文件的完整路径为键，离线看板只需保留游标状态。
+            map.remove("cursor_key");
             for child in map.values_mut() {
                 strip_export_path_fields(child);
             }

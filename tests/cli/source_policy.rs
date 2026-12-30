@@ -472,15 +472,63 @@ fn faulty_source_inventory_omits_private_paths_from_jobs_logs_and_html() -> Resu
     for entry in logs {
         assert!(!String::from_utf8_lossy(&fs::read(entry.path())?).contains(marker));
     }
+    assert_bundle_omits_location(export_html(&fixture)?, marker)
+}
+
+#[test]
+fn successful_grok_import_keeps_cursor_paths_out_of_html() -> Result<()> {
+    let fixture = ReportCliFixture::new()?;
+    let marker = "private-grok-source";
+    let grok = fixture.home.join(marker);
+    let session = grok.join("sessions/synthetic-workspace/probe-session");
+    fs::create_dir_all(&session)?;
+    fs::write(
+        session.join("updates.jsonl"),
+        r#"{"params":{"update":{"sessionUpdate":"turn_completed","prompt_id":"p1","usage":{"inputTokens":10,"outputTokens":5,"totalTokens":15,"modelUsage":{"grok-4.6-build":{}}}},"_meta":{"agentTimestampMs":1700000001000}}}
+"#,
+    )?;
+    SharedPolicy::load(&fixture.paths)?.save(&[
+        PolicyChange::Enabled([SourceKind::Grok].into()),
+        PolicyChange::Location(SourceKind::Grok, Some(SourceLocation::Folders(vec![grok]))),
+    ])?;
+    let result = isolated_sync(&fixture).output()?;
+    assert!(result.status.success(), "{result:?}");
+    let exported = export_html(&fixture)?;
+
+    let local = Dashboard::open(&Store::new(&fixture.paths)?)?.health()?;
+    assert_eq!(local.cursors.len(), 1);
+    assert!(local.cursors[0].cursor_key.contains(marker));
+    let snapshot: Value = serde_json::from_slice(&fs::read(exported.join("snapshot.json"))?)?;
+    assert_eq!(snapshot["overview"]["total_events"], 1);
+    assert_eq!(
+        snapshot["projects"][0]["project_label"],
+        "synthetic-workspace"
+    );
+    assert_eq!(snapshot["projects"][0]["total_tokens"], 15);
+    let cursor = &snapshot["health"]["cursors"][0];
+    assert_eq!(cursor["source"], "grok");
+    assert_eq!(
+        cursor["updated_at"].as_str(),
+        local.cursors[0].updated_at.as_deref()
+    );
+    assert!(cursor.get("cursor_key").is_none());
+    assert_bundle_omits_location(exported, marker)
+}
+
+fn export_html(fixture: &ReportCliFixture) -> Result<PathBuf> {
     let exported = fixture.home.join("bundle");
     let result = super::language_commands::invoke(
-        &fixture,
+        fixture,
         Language::English,
         &["export", "html", "--out", exported.to_str().unwrap()],
         "off",
     )?;
-    assert!(result.status.success());
-    assert!(exported.join("snapshot.json").exists());
+    assert!(result.status.success(), "{result:?}");
+    assert!(exported.join("snapshot.json").is_file());
+    Ok(exported)
+}
+
+fn assert_bundle_omits_location(exported: PathBuf, marker: &str) -> Result<()> {
     for entry in walkdir::WalkDir::new(exported) {
         let entry = entry?;
         if entry.file_type().is_file() {
