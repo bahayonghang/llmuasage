@@ -242,7 +242,6 @@ fn activate(hwnd: HWND, foreground_at_launch: HWND) -> Result<()> {
 // across a Win32 call: showing a window can synchronously dispatch messages.
 thread_local! {
     static WINDOWS: RefCell<HashMap<*mut std::ffi::c_void, Rc<WindowState>>> = RefCell::default();
-    static SUSPENDED: Cell<Option<Duration>> = const { Cell::new(None) };
     static RESUMED: watch::Sender<Resume> = watch::Sender::new(Resume::default());
 }
 
@@ -250,15 +249,62 @@ pub(crate) fn uptime() -> Duration {
     Duration::from_nanos(unsafe { QueryInterruptTimePrecise() } * 100)
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub(crate) struct Resume {
-    pub(crate) suspended: Option<Duration>,
-    pub(crate) resumed: Duration,
+    due: Duration,
+    suspended: Option<Duration>,
+    crossed: Option<bool>,
 }
 
-// 只订阅本轮之后的恢复消息，不向新计划重放旧事件。
-pub(crate) fn resume_events() -> watch::Receiver<Resume> {
-    RESUMED.with(watch::Sender::subscribe)
+impl Resume {
+    pub(crate) fn crossed_deadline(&self) -> Option<bool> {
+        // 到期计时器可能早于恢复消息。此时仍能根据挂起时间判断本次休眠。
+        if self.crossed == Some(true) {
+            return Some(true);
+        }
+        self.suspended
+            .map(|start| start <= self.due)
+            .or(self.crossed)
+    }
+}
+
+// 窗口只有一个计时任务。新一轮从空记录开始，即使重排后的截止时间相同。
+pub(crate) fn resume_events(due: Duration) -> watch::Receiver<Resume> {
+    RESUMED.with(|events| {
+        events.send_replace(Resume {
+            due,
+            ..Default::default()
+        });
+        events.subscribe()
+    })
+}
+
+fn suspend(now: Duration) {
+    RESUMED.with(|events| {
+        events.send_if_modified(|state| {
+            state.suspended.get_or_insert(now);
+            false // 只记第一次挂起，不唤醒计时任务。
+        });
+    });
+}
+
+fn resume(now: Duration) {
+    RESUMED.with(|events| {
+        events.send_if_modified(|state| {
+            let Some(start) = state.suspended.take() else {
+                return false;
+            };
+            // watch 会合并通知，必须在消息到达时累积本轮是否睡过截止。
+            *state.crossed.get_or_insert(false) |= start <= state.due && state.due <= now;
+            true
+        });
+    });
+}
+
+#[cfg(test)]
+pub(crate) fn simulate_sleep(start: Duration, end: Duration) {
+    suspend(start);
+    resume(end);
 }
 
 struct WindowState {
@@ -338,19 +384,8 @@ unsafe extern "system" fn window_proc(
             }
             return LRESULT(1);
         },
-        WM_POWERBROADCAST if wparam.0 == PBT_APMSUSPEND as usize => {
-            SUSPENDED.set(Some(uptime()));
-        }
-        WM_POWERBROADCAST if wparam.0 == PBT_APMRESUMEAUTOMATIC as usize => {
-            // 消息到达时取样，避免把 GPUI 分发延迟算进休眠窗口。
-            let resume = Resume {
-                suspended: SUSPENDED.take(),
-                resumed: uptime(),
-            };
-            RESUMED.with(|events| {
-                let _ = events.send(resume);
-            });
-        }
+        WM_POWERBROADCAST if wparam.0 == PBT_APMSUSPEND as usize => suspend(uptime()),
+        WM_POWERBROADCAST if wparam.0 == PBT_APMRESUMEAUTOMATIC as usize => resume(uptime()),
         WM_NCDESTROY => {
             let _ = unsafe { RemoveWindowSubclass(hwnd, Some(window_proc), id) };
             if let Some(state) = WINDOWS.with_borrow_mut(|windows| windows.remove(&hwnd.0)) {
@@ -600,6 +635,28 @@ pub fn appearance(window: &mut Window, light: bool, solid: bool) -> Appearance {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scheduled_clock_ignores_duplicate_power_messages_and_resets_on_rearm() {
+        let secs = Duration::from_secs;
+        let events = resume_events(secs(60));
+        suspend(secs(59));
+        suspend(secs(61));
+        assert!(!events.has_changed().unwrap());
+        resume(secs(62));
+        assert!(events.has_changed().unwrap());
+        assert_eq!(events.borrow().crossed_deadline(), Some(true));
+
+        let mut next = resume_events(secs(120));
+        resume(secs(63));
+        assert!(!next.has_changed().unwrap());
+        assert_eq!(next.borrow().crossed_deadline(), None);
+        simulate_sleep(secs(90), secs(95));
+        assert_eq!(next.borrow_and_update().crossed_deadline(), Some(false));
+        resume(secs(121));
+        assert!(!next.has_changed().unwrap());
+        assert_eq!(next.borrow().crossed_deadline(), Some(false));
+    }
 
     #[test]
     fn startup_claims_are_isolated_by_profile_and_released_after_failure() -> Result<()> {

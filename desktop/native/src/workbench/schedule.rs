@@ -8,7 +8,7 @@ use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTimePrecis
 use super::{Preferences, Workbench, startup::Startup};
 use crate::{
     model::status::Phase,
-    platform::{Resume, resume_events, uptime},
+    platform::{resume_events, uptime},
     prefs::Schedule,
 };
 
@@ -21,7 +21,7 @@ struct Clock {
     uptime: Duration,
     min_sleep: Duration,
     max_sleep: Duration,
-    resume: Option<Resume>,
+    crossed_deadline: Option<bool>,
 }
 
 impl Clock {
@@ -40,16 +40,13 @@ impl Clock {
             uptime: after,
             min_sleep: before.saturating_sub(active),
             max_sleep: after.saturating_sub(active),
-            resume: None,
+            crossed_deadline: None,
         }
     }
 
     fn slept_through(self, alarm: Alarm) -> bool {
-        // 定时器可能先于恢复消息到达；没有消息时仍要识别跨截止的短休眠。
-        self.min_sleep > alarm.max_sleep
-            && self.resume.is_none_or(|event| {
-                event.suspended.is_none_or(|start| start <= alarm.due) && event.resumed >= alarm.due
-            })
+        // 无电源消息时仍由双时钟识别短休眠；已知均在截止之外则不跳过。
+        self.min_sleep > alarm.max_sleep && self.crossed_deadline != Some(false)
     }
 }
 
@@ -210,20 +207,20 @@ impl Workbench {
         };
         let delay = alarm.due.saturating_sub(uptime());
         let timer = cx.background_executor().timer(delay);
-        let mut resumes = resume_events();
+        let mut resumes = resume_events(alarm.due);
         self.schedule_state.timer = Some(cx.spawn(async move |this, cx| {
-            let resume = tokio::select! {
+            tokio::select! {
                 biased;
-                Ok(()) = resumes.changed() => Some(*resumes.borrow_and_update()),
-                _ = timer => None,
-            };
+                Ok(()) = resumes.changed() => {},
+                _ = timer => {},
+            }
             let _ = this.update(cx, |view, cx| {
                 if view.schedule_state.alarm != Some(alarm) {
                     return;
                 }
                 let busy = !matches!(view.startup, Startup::Ready) || view.status.sync_busy();
                 let now = Clock {
-                    resume,
+                    crossed_deadline: resumes.borrow().crossed_deadline(),
                     ..Clock::now()
                 };
                 let due = view.schedule_state.wake(alarm, now, busy);
@@ -247,7 +244,7 @@ mod tests {
     use chrono::TimeDelta;
 
     use super::*;
-    use crate::model::LoadError;
+    use crate::{model::LoadError, platform::simulate_sleep};
 
     fn wall(offset: i64) -> DateTime<Utc> {
         "2026-04-01T12:00:00Z".parse::<DateTime<Utc>>().unwrap() + TimeDelta::minutes(offset)
@@ -336,11 +333,37 @@ mod tests {
                 Duration::from_secs(901),
                 elapsed,
             );
-            now.resume = Some(Resume {
-                suspended: Some(Duration::from_secs(start)),
-                resumed: Duration::from_secs(end),
-            });
-            assert_eq!(plan.wake(plan.alarm.unwrap(), now, false), expected);
+            let alarm = plan.alarm.unwrap();
+            let resumes = resume_events(alarm.due);
+            simulate_sleep(Duration::from_secs(start), Duration::from_secs(end));
+            now.crossed_deadline = resumes.borrow().crossed_deadline();
+            assert_eq!(plan.wake(alarm, now, false), expected);
+        }
+    }
+
+    #[test]
+    fn scheduled_clock_coalesces_sleep_cycles_without_losing_a_missed_deadline() {
+        // 两组都在截止后 4 秒分发，累计休眠 3 秒；仅第一组睡过截止。
+        for (cycles, expected) in [
+            ([(899, 901), (902, 903)], None),
+            ([(897, 899), (902, 903)], Some(every(15))),
+        ] {
+            let mut plan = State::default();
+            plan.configure(every(15), minute(0));
+            let alarm = plan.alarm.unwrap();
+            let resumes = resume_events(alarm.due);
+            for (start, end) in cycles {
+                simulate_sleep(Duration::from_secs(start), Duration::from_secs(end));
+            }
+            let elapsed = Duration::from_secs(904);
+            let mut now = Clock::sample(
+                wall(15) + TimeDelta::seconds(4),
+                elapsed,
+                Duration::from_secs(901),
+                elapsed,
+            );
+            now.crossed_deadline = resumes.borrow().crossed_deadline();
+            assert_eq!(plan.wake(alarm, now, false), expected, "{cycles:?}");
         }
     }
 
