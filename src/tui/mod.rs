@@ -1064,6 +1064,10 @@ mod tests {
 
     #[tokio::test]
     async fn quota_repeated_reveal_cannot_undo_a_later_hide() -> Result<()> {
+        quota::isolated_test(check_repeated_reveal()).await
+    }
+
+    async fn check_repeated_reveal() -> Result<()> {
         let root = tempfile::tempdir()?;
         let paths = cached_quota(&root)?;
         let mut state = AppState::new();
@@ -1102,6 +1106,10 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn quota_slow_frames_load_reveal_revoke_and_quit() -> Result<()> {
+        quota::isolated_test(check_slow_quota_frames()).await
+    }
+
+    async fn check_slow_quota_frames() -> Result<()> {
         use crate::runtime::policy::{PolicyChange, SharedPolicy};
         use crossterm::event::{KeyCode, KeyEvent};
         use std::sync::mpsc;
@@ -1175,8 +1183,11 @@ mod tests {
 
     #[tokio::test]
     async fn quota_tui_masks_on_leave_and_rechecks_policy_while_visible() -> Result<()> {
-        replay_quota_revocation(false).await?;
-        replay_quota_revocation(true).await
+        quota::isolated_test(async {
+            replay_quota_revocation(false).await?;
+            replay_quota_revocation(true).await
+        })
+        .await
     }
 
     async fn replay_quota_revocation(reveal_after_save: bool) -> Result<()> {

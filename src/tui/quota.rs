@@ -459,8 +459,67 @@ impl crate::testing::Fixture {
     }
 }
 
+// 额度发现会优先读取进程的目录覆盖。只在独立的测试进程中运行查询，
+// 不修改并行用例的环境，也不把父进程的登录目录传给后台任务。
+#[cfg(test)]
+pub(super) async fn isolated_test(
+    check: impl Future<Output = anyhow::Result<()>>,
+) -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    use std::{env, process::Command};
+
+    const CHILD: &str = "LLMUSAGE_ISOLATED_TUI_QUOTA_TEST";
+    const DONE: &str = "isolated terminal quota assertions passed";
+    let thread = std::thread::current();
+    let name = thread.name().context("missing terminal quota test name")?;
+    if env::var(CHILD).as_deref() == Ok(name) {
+        check.await?;
+        println!("{DONE}");
+        return Ok(());
+    }
+
+    let home = tempfile::tempdir()?;
+    let root = home.path();
+    let exe = env::current_exe().context("locating terminal quota test binary")?;
+    anyhow::ensure!(exe.is_file(), "missing terminal quota test binary");
+    let mut child = Command::new(&exe);
+    child
+        .args(["--exact", name, "--nocapture"])
+        .current_dir(root)
+        .env_clear()
+        .env(CHILD, name)
+        .env("HOME", root)
+        .env("USERPROFILE", root)
+        .env("TMPDIR", root)
+        .env("TMP", root)
+        .env("TEMP", root)
+        .env("LLMUSAGE_HOME", root.join("profile"))
+        .env("LLMUSAGE_PRICING_REFRESH", "off")
+        .env("NO_PROXY", "*");
+    #[cfg(windows)]
+    child.env(
+        "SystemRoot",
+        env::var_os("SystemRoot").context("missing SystemRoot")?,
+    );
+    let output = child
+        .output()
+        .with_context(|| format!("starting {name} with {}", exe.display()))?;
+    // --exact 未匹配到测试也会成功退出，必须确认子进程执行完断言。
+    anyhow::ensure!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains(DONE),
+        "{name}: {output:?}"
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 pub(super) fn isolated_context(paths: &crate::AppPaths) -> FetchContext {
+    assert!(
+        ["CODEX_HOME", "GROK_HOME", "KIMI_CODE_HOME", "XDG_DATA_HOME"]
+            .iter()
+            .all(|key| std::env::var_os(key).is_none()),
+        "terminal quota fixture inherited a credential directory"
+    );
     let mut context = FetchContext::production(
         paths.root_dir.join("empty"),
         paths.subscription_cache_path(),
@@ -561,24 +620,27 @@ mod tests {
 
     #[tokio::test]
     async fn quota_first_frame_after_queued_revocation_omits_old_readings() -> anyhow::Result<()> {
-        replay_queued_quota(Pending::Readiness, Edit::Disable).await
+        isolated_test(replay_queued_quota(Pending::Readiness, Edit::Disable)).await
     }
 
     #[tokio::test]
     async fn quota_revoke_before_accepting_queued_reading() -> anyhow::Result<()> {
-        replay_queued_quota(Pending::Reading, Edit::Disable).await
+        isolated_test(replay_queued_quota(Pending::Reading, Edit::Disable)).await
     }
 
     #[tokio::test]
     async fn quota_revoke_before_accepting_queued_disclosure() -> anyhow::Result<()> {
-        replay_queued_quota(Pending::Disclosure, Edit::Disable).await
+        isolated_test(replay_queued_quota(Pending::Disclosure, Edit::Disable)).await
     }
 
     #[tokio::test]
     async fn quota_delayed_terminal_retries_reading_and_disclosure_after_unrelated_save()
     -> anyhow::Result<()> {
-        replay_queued_quota(Pending::Reading, Edit::Unrelated).await?;
-        replay_queued_quota(Pending::Disclosure, Edit::Unrelated).await
+        isolated_test(async {
+            replay_queued_quota(Pending::Reading, Edit::Unrelated).await?;
+            replay_queued_quota(Pending::Disclosure, Edit::Unrelated).await
+        })
+        .await
     }
 
     async fn replay_queued_quota(pending: Pending, edit: Edit) -> anyhow::Result<()> {
@@ -700,6 +762,10 @@ mod tests {
 
     #[tokio::test]
     async fn quota_cancel_during_writer_wait_does_not_replace_cache() -> anyhow::Result<()> {
+        isolated_test(check_cancel_during_writer_wait()).await
+    }
+
+    async fn check_cancel_during_writer_wait() -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
         let paths = crate::AppPaths::with_root(root.path().to_owned())?;
         let lock = std::fs::File::create_new(root.path().join("sync-policy.lock"))?;
@@ -719,13 +785,17 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(!paths.subscription_cache_path().exists());
         controller.force_fetch(isolated_context(&paths));
-        tokio::time::timeout(Duration::from_secs(2), async {
-            while controller.try_recv().is_none() {
+        let report = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if let Some(update) = controller.try_recv() {
+                    break update.report;
+                }
                 controller.after_frame();
                 tokio::task::yield_now().await;
             }
         })
         .await?;
+        assert!(report.outputs.is_empty() && report.diagnostics.is_empty());
         assert!(paths.subscription_cache_path().exists());
         Ok(())
     }
@@ -733,6 +803,10 @@ mod tests {
     #[tokio::test]
     async fn superseded_and_cancelled_quota_does_not_publish_a_check_started_after_exit()
     -> anyhow::Result<()> {
+        isolated_test(check_cancel_before_start()).await
+    }
+
+    async fn check_cancel_before_start() -> anyhow::Result<()> {
         use crate::runtime::policy::{PolicyChange, SharedPolicy};
 
         let root = tempfile::tempdir()?;
