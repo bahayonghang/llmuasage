@@ -80,9 +80,16 @@ pub struct TestedHost {
 
 impl TestedHost {
     pub fn matches(&self, label: &str, target: &str) -> bool {
-        self.label == label
-            && self.target == target
-            && self.completed.elapsed() < Duration::from_secs(300)
+        self.label == label && self.target == target && !self.remaining_validity().is_zero()
+    }
+
+    /// Time left before a fresh connection test is required. Saving rechecks the inputs.
+    pub fn remaining_validity(&self) -> Duration {
+        self.remaining_validity_at(Instant::now())
+    }
+
+    fn remaining_validity_at(&self, now: Instant) -> Duration {
+        Duration::from_secs(300).saturating_sub(now.saturating_duration_since(self.completed))
     }
 
     pub fn protocol(&self) -> u32 {
@@ -227,5 +234,26 @@ impl ManagedHosts {
         let fenced = lock.fenced_store();
         fenced.bootstrap()?;
         edit(&fenced)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delayed_test_result_expires_at_five_minutes_from_handshake() {
+        let completed = Instant::now();
+        let host = TestedHost {
+            root: Default::default(),
+            label: "station".into(),
+            target: "work.invalid".into(),
+            protocol: 2,
+            completed,
+        };
+        let remaining = |ms| host.remaining_validity_at(completed + Duration::from_millis(ms));
+        assert_eq!(remaining(299_999), Duration::from_millis(1));
+        assert_eq!(remaining(300_000), Duration::ZERO);
+        assert_eq!(remaining(301_000), Duration::ZERO);
     }
 }

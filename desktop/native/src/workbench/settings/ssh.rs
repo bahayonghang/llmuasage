@@ -1,6 +1,5 @@
 //! Local registration snapshot and explicit, cancellable SSH operations.
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use super::{Category, Field, Pane, Preferences, Row, Sky, Workbench, live_status};
 use crate::workbench::controls::{Reveal, Unavailable};
@@ -89,9 +88,8 @@ struct TestedDraft {
 }
 
 impl TestedDraft {
-    fn new(host: TestedHost, completed: Instant, cx: &mut Context<Workbench>) -> Self {
-        // 从握手完成起算，扣掉结果在 UI 队列中的等待时间。300 秒对应 TestedHost::matches。
-        let remaining = Duration::from_secs(300).saturating_sub(completed.elapsed());
+    fn new(host: TestedHost, cx: &mut Context<Workbench>) -> Self {
+        let remaining = host.remaining_validity();
         let timer = cx.background_executor().timer(remaining);
         // 草稿失效时随之取消。到期只触发重绘，不用旧结果回写当前草稿。
         let expiry = cx.spawn(async move |this, cx| {
@@ -264,13 +262,8 @@ impl Workbench {
             let notice = match action {
                 Action::Test => {
                     let checked = hosts.test(&label, &target, task.as_ref())?;
-                    let completed = Instant::now();
                     let protocol = checked.protocol();
-                    return Ok((
-                        Some(hosts),
-                        Some((checked, completed)),
-                        Notice::Tested(protocol),
-                    ));
+                    return Ok((Some(hosts), Some(checked), Notice::Tested(protocol)));
                 }
                 Action::Save => {
                     hosts.register(&previous.ok_or(HostIssue::Changed)?, &label, &target, &task)?;
@@ -316,8 +309,7 @@ impl Workbench {
                             *state = SshPane::new(view.prefs, cx);
                         }
                         state.hosts = hosts;
-                        state.tested =
-                            tested.map(|(host, completed)| TestedDraft::new(host, completed, cx));
+                        state.tested = tested.map(|host| TestedDraft::new(host, cx));
                         state.notice = notice;
                     }
                     Err(issue) => {
