@@ -2,6 +2,7 @@
 //! drafts, cutoff, cursor history, scroll handles and detail focus survive.
 mod catalog;
 mod reading;
+mod schedule;
 mod sources;
 mod ssh;
 mod sync;
@@ -181,6 +182,7 @@ impl Workbench {
             Category::Sources => Some(Row::Sources),
             Category::Ssh => Some(Row::Ssh),
             Category::Sync => Some(Row::Sync),
+            Category::Schedule => Some(Row::Schedule),
             _ => None,
         };
         window.focus(&pane.categories[category as usize], cx);
@@ -341,12 +343,14 @@ impl Workbench {
             Report::Damaged => {
                 self.prefs.damaged = true;
                 self.save_failed = false;
+                self.reschedule_sync(crate::prefs::Schedule::default(), cx);
             }
             Report::Reloaded(profile) => {
                 self.prefs = profile.prefs;
                 self.reading = profile.reading;
                 self.resolve_family(cx);
                 self.auto_refresh_ms = profile.auto_refresh_ms;
+                self.reschedule_sync(profile.schedule, cx);
                 self.save_failed = false;
                 self.export.clear();
                 self.localize_search(cx);
@@ -401,6 +405,10 @@ impl Workbench {
     ) {
         let change = match row {
             Row::Sources | Row::Ssh | Row::Sync => return,
+            Row::Schedule => {
+                let minutes = crate::prefs::Schedule::INTERVALS[index];
+                return self.change_schedule(schedule::Change::Interval(minutes), cx);
+            }
             Row::Language => return self.change_locale(index == 1, cx),
             Row::Theme => {
                 self.prefs.follow_system = index == 0;

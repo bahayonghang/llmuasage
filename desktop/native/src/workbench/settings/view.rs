@@ -209,10 +209,21 @@ impl Workbench {
              p.tr("重新读取", "Read again"))
         } else {
             (
-                p.tr(
-                    "保存失败，更改仅本次生效。请检查目录写入权限。",
-                    "Changes apply to this session only. Check folder permissions.",
-                ),
+                if self
+                    .settings
+                    .as_ref()
+                    .is_some_and(|pane| pane.category == Category::Schedule)
+                {
+                    p.tr(
+                        "保存失败。定时同步只在当前计划与已保存的计划一致时运行。请检查目录写入权限。",
+                        "Save failed. Scheduled sync runs only if the current and saved schedules match. Check folder permissions.",
+                    )
+                } else {
+                    p.tr(
+                        "保存失败，更改仅本次生效。请检查目录写入权限。",
+                        "Changes apply to this session only. Check folder permissions.",
+                    )
+                },
                 p.tr("重试保存", "Retry saving"),
             )
         };
@@ -230,18 +241,24 @@ impl Workbench {
                     .child(live_status("preference-warning", message)),
             )
             .child(
-                super::super::filters::action("recover-preferences", label, 15, false, sky)
-                    .on_click(cx.listener(|view, _, window, cx| {
-                        if let Some(pane) = &view.settings {
-                            // This action disappears on success. Preserve keyboard routing.
-                            window.focus(&pane.back, cx);
-                        }
-                        if view.prefs.damaged {
-                            let _ = view.save.try_send(Save::Reread);
-                        } else {
-                            view.save(Save::Preferences(view.prefs, Vec::new()));
-                        }
-                    })),
+                super::super::filters::action(
+                    "recover-preferences",
+                    label,
+                    Row::Language.order() - 1,
+                    false,
+                    sky,
+                )
+                .on_click(cx.listener(|view, _, window, cx| {
+                    if let Some(pane) = &view.settings {
+                        // This action disappears on success. Preserve keyboard routing.
+                        window.focus(&pane.back, cx);
+                    }
+                    if view.prefs.damaged {
+                        let _ = view.save.try_send(Save::Reread);
+                    } else {
+                        view.save(Save::Preferences(view.prefs, Vec::new()));
+                    }
+                })),
             )
     }
 
@@ -418,7 +435,12 @@ impl Workbench {
         let (id, icon) = row.identity();
         let title = row.title(p);
         let description = row.description(p);
-        let summary = row.summary(p, self.auto_refresh_ms, &self.reading);
+        let summary = row.summary(
+            p,
+            self.auto_refresh_ms,
+            &self.reading,
+            self.schedule_state.config(),
+        );
         let value = if searching {
             row.category().label(p).to_owned()
         } else {
@@ -509,6 +531,9 @@ impl Workbench {
                 if row == Row::Sources {
                     return el.child(self.source_list(pane, sky, stack, cx));
                 }
+                if row == Row::Schedule && p.damaged {
+                    return el.child(self.schedule_status());
+                }
                 let handles = (0..choices.len())
                     .map(|i| {
                         pane.actions
@@ -518,6 +543,7 @@ impl Workbench {
                 let focused = handles
                     .iter()
                     .position(|handle| self.reveal.targets(handle));
+                let choices = choices.into_iter().zip(handles).enumerate();
                 let options = div()
                     .flex()
                     .flex_wrap()
@@ -526,7 +552,7 @@ impl Workbench {
                     .py(px(8.))
                     .border_t_1()
                     .border_color(rgb(sky.divider))
-                    .children(choices.into_iter().enumerate().map(|(i, choice)| {
+                    .children(choices.map(|(i, (choice, focus))| {
                         let selected = choice == summary;
                         let name = format!("{id}-{i}");
                         div()
@@ -539,7 +565,7 @@ impl Workbench {
                             } else {
                                 Toggled::False
                             })
-                            .track_focus(&handles[i])
+                            .track_focus(&focus)
                             .flex()
                             .items_center()
                             .justify_center()
@@ -548,6 +574,10 @@ impl Workbench {
                             .max_w_full()
                             .min_h(sky.metrics.target())
                             .min_w(sky.metrics.target().max(px(64.)))
+                            .when(row == Row::Schedule, |el| {
+                                el.min_h(sky.metrics.target().max(px(45.)))
+                                    .whitespace_nowrap()
+                            })
                             .px(px(12.))
                             .rounded(px(6.))
                             .border_2()
@@ -564,6 +594,9 @@ impl Workbench {
                             .focus(move |s| sky.focus_outline(s))
                             .child(choice.clone())
                             .on_click(cx.listener(move |view, _, window, cx| {
+                                if row == Row::Schedule {
+                                    window.focus(&focus, cx);
+                                }
                                 view.choose(row, i, &choice, window, cx)
                             }))
                     }));
@@ -582,6 +615,9 @@ impl Workbench {
                         ))
                         .when(row == Row::Family, |el| {
                             el.child(self.font_pager(pages, sky, cx))
+                        })
+                        .when(row == Row::Schedule, |el| {
+                            el.child(self.schedule_permissions(pane, sky, cx))
                         }),
                 )
             })

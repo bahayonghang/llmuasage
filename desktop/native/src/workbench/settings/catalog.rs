@@ -1,5 +1,8 @@
 use super::Preferences;
-use crate::{prefs::REFRESH_INTERVALS_MS, workbench::icon::Icon};
+use crate::{
+    prefs::{REFRESH_INTERVALS_MS, Schedule},
+    workbench::icon::Icon,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Category {
@@ -9,16 +12,18 @@ pub(super) enum Category {
     Sources,
     Ssh,
     Sync,
+    Schedule,
 }
 
 impl Category {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::General,
         Self::Appearance,
         Self::Reading,
         Self::Sources,
         Self::Ssh,
         Self::Sync,
+        Self::Schedule,
     ];
 
     pub fn label(self, p: Preferences) -> &'static str {
@@ -29,6 +34,7 @@ impl Category {
             Self::Sources => p.tr("数据来源", "Data sources"),
             Self::Ssh => "SSH",
             Self::Sync => p.tr("同步", "Sync"),
+            Self::Schedule => p.tr("定时同步", "Schedule"),
         }
     }
 
@@ -40,6 +46,7 @@ impl Category {
             Self::Sources => ("sources", Icon::Sources),
             Self::Ssh => ("ssh", Icon::Host),
             Self::Sync => ("sync", Icon::Sync),
+            Self::Schedule => ("schedule", Icon::Idle),
         }
     }
 }
@@ -57,13 +64,14 @@ pub(super) enum Row {
     Sources,
     Ssh,
     Sync,
+    Schedule,
 }
 
 pub(super) const SIZES: [u8; 7] = [12, 13, 14, 15, 16, 17, 18];
 pub(super) const SCALES: [u8; 9] = [80, 90, 100, 110, 120, 125, 130, 140, 150];
 
 impl Row {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Language,
         Self::Refresh,
         Self::Theme,
@@ -75,6 +83,7 @@ impl Row {
         Self::Sources,
         Self::Ssh,
         Self::Sync,
+        Self::Schedule,
     ];
 
     pub fn category(self) -> Category {
@@ -83,6 +92,7 @@ impl Row {
             Self::Sources => Category::Sources,
             Self::Ssh => Category::Ssh,
             Self::Sync => Category::Sync,
+            Self::Schedule => Category::Schedule,
             Self::Theme | Self::Material => Category::Appearance,
             Self::Family | Self::Size | Self::Scale | Self::Density => Category::Reading,
         }
@@ -113,6 +123,7 @@ impl Row {
             Self::Sources => ("local-sources", Icon::Sources),
             Self::Ssh => ("remote-hosts", Icon::Host),
             Self::Sync => ("sync-defaults", Icon::Sync),
+            Self::Schedule => ("scheduled-sync", Icon::Idle),
         }
     }
 
@@ -137,6 +148,7 @@ impl Row {
             Self::Sources => p.tr("本地同步来源", "Local sync sources"),
             Self::Ssh => p.tr("SSH 主机", "SSH hosts"),
             Self::Sync => p.tr("同步范围与并发", "Sync window and concurrency"),
+            Self::Schedule => p.tr("自动同步", "Scheduled sync"),
         }
     }
 
@@ -149,6 +161,10 @@ impl Row {
             Self::Sync => p.tr(
                 "仅影响下次普通同步。报表筛选不再限制导入，统计刷新只读。",
                 "Applies to the next ordinary sync. Report filters no longer limit imports. Refresh only reads statistics.",
+            ),
+            Self::Schedule => p.tr(
+                "仅在窗口打开时运行。选择间隔后自动保存，首次同步从下一个间隔开始。",
+                "Runs only while the window is open. Changes save automatically. The first sync runs after one interval.",
             ),
             Self::Sources => p.tr(
                 "更改自动保存，下次同步生效。停用后仍可查询历史。",
@@ -210,6 +226,11 @@ impl Row {
             Self::Sources => super::sources::action_labels(p),
             Self::Ssh => super::ssh::action_labels(p),
             Self::Sync => super::sync::labels(p),
+            Self::Schedule => {
+                return Schedule::INTERVALS
+                    .map(|minutes| super::schedule::interval(p, minutes))
+                    .into();
+            }
             Self::Family => vec![],
         }
         .into_iter()
@@ -217,7 +238,13 @@ impl Row {
         .collect()
     }
 
-    pub fn summary(self, p: Preferences, interval: u64, reading: &crate::prefs::Reading) -> String {
+    pub fn summary(
+        self,
+        p: Preferences,
+        interval: u64,
+        reading: &crate::prefs::Reading,
+        schedule: Schedule,
+    ) -> String {
         let index = match self {
             Self::Sources | Self::Ssh | Self::Sync => {
                 return p
@@ -227,6 +254,7 @@ impl Row {
                     )
                     .into();
             }
+            Self::Schedule => return super::schedule::interval(p, schedule.minutes),
             Self::Family => return reading.family.clone(),
             Self::Size => return format!("{} px", reading.text_size),
             Self::Scale => return format!("{}%", reading.ui_scale),
@@ -265,6 +293,9 @@ impl Row {
             Self::Sync => {
                 "sync.recent_days parallelism auto unlimited days threads 自动 不限 并发 线程 天数"
             }
+            Self::Schedule => {
+                "schedule_minutes schedule_ssh schedule_pricing automatic sync auto sync auto-sync remote hosts pricing timer interval next run last run 远端 主机 价格 联网 授权 间隔 计划 下次运行 最近结果"
+            }
             Self::Sources => {
                 "local folders paths shared passive file directory sync monitor auto detect 启用 停用 同步 目录 文件 监测 检测 被动 共享 自动发现"
             }
@@ -277,6 +308,13 @@ impl Row {
                     english,
                     ..Default::default()
                 };
+                if self == Self::Schedule
+                    && super::schedule::actions(p)
+                        .iter()
+                        .any(|(_, label, _)| label.to_lowercase().contains(&needle))
+                {
+                    return true;
+                }
                 [self.category().label(p), self.title(p), self.description(p)]
                     .into_iter()
                     .any(|label| label.to_lowercase().contains(&needle))
@@ -320,6 +358,30 @@ mod tests {
     }
 
     #[test]
+    fn schedule_search_distinguishes_network_permissions_from_statistics_refresh() {
+        for query in [
+            "schedule_minutes",
+            "schedule_ssh",
+            "schedule_pricing",
+            "Scheduled sync",
+            "自动同步",
+            "定时同步",
+            "15 min",
+            "60 分钟",
+            "Allow SSH",
+            "允许在线更新价格",
+            "Reset schedule",
+        ] {
+            let hits: Vec<_> = Row::ALL
+                .into_iter()
+                .filter(|row| row.matches(query))
+                .map(|row| row.identity().0)
+                .collect();
+            assert_eq!(hits, ["scheduled-sync"], "{query}");
+        }
+    }
+
+    #[test]
     fn every_saved_refresh_interval_selects_the_matching_choice_in_each_language() {
         for (english, labels) in [
             (false, ["关", "30 秒", "60 秒"]),
@@ -332,7 +394,10 @@ mod tests {
             let choices = Row::Refresh.choices(p);
             assert_eq!(choices.len(), REFRESH_INTERVALS_MS.len());
             for (ms, label) in [0, 30_000, 60_000].into_iter().zip(labels) {
-                assert_eq!(Row::Refresh.summary(p, ms, &Default::default()), label);
+                assert_eq!(
+                    Row::Refresh.summary(p, ms, &Default::default(), Default::default()),
+                    label
+                );
             }
         }
     }
