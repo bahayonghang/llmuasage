@@ -7,7 +7,7 @@ use gpui::{
     prelude::*, px, rgb, text,
 };
 
-use super::{Control, Slot, Workbench, controls::Reveal, field::Field};
+use super::{Control, Slot, Workbench, controls::Reveal, field::Field, icon::Icon};
 use crate::{
     model::{Cancel, LoadError, Options},
     prefs::Preferences,
@@ -186,6 +186,15 @@ impl Drop for Editor {
     }
 }
 
+pub(super) fn check_slot(sky: Sky, checked: bool) -> Div {
+    let size = sky.metrics.px(18.);
+    div()
+        .flex_shrink_0()
+        .size(size)
+        .mr(sky.metrics.gap(4.))
+        .when(checked, |slot| slot.child(Icon::Done.sized(size)))
+}
+
 pub(super) fn action(
     id: impl Into<gpui::ElementId>,
     label: impl Into<SharedString>,
@@ -221,12 +230,12 @@ pub(super) fn action_with_availability(
         .border_2()
         .border_color(gpui::transparent_black())
         // GPUI 在焦点样式之后应用悬停和按压样式，禁用时不注册这两种反馈。
-        .when(enabled, |el| el.cursor_pointer())
         .when(!enabled, |el| {
             el.cursor_not_allowed().text_color(rgb(sky.secondary))
         })
         .when(active, |el| {
-            el.font_weight(FontWeight::SEMIBOLD).child("✓ ")
+            el.font_weight(FontWeight::SEMIBOLD)
+                .child(check_slot(sky, true))
         })
         .when(active && (enabled || sky.high_contrast), |el| {
             el.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
@@ -252,7 +261,13 @@ pub(super) fn action_with_availability(
             div()
                 .min_w_0()
                 .truncate()
-                .when(!enabled && sky.high_contrast, |el| el.line_through())
+                .when(!enabled && sky.high_contrast, |mut el| {
+                    el.text_style().strikethrough = Some(gpui::StrikethroughStyle {
+                        thickness: px(2.),
+                        color: None,
+                    });
+                    el
+                })
                 .child(label),
         )
 }

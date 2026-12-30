@@ -5,7 +5,7 @@ use llmusage::query::{
 };
 
 use super::*;
-use crate::workbench::{controls::Reveal, field::Field};
+use crate::workbench::{controls::Reveal, field::Field, filters::check_slot, icon::Icon};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Setting {
@@ -191,6 +191,14 @@ pub(super) struct Picker {
     field: Option<Entity<Field>>,
     options: Vec<FocusHandle>,
     invalid: bool,
+}
+
+fn disclosure(button: gpui::Stateful<Div>, expanded: bool, sky: Sky) -> gpui::Stateful<Div> {
+    let icon = if expanded { Icon::Up } else { Icon::Down };
+    button
+        .pr(px(4.))
+        .gap(sky.metrics.gap(4.))
+        .child(icon.sized(sky.metrics.px(18.)))
 }
 
 // 常态边框与焦点色的明度相近。虚线只表示焦点，独立的内侧线在悬停时
@@ -538,7 +546,7 @@ impl Workbench {
                             .when(open, |el| {
                                 el.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
                             })
-                            .when(menu, |el| el.child(if open { "▴" } else { "▾" }))
+                            .when(menu, |el| disclosure(el, open, sky))
                             .on_key_down(cx.listener(
                                 move |view, event: &KeyDownEvent, window, cx| {
                                     if event.keystroke.key == "down" && !open {
@@ -634,12 +642,12 @@ impl Workbench {
         };
         self.actions
             .button(cx, id, label, order, active, sky)
-            // 共用按钮仅在选中时前置勾号。关闭时保留同宽的首格和字重，
-            // 避免后续按钮横移或在窄窗中换行。
+            .pl(px(4.))
+            // 关闭时保留首格和字重，避免后续按钮横移或在窄窗中换行。
             .when(!active, |el| {
                 el.font_weight(gpui::FontWeight::SEMIBOLD)
                     .flex_row_reverse()
-                    .child(div().invisible().child("✓ "))
+                    .child(check_slot(sky, false))
             })
             .map(|el| feedback(el, sky, active))
             .accessibility_id(id)
@@ -680,7 +688,7 @@ impl Workbench {
                     .map(|el| feedback(el, sky, false))
                     .accessibility_id("usage-filters")
                     .aria_expanded(expanded)
-                    .child(if expanded { " ▴" } else { " ▾" })
+                    .map(|el| disclosure(el, expanded, sky))
                     .on_click(cx.listener(move |view, _, window, cx| {
                         view.close_usage_picker(window, cx);
                         view.usage.filters_open = !expanded;
