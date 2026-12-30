@@ -4,7 +4,10 @@ use super::{Dashboard, QueryFilter, top_sessions::report_session_identity_sql};
 use crate::{
     domain::source_descriptor::registered_source_descriptors, error::Result, store::Store,
 };
-use rusqlite::{OptionalExtension, params_from_iter, types::Value};
+use rusqlite::{
+    OptionalExtension, params_from_iter,
+    types::{Value, ValueRef},
+};
 use serde::{Deserialize, Serialize};
 
 pub(super) const PRICED: &str = "pricing_status IN ('static', 'snapshot', 'source_reported')";
@@ -425,6 +428,44 @@ fn ranked(
 }
 
 #[derive(Default)]
+struct DistributionGroup {
+    input: i64,
+    output: i64,
+    totals: Totals,
+}
+
+// 只保留不同的 (时段, 模型, 来源)，不让 SQLite 为每条事件排序长名称和计价字段。
+// 组内按扫描顺序累加；组间按原 GROUP BY 的 BINARY 顺序折叠，保留两级费用舍入。
+fn distribution_groups(
+    rows: &mut rusqlite::Rows<'_>,
+) -> rusqlite::Result<BTreeMap<[String; 3], DistributionGroup>> {
+    let mut groups = BTreeMap::new();
+    let mut key: [String; 3] = Default::default();
+    while let Some(row) = rows.next()? {
+        for (column, part) in key.iter_mut().enumerate() {
+            let value = row.get_ref(column)?;
+            if value != ValueRef::Text(part.as_bytes()) {
+                value.as_str()?.clone_into(part);
+            }
+        }
+        let group: &mut DistributionGroup = match groups.get_mut(&key) {
+            Some(group) => group,
+            None => groups.entry(key.clone()).or_default(),
+        };
+        add_integer(&mut group.input, row.get(3)?)?;
+        add_integer(&mut group.output, row.get(4)?)?;
+        let cost_usd = row.get::<_, Option<f64>>(6)?;
+        group.totals.add(&StatisticsMetrics {
+            total_tokens: row.get(5)?,
+            event_count: 1,
+            priced_records: i64::from(cost_usd.is_some()),
+            cost_usd,
+        })?;
+    }
+    Ok(groups)
+}
+
+#[derive(Default)]
 struct PeriodTotals {
     input: i64,
     output: i64,
@@ -456,28 +497,22 @@ impl Dashboard {
         self.with_read_snapshot(|| {
             let key = self.statistics_bucket_expr(filter, "all", "event_at")?;
             let sql = format!(
-                "SELECT {key} AS label, model, source, SUM(input_tokens),
-                SUM(output_tokens), SUM(total_tokens), COUNT(*), COUNT(*) FILTER (WHERE {PRICED}),
-                SUM(cost_with_cache_usd) FILTER (WHERE {PRICED})
-                FROM usage_event {where_sql} GROUP BY label, model, source"
+                "SELECT {key} AS label, model, source, input_tokens, output_tokens, total_tokens,
+                CASE WHEN {PRICED} THEN cost_with_cache_usd END
+                FROM usage_event {where_sql}"
             );
             let mut stmt = self.conn.prepare(&sql)?;
             let mut rows = stmt.query(params_from_iter(scope.params()))?;
             let mut buckets = BTreeMap::<String, PeriodTotals>::new();
             let mut models = HashMap::<String, Totals>::new();
             let mut sources = HashMap::<String, Totals>::new();
-            while let Some(row) = rows.next()? {
-                let bucket = buckets.entry(row.get(0)?).or_default();
-                let model: String = row.get(1)?;
-                let source: String = row.get(2)?;
-                add_integer(&mut bucket.input, row.get(3)?)?;
-                add_integer(&mut bucket.output, row.get(4)?)?;
-                let metrics = StatisticsMetrics {
-                    total_tokens: row.get(5)?,
-                    event_count: row.get(6)?,
-                    priced_records: row.get(7)?,
-                    cost_usd: row.get(8)?,
-                };
+            for ([label, model, source], group) in distribution_groups(&mut rows)? {
+                let bucket = buckets.entry(label).or_default();
+                add_integer(&mut bucket.input, group.input)?;
+                add_integer(&mut bucket.output, group.output)?;
+                let mut metrics = group.totals.metrics();
+                // SQLite 的 SUM 在正负无穷相抵时返回 NULL。
+                metrics.cost_usd = metrics.cost_usd.filter(|cost| !cost.is_nan());
                 bucket.totals.add(&metrics)?;
                 if let Some(split) = split {
                     let name = match split {

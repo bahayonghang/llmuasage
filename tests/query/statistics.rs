@@ -108,6 +108,63 @@ fn bounded_distributions_keep_tail_and_every_day() -> Result<()> {
 }
 
 #[test]
+fn statistics_distribution_preserves_interleaved_group_sums_and_overflow() -> Result<()> {
+    use llmusage::query::StatisticsMetric;
+
+    let temp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+    store.bootstrap()?;
+    let writer = store.open_connection()?;
+    writer.execute_batch(
+        "INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,
+            cache_creation_tokens,cache_read_tokens,output_tokens,reasoning_output_tokens,
+            total_tokens,created_at,pricing_status,cost_with_cache_usd) VALUES
+         ('a','codex','M','2026-01-31T23:59:59.999999999Z','',9007199254740991,0,0,1,0,9007199254740993,'','static',1e18),
+         ('b','pi','m','2026-01-01T00:00:00Z','',1,0,0,1,0,4,'','source_reported',1e18),
+         ('c','omp','M','2026-01-01T00:00:00Z','',1,0,0,1,0,2,'','snapshot',-1e18),
+         ('d','pi','m','2026-02-01T01:00:00+01:00','',8,0,0,0,0,8,'','static',0),
+         ('e','pi','m','2026-01-02T00:00:00Z','',2,0,0,2,0,5,'','snapshot',0.25),
+         ('f','codex','M','2026-02-01T00:30:00+01:00','',2,0,0,1,0,3,'','static',0.125),
+         ('g','pi','m','2026-01-03T00:00:00Z','',3,0,0,3,0,6,'','static',-1e18),
+         ('h','pi','m','2026-01-04T00:00:00Z','',4,0,0,4,0,7,'','unpriced',999)",
+    )?;
+    let db = Dashboard::open(&store)?;
+    let filter = QueryFilter {
+        timezone: llmusage::ReportTimezone::Utc,
+        ..Default::default()
+    };
+    let dist = db.statistics_distribution(&filter, StatisticsMetric::Tokens)?;
+    assert_eq!(dist.periods.len(), 2);
+    let january = &dist.periods[0];
+    assert_eq!(january.label, "2026-01");
+    assert_eq!(january.input_tokens, 9_007_199_254_741_004);
+    assert_eq!(january.output_tokens, 13);
+    assert_eq!(january.metrics.total_tokens, 9_007_199_254_741_020);
+    assert_eq!(january.metrics.event_count, 7);
+    assert_eq!(january.metrics.priced_records, 6);
+    assert_eq!(january.metrics.cost_usd, Some(0.25));
+    assert_eq!(dist.periods[1].metrics.cost_usd, Some(0.0));
+    // M 的 0.125 先在 codex 组内舍入；m 的 0.25 则由同组补偿求和保留。
+    assert_eq!(dist.models[0].name.as_deref(), Some("M"));
+    assert_eq!(dist.models[0].metrics.cost_usd, Some(0.0));
+    assert_eq!(dist.models[1].name.as_deref(), Some("m"));
+    assert_eq!(dist.models[1].metrics.cost_usd, Some(0.25));
+    assert_eq!(dist.sources.len(), 3);
+    assert_eq!(dist.sources[0].metrics.cost_usd, Some(1e18));
+
+    writer.execute(
+        "UPDATE usage_event SET total_tokens = ?1 WHERE event_key = 'a'",
+        [i64::MAX],
+    )?;
+    assert!(matches!(
+        db.statistics_distribution(&filter, StatisticsMetric::Tokens),
+        Err(llmusage::LlmusageError::Db(rusqlite::Error::SqliteFailure(_, Some(message))))
+            if message == "integer overflow"
+    ));
+    Ok(())
+}
+
+#[test]
 fn both_occurrences_of_the_fall_back_hour_have_distinct_utc_bounds() -> Result<()> {
     use llmusage::query::{StatisticsMetric, StatisticsWindow};
     let temp = tempfile::tempdir()?;

@@ -661,6 +661,46 @@ fn record_distribution_groups_events_once_per_request() -> Result<()> {
 }
 
 #[test]
+fn statistics_distribution_reduces_repeated_long_keys_without_sqlite_sort() -> Result<()> {
+    use rusqlite::{
+        StatementStatus,
+        trace::{TraceEvent, TraceEventCodes},
+    };
+    use std::cell::Cell;
+
+    thread_local! { static SORTS: Cell<Option<i32>> = const { Cell::new(None) }; }
+    fn profile(event: TraceEvent<'_>) {
+        if let TraceEvent::Profile(stmt, _) = event {
+            let count = stmt.get_status(StatementStatus::Sort);
+            SORTS.set(Some(SORTS.get().unwrap_or_default() + count));
+        }
+    }
+
+    let fixture = Fixture::new()?;
+    fixture.seed_dashboard(96)?;
+    fixture.store().open_connection()?.execute(
+        "UPDATE usage_event SET model = ?1 || model",
+        ["长模型名称".repeat(32)],
+    )?;
+    let mut dashboard = Dashboard::open(fixture.store())?;
+    dashboard
+        .conn
+        .trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(profile))?;
+    let dist = dashboard.statistics_distribution(
+        &QueryFilter {
+            timezone: ReportTimezone::Utc,
+            ..Default::default()
+        },
+        super::StatisticsMetric::Tokens,
+    )?;
+    assert_eq!(dist.periods[0].metrics.event_count, 96);
+    assert_eq!(dist.models.len(), 3);
+    assert!(dist.models.iter().all(|m| m.metrics.event_count == 32));
+    assert_eq!(SORTS.take(), Some(0));
+    Ok(())
+}
+
+#[test]
 fn source_options_preserve_breakdown_order_with_one_bucket_read() -> Result<()> {
     let fixture = Fixture::new()?;
     fixture.seed_dashboard(48)?;
