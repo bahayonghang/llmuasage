@@ -132,4 +132,4 @@ llmusage doctor --refresh-pricing .\litellm-prices.json
 
 `llmusage export html` 会写静态快照目录。`snapshot.json` 含 `projects`、`hosts`、模型、来源等聚合表，以及导出时捕获的 `recent_failures` 失败字符串。只有在你愿意分享这些项目标签、host、用量合计和失败文案时，才分享该目录。
 
-实时 diagnostics 还含 `archive_root`（运行时根路径）。默认 HTML 导出会从 `snapshot.json` 剥离 `archive_root`。
+本机诊断包含运行目录（`archive_root`）。本机 `/api/health` 和完整的 `/api/dashboard` 响应还包含游标键（`cursor_key`），其中可能有来源文件的完整路径。HTML 导出的 `snapshot.json` 不含这两个字段。旧导出包可能仍有游标键，分享前请重新导出。

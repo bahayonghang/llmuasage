@@ -392,7 +392,7 @@ llmusage export html
 llmusage export html --out .\llmusage-report
 ```
 
-Writes a static dashboard bundle.
+Writes a static dashboard bundle. `snapshot.json` omits `archive_root` and `cursor_key` but keeps cursor status and recent failures. Exporting does not change local sync cursors.
 
 ## Removal
 

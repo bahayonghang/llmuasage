@@ -391,7 +391,7 @@ llmusage export html
 llmusage export html --out .\llmusage-report
 ```
 
-写入静态 Dashboard bundle。
+导出静态看板。`snapshot.json` 不含 `archive_root` 和 `cursor_key`，但保留游标状态和最近的失败记录。导出不会改变本机同步游标。
 
 ## 卸载
 
