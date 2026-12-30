@@ -66,6 +66,41 @@ async fn expired_worker_budget_never_opens_logins_or_contacts_providers() -> any
 }
 
 #[tokio::test]
+async fn quota_fast_results_survive_reader_wait_within_provider_deadline() -> anyhow::Result<()> {
+    let _lock = ENV_LOCK.lock().await;
+    let _env = isolate_credential_env();
+    let home = tempfile::tempdir()?;
+    write_creds(home.path());
+    let paths = crate::AppPaths::with_root(home.path().to_owned())?;
+    let (base, hits, server) = spawn_server(StatusCode::OK).await;
+    let context = ctx(home.path(), &base);
+
+    // 服务商均立即返回，另一端持有的读锁只阻塞发布，释放时查询期限仍充裕。
+    let (_, reader) = SharedPolicy::try_quota_snapshot(&paths)?.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let (live, ()) = tokio::join!(
+        biased;
+        fetch_all_with_provider_deadline(&context, true, deadline),
+        async {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            assert_eq!(hits.load(Ordering::SeqCst), 5);
+            assert!(deadline.saturating_duration_since(Instant::now()) > Duration::from_secs(1));
+            drop(reader);
+        }
+    );
+    assert!(live.access.valid());
+    assert!(!live.outcome.cache_hit);
+    assert_eq!(live.outcome.report.outputs.len(), 4);
+
+    let cached = fetch_all(&context, false).await;
+    assert!(cached.cache_hit);
+    assert_eq!(cached.report, live.outcome.report);
+    assert_eq!(hits.load(Ordering::SeqCst), 5);
+    server.abort();
+    Ok(())
+}
+
+#[tokio::test]
 async fn quota_provider_timeout_keeps_success_after_reader_unlocks() -> anyhow::Result<()> {
     use crate::runtime::policy::PolicyChange;
 
