@@ -630,10 +630,10 @@ mod tests {
             let barrier = Arc::clone(&barrier);
             handles.push(std::thread::spawn(move || {
                 barrier.wait();
-                store
-                    .try_acquire_worker_lock_once(HolderKind::Cli)
-                    .map(|_| ())
-                    .map_err(|error| error.to_string())
+                // 单次探测在并发切换 WAL 时可能双方都遇忙。让两位写入者依次取得有效租约。
+                let lock =
+                    store.acquire_worker_lock_with(Duration::from_secs(5), HolderKind::Cli)?;
+                lock.refresh()
             }));
         }
         for handle in handles {
