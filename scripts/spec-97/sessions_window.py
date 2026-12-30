@@ -18,12 +18,27 @@ from shell_window import (USER, assert_private, check_exe, digest, fixture, laun
 from first_window import change_one_token, until
 
 
-def profile(db, *, enlarged=False, auto_refresh_ms=0):
+def profile(db, *, enlarged=False, auto_refresh_ms=0, dates=None):
     prefs = dict(locale="zh", theme="dark", backdrop="solid", auto_refresh_ms=auto_refresh_ms,
                  range_preset="all", filter={"timezone": "UTC"})
     if enlarged:
         prefs.update(locale="en", theme="light", text_size=18, ui_scale=150, density="relaxed")
+    if dates:
+        prefs["range_preset"] = "custom"
+        prefs["filter"].update(since=dates[0], until=dates[1])
     save(db.parent / "desktop.json", prefs)
+
+
+def delay_event_reads(db, iterations):
+    # 仅在一次性副本上延长真实查询，保留事件值及 rowid；是否进入加载态仍以 UIA 为准。
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.executescript(f"""
+            ALTER TABLE usage_event RENAME TO synthetic_events;
+            CREATE VIEW usage_event AS SELECT rowid AS rowid, * FROM synthetic_events
+            WHERE (WITH RECURSIVE pause(x) AS (
+                VALUES({iterations}) UNION ALL SELECT x-1 FROM pause WHERE x>0
+            ) SELECT min(x) FROM pause) = 0;
+        """)
 
 
 def reveal(win, prefix):
@@ -61,18 +76,40 @@ def focused_in_view(nodes, key, viewport="reading-sheet"):
         visible(nodes, key, "reading-sheet")
 
 
-def focus_shot(win, name, key, viewport="reading-sheet"):
+def focus_shot(win, name, key, viewport="reading-sheet", *, width=1280, theme="dark"):
     """Check the painted outline as well as the bounds exposed by AccessKit."""
     from PIL import Image
 
-    ids = win.shot(name, 1280, "dark")
+    ids = win.shot(name, width, theme)
     focused_in_view(win.receipt["steps"][-1]["uia"], key, viewport)
     node = ids[key]
     proof = win.receipt["images"][-1]
     with Image.open(win.out / proof["file"]) as image:
         edges = outline_edges(win, image, node)
     proof["focus_edges"] = edges
-    require(edges == [(130, 192, 255)] * 2, f"Missing dark focus outline on {key}: {edges}")
+    ink = (130, 192, 255) if theme == "dark" else (31, 108, 176)
+    require(edges == [ink] * 2, f"Missing {theme} focus outline on {key}: {edges}")
+    return node
+
+
+def refreshed_rank(win, name, key, identity, total, theme, timeout=10):
+    # 排行与汇总分别返回，焦点和滚动也可能相差一帧。等待新读数，不用按键帮助定位。
+    def revealed():
+        nodes = win.snapshot()
+        ids = {n["id"]: n for n in nodes if n["id"]}
+        row = ids.get(key)
+        if not row or not row["focused"] or row["value"] != identity:
+            return False
+        page = ids["sessions-page"]
+        return (any(n["name"] == total for n in nodes)
+                and abs(row["y"] - page["y"]) + row["height"] / 2 <= page["height"] / 2 + 1)
+
+    try:
+        until(f"{name}: {identity} not visible at {key} with {total}", revealed, timeout=timeout)
+    finally:
+        row = focus_shot(win, name, key, "sessions-page", width=720, theme=theme)
+    require(row["value"] == identity and any(n["name"] == total for n in win.receipt["steps"][-1]["uia"]),
+            f"{name}: focused session or totals changed before capture")
 
 
 def changed_rank(args, env, db, receipt):
@@ -108,7 +145,8 @@ def changed_rank(args, env, db, receipt):
 
 
 def pointer_rank(args, env, db, receipt):
-    profile(db, auto_refresh_ms=30_000)
+    # 覆盖整个 edge 夹具；限定日期的排行查询不强制使用延时视图上不存在的表索引。
+    profile(db, auto_refresh_ms=30_000, dates=("2026-11-01", "2026-11-02"))
     with opened(args, env, receipt, "dark") as win:
         win.layout(720)
         win.click("会话")
@@ -137,21 +175,21 @@ def pointer_rank(args, env, db, receipt):
                 total_tokens=total_tokens+13500 WHERE source='codex' AND model='ties'""")
             require(events.rowcount == 9 and bucket.rowcount == 1, "Unexpected tied fixture")
 
-        def revealed():
-            nodes = win.snapshot()
-            ids = {n["id"]: n for n in nodes if n["id"]}
-            row = ids.get("session-rank-9")
-            if not row or not row["focused"]:
-                return False
-            page = ids["sessions-page"]
-            return (any(n["name"] == "63 个会话 · 16,528 Token" for n in nodes)
-                    and abs(row["y"] - page["y"]) + row["height"] / 2 <= page["height"] / 2 + 1)
+        refreshed_rank(win, "pointer-refreshed", "session-rank-9", "codex:tied-00",
+                       "63 个会话 · 16,528 Token", "dark", timeout=45)
 
-        try:
-            until("Pointer-returned leader not visible at rank ten after refresh", revealed, timeout=45)
-        finally:
-            win.shot("pointer-refreshed", 720, "dark")
-        focused_in_view(receipt["steps"][-1]["uia"], "session-rank-9", "sessions-page")
+        # 只改变榜外会话，等下一次统计定时器。占位期间必须实测滚动回顶，不能把旧帧当成功。
+        change_one_token(db, 1)
+        delay_event_reads(db, 2_000_000)
+        loading = "正在读取会话活动…"
+        nodes = win.see("Pointer refresh at top", loading, "正在读取排行…", timeout=45)
+        page = next(n for n in nodes if n["id"] == "sessions-page")
+        status = next(n for n in nodes if n["name"] == loading)
+        require(not any(n["id"].startswith("session-rank-") for n in nodes)
+                and abs((status["y"] - status["height"] / 2) - (page["y"] - page["height"] / 2)) <= 1,
+                "Did not observe the loading placeholder at the top of the ranking viewport")
+        refreshed_rank(win, "pointer-same-rank", "session-rank-9", "codex:tied-00",
+                       "63 个会话 · 16,529 Token", "dark")
         win.key(wc.VK_RETURN)
         win.see("Same leader's members", "返回会话排行", contains=["codex:tied:00:24"])
 
@@ -351,14 +389,7 @@ def directory(args, env, db, receipt):
         change_one_token(db, -1)
         win.click("下一页")
         win.focus("Second expired cursor", "reload-sessions", "从第一页重新读取")
-        with closing(sqlite3.connect(db)) as conn, conn:
-            conn.executescript("""
-                ALTER TABLE usage_event RENAME TO synthetic_events;
-                CREATE VIEW usage_event AS SELECT rowid AS rowid, * FROM synthetic_events
-                WHERE (WITH RECURSIVE pause(x) AS (
-                    VALUES(5000000) UNION ALL SELECT x-1 FROM pause WHERE x>0
-                ) SELECT min(x) FROM pause) = 0;
-            """)
+        delay_event_reads(db, 5_000_000)
         win.press(wc.VK_RETURN)
         loading = "正在读取最近会话…"
         win.focus("Reload in flight", "session-recent", loading)
@@ -389,7 +420,10 @@ def narrow(args, env, db, receipt):
         win.layout(720)
         win.click("Sessions")
         win.see("Narrow sessions", "Recent sessions", contains=["Open session 1 · "])
-        win.shot("narrow", 720, "light")
+        initial = win.shot("narrow", 720, "light")
+        page, first = initial["sessions-page"], initial["session-rank-0"]
+        require(first["y"] - first["height"] / 2 > page["y"] + page["height"] / 2,
+                "The enlarged first row must start below the viewport")
         win.click("Activity and ranking")
         win.tab_to("session-rank-6", "sessions-page")
         before = win.shot("keyboard-rank", 720, "light")["session-rank-6"]
@@ -400,6 +434,18 @@ def narrow(args, env, db, receipt):
         win.focus("Restore keyboard rank", "session-rank-6", before["name"])
         after = win.shot("keyboard-restored", 720, "light")["session-rank-6"]
         require(pose(before) == pose(after), "Keyboard return moved rank")
+
+        win.click(after["name"])
+        win.see("Pointer drill before external write", "Back to session ranking",
+                contains=["codex:tied:05:00"])
+        change_one_token(db, 1500)
+        win.click("Back to session ranking")
+        nodes = win.see("Expired enlarged ranking", "Reload sessions",
+                        absent=["Back to session ranking", after["name"]])
+        focused_in_view(nodes, "reload-sessions")
+        win.click("Reload sessions", nodes)
+        refreshed_rank(win, "pointer-reloaded", "session-rank-0", "codex:shared",
+                       "63 sessions · 4,528 tokens", "light")
         win.click("Recent sessions")
         win.shot("keyboard-recent", 720, "light", "Page 1 · 20 sessions")
 
