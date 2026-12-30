@@ -309,7 +309,7 @@ impl Workbench {
                     &page.position.selection.timezone,
                     p,
                     sky,
-                    compact,
+                    gpui::size(width, px(if compact { 168. } else { 216. })),
                     cx,
                 ));
             }
@@ -713,10 +713,12 @@ impl Detail {
         timezone: &ReportTimezone,
         p: Preferences,
         sky: Sky,
-        compact: bool,
+        panel: gpui::Size<gpui::Pixels>,
         cx: &Context<Workbench>,
     ) -> Div {
         let index = self.index;
+        let padding = px(12.);
+        let title = p.tr("事件详情", "Event details");
         let pricing = if row.pricing_status == "unpriced" {
             p.tr("未计价：没有可用的价格。", "Unpriced: no price available.")
                 .to_owned()
@@ -740,11 +742,16 @@ impl Detail {
             .whitespace_nowrap()
             .gap(px(4.))
             .child(
+                // 操作提示按可见宽度换行，不跟随可横滚的原文和长标识符撑宽。
                 div()
+                    .w(panel.width - padding * 2.)
                     .flex()
+                    .flex_wrap()
+                    .whitespace_normal()
                     .items_center()
-                    .gap(px(16.))
-                    .child(sky.section(p.tr("事件详情", "Event details")))
+                    .gap(px(4.))
+                    .gap_x(px(16.))
+                    .child(sky.section(title))
                     .child(div().text_color(rgb(sky.secondary)).child(text!(p.tr(
                         "方向键滚动 · Esc 收起",
                         "Arrow keys to scroll · Esc to collapse"
@@ -822,7 +829,7 @@ impl Detail {
                 ));
             }
         }
-        let mut detail = div().bg(rgb(sky.rail)).rounded(px(8.)).p(px(12.));
+        let mut detail = div().bg(rgb(sky.rail)).rounded(px(8.)).p(padding);
         if matches!(self.archive, Some(Err(_))) {
             detail = detail.child(
                 div().flex().child(
@@ -844,9 +851,12 @@ impl Detail {
         detail.child(
             div()
                 .id(("record-detail", index))
+                .role(Role::Group)
+                .aria_label(title)
+                .accessibility_id("record-detail")
                 .flex()
                 .items_start()
-                .max_h(px(if compact { 168. } else { 216. }))
+                .max_h(panel.height)
                 .overflow_scroll()
                 .track_scroll(&self.scroll)
                 .child(lines),
