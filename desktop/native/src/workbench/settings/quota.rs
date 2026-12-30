@@ -51,7 +51,7 @@ pub(super) struct QuotaPane {
 impl Workbench {
     pub(super) fn request_quota_setting(
         &mut self,
-        change: Option<PolicyChange>,
+        edit: Option<(PolicyChange, gpui::FocusHandle)>,
         cx: &mut Context<Self>,
     ) {
         let Some(pane) = self.settings.as_mut() else {
@@ -61,6 +61,7 @@ impl Workbench {
         if state.pending.is_some() {
             return;
         }
+        let (change, invoker) = edit.unzip();
         if let Some(PolicyChange::QuotaTtl(seconds)) = &change
             && state
                 .policy
@@ -83,7 +84,7 @@ impl Workbench {
         });
         cx.spawn(async move |this, cx| {
             let result = io.await;
-            let _ = this.update(cx, |view, cx| {
+            let _ = this.update_in(cx, |view, window, cx| {
                 let Some(pane) = &mut view.settings else {
                     return;
                 };
@@ -105,6 +106,14 @@ impl Workbench {
                     Err(error) => {
                         state.failed = Some(error);
                         state.policy = None;
+                        // 保存失败会移除编辑控件。只接替仍在该控件上的焦点。
+                        if pane.expanded == Some(Row::Quota)
+                            && invoker.is_some_and(|focus| focus.is_focused(window))
+                        {
+                            let order = Row::Quota.order() + 1;
+                            let reload = pane.actions.focus(Command::Reload.id(), order, cx);
+                            window.focus(&reload, cx);
+                        }
                     }
                 }
                 cx.notify();
@@ -153,7 +162,10 @@ impl Workbench {
                 .when(!sky.high_contrast, |el| el.active(move |s| pressed(sky, s)))
                 .on_click(cx.listener(move |view, _, window: &mut Window, cx| {
                     window.focus(&focus, cx);
-                    view.request_quota_setting(command.change(selected), cx);
+                    let edit = command
+                        .change(selected)
+                        .map(|change| (change, focus.clone()));
+                    view.request_quota_setting(edit, cx);
                 }))
                 .into_any_element()
         };
@@ -198,8 +210,9 @@ impl Workbench {
                             .child(live_status("quota-settings-state", notice)),
                     ),
             );
+        let scroll = &pane.scroll[Category::Quota as usize];
         let Some(policy) = &state.policy else {
-            return list;
+            return Reveal::child(list, focused, scroll);
         };
         let mut providers = group();
         for (i, name) in NAMES.into_iter().enumerate() {
@@ -227,7 +240,7 @@ impl Workbench {
             p.tr("恢复默认", "Restore default").into(),
             Command::Reset,
         )));
-        Reveal::child(list, focused, &pane.scroll[Category::Quota as usize])
+        Reveal::child(list, focused, scroll)
     }
 }
 

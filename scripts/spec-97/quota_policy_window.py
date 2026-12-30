@@ -16,12 +16,15 @@ import win32api
 from quota_window import seed
 
 
-def verify_tree(win, step, *required, **kwargs):
+def verify_tree(win, step, *required, focus=None, **kwargs):
     nodes = win.see(step, *required, **kwargs)
     encoded = json.dumps(nodes)
     require("example.invalid" not in encoded and "synthetic-" not in encoded, "Private identity in UIA")
     ids = [n["id"] for n in nodes if n["id"]]
     require(len(ids) == len(set(ids)), "Duplicate UIA ids")
+    if focus is not None:
+        focused = [n["id"] or n["name"] for n in nodes if n["focused"]]
+        require(focused == [focus], f"{step}: {focused} instead of {focus}")
     controls = [node for node in nodes if node["id"].startswith("quota-")
                 and node["role"] in ("ControlType.Button", "ControlType.CheckBox",
                                      "ControlType.RadioButton")]
@@ -174,6 +177,7 @@ def exercise(args, env, db, receipt):
         verify_tree(win, "light settings", "Kimi · Enabled", "10 min", "Restore default")
         win.capture(720, "light", "settings")
         win.layout(1280)
+        verify_tree(win, "light wide settings", "Kimi · Enabled", "10 min", "Restore default")
         win.capture(1280, "light", "settings")
         original = policy_snapshot(policy)
         with (db.parent / "sync-policy.lock").open("a+b") as lock:
@@ -181,20 +185,22 @@ def exercise(args, env, db, receipt):
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
             win.choose_id("quota-ttl-600")
             verify_tree(win, "busy save", "Not saved. Shared settings are busy. Reload when ready.",
-                        timeout=4)
-            win.choose_id("quota-reload")
-            verify_tree(win, "busy reload", "Shared settings are busy. Reload when ready.", timeout=4)
-        win.choose_id("quota-reload")
-        verify_tree(win, "reload after contention", "Cache lifetime · 5 min")
+                        "Reload", focus="quota-reload", timeout=4)
+            win.key(wc.VK_RETURN)
+            verify_tree(win, "busy reload", "Shared settings are busy. Reload when ready.",
+                        "Reload", focus="quota-reload", timeout=4)
+        win.key(wc.VK_SPACE)
+        verify_tree(win, "reload after contention", "Cache lifetime · 5 min", focus="quota-reload")
         require(policy_snapshot(policy) == original, "A blocked save ran after lock release")
         external = json.loads(policy.read_bytes())
         external["quota"]["ttl_seconds"] = 3600
         save(policy, external)
         win.choose_id("quota-ttl-600")
-        verify_tree(win, "concurrent edit", "Not saved. Settings changed in another client. Reload and retry.")
+        verify_tree(win, "concurrent edit", "Not saved. Settings changed in another client. Reload and retry.",
+                    "Reload", focus="quota-reload")
         require(json.loads(policy.read_bytes()) == external, "Lost concurrent edit")
-        win.choose_id("quota-reload")
-        verify_tree(win, "reread", "Cache lifetime · 1 h")
+        win.key(wc.VK_RETURN)
+        verify_tree(win, "reread", "Cache lifetime · 1 h", focus="quota-reload")
         win.choose_id("quota-reset")
         verify_tree(win, "reload then reset", "Cache lifetime · 5 min")
 
