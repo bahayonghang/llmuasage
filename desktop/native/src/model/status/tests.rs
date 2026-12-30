@@ -48,6 +48,7 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
             "USERPROFILE",
             "CODEX_HOME",
             "LLMUSAGE_HOME",
+            "LLMUSAGE_CINDY_SESSION_DIRS",
             "APPDATA",
             "LOCALAPPDATA",
         ] {
@@ -93,6 +94,7 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
         ("USERPROFILE", ""),
         ("CODEX_HOME", "codex"),
         ("LLMUSAGE_HOME", "data"),
+        ("LLMUSAGE_CINDY_SESSION_DIRS", "cindy"),
         ("APPDATA", "roaming"),
         ("LOCALAPPDATA", "local"),
         ("TEMP", "tmp"),
