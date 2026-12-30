@@ -14,6 +14,7 @@ import win32file
 from winerror import ERROR_FILE_NOT_FOUND
 
 import schedule_window as sw
+from reading_window import saved_document
 
 
 class Persistence(unittest.TestCase):
@@ -66,6 +67,18 @@ class Persistence(unittest.TestCase):
         self.assertGreater(self.win.receipt["preference_sharing_violations"], 0)
         self.assertNotIn("preferences", self.win.receipt)
         self.assertFalse(self.focus)
+
+    def test_reading_requires_an_actual_saved_value(self):
+        self.path.unlink()
+        self.assertNotIn("text_size", saved_document(self.path))
+        self.path.write_bytes(b'{"text_size":14}')
+        with self.hold():
+            self.assertNotIn("text_size", saved_document(self.path))
+        with self.hold(wc.DELETE, wc.FILE_SHARE_READ | wc.FILE_SHARE_WRITE | wc.FILE_SHARE_DELETE):
+            self.assertEqual(saved_document(self.path)["text_size"], 14)
+        self.path.write_bytes(b'{')
+        with self.assertRaises(json.JSONDecodeError):
+            saved_document(self.path)
 
     def test_bad_json_and_missing_file_are_not_contention(self):
         self.path.write_bytes(b'{')

@@ -8,8 +8,10 @@ from tempfile import TemporaryDirectory
 from time import sleep
 
 from PIL import Image
+import pywintypes
 import win32con as wc
 import win32gui as gui
+from winerror import ERROR_FILE_NOT_FOUND, ERROR_SHARING_VIOLATION
 
 from records_window import (capture_private_startup, check_disclosure, check_layout,
                             check_model_end, detail_field, stress)
@@ -216,9 +218,11 @@ def matrix(args, env, receipt, file):
 
 def saved_document(file):
     try:
-        return json.loads(file.read_bytes())
-    except PermissionError:
-        # Windows may refuse a concurrent read during atomic replacement.
+        return read_preferences(file)
+    except pywintypes.error as error:
+        if error.winerror not in (ERROR_FILE_NOT_FOUND, ERROR_SHARING_VIOLATION):
+            raise
+        # Only the caller's existing deadline may allow time for an atomic replacement.
         return {}
 
 
