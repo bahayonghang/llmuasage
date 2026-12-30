@@ -236,6 +236,8 @@ The local web dashboard, Windows app, terminal dashboard and CLI share a writer 
 
 Set recent days and concurrency in **Settings → Sync**, then choose **Save**. Before **Start sync**, check the local UTC window, sources, concurrency, SSH hosts and possible online pricing. The four report windows **Today**, **Last 24 h**, **Custom** and **All** leave these settings unchanged. **Refresh** and automatic statistics refresh only read saved usage. During a sync, the first page of **Usage records** and its totals reflect one committed state. Switch pages to follow progress. **Stopping** means the worker is still finishing active reads. **Partial sync** indicates skipped work or errors. Check **Status** before retrying.
 
+**Settings → Schedule → Scheduled sync** imports new usage while the window is open. It is off by default. Choose 15, 30 or 60 minutes. Unlike statistics refresh, each run writes to the database. Runs stay offline unless you allow SSH or online price updates separately. A busy writer skips the interval. Closing the window stops the timer. Missed runs are not queued. [Schedule and permissions](../reference/sync-policy#schedule-imports-on-windows).
+
 ## Live refresh and HTTP transfer
 
 - Automatic refresh (`30s` or `60s`) and a completed sync reuse the interactive dashboard path, including custom `since`/`until` filters. Unchanged panel data is not written to the DOM again.
