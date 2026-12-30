@@ -256,7 +256,9 @@ def run(args, env, receipt, db):
                     win.choose_id("ssh-cancel")
                     visible(win, "cancel locked save", "Cancelled.")
                 else:
-                    visible(win, "policy lock timeout", "timed out", timeout=26)
+                    visible(win, "policy lock timeout", "Sync or settings are busy", timeout=26)
+                    win.shot("ssh-local-busy", 1280, "light",
+                             "Sync or settings are busy. Reload and retry when ready.")
                     receipt["policy_timeout"] = round(monotonic() - start, 2)
             sleep(.4)
             no_writes("locked-cancel" if cancel else "locked-timeout")
@@ -302,7 +304,7 @@ def run(args, env, receipt, db):
         no_writes("edit-pending")
         started = monotonic()
         win.choose_id("ssh-test")
-        visible(win, "timeout", "timed out", timeout=28)
+        visible(win, "timeout", "Connection timed out", timeout=28)
         receipt["timeout_seconds"] = round(monotonic() - started, 2)
         no_writes("timeout")
         mode.write_text("ok")

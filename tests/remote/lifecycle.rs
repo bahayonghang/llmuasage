@@ -894,7 +894,10 @@ fn registration_rolls_back_if_policy_is_changed_during_handshake() -> Result<()>
 
 #[test]
 fn testing_a_draft_never_registers_or_advances_existing_history() -> Result<()> {
-    use llmusage::remote::{HostIssue, ManagedHosts, SshOperation};
+    use llmusage::remote::{
+        CommandOutput, HostIssue, ManagedHosts, RemoteCommandRequest, RemoteCommandRunner,
+        SshOperation,
+    };
     let fixture = Fixture::new()?;
     let app = fixture.app()?;
     let store = Store::new(&app.paths)?;
@@ -927,6 +930,19 @@ fn testing_a_draft_never_registers_or_advances_existing_history() -> Result<()> 
     assert!(matches!(
         hosts.test("other", "work.invalid", &denied),
         Err(HostIssue::Connection)
+    ));
+    struct SlowHandshake;
+    impl RemoteCommandRunner for SlowHandshake {
+        fn run(&self, request: &RemoteCommandRequest) -> llmusage::error::Result<CommandOutput> {
+            if request.argv.last().is_some_and(|arg| arg == "handshake") {
+                return Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into());
+            }
+            accepted().run(request)
+        }
+    }
+    assert!(matches!(
+        hosts.test("other", "work.invalid", &SlowHandshake),
+        Err(HostIssue::Timeout)
     ));
     let operation = SshOperation::default();
     assert!(operation.cancel());

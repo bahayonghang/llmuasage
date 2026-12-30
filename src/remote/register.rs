@@ -175,16 +175,23 @@ pub(super) fn commit(
     host: &Host,
     probe: Option<(&super::SshOperation, &super::TestedHost)>,
 ) -> Result<()> {
+    if let Some((operation, _)) = probe {
+        operation.check()?;
+    }
     let writer = loop {
-        if let Some((operation, _)) = probe {
-            operation.check()?;
-        }
-        match policy.try_host_writer() {
-            Ok(writer) => break writer,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && probe.is_some() => {
+        match (policy.try_host_writer(), probe) {
+            (Ok(writer), _) => break writer,
+            (Err(busy), Some((operation, _))) if busy.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(std::time::Duration::from_millis(20));
+                // 握手已完成。等锁耗尽时限时保留本地锁冲突，取消仍按原错误返回。
+                match operation.check() {
+                    Err(LlmusageError::Io(e)) if e.kind() == std::io::ErrorKind::TimedOut => {
+                        return Err(busy.into());
+                    }
+                    result => result?,
+                }
             }
-            Err(error) => return Err(error.into()),
+            (Err(error), _) => return Err(error.into()),
         }
     };
     let registrations = store.hosts().list()?;
