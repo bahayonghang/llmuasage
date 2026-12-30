@@ -26,6 +26,8 @@ Each run reads the current sources, locations, time window and concurrency from 
 
 A running job or a competing writer makes the app skip that interval, not queue a retry. Check the reason in **Schedule**. Use the same sync control to cancel a scheduled job as a manual one. If the app cannot read the settings, repair them before the next run.
 
+If another window changes the schedule, this window pauses instead of overwriting its permissions. Choose **Read again**, check both network permissions, then retry the interval change.
+
 ## Cancel and retry
 
 Choose **Cancel** on any report. **Stopping** means the request has reached the workbench. The job can interrupt a pending price download or stop its local SSH process. Active readers may need time to finish. Wait for the final result before retrying. After **Sync cancelled**, choose **Resume** to review the scope of a new job.

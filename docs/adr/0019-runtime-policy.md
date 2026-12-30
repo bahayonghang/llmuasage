@@ -15,6 +15,8 @@ process-wide flags. At each tick, require a valid saved schedule matching
 the window and intersect its permissions with the current shared policy
 and environment. A manual job cannot grant a later tick network access.
 Contention skips one interval without queuing or changing the active job.
+Treat the interval and both grants as one conflict unit. A stale edit must
+not restore revoked access. Pause that window until it reloads the schedule.
 
 ## Fields and ownership
 
