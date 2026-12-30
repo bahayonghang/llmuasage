@@ -180,6 +180,112 @@ fn quota_source_follows_revocation_and_reopening_requires_a_new_check() -> anyho
 }
 
 #[test]
+fn queued_desktop_reading_cannot_display_a_revoked_provider() -> anyhow::Result<()> {
+    isolated(|| queued_frame(None, true))
+}
+
+#[test]
+fn queued_desktop_disclosure_cannot_display_a_revoked_email() -> anyhow::Result<()> {
+    isolated(|| queued_frame(Some(0), true))
+}
+
+#[test]
+fn queued_desktop_check_recovers_after_an_unrelated_save() -> anyhow::Result<()> {
+    isolated(|| {
+        queued_frame(None, false)?;
+        queued_frame(Some(0), false)
+    })
+}
+
+fn queued_frame(reveal: Option<usize>, revoke: bool) -> anyhow::Result<()> {
+    use super::presentation::Offer;
+    use llmusage::runtime::policy::{PolicyChange, SharedPolicy};
+
+    let runtime = Fixture::new()?;
+    let paths = runtime.paths();
+    let home = tempfile::tempdir()?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let ctx = local(&runtime, home.path(), &listener);
+    let cache = paths.subscription_cache_path();
+    fs::create_dir_all(cache.parent().unwrap())?;
+    fs::write(
+        cache,
+        serde_json::json!({
+            "fetched_at": SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+            "report": {"outputs": [{"provider":"Codex", "plan":"Local",
+                "email":"private@example.invalid", "metrics":[]}], "diagnostics":[]}
+        })
+        .to_string(),
+    )?;
+    let mut queued = Some(
+        Reader::default()
+            .quota(ctx, false, &Cancel::default())
+            .unwrap(),
+    );
+    let publish = || {
+        let (send, receive) = async_channel::bounded(1);
+        let profile = paths.clone();
+        let (done, finished) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            Offer::publish(&profile, send);
+            let _ = done.send(());
+        });
+        (finished, receive)
+    };
+    let next_frame = |queued: &mut _, reveal| {
+        for _ in 0..8 {
+            let (finished, receive) = publish();
+            let frame = receive.recv_blocking().unwrap().present(queued, reveal);
+            finished.recv_timeout(Duration::from_secs(1)).unwrap();
+            if let Some(frame) = frame {
+                return frame;
+            }
+        }
+        panic!("quota did not reach the desktop after the callback resumed");
+    };
+    if reveal.is_some() {
+        let initial = next_frame(&mut queued, None);
+        assert!(initial.reveal.is_none());
+        assert!(initial.data.outcome.report.outputs[0].email.is_some());
+        queued = Some(initial.data);
+    }
+
+    // 暂停 UI 收取，等后台完成交接后再由同一运行目录的另一端保存。
+    let (finished, receive) = publish();
+    finished.recv_timeout(Duration::from_secs(1))?;
+    let change = if revoke {
+        PolicyChange::QuotaEnabled("codex".into(), false)
+    } else {
+        PolicyChange::Parallelism(Some(2))
+    };
+    SharedPolicy::load(paths)?.save(&[change])?;
+    let first = receive.recv_blocking()?.present(&mut queued, reveal);
+    if revoke {
+        assert!(first.as_ref().is_none_or(|f| f.reveal.is_none()));
+        assert!(
+            first
+                .as_ref()
+                .is_none_or(|f| f.data.outcome.report.outputs.is_empty())
+        );
+    }
+    assert!(first.is_none(), "expired callback must clear the page");
+    let frame = next_frame(&mut queued, reveal);
+    if revoke {
+        assert!(frame.reveal.is_none());
+        assert!(frame.data.outcome.report.outputs.is_empty());
+        assert!(frame.data.access.providers().any(|p| p == ("Codex", false)));
+    } else {
+        assert_eq!(frame.reveal, reveal);
+        assert!(frame.data.outcome.cache_hit);
+        assert_eq!(
+            frame.data.outcome.report.outputs[0].plan.as_deref(),
+            Some("Local")
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn leaving_during_a_live_check_never_publishes_the_cancelled_response() -> anyhow::Result<()> {
     isolated(|| leave_during_check(false))
 }

@@ -13,7 +13,7 @@ use llmusage::{
 
 use super::{Page, Workbench, filters::action};
 use crate::{
-    model::{Cancel, LoadError},
+    model::{Cancel, LoadError, quota::presentation::Offer},
     prefs::Preferences,
     theme::Sky,
 };
@@ -22,7 +22,7 @@ use crate::{
 pub(super) struct State {
     pending: Option<Arc<Cancel>>,
     watch: Option<gpui::Task<()>>,
-    reveal: Option<gpui::Task<()>>,
+    presentation: Option<gpui::Task<()>>,
     manual: bool,
     data: Option<QuotaFetchOutcome>,
     error: Option<LoadError>,
@@ -47,18 +47,25 @@ impl Drop for State {
 impl State {
     fn restrict_to(&mut self, access: QuotaAccess, cx: &mut Context<Workbench>) {
         if let Some(mut data) = self.data.take() {
+            // 旧控件的显示操作随重绑失效；正在刷新的新结果有独立的交接。
+            if self.pending.is_none() {
+                self.presentation = None;
+            }
             data.restrict_to(access);
             self.bind(data, cx);
             cx.notify();
         }
     }
 
-    fn bind(&mut self, data: QuotaFetchOutcome, cx: &mut Context<Workbench>) {
-        self.reveal = None;
+    fn retire_disclosures(&mut self) {
         // Keep a disappearing button's handle until the next frame so
         // keyboard input can return to the details group on revocation.
         self.retired
             .extend(self.disclosures.drain(..).flatten().map(|d| d.focus));
+    }
+
+    fn bind(&mut self, data: QuotaFetchOutcome, cx: &mut Context<Workbench>) {
+        self.retire_disclosures();
         self.disclosures = data
             .outcome
             .report
@@ -126,7 +133,7 @@ impl Workbench {
             previous.cancel();
         }
         let request = Arc::new(Cancel::default());
-        state.reveal = None;
+        state.presentation = None;
         state.pending = Some(request.clone());
         state.manual = manual;
         for control in state.disclosures.iter_mut().flatten() {
@@ -141,17 +148,8 @@ impl Workbench {
                 FetchContext::production(resolve_home_dir(), paths.subscription_cache_path());
             reader.quota(context, manual, &cancel)
         });
-        let profile = self.paths.clone();
         cx.spawn(async move |this, cx| {
-            let mut result = read.await;
-            // The worker may have finished before this UI task was scheduled.
-            // Take a new grant snapshot before the first bind, off the UI thread.
-            if let Ok(data) = &mut result {
-                let current = cx
-                    .background_spawn(async move { QuotaAccess::load(&profile) })
-                    .await;
-                data.restrict_to(current);
-            }
+            let result = read.await;
             let _ = this.update(cx, |view, cx| {
                 let state = &mut view.quota;
                 if !state
@@ -161,16 +159,14 @@ impl Workbench {
                 {
                     return;
                 }
-                state.pending = None;
                 match result {
-                    Ok(data) => {
-                        let access = data.access;
-                        state.bind(data, cx);
-                        view.watch_quota(access, cx);
+                    Ok(data) => view.present_quota(Some(data), None, cx),
+                    Err(error) => {
+                        state.pending = None;
+                        state.error = Some(error);
+                        cx.notify();
                     }
-                    Err(error) => state.error = Some(error),
                 }
-                cx.notify();
             });
         })
         .detach();
@@ -188,30 +184,70 @@ impl Workbench {
             cx.notify();
             return;
         }
-        if state.pending.is_some() || state.reveal.is_some() {
-            return;
+        if state.pending.is_none() && state.presentation.is_none() {
+            self.present_quota(None, Some(index), cx);
         }
-        // Rebinding or leaving drops this task, so index cannot identify
-        // a different account by the time we accept this check.
+    }
+
+    fn present_quota(
+        &mut self,
+        mut queued: Option<QuotaFetchOutcome>,
+        reveal: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
         let paths = self.paths.clone();
-        state.reveal = Some(cx.spawn(async move |this, cx| {
-            let current = cx
-                .background_spawn(async move { QuotaAccess::load(&paths) })
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                let state = &mut view.quota;
-                state.reveal = None;
-                let Some(data) = state.data.as_ref() else {
-                    return;
-                };
-                if current != data.access {
-                    state.restrict_to(current, cx);
-                    view.watch_quota(current, cx);
-                } else if let Some(Some(control)) = state.disclosures.get_mut(index) {
-                    control.visible = true;
+        self.quota.presentation = Some(cx.spawn(async move |this, cx| {
+            loop {
+                // 由已获调度的 UI 任务发起一次核验。离页或刷新会丢弃任务和候选，
+                // 后台释放文件锁不依赖下一次绘制。
+                let profile = paths.clone();
+                let (send, receive) = async_channel::bounded(1);
+                let _worker = cx.background_spawn(async move { Offer::publish(&profile, send) });
+                let offer = receive.recv().await.ok();
+                let retry = this.update(cx, |view, cx| {
+                    let state = &mut view.quota;
+                    let had_data = state.data.is_some();
+                    if queued.is_none() {
+                        queued = state.data.take();
+                    }
+                    let Some(frame) = offer.and_then(|offer| offer.present(&mut queued, reveal))
+                    else {
+                        if had_data {
+                            state.data = None;
+                            state.watch = None;
+                            state.retire_disclosures();
+                            cx.notify();
+                        }
+                        return true;
+                    };
+                    state.presentation = None;
+                    state.pending = None;
+                    let rebind = frame.reveal.is_none() || !had_data;
+                    let access = frame.data.access;
+                    if rebind {
+                        state.bind(frame.data, cx);
+                    } else {
+                        state.data = Some(frame.data);
+                    }
+                    if let Some(index) = frame.reveal
+                        && let Some(Some(control)) = state.disclosures.get_mut(index)
+                    {
+                        control.visible = true;
+                    }
+                    if rebind {
+                        view.watch_quota(access, cx);
+                    }
                     cx.notify();
+                    false
+                });
+                if !matches!(retry, Ok(true)) {
+                    break;
                 }
-            });
+                // 等清空通知交还给事件循环后再复核，不在慢帧期间累计授权或重绘。
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(20))
+                    .await;
+            }
         }));
     }
 
@@ -456,7 +492,8 @@ impl State {
                     .child(text!(source)),
             );
         }
-        let notice = if self.pending.is_some() {
+        let verifying = self.presentation.is_some() && self.data.is_none();
+        let notice = if self.pending.is_some() || verifying {
             if self.data.is_some() {
                 p.tr(
                     "正在刷新，仍显示上次结果…",
