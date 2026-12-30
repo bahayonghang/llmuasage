@@ -315,6 +315,7 @@ def exercise(args, env, db, receipt):
         require("follow_system_theme" not in explicit and explicit["theme"] != follow["theme"],
                 "Ctrl+T must select the opposite explicit mode")
         win.click("Light")
+        win.focus("explicit light", "theme-1", "Theme · Ctrl+T · Light")
         win.capture(1280, "light", "appearance")
         win.click("Window material")
         win.click("Solid")
@@ -351,6 +352,7 @@ def exercise(args, env, db, receipt):
             until(f"{name} interval not saved",
                   lambda: refresh_interval_saved(prefs, interval))
             receipt.setdefault("intervals", []).append(interval)
+        win.focus("30 second refresh", "statistics-refresh-1", "30 秒")
         win.capture(720, "dark", "refresh")
         win.key(wc.VK_ESCAPE)
         win.key(wc.VK_ESCAPE)
