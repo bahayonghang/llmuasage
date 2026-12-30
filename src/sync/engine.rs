@@ -1362,6 +1362,10 @@ pub(super) async fn isolated_sync_test(
 
     let home = tempfile::tempdir()?;
     let root = home.path();
+    anyhow::ensure!(
+        !root.as_os_str().as_encoded_bytes().contains(&b','),
+        "Cindy fixture path contains a comma"
+    );
     let exe = env::current_exe().context("locating sync test binary")?;
     anyhow::ensure!(exe.is_file(), "missing sync test binary");
     let mut command = Command::new(exe);

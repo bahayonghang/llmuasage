@@ -65,6 +65,10 @@ fn isolated_import(name: &str, exercise: fn(&Path) -> anyhow::Result<()>) -> any
     }
     let sandbox = tempfile::tempdir()?;
     let home = sandbox.path();
+    anyhow::ensure!(
+        !home.as_os_str().as_encoded_bytes().contains(&b','),
+        "Cindy fixture path contains a comma"
+    );
     fs::write(home.join("synthetic-only"), b"test")?;
     let exe = std::env::current_exe()?;
     assert!(exe.is_file(), "missing test executable {}", exe.display());
