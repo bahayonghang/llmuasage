@@ -153,6 +153,8 @@ Press `Ctrl+F` on a report to open **Filters**. Search by model, source, host or
 
 Open **Settings** at the bottom of the sidebar or press `Ctrl+,`. Search in English or Chinese to change the app language, theme, window material or statistics refresh interval. Under **Reading**, preview a local font and adjust text size, app scale and density independently. Use `Esc` to return to your report.
 
+In **Settings > Schedule**, choose 15, 30 or 60 minutes to import while the window is open. The schedule starts off. It reads local sources only unless you separately allow SSH or online price updates. Check the next run and last result here. Statistics refresh never starts an import.
+
 Only opening **Quota** or refreshing it can query providers. The page reuses a fresh five-minute cache, hides email addresses by default and shows reset times with known offsets in UTC. **Refresh** bypasses the cache. Statistics auto-refresh does not poll providers. Starting a sync can refresh public prices and pull from registered SSH hosts.
 
 From the repository root on Windows x64, use `just`, Rust 1.100.1 (MSVC), the C++ build tools and Windows SDK. Packaging also needs Python 3.11+ and NSIS 3.11. No desktop npm setup is required.

@@ -18,6 +18,14 @@ When only remote hosts run and every host fails before committing a shard, the s
 
 If a confirmed directory points elsewhere or a missing input appears while the job waits, sync stops when it detects the change. Previously committed records stay in the report. Check **Settings → Data sources** and review the new scope. If you are editing settings or filters, finish the edit and choose **Retry sync** to reopen the preview. Only **Start sync** authorizes another import.
 
+## Schedule imports on Windows
+
+Open **Settings > Schedule > Scheduled sync** and choose 15, 30 or 60 minutes. The default is off. The first run waits a full interval, including after reopening the app or changing the interval. This page shows the next run and the last result. Closing the window stops the timer and cancels any active sync. The app does not create a Windows task or catch up on missed runs.
+
+Each run reads the current sources, locations, time window and concurrency from the same profile. It ignores report filters. By default it stays offline, even after a manual online sync. Allow SSH to include only enabled registrations. Allow online price updates separately. `LLMUSAGE_PRICING_REFRESH=off` still prevents price requests. A scheduled sync never queries quota providers.
+
+A running job or a competing writer makes the app skip that interval, not queue a retry. Check the reason in **Schedule**. Use the same sync control to cancel a scheduled job as a manual one. If the app cannot read the settings, repair them before the next run.
+
 ## Cancel and retry
 
 Choose **Cancel** on any report. **Stopping** means the request has reached the workbench. The job can interrupt a pending price download or stop its local SSH process. Active readers may need time to finish. Wait for the final result before retrying. After **Sync cancelled**, choose **Resume** to review the scope of a new job.

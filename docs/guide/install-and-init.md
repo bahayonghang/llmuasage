@@ -57,6 +57,8 @@ The Windows app stores the local family name in `font_family`, body size in `tex
 
 A failed save applies only to the current session. Restore write access and select **Retry saving** in Settings. A damaged file stays read-only. Keep a backup, repair `desktop.json`, then select **Read again**. Only a valid file restores saving. The current report scope and unsaved filter draft remain in place.
 
+Older profiles have no [scheduled imports](../reference/sync-policy#schedule-imports-on-windows). The Windows app saves the interval and both network permissions in `desktop.json`, not in the shared policy. A schedule that does not match the saved settings cannot run. Before downgrading, turn it off and confirm the save. Older versions may preserve these fields without showing them. Check the schedule and both permissions when you return. No database rebuild is needed.
+
 **Filters** (`Ctrl+F`) shows the applied report scope and a separate draft. **Today** follows the report time zone, so it can be shorter or longer than 24 hours when daylight saving changes. **Last 24 h** covers exactly 24 hours ending at the report cutoff. **Custom** takes inclusive `YYYY-MM-DD` dates. Enter `local`, `UTC` or an IANA name such as `America/New_York`.
 
 In search, press `Ctrl+A`, then `Backspace` to restore the full list. Press `↓` to enter the list, then `Home` or `End` to reach the first or last match. Press `Enter` to choose it. Use the ID to distinguish projects with the same name. History remains available for disabled sources and removed hosts. **Clear filters** resets the draft. **Apply** changes the report. Filtering leaves statistics refresh settings unchanged and never starts a sync.

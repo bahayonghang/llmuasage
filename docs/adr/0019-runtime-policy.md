@@ -5,6 +5,17 @@ Accepted for Spec #97. Version 1 is owned by #110. The document is
 root chosen by `--home`, `LLMUSAGE_HOME` or the existing default. Both
 `desktop.json` and the desktop scheduler stay separate. No SQLite schema change.
 
+## Desktop schedule
+
+The desktop owns `schedule_minutes` (0, 15, 30 or 60), `schedule_ssh` and
+`schedule_pricing` (booleans) in `desktop.json`. Omitted fields mean off,
+false and false. Turning off the schedule clears both grants. Older clients
+may ignore these keys. Never migrate the grants into shared policy or
+process-wide flags. At each tick, require a valid saved schedule matching
+the window and intersect its permissions with the current shared policy
+and environment. A manual job cannot grant a later tick network access.
+Contention skips one interval without queuing or changing the active job.
+
 ## Fields and ownership
 
 Missing files and omitted fields keep the defaults in this table. JSON null,

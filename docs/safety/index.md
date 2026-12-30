@@ -15,7 +15,7 @@ Common files and directories:
 | Path | Purpose |
 | --- | --- |
 | `~/.llmusage/llmusage.db` | SQLite database for usage, buckets, cursors, diagnostics, jobs, run logs, and metadata |
-| `~/.llmusage/desktop.json` | Windows app language, theme and system-follow preference, window material, font family, text size, app scale, density, applied filters and refresh interval |
+| `~/.llmusage/desktop.json` | Windows app language, theme and system-follow preference, window material, font family, text size, app scale, density, applied filters, statistics refresh interval, sync schedule and its SSH and price permissions |
 | `~/.llmusage/cache/subscription-usage.json` | Local quota cache shared by the terminal and Windows app |
 | `~/.llmusage/backups/` | Historical integration backups plus database/pricing recovery material |
 | `~/.llmusage/exports/` | Static HTML exports |
@@ -29,6 +29,8 @@ Current releases do not install hooks or plugins. After upgrading a machine that
 ## What is not uploaded
 
 `llmusage` does not create an account session, device token, or upload queue. It does not upload usage events. Report, dashboard, and export surfaces read local SQLite.
+
+[Scheduled imports](../reference/sync-policy#schedule-imports-on-windows) are off by default. Enabling the timer does not grant permission to contact SSH hosts or fetch public prices. Each permission is separate. Turning off the schedule clears both.
 
 Opening **Usage** in `llmusage dash` or **Quota** on Windows checks the five-minute cache. On a cache miss, or when you manually refresh that page, llmusage can query Claude, Codex, Grok Build or Kimi using existing local credentials. These read-only requests do not refresh tokens, rewrite credential files or upload usage. Automatic statistics refresh never polls quota. Starting a sync can separately refresh public prices from LiteLLM and models.dev and pull from registered SSH hosts.
 

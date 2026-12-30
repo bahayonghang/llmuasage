@@ -15,7 +15,7 @@
 | 路径 | 用途 |
 | --- | --- |
 | `~/.llmusage/llmusage.db` | 保存 usage、bucket、cursor、diagnostics、jobs、run logs 和 metadata 的 SQLite 数据库 |
-| `~/.llmusage/desktop.json` | Windows 桌面应用的语言、主题及跟随系统选项、窗口材质、字体、字号、应用缩放、密度、已应用筛选和刷新间隔 |
+| `~/.llmusage/desktop.json` | Windows 桌面应用的语言、主题及跟随系统选项、窗口材质、字体、字号、应用缩放、密度、已应用筛选、统计刷新间隔、定时同步计划及其 SSH 和价格联网授权 |
 | `~/.llmusage/cache/subscription-usage.json` | 终端和 Windows 桌面应用共用的本地额度缓存 |
 | `~/.llmusage/backups/` | 历史集成备份以及数据库/价格恢复材料 |
 | `~/.llmusage/exports/` | 静态 HTML 导出 |
@@ -29,6 +29,8 @@ CLI 运行时根目录优先级：`--home <PATH>` > `LLMUSAGE_HOME` > `~/.llmusa
 ## 不上传什么
 
 `llmusage` 不创建账号会话、device token 或上传队列。它不上传用量事件。报表、Dashboard 和导出都读取本地 SQLite。
+
+[定时导入](../reference/sync-policy#在-windows-上定时导入)默认关闭。开启计时不代表允许联系 SSH 主机或获取公开价格。两项授权相互独立，关闭计划会清除这两项授权。
 
 打开 `llmusage dash` 的 **Usage** 或 Windows 桌面端的**额度**时，应用先检查五分钟缓存。没有有效缓存或在该页手动刷新时，应用可用本机已有凭证查询 Claude、Codex、Grok Build 或 Kimi。只读查询不会刷新令牌、改写凭证文件或上传用量。自动刷新统计不轮询额度。另行发起同步时，应用可能从 LiteLLM 和 models.dev 刷新公开价表，并从已注册的 SSH 主机拉取用量。
 
