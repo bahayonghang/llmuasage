@@ -202,8 +202,18 @@ impl Pane {
 }
 
 impl Workbench {
-    fn preference_warning(&self, sky: Sky, cx: &Context<Self>) -> Div {
+    fn preference_warning(&self, sky: Sky, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.prefs;
+        let pane = self.settings.as_ref().unwrap();
+        let order = super::RESET_ORDER + 1;
+        let recover = pane.actions.focus("recover-preferences", order, cx);
+        // 保存回执和到期核对都可能移除计划控件，只接替仍在这些控件上的焦点。
+        if self.schedule_conflict
+            && pane.expanded == Some(Row::Schedule)
+            && pane.schedule_has_focus(p, window, cx)
+        {
+            window.focus(&recover, cx);
+        }
         let (message, label) = if p.damaged {
             (p.tr("偏好只读。请修复 desktop.json 后重新读取。更改仅本次生效。",
                   "Read-only. Repair desktop.json and read it again. Changes apply to this session only."),
@@ -250,25 +260,20 @@ impl Workbench {
                 live_status("preference-warning", message).accessibility_id("preference-warning"),
             ))
             .child(
-                super::super::filters::action(
-                    "recover-preferences",
-                    label,
-                    super::RESET_ORDER + 1,
-                    false,
-                    sky,
-                )
-                .accessibility_id("recover-preferences")
-                .on_click(cx.listener(|view, _, window, cx| {
-                    if let Some(pane) = &view.settings {
-                        // This action disappears on success. Preserve keyboard routing.
-                        window.focus(&pane.back, cx);
-                    }
-                    if view.prefs.damaged || view.schedule_conflict {
-                        let _ = view.save.try_send(Save::Reread);
-                    } else {
-                        view.save_preferences(Vec::new());
-                    }
-                })),
+                super::super::filters::action("recover-preferences", label, order, false, sky)
+                    .track_focus(&recover)
+                    .accessibility_id("recover-preferences")
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        if let Some(pane) = &view.settings {
+                            // This action disappears on success. Preserve keyboard routing.
+                            window.focus(&pane.back, cx);
+                        }
+                        if view.prefs.damaged || view.schedule_conflict {
+                            let _ = view.save.try_send(Save::Reread);
+                        } else {
+                            view.save_preferences(Vec::new());
+                        }
+                    })),
             )
     }
 
@@ -276,8 +281,8 @@ impl Workbench {
         &self,
         chrome: Chrome,
         appearance: Appearance,
-        window: &Window,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Div {
         let p = self.prefs;
         let sky = chrome.sky;
@@ -415,7 +420,7 @@ impl Workbench {
                     .p(px(16.))
                     .when(
                         p.damaged || self.schedule_conflict || self.save_failed,
-                        |el| el.child(self.preference_warning(sky, cx)),
+                        |el| el.child(self.preference_warning(sky, window, cx)),
                     )
                     .child(list),
             );

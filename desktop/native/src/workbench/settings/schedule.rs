@@ -52,6 +52,25 @@ pub(super) fn actions(p: Preferences) -> [(&'static str, &'static str, Change); 
     ]
 }
 
+impl Pane {
+    pub(super) fn schedule_has_focus(
+        &self,
+        p: Preferences,
+        window: &Window,
+        cx: &Context<Workbench>,
+    ) -> bool {
+        let (row, _) = Row::Schedule.identity();
+        let intervals = (0..Schedule::INTERVALS.len()).map(|i| gpui::ElementId::from((row, i)));
+        let buttons = actions(p)
+            .into_iter()
+            .map(|(id, ..)| gpui::ElementId::from(id));
+        intervals.chain(buttons).enumerate().any(|(i, id)| {
+            let order = Row::Schedule.order() + i as isize + 1;
+            self.actions.focus(id, order, cx).is_focused(window)
+        })
+    }
+}
+
 impl Workbench {
     pub(super) fn selected_schedule(&self) -> Schedule {
         self.schedule_draft
