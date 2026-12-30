@@ -144,6 +144,15 @@ impl Phase {
         matches!(self, Self::ScheduleInvalid | Self::ScheduleChanged)
     }
 
+    // 入场前跳过不改变报表。入场后即使失败也可能已提交部分分片。
+    pub(crate) fn refreshes_reports_on_finish(&self) -> bool {
+        !self.pauses_schedule()
+            && !matches!(
+                self,
+                Self::ScheduleNoTargets | Self::ScheduleBusy | Self::SchedulePreferencesBusy
+            )
+    }
+
     pub(super) fn progress(&self, p: Preferences) -> (&'static str, Icon) {
         match self {
             Phase::Idle => (p.tr("同步空闲", "Sync idle"), Icon::Idle),
@@ -151,9 +160,10 @@ impl Phase {
             Phase::Cancelling => (p.tr("正在取消同步", "Sync stopping"), Icon::Stopping),
             Phase::Completed(_) => (p.tr("同步完成", "Sync complete"), Icon::Done),
             Phase::Partial(_) => (p.tr("部分成功", "Partial success"), Icon::Status),
-            Phase::Skipped | Phase::ScheduleBusy | Phase::SchedulePreferencesBusy => {
-                (p.tr("已跳过同步", "Sync skipped"), Icon::Next)
-            }
+            Phase::Skipped
+            | Phase::ScheduleNoTargets
+            | Phase::ScheduleBusy
+            | Phase::SchedulePreferencesBusy => (p.tr("已跳过同步", "Sync skipped"), Icon::Next),
             Phase::ScheduleChanged | Phase::ScheduleInvalid => {
                 (p.tr("计划已暂停", "Schedule paused"), Icon::Warning)
             }
@@ -216,7 +226,7 @@ impl Phase {
                 values.push(format!("{} {stored}", tr("总计已存", "Total stored")));
                 values.join(" · ")
             }
-            Self::Skipped => tr("已跳过同步。未找到可用输入，请检查来源设置和文件位置。", "Sync skipped. No inputs found. Check source settings and file locations.").into(),
+            Self::Skipped | Self::ScheduleNoTargets => tr("已跳过同步。未找到可用输入，请检查来源设置和文件位置。", "Sync skipped. No inputs found. Check source settings and file locations.").into(),
             Self::ScheduleBusy => tr("已跳过定时同步：同步锁忙。", "Scheduled sync skipped: sync lock busy.").into(),
             Self::SchedulePreferencesBusy => tr("已跳过定时同步：偏好锁忙。", "Scheduled sync skipped: preferences lock busy.").into(),
             Self::ScheduleChanged => super::schedule_change_notice(p).into(),
@@ -409,14 +419,10 @@ impl Workbench {
                         }
                         if terminal {
                             let phase = &view.status.task.phase;
-                            let not_started = phase.pauses_schedule()
-                                || matches!(
-                                    phase,
-                                    Phase::ScheduleBusy | Phase::SchedulePreferencesBusy
-                                );
+                            let refresh_reports = phase.refreshes_reports_on_finish();
                             if let Trigger::Scheduled(alarm) = &trigger {
                                 let current = view.schedule_state.finish(*alarm, Utc::now(), phase);
-                                if !current && not_started {
+                                if !current && !refresh_reports {
                                     // 改计划时已取消的旧任务不能暂停新计划，也不能误报其状态。
                                     view.status.task.phase = Phase::Cancelled;
                                 } else if *phase == Phase::ScheduleChanged {
@@ -425,8 +431,7 @@ impl Workbench {
                                     view.save(super::Save::ScheduleConflict);
                                 }
                             }
-                            // 入场前跳过不改变报表。入场后即使失败也可能已提交部分分片。
-                            if !not_started {
+                            if refresh_reports {
                                 view.show_page(Load::Sync, cx);
                             }
                             if let Trigger::Manual(invoker) = &trigger

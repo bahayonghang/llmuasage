@@ -835,7 +835,7 @@ mod tests {
         assert_eq!(confirmed, revoked);
         let life = SyncLife::default();
         let tick = life.scheduled(paths, confirmed).unwrap();
-        assert_eq!(tick.recv_blocking()?, Phase::Skipped);
+        assert_eq!(tick.recv_blocking()?, Phase::ScheduleNoTargets);
         life.shutdown()
     }
 

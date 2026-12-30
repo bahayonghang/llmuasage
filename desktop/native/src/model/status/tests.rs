@@ -174,8 +174,15 @@ fn scheduled_import_rechecks_saved_grants_and_never_waits_for_manual_work() -> a
                 assert_eq!(store.current_worker_lock()?.as_ref(), Some(lease.meta()));
             }
             drop(lease);
+            // 缺少输入文件时任务已入场；全关时没有任务，设置返回不应提示报表过期。
+            policy([SourceKind::Opencode].into())?;
+            let missing = receive(&tick(), Phase::terminal);
+            assert_eq!(missing, Phase::Skipped);
+            assert!(missing.refreshes_reports_on_finish());
             policy(Default::default())?;
-            assert_eq!(receive(&tick(), Phase::terminal), Phase::Skipped);
+            let disabled = receive(&tick(), Phase::terminal);
+            assert_eq!(disabled, Phase::ScheduleNoTargets);
+            assert!(!disabled.refreshes_reports_on_finish());
             policy([SourceKind::Codex].into())?;
             assert!(matches!(
                 receive(&tick(), Phase::terminal),
@@ -310,8 +317,10 @@ fn remote_failure_partial_commit_and_retry() -> anyhow::Result<()> {
             encode_record(&ShardRecord::Shard { shard })?
         );
         // A committed inventory shard need not change the usage count.
+        let interrupted = run(&stream)?;
+        assert!(interrupted.refreshes_reports_on_finish());
         assert!(matches!(
-            run(&stream)?,
+            interrupted,
             Phase::Partial(Receipt {
                 remote: import::RemoteReport {
                     finished: 0,
@@ -345,7 +354,7 @@ fn remote_failure_partial_commit_and_retry() -> anyhow::Result<()> {
         };
         save(config)?;
         let offline = scheduled.scheduled(paths.clone(), config).unwrap();
-        assert_eq!(receive(&offline, Phase::terminal), Phase::Skipped);
+        assert_eq!(receive(&offline, Phase::terminal), Phase::ScheduleNoTargets);
         config.ssh = true;
         save(config)?;
         fs::write(root.join("mode"), b"pending")?;

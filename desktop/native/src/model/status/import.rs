@@ -55,6 +55,7 @@ pub(crate) enum Phase {
     Completed(Receipt),
     Partial(Receipt),
     Skipped,
+    ScheduleNoTargets,
     ScheduleBusy,
     SchedulePreferencesBusy,
     ScheduleChanged,
@@ -186,6 +187,7 @@ impl Phase {
             Self::Completed(_)
                 | Self::Partial(_)
                 | Self::Skipped
+                | Self::ScheduleNoTargets
                 | Self::ScheduleBusy
                 | Self::SchedulePreferencesBusy
                 | Self::ScheduleChanged
@@ -399,7 +401,7 @@ fn run(
             let opened = preflight(&paths, None)?;
             match SyncPreview::scheduled(&opened.0, config.ssh, config.pricing) {
                 Ok(preview) if preview.has_targets() => (opened, preview),
-                Ok(_) => return Ok(Phase::Skipped),
+                Ok(_) => return Ok(Phase::ScheduleNoTargets),
                 Err(error) if error.is::<llmusage::sync::SyncBusy>() => {
                     return Ok(Phase::ScheduleBusy);
                 }
@@ -558,7 +560,7 @@ mod schedule_read {
         // 模拟写入中断。只有下一轮才能恢复原授权并读取全关的共享策略。
         drop(writer);
         assert!(busy.recv_blocking().is_err());
-        assert_eq!(tick().recv_blocking()?, Phase::Skipped);
+        assert_eq!(tick().recv_blocking()?, Phase::ScheduleNoTargets);
         assert_eq!(fs::read(&file)?, saved);
         assert!(!pending.try_exists()?);
         assert!(!recovery.try_exists()?);
