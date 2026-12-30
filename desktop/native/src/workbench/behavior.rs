@@ -390,11 +390,14 @@ impl Workbench {
                 let status = state.status(section);
                 let id = TAB_IDS[index];
                 let focus = self.actions.focus(id, 100 + index as isize, cx);
-                sky.selection(id, title, Role::Tab, active, false)
+                let suffix = match status {
+                    Status::Failure(_) => Some(" !"),
+                    Status::Loading => Some("…"),
+                    _ => None,
+                };
+                sky.selection_with_suffix(id, title, suffix, Role::Tab, active, false)
                     .track_focus(&focus)
                     .cursor_pointer()
-                    .when(matches!(status, Status::Failure(_)), |el| el.child(" !"))
-                    .when(status == Status::Loading, |el| el.child("…"))
                     .aria_label(format!("{title} · {}", status.label(p)))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.behavior.selected = index;

@@ -144,10 +144,16 @@ impl Workbench {
                     p.tr("关", "Off")
                 };
                 let button = sky
-                    .selection(id, label, Role::CheckBox, enabled, disabled)
+                    .selection_with_suffix(
+                        id,
+                        label,
+                        Some(state),
+                        Role::CheckBox,
+                        enabled,
+                        disabled,
+                    )
                     .min_h(px(45.))
-                    .gap(sky.metrics.gap(8.))
-                    .child(state);
+                    .gap(sky.metrics.gap(8.));
                 if disabled {
                     buttons = buttons.child(Unavailable(button, false));
                     continue;

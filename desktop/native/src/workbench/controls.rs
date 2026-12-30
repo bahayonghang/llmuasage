@@ -147,7 +147,46 @@ impl Sky {
         selected: bool,
         busy: bool,
     ) -> Stateful<Div> {
+        self.selection_with_suffix(id, name, None, role, selected, busy)
+    }
+
+    pub(super) fn selection_with_suffix(
+        self,
+        id: &'static str,
+        name: &'static str,
+        suffix: Option<&'static str>,
+        role: Role,
+        selected: bool,
+        busy: bool,
+    ) -> Stateful<Div> {
         let tab = role == Role::Tab;
+        // GPUI 按上次鼠标移动排版文字，却按当前命中绘制底色。键盘接管或
+        // 布局移动时，用同一控件的绘制期命中切换字色，避免系统色对错位。
+        let label = |text: &'static str| {
+            if !self.high_contrast || selected || busy {
+                return text.into_any_element();
+            }
+            div()
+                .relative()
+                .child(
+                    div()
+                        .text_color(rgb(self.ink))
+                        .group_hover(id, |s| s.invisible())
+                        .child(text),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .text_color(rgb(self.input))
+                        .invisible()
+                        .group_hover(id, |s| s.visible())
+                        .child(text),
+                )
+                .into_any_element()
+        };
         let active = (self.input, self.input_wash);
         let neutral = (self.ink, self.rail);
         let (hover_ink, hover_fill) = if selected { neutral } else { active };
@@ -176,14 +215,16 @@ impl Sky {
                     .when(!tab || self.high_contrast, |el| el.bg(rgb(self.input_wash)))
             })
             .when(busy, |el| {
-                el.text_color(rgb(self.secondary)).cursor_not_allowed()
+                el.cursor_not_allowed()
+                    .when(!selected || !self.high_contrast, |el| {
+                        el.text_color(rgb(self.secondary))
+                    })
             })
             .when(!busy, |el| {
-                // Resizing can move the hovered tab between text layout and
-                // paint. Keep the system highlight pair together in both passes.
-                if tab && selected && self.high_contrast {
+                if self.high_contrast {
                     return el
-                        .hover(|s| s.rounded(px(10.)))
+                        .when(!selected, |el| el.group(id))
+                        .hover(move |s| s.bg(rgb(self.input_wash)).rounded(px(10.)))
                         .active(|s| s.rounded(px(2.)));
                 }
                 el.hover(move |s| s.bg(rgb(hover_fill)).text_color(rgb(hover_ink)))
@@ -194,7 +235,8 @@ impl Sky {
                     })
             })
             .focus(move |s| self.focus_outline(s))
-            .child(name)
+            .child(label(name))
+            .when_some(suffix, |el, text| el.child(label(text)))
             .when(selected && (tab || self.high_contrast), |el| {
                 el.child(
                     canvas(
