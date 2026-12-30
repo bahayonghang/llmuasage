@@ -36,6 +36,7 @@ pub(super) struct State {
     data: Option<QuotaFetchOutcome>,
     error: Option<LoadError>,
     disclosures: Vec<Option<Disclosure>>,
+    verifying_focus: Option<FocusHandle>,
     retired: Vec<FocusHandle>,
     scroll: ScrollHandle,
 }
@@ -84,12 +85,17 @@ impl State {
             if had_data {
                 self.data = None;
                 self.watch = None;
+                // 等待复核时只把原按钮的焦点借给可见的明细区，不保留邮箱控件。
+                self.verifying_focus = reveal
+                    .and_then(|i| self.disclosures.get_mut(i)?.take())
+                    .map(|control| control.focus);
                 self.retire_disclosures();
             }
             if elapsed < PRESENTATION_TIMEOUT {
                 return None;
             }
             *queued = None;
+            self.retired.extend(self.verifying_focus.take());
             self.error = Some(LoadError::Timeout);
         }
         self.presentation = None;
@@ -113,9 +119,13 @@ impl State {
         // 只沿展示复核确认的同一账号移动原句柄。用户已切走时不主动聚焦；
         // 被过滤的账号仍随旧控件退场，不能把焦点或可见状态传给补位行。
         let mut retained = remap.and_then(|(from, to)| {
-            let control = self.disclosures.get_mut(from)?.take()?;
-            Some((to, control.focus))
+            let focus = self
+                .verifying_focus
+                .take()
+                .or_else(|| Some(self.disclosures.get_mut(from)?.take()?.focus))?;
+            Some((to, focus))
         });
+        self.retired.extend(self.verifying_focus.take());
         self.retire_disclosures();
         self.disclosures = data
             .outcome
@@ -190,6 +200,7 @@ impl Workbench {
         }
         let request = Arc::new(Cancel::default());
         state.presentation = None;
+        state.retired.extend(state.verifying_focus.take());
         state.pending = Some(request.clone());
         state.manual = manual;
         for control in state.disclosures.iter_mut().flatten() {
@@ -271,7 +282,7 @@ impl Workbench {
                 let (send, receive) = async_channel::bounded(1);
                 let _worker = cx.background_spawn(async move { Offer::publish(&profile, send) });
                 let offer = receive.recv().await.ok();
-                let retry = this.update(cx, |view, cx| {
+                let retry = this.update_in(cx, |view, window, cx| {
                     let state = &mut view.quota;
                     let had_data = state.data.is_some();
                     let Some(frame) =
@@ -295,7 +306,7 @@ impl Workbench {
                     if let Some(index) = frame.reveal
                         && let Some(Some(control)) = state.disclosures.get_mut(index)
                     {
-                        control.visible = true;
+                        control.visible = control.focus.is_focused(window);
                     }
                     if rebind {
                         view.watch_quota(access, cx);
@@ -321,6 +332,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // 主动移焦即放弃这次显示意图，之后再 Tab 回明细也不应重新展开。
+        self.quota
+            .verifying_focus
+            .take_if(|focus| !focus.is_focused(window));
         if self
             .quota
             .retired
@@ -599,11 +614,15 @@ impl Workbench {
     fn quota_viewport(&self, column: Div, sky: Sky, cx: &Context<Self>) -> AnyElement {
         let p = self.prefs;
         let state = &self.quota;
+        let focus = state
+            .verifying_focus
+            .clone()
+            .unwrap_or_else(|| self.actions.focus("quota-data", 199, cx));
         div()
             .id("quota-data")
             .flex_1()
             .min_h_0()
-            .track_focus(&self.actions.focus("quota-data", 199, cx))
+            .track_focus(&focus)
             .role(Role::Group)
             .aria_label(p.tr("额度明细", "Quota details"))
             .border_2()

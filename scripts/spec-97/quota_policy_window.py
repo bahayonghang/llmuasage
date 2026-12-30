@@ -1,5 +1,6 @@
 """Exercise quota in an isolated GPUI desktop using a synthetic legacy cache."""
 import argparse
+from contextlib import contextmanager
 import json
 import msvcrt
 from pathlib import Path
@@ -60,13 +61,16 @@ def policy_snapshot(path):
     return info.st_dev, info.st_ino, info.st_mtime_ns, path.read_bytes()
 
 
-def exercise(args, env, db, receipt):
-    cache = db.parent / "cache" / "subscription-usage.json"
-    policy = db.parent / "sync-policy.json"
-    prefs = db.parent / "desktop.json"
-    inputs = {"version": 1, "quota": {"extra": "keep"}, "future": {"tag": "keep"}}
-    save(policy, dict(version=1, quota=dict(providers=dict(kimi=False, grok=False))))
-    save(prefs, dict(locale="en", theme="light"))
+@contextmanager
+def policy_writer(path):
+    with path.open("a+b") as lock:
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        yield
+
+
+def exercise_remap(args, env, receipt, cache, lock_path=None):
+    prefix = "contended " if lock_path else ""
     with opened(args, env, receipt, "light") as win:
         # Start the expiry window only once the app and UIA observer are ready.
         cache.parent.mkdir(exist_ok=True)
@@ -80,20 +84,53 @@ def exercise(args, env, db, receipt):
             dict(provider="Codex", email="synthetic-second@example.invalid", metrics=[]),
         ], diagnostics=[])))
         win.click("Quota")
-        rows = verify_tree(win, "two masked cached identities", "Cached", "Show email · Claude",
+        rows = verify_tree(win, prefix + "two masked cached identities", "Cached", "Show email · Claude",
                            "Show email · Codex", absent=["Email is visible"])
         require(any(n["id"] == "quota-email-1" and n["name"] == "Show email · Codex"
                     for n in rows), "Codex was not the second cached identity")
         sleep(max(0, oldest + 301 - time()))
-        win.click("Show email · Codex")
-        shown = verify_tree(win, "reveal surviving identity", "Hide email · Codex",
+        if lock_path:
+            with policy_writer(lock_path):
+                win.click("Show email · Codex")
+                waiting = verify_tree(win, "mask during writer contention", "Checking quota…",
+                                      absent=["Email is visible", "Invalid settings", "Codex · Disabled",
+                                              "Show email · Codex", "Hide email · Codex", "Show email · Claude"],
+                                      focus="Quota details", timeout=2)
+                require(not any(n["id"].startswith("quota-email-") for n in waiting),
+                        "Email control still mounted while verifying access")
+        else:
+            win.click("Show email · Codex")
+        shown = verify_tree(win, prefix + "reveal surviving identity", "Hide email · Codex",
                             "Email is visible", "Claude · Refresh to check",
                             absent=["Show email · Claude"])
         win.key(wc.VK_SPACE)
-        verify_tree(win, "space masks the remapped identity", "Show email · Codex",
+        verify_tree(win, prefix + "space masks the remapped identity", "Show email · Codex",
                     absent=["Email is visible", "Hide email · Codex"], focus="quota-email-0", timeout=3)
         require([n["id"] for n in shown if n["focused"]] == ["quota-email-0"],
                 "Focus did not follow the surviving identity")
+        if lock_path:
+            with policy_writer(lock_path):
+                win.key(wc.VK_SPACE)
+                verify_tree(win, "queued keyboard disclosure", "Checking quota…",
+                            absent=["Email is visible"], focus="Quota details", timeout=2)
+                win.key(wc.VK_TAB)
+                moved = verify_tree(win, "tab away while waiting", "Checking quota…",
+                                    absent=["Email is visible"], timeout=2)
+                target = [n["id"] or n["name"] for n in moved if n["focused"]]
+                require(len(target) == 1 and target[0] != "Quota details", "Tab did not move focus")
+            verify_tree(win, "no disclosure after moving focus", "Show email · Codex",
+                        absent=["Email is visible", "Hide email · Codex"], focus=target[0], timeout=3)
+
+
+def exercise(args, env, db, receipt):
+    cache = db.parent / "cache" / "subscription-usage.json"
+    policy = db.parent / "sync-policy.json"
+    prefs = db.parent / "desktop.json"
+    inputs = {"version": 1, "quota": {"extra": "keep"}, "future": {"tag": "keep"}}
+    save(policy, dict(version=1, quota=dict(providers=dict(kimi=False, grok=False))))
+    save(prefs, dict(locale="en", theme="light"))
+    exercise_remap(args, env, receipt, cache)
+    exercise_remap(args, env, receipt, cache, db.parent / "sync-policy.lock")
     initial = seed(cache)
     save(policy, inputs)
     save(prefs, dict(locale="zh", theme="dark"))
@@ -215,9 +252,7 @@ def exercise(args, env, db, receipt):
         verify_tree(win, "light wide settings", "Kimi · Enabled", "10 min", "Restore default")
         win.capture(1280, "light", "settings")
         original = policy_snapshot(policy)
-        with (db.parent / "sync-policy.lock").open("a+b") as lock:
-            lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        with policy_writer(db.parent / "sync-policy.lock"):
             win.choose_id("quota-ttl-600")
             verify_tree(win, "busy save", "Not saved. Shared settings are busy. Reload when ready.",
                         "Reload", focus="quota-reload", timeout=4)
