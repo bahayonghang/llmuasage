@@ -221,7 +221,6 @@ impl Picker {
                             .rounded(sky.metrics.gap(4.))
                             .flex()
                             .items_center()
-                            .cursor_pointer()
                             .when(selected, |el| {
                                 el.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
                             })

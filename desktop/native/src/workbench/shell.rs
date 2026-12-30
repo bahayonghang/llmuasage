@@ -41,7 +41,6 @@ impl Chrome {
                     .bg(rgb(wash))
                     .text_color(rgb(ink))
             })
-            .cursor_pointer()
             .hover(move |s| s.bg(rgb(hover)).text_color(rgb(hover_ink)))
             .active(move |s| {
                 s.bg(rgb(pressed))

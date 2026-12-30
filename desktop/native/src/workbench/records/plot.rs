@@ -115,7 +115,6 @@ impl View<'_, '_> {
         base.role(Role::Button)
             .track_focus(&target.focus)
             .anchor_scroll(Some(target.anchor.clone()))
-            .cursor_pointer()
             .hover(move |s| {
                 if sky.high_contrast {
                     s.border_color(rgb(sky.secondary))

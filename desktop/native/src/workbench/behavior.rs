@@ -397,7 +397,6 @@ impl Workbench {
                 };
                 sky.selection_with_suffix(id, title, suffix, Role::Tab, active, false)
                     .track_focus(&focus)
-                    .cursor_pointer()
                     .aria_label(format!("{title} · {}", status.label(p)))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.behavior.selected = index;

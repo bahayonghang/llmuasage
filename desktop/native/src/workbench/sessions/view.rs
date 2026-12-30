@@ -464,7 +464,6 @@ impl Target {
             .min_w_0()
             .px(px(8.))
             .flex_shrink_0()
-            .cursor_pointer()
             .rounded(px(8.))
             .border_2()
             .border_color(gpui::transparent_black())

@@ -201,7 +201,6 @@ impl Plot<'_> {
             .aria_selected(selected)
             .aria_label(format!("{tag} · {name} · {display} · {metric}"))
             .min_h(sky.metrics.target())
-            .cursor_pointer()
             .when(selected, |el| el.bg(rgb(sky.rail)))
             .hover(move |s| s.border_color(rgb(sky.secondary)))
             .active(move |s| s.border_color(rgb(sky.focus)))

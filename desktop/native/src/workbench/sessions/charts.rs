@@ -86,7 +86,6 @@ impl Plot {
             .border_2()
             .border_color(gpui::transparent_black())
             .rounded(px(8.))
-            .cursor_pointer()
             .hover(move |s| s.border_color(rgb(sky.secondary)))
             .focus(move |s| sky.focus_outline(s))
             .on_key_down(cx.listener(move |view, e: &KeyDownEvent, _, cx| {
