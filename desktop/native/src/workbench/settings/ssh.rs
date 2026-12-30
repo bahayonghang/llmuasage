@@ -363,11 +363,13 @@ impl Workbench {
             } else {
                 false
             };
-            let button = super::super::filters::action(
+            let disabled = disabled || state.active.is_some() && action != Action::Cancel;
+            let button = super::super::filters::action_with_availability(
                 key.clone(),
                 label.to_owned(),
                 base + order,
                 selected,
+                !disabled,
                 sky,
             )
             .min_w(sky.metrics.target().max(px(45.)))
@@ -381,16 +383,13 @@ impl Workbench {
                 } else {
                     gpui::Toggled::False
                 })
-            })
-            .active(move |s| s.border_color(rgb(sky.focus)));
-            if disabled || state.active.is_some() && action != Action::Cancel {
-                return unavailable(
-                    button.cursor_not_allowed().text_color(rgb(sky.secondary)),
-                    state.active.as_ref().map(|(action, _)| *action),
-                )
-                .into_any_element();
+            });
+            if disabled {
+                return unavailable(button, state.active.as_ref().map(|(action, _)| *action))
+                    .into_any_element();
             }
             button
+                .active(move |s| s.border_color(rgb(sky.focus)))
                 .on_click(cx.listener(move |view, _, window: &mut Window, cx| {
                     let Some(pane) = view.settings.as_mut() else {
                         return;

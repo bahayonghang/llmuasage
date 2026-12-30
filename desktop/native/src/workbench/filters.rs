@@ -193,6 +193,17 @@ pub(super) fn action(
     active: bool,
     sky: Sky,
 ) -> gpui::Stateful<Div> {
+    action_with_availability(id, label, order, active, true, sky)
+}
+
+pub(super) fn action_with_availability(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<SharedString>,
+    order: isize,
+    active: bool,
+    enabled: bool,
+    sky: Sky,
+) -> gpui::Stateful<Div> {
     let label = label.into();
     div()
         .id(id)
@@ -209,14 +220,18 @@ pub(super) fn action(
         .rounded(px(8.))
         .border_2()
         .border_color(gpui::transparent_black())
-        .cursor_pointer()
-        .when(active, |el| {
-            el.bg(rgb(sky.input_wash))
-                .text_color(rgb(sky.input))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("✓ ")
+        // GPUI 在焦点样式之后应用悬停和按压样式，禁用时不注册这两种反馈。
+        .when(enabled, |el| el.cursor_pointer())
+        .when(!enabled, |el| {
+            el.cursor_not_allowed().text_color(rgb(sky.secondary))
         })
-        .when(sky.high_contrast, |el| {
+        .when(active, |el| {
+            el.font_weight(FontWeight::SEMIBOLD).child("✓ ")
+        })
+        .when(active && (enabled || sky.high_contrast), |el| {
+            el.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
+        })
+        .when(enabled && sky.high_contrast, |el| {
             // A picker can move this button under the pointer between text
             // layout and paint. Keep each system foreground and fill together.
             el.hover(move |s| {
@@ -229,7 +244,7 @@ pub(super) fn action(
             })
             .active(|s| s.rounded(px(2.)))
         })
-        .when(!sky.high_contrast, |el| {
+        .when(enabled && !sky.high_contrast, |el| {
             el.hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
         })
         .focus(move |s| sky.focus_outline(s))
