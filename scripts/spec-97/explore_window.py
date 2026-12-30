@@ -287,13 +287,16 @@ def export_states(args, env, db, receipt):
         win.click("Next page")
         win.see("stale cursor", "Reload first page")
         win.click("Export CSV")
-        win.see("review with stale cursor", "Save As…", "Reload first page")
+        win.focus("review with stale cursor", "export", "Save As…", "Reload first page")
         win.tab_to("applied-scope", "reading-sheet")
 
         def sample(step):
             ids = win.shot(step, 1280, "light", "Save As…", "Reload first page")
             require(not ids["export"]["enabled"], "Duplicate action exposed")
-            with Image.open(win.out / receipt["images"][-1]["file"]) as image:
+            shot = receipt["images"][-1]
+            require(shot["focus"] == ["applied-scope"],
+                    f"{step}: expected applied-scope focus, got {shot['focus']}")
+            with Image.open(win.out / shot["file"]) as image:
                 fills = {}
                 for key in ("export", "csv-save", "csv-cancel", "records-retry"):
                     n = ids[key]
@@ -316,12 +319,16 @@ def export_states(args, env, db, receipt):
         finally:
             win.check()
             gui.PostMessage(win.hwnd, wc.WM_LBUTTONUP, 0, pos)
-        win.see("still reviewing", "Save As…", "Reload first page")
+        sleep(.2)
+        _, released = sample("disabled-released")
         require(idle["csv-save"] == idle["csv-cancel"] != idle["records-retry"],
                 "Reload and Save As both primary")
-        require(idle["export"] == hover["export"] == pressed["export"],
+        require(idle["export"] == hover["export"] == pressed["export"] == released["export"],
                 "Disabled export still has hover or pressed feedback")
+        win.key(wc.VK_TAB)
+        win.focus("continue from scope", "csv-save", "Save As…", "Reload first page")
         win.key(wc.VK_ESCAPE)
+        win.focus("cancel preview", "export", "Export cancelled")
         win.tab_to("records-retry", "reading-sheet")
         win.key(wc.VK_RETURN)
         win.see("retry events", "Next page", contains=["3,029 tokens"])
@@ -397,7 +404,7 @@ def read_failure(args, env, db, receipt):
         conn.execute("BEGIN IMMEDIATE")
         try:
             win.click("Export CSV")
-            win.see("reader waiting", "Preparing CSV…", "Cancel")
+            win.focus("reader waiting", "export", "Preparing CSV…", "Cancel")
             # Six ranges, applied scope, then Cancel. Beat the 1.5 s lease timeout.
             for _ in range(8):
                 win.press(wc.VK_TAB)

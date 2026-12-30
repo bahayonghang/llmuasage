@@ -147,6 +147,8 @@ impl Workbench {
         let button = if pending {
             chrome
                 .button_frame("export", label, Icon::Export, false)
+                // 保留已有焦点，只阻止 GPUI 在鼠标按下的冒泡阶段自动移焦。
+                .capture_any_mouse_down(|_, window, _| window.prevent_default())
                 .text_color(rgb(chrome.secondary))
                 .cursor_not_allowed()
         } else {
