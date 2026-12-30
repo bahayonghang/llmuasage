@@ -11,7 +11,7 @@ from time import sleep
 import win32con as wc
 import win32gui as gui
 
-from reading_window import ReadingWindow, opened, visible
+from reading_window import ReadingWindow, opened, outline_edges, visible
 from records_window import stress
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
                           private_desktop, require, save)
@@ -68,11 +68,9 @@ def focus_shot(win, name, key, viewport="reading-sheet"):
     ids = win.shot(name, 1280, "dark")
     focused_in_view(win.receipt["steps"][-1]["uia"], key, viewport)
     node = ids[key]
-    top = round(node["y"] - node["height"] / 2)
-    x, y = gui.ScreenToClient(win.hwnd, (round(node["x"]), top))
     proof = win.receipt["images"][-1]
     with Image.open(win.out / proof["file"]) as image:
-        edges = [image.getpixel((x, y + dy))[:3] for dy in (1, round(node["height"]) - 2)]
+        edges = outline_edges(win, image, node)
     proof["focus_edges"] = edges
     require(edges == [(130, 192, 255)] * 2, f"Missing dark focus outline on {key}: {edges}")
 

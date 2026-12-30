@@ -23,6 +23,13 @@ from shell_window import (USER, assert_private, check_exe, digest, fixture, laun
                           private_desktop, require, save, until)
 
 
+def outline_edges(win, image, node):
+    """Sample the top and bottom strokes at the center of the UIA target."""
+    height = node["height"]
+    x, y = gui.ScreenToClient(win.hwnd, (round(node["x"]), round(node["y"] - height / 2)))
+    return [image.getpixel((x, y + dy))[:3] for dy in (1, round(height) - 2)]
+
+
 def visible(nodes, key, viewport):
     ids = {node["id"]: node for node in nodes if node["id"]}
     view, item = ids[viewport], ids[key]

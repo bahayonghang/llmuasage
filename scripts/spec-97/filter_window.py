@@ -14,6 +14,7 @@ from PIL import Image
 
 from fixtures import kimi_inputs
 from sessions_window import ContrastWindow, open_large
+from reading_window import outline_edges
 from shell_material import ratio
 from shell_window import USER, assert_private, check_exe, digest, fixture, launch, private_desktop, require, save
 
@@ -71,8 +72,7 @@ def picker_cues(win, mode, focus, hover=None):
             height = node["height"]
             if key != "edit-value" and abs(node["y"] - view["y"]) * 2 + height > view["height"] + 2:
                 continue  # UIA includes clipped boundary rows.
-            x, y = gui.ScreenToClient(win.hwnd, (round(node["x"]), round(node["y"] - height / 2)))
-            edges[key] = [image.getpixel((x, y + dy))[:3] for dy in (1, round(height) - 2)]
+            edges[key] = outline_edges(win, image, node)
             if key != focus:
                 require(blue not in edges[key], f"Extra focus edge on {key}: {edges[key]}")
     require(edges[focus] == [blue, blue], f"Missing focus outline on {focus}")
