@@ -1064,6 +1064,115 @@ mod tests {
         Ok(())
     }
 
+    fn ranked_duration_plan(
+        dashboard: &mut Dashboard,
+        filter: QueryFilter,
+    ) -> Result<(String, String)> {
+        // SQLite 在调用线程同步回调。只记录本连接实际执行的投影，解绑后再解释已绑定参数的 SQL。
+        thread_local! {
+            static READS: std::cell::RefCell<Vec<Option<String>>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        fn capture(event: rusqlite::trace::TraceEvent<'_>) {
+            if let rusqlite::trace::TraceEvent::Stmt(stmt, sql) = event
+                && sql.contains("usage_event")
+            {
+                READS.with_borrow_mut(|reads| reads.push(stmt.expanded_sql()));
+            }
+        }
+
+        let query = TopSessionsQuery {
+            filter,
+            sort: TopSessionsSort::Duration,
+            ..Default::default()
+        };
+        crate::testing::trace_statements(&mut dashboard.conn, Some(capture));
+        let rows = dashboard.ranked_sessions(&query);
+        crate::testing::trace_statements(&mut dashboard.conn, None);
+        let reads = READS.take();
+        assert!(
+            rows?
+                .first()
+                .is_some_and(|row| row.priced_records.is_some())
+        );
+        let [sql]: [_; 1] = reads.try_into().expect("one duration event projection");
+        let sql = sql.expect("expanded duration SQL");
+        let plan = crate::query::explain_query_plan(&dashboard.conn, &sql, [])?;
+        // 含价投影还会按键查询 meta；这里只计事件表读取和排序。
+        let mut steps = plan.into_iter().filter(|step| {
+            step.starts_with("SCAN e")
+                || step.starts_with("SEARCH e ")
+                || step.starts_with("USE TEMP B-TREE")
+        });
+        let read = steps.next().expect("duration event read");
+        assert_eq!(
+            steps.next().as_deref(),
+            Some("USE TEMP B-TREE FOR ORDER BY")
+        );
+        assert_eq!(steps.next(), None);
+        Ok((sql, read))
+    }
+
+    #[test]
+    fn modern_duration_plans_distinguish_full_filtered_and_bounded_reads() -> Result<()> {
+        use crate::query::{ReportTimezone, StatisticsWindow};
+
+        let (_temp, store) = fixture()?;
+        seed_oracle_fixture(&store)?;
+        let mut dashboard = Dashboard::open(&store)?;
+        let (_, read) = ranked_duration_plan(&mut dashboard, QueryFilter::default())?;
+        assert_eq!(read, "SCAN e", "full duration ranking must scan the table");
+
+        let hint = format!("INDEXED BY {TOP_SESSIONS_COVER_INDEX}");
+        for filter in [
+            QueryFilter {
+                source: Some(SourceKind::Codex),
+                ..Default::default()
+            },
+            QueryFilter {
+                model: Some("gpt-b".into()),
+                ..Default::default()
+            },
+            QueryFilter {
+                project_hash: Some("project-a".into()),
+                ..Default::default()
+            },
+            QueryFilter {
+                host_id: Some("host-b".into()),
+                ..Default::default()
+            },
+        ] {
+            let (sql, read) = ranked_duration_plan(&mut dashboard, filter)?;
+            assert!(sql.contains(&hint), "missing v24 hint: {read}");
+            assert!(read.contains(TOP_SESSIONS_COVER_INDEX), "{read}");
+        }
+
+        let day = NaiveDate::from_ymd_opt(2026, 5, 3);
+        let fixed = StatisticsWindow::default();
+        let rolling = StatisticsWindow::parse(Some("rolling24h"), Some("2026-05-03T12:00:00Z"))
+            .expect("fixed rolling window");
+        for (window, since, until) in [
+            (fixed, day, None),
+            (fixed, None, day),
+            (fixed, day, day),
+            (rolling, None, None),
+        ] {
+            dashboard = dashboard.with_statistics_window(window);
+            let filter = QueryFilter {
+                since,
+                until,
+                timezone: ReportTimezone::Utc,
+                ..Default::default()
+            };
+            let (sql, read) = ranked_duration_plan(&mut dashboard, filter)?;
+            assert!(!sql.contains("INDEXED BY") && !sql.contains("NOT INDEXED"));
+            assert!(
+                read.starts_with("SEARCH e ") && read.contains("event_at"),
+                "{read}"
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn unbounded_projection_shapes_force_the_exact_covering_index() -> Result<()> {
         let (_temp, store) = fixture()?;
