@@ -1268,7 +1268,14 @@ mod tests {
 
     #[tokio::test]
     async fn manual_cancel_only_interrupts_unfinished_work() -> anyhow::Result<()> {
-        use crate::sync::engine::presentation_tests::isolated_preview_env;
+        crate::sync::engine::isolated_sync_test(
+            "sync::job_registry::tests::manual_cancel_only_interrupts_unfinished_work",
+            check_manual_cancellation(),
+        )
+        .await
+    }
+
+    async fn check_manual_cancellation() -> anyhow::Result<()> {
         use tracing_subscriber::layer::SubscriberExt;
 
         // Observe the worker synchronously on this current-thread runtime.
@@ -1305,8 +1312,7 @@ mod tests {
             // has accounting certification and recent completion left to do.
             for boundary in ["driver_ms", "pipeline_ms"] {
                 let temp = TempDir::new()?;
-                let _env = isolated_preview_env(temp.path());
-                let paths = AppPaths::discover()?;
+                let paths = AppPaths::with_root(temp.path().join("profile"))?;
                 std::fs::create_dir_all(&paths.root_dir)?;
                 let root = temp.path().join("projects");
                 std::fs::create_dir_all(root.join("example"))?;

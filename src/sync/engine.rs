@@ -1342,8 +1342,60 @@ pub(crate) fn rebuild_sources(
     Ok(parser_sources.to_vec())
 }
 
+// 来源发现会读取进程环境，目录冲突检查还会解析未启用来源的根目录。
+// 只给当前用例的子进程设置合成目录，避免与其他模块的环境修改相互影响。
 #[cfg(test)]
-pub(super) mod presentation_tests {
+pub(super) async fn isolated_sync_test(
+    name: &str,
+    check: impl Future<Output = anyhow::Result<()>>,
+) -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    use std::{env, process::Command};
+
+    const CHILD: &str = "LLMUSAGE_ISOLATED_SYNC_TEST";
+    const DONE: &str = "isolated sync assertions passed";
+    if env::var(CHILD).as_deref() == Ok(name) {
+        check.await?;
+        println!("{DONE}");
+        return Ok(());
+    }
+
+    let home = tempfile::tempdir()?;
+    let root = home.path();
+    let exe = env::current_exe().context("locating sync test binary")?;
+    anyhow::ensure!(exe.is_file(), "missing sync test binary");
+    let mut command = Command::new(exe);
+    command
+        .args(["--exact", name, "--nocapture"])
+        .current_dir(root)
+        .env_clear()
+        .env(CHILD, name)
+        .env("HOME", root)
+        .env("USERPROFILE", root)
+        .env("TMPDIR", root)
+        .env("TMP", root)
+        .env("TEMP", root)
+        .env("LLMUSAGE_HOME", root.join("profile"))
+        .env("LLMUSAGE_CINDY_SESSION_DIRS", root.join("cindy"))
+        .env("LLMUSAGE_PRICING_REFRESH", "off");
+    #[cfg(windows)]
+    command.env(
+        "SystemRoot",
+        env::var_os("SystemRoot").context("missing SystemRoot")?,
+    );
+    let output = command
+        .output()
+        .with_context(|| format!("starting {name}"))?;
+    // --exact 在用例改名后可能匹配零项，退出码不足以证明断言已运行。
+    anyhow::ensure!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains(DONE),
+        "{name}: {output:?}"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod presentation_tests {
     use super::*;
     use crate::{
         models::{UsageEvent, UsageTokens},
@@ -1386,11 +1438,13 @@ pub(super) mod presentation_tests {
         Ok(())
     }
 
+    #[cfg(windows)]
     mod test_env {
         include!("../../tests/support/env.rs");
     }
 
-    pub(in crate::sync) fn isolated_preview_env(home: &std::path::Path) -> test_env::ScopedEnv {
+    #[cfg(windows)]
+    fn isolated_preview_env(home: &std::path::Path) -> test_env::ScopedEnv {
         // 即使来源未启用，目录冲突检查也会解析其默认根。
         let overrides = [
             "CODEX_HOME",
@@ -1746,6 +1800,14 @@ pub(super) mod presentation_tests {
 
     #[tokio::test]
     async fn remote_only_cancellation_requires_unfinished_import() -> anyhow::Result<()> {
+        isolated_sync_test(
+            "sync::engine::presentation_tests::remote_only_cancellation_requires_unfinished_import",
+            check_remote_only_cancellation(),
+        )
+        .await
+    }
+
+    async fn check_remote_only_cancellation() -> anyhow::Result<()> {
         use crate::runtime::policy::{PolicyChange, SharedPolicy};
         use tracing_subscriber::layer::{Context, SubscriberExt};
 
