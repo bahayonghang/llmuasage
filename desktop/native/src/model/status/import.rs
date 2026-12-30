@@ -383,9 +383,10 @@ fn run(
             if control.cancelled.load(Ordering::SeqCst) {
                 return Ok(Phase::Cancelled);
             }
-            let saved = prefs::load(&paths);
-            if saved.prefs.damaged || config.minutes.is_none() || saved.schedule != config {
-                return Ok(Phase::ScheduleInvalid);
+            match prefs::try_load_schedule(&paths) {
+                Ok(None) => return Ok(Phase::ScheduleBusy),
+                Ok(Some(saved)) if config.minutes.is_some() && saved == config => {}
+                _ => return Ok(Phase::ScheduleInvalid),
             }
             let opened = preflight(&paths, None)?;
             match SyncPreview::scheduled(&opened.0, config.ssh, config.pricing) {
@@ -501,6 +502,63 @@ fn run(
             _ => Err(LoadError::Failed),
         }
     })
+}
+
+#[cfg(test)]
+mod schedule_read {
+    use std::{
+        fs,
+        time::{Duration, Instant},
+    };
+
+    use super::*;
+
+    #[test]
+    fn scheduled_tick_skips_busy_preferences_then_recovers_next_interval() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let root = home.path();
+        let paths = Arc::new(AppPaths::with_root(root.to_owned())?);
+        fs::write(
+            root.join("sync-policy.json"),
+            include_bytes!("../../../../../tests/fixtures/policy/all-disabled.json"),
+        )?;
+        let config = Schedule {
+            minutes: Some(15),
+            ..Default::default()
+        };
+        let life = SyncLife::default();
+        let tick = || life.scheduled(paths.clone(), config).unwrap();
+        let file = root.join("desktop.json");
+        let pending = root.join(".desktop.json.llmusage-pending");
+        let recovery = root.join(".desktop.json.llmusage-recovery");
+        let saved = br#"{"schedule_minutes":15}"#;
+        let staged = br#"{"schedule_minutes":15,"schedule_ssh":true}"#;
+        let writer = fs::File::create(root.join(".desktop.json.lock"))?;
+        writer.try_lock()?;
+        fs::write(&file, staged)?;
+        fs::write(&recovery, saved)?;
+        fs::write(&pending, b"present\n")?;
+
+        let start = Instant::now();
+        let busy = tick();
+        assert_eq!(busy.recv_blocking()?, Phase::ScheduleBusy);
+        assert!(start.elapsed() < Duration::from_millis(500));
+        assert_eq!(fs::read(&file)?, staged);
+        assert_eq!(fs::read(&recovery)?, saved);
+        assert!(pending.try_exists()?);
+
+        // 模拟写入中断。只有下一轮才能恢复原授权并读取全关的共享策略。
+        drop(writer);
+        assert!(busy.recv_blocking().is_err());
+        assert_eq!(tick().recv_blocking()?, Phase::Skipped);
+        assert_eq!(fs::read(&file)?, saved);
+        assert!(!pending.try_exists()?);
+        assert!(!recovery.try_exists()?);
+
+        fs::write(&file, b"{")?;
+        assert_eq!(tick().recv_blocking()?, Phase::ScheduleInvalid);
+        life.shutdown()
+    }
 }
 
 #[cfg(test)]

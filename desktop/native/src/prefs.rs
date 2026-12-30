@@ -196,14 +196,14 @@ fn set(document: &mut Document<'_>, key: &str, value: impl Serialize) -> Result<
     Ok(())
 }
 
-fn read(path: &Path, writing: bool) -> Result<Option<Vec<u8>>> {
+fn read(path: &Path, locked: bool) -> Result<Option<Vec<u8>>> {
     // Recover before merging keys, not after the new document has been built.
     if path
         .with_file_name(".desktop.json.llmusage-pending")
         .try_exists()?
     {
         // A reader must not recover an in-progress write as if it had crashed.
-        let _guard = if writing { None } else { Some(acquire(path)?) };
+        let _guard = if locked { None } else { Some(acquire(path)?) };
         recover_and_cleanup_residue(path)?;
     }
     match fs::read(path) {
@@ -297,19 +297,32 @@ fn decode<'a>(document: &'a Document<'_>) -> Result<(Profile, Document<'a>)> {
     Ok((profile, filter))
 }
 
+fn read_profile(path: &Path, locked: bool) -> Result<Profile> {
+    let bytes = read(path, locked)?;
+    let document = object(bytes.as_deref().unwrap_or(b"{}"))?;
+    Ok(decode(&document)?.0)
+}
+
+/// 定时触发不能等待写入完成。先取锁再检查 pending，避免读到尚未提交的授权。
+/// 仅锁争用返回 None；恢复或校验失败仍需暂停计划。
+pub(crate) fn try_load_schedule(paths: &AppPaths) -> Result<Option<Schedule>> {
+    let path = paths.root_dir.join("desktop.json");
+    let lock = lock_file(&path)?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(read_profile(&path, true)?.schedule)),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
 pub fn load(paths: &AppPaths) -> Profile {
-    read(&paths.root_dir.join("desktop.json"), false)
-        .and_then(|bytes| {
-            let document = object(bytes.as_deref().unwrap_or(b"{}"))?;
-            Ok(decode(&document)?.0)
-        })
-        .unwrap_or_else(|_| Profile {
-            prefs: Preferences {
-                damaged: true,
-                ..Preferences::default()
-            },
-            ..Profile::default()
-        })
+    read_profile(&paths.root_dir.join("desktop.json"), false).unwrap_or_else(|_| Profile {
+        prefs: Preferences {
+            damaged: true,
+            ..Preferences::default()
+        },
+        ..Profile::default()
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -346,13 +359,17 @@ fn strip_transient(document: &mut Document<'_>) {
 
 // Serialize the entire read/merge/replace operation. The target is atomically
 // replaced so a lock on the target itself would protect only the old file.
-fn acquire(path: &Path) -> Result<fs::File> {
-    let lock = fs::File::options()
+fn lock_file(path: &Path) -> std::io::Result<fs::File> {
+    fs::File::options()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
-        .open(path.with_file_name(".desktop.json.lock"))?;
+        .open(path.with_file_name(".desktop.json.lock"))
+}
+
+fn acquire(path: &Path) -> Result<fs::File> {
+    let lock = lock_file(path)?;
     // Keep shutdown bounded even if a competing writer is suspended.
     for _ in 0..50 {
         match lock.try_lock() {
@@ -481,6 +498,29 @@ pub fn update(paths: &AppPaths, current: Preferences, changes: &[Edit]) -> Resul
         "preferences changed during save"
     );
     write_file_atomic(&path, encoded)
+}
+
+#[cfg(test)]
+mod schedule_read {
+    use super::*;
+
+    #[test]
+    fn scheduled_read_skips_writer_even_before_pending_and_validates_the_profile() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let paths = AppPaths::with_root(home.path().to_owned())?;
+        let file = home.path().join("desktop.json");
+        fs::write(&file, br#"{"schedule_minutes":15}"#)?;
+        let writer = acquire(&file)?;
+        assert_eq!(try_load_schedule(&paths)?, None);
+        drop(writer);
+        assert_eq!(try_load_schedule(&paths)?.unwrap().minutes, Some(15));
+
+        let damaged = br#"{"schedule_minutes":15,"text_size":0}"#;
+        fs::write(&file, damaged)?;
+        assert!(try_load_schedule(&paths).is_err());
+        assert_eq!(fs::read(&file)?, damaged);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
