@@ -266,21 +266,35 @@ def return_paths(args, env, db, receipt):
     require(not failures, f"Lost revision or focus: {failures}")
 
 
+def refresh_interval_saved(prefs, interval):
+    try:
+        raw = prefs.read_bytes()
+    except FileNotFoundError:
+        # A replacement can briefly leave no name. Keep the original deadline.
+        return False
+    value = json.loads(raw)["auto_refresh_ms"]
+    require(type(value) is int and value in (0, 30_000, 60_000), "Invalid refresh interval")
+    return value == interval
+
+
 def exercise(args, env, db, receipt):
     prefs = db.parent / "desktop.json"
     cache = db.parent / "cache" / "subscription-usage.json"
     with opened(args, env, receipt) as win:
         win.see("default Overview", "3,028", "设置", absent=["English", "浅色模式"], timeout=4)
         win.click("设置")
-        win.inspect_settings("settings")
+        nodes = win.inspect_settings("settings")
         win.capture(1280, "dark", "settings")
         win.focus("Back on entry", "settings-back", "界面语言 · Ctrl+L · 简体中文")
-        for target in ("edit-value", "general", "appearance", "reading", "sources", "language"):
+        categories = [node["id"] for node in nodes if node["role"] == "ControlType.TabItem"]
+        require(categories[:4] == ["general", "appearance", "reading", "sources"]
+                and categories[-1] == "quota-settings", "Unexpected settings category order")
+        for target in ("edit-value", *categories, "language"):
             win.key(wc.VK_TAB)
             win.focus(f"Tab to {target}", target)
         with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
             win.key(wc.VK_TAB)
-        win.focus("Reverse Tab", "sources")
+        win.focus("Reverse Tab", "quota-settings")
         win.key(wc.VK_TAB)
         win.key(wc.VK_RETURN)
         win.see("expand", "简体中文", "English")
@@ -301,6 +315,7 @@ def exercise(args, env, db, receipt):
         require("follow_system_theme" not in explicit and explicit["theme"] != follow["theme"],
                 "Ctrl+T must select the opposite explicit mode")
         win.click("Light")
+        win.focus("explicit light", "theme-1", "Theme · Ctrl+T · Light")
         win.capture(1280, "light", "appearance")
         win.click("Window material")
         win.click("Solid")
@@ -335,8 +350,9 @@ def exercise(args, env, db, receipt):
         for name, interval in (("60 秒", 60_000), ("关", 0), ("30 秒", 30_000)):
             win.click(name)
             until(f"{name} interval not saved",
-                  lambda: json.loads(prefs.read_bytes())["auto_refresh_ms"] == interval)
+                  lambda: refresh_interval_saved(prefs, interval))
             receipt.setdefault("intervals", []).append(interval)
+        win.focus("30 second refresh", "statistics-refresh-1", "30 秒")
         win.capture(720, "dark", "refresh")
         win.key(wc.VK_ESCAPE)
         win.key(wc.VK_ESCAPE)

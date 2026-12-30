@@ -118,29 +118,27 @@ async fn fetch_one(
     let mut metrics = Vec::new();
     let mut hints = Vec::new();
 
-    let mut failure = DiagnosticHint::NoUsage;
-    let mut record_timeout = |error: anyhow::Error| {
-        if matches!(
-            presentation::diagnostic_hint(&error),
-            Some(DiagnosticHint::Timeout)
-        ) {
-            failure = DiagnosticHint::Timeout;
-        }
-    };
+    // Keep the first failed endpoint. An empty successful response is not
+    // a substitute for a login, rate-limit, timeout or transport failure.
+    let mut failure = None;
     match get_json(http, creds, task_usage_url, "Grok").await {
         Ok(value) => collect_task_usage_metrics(&value, &mut metrics, &mut hints),
-        Err(error) => record_timeout(error),
+        Err(error) => failure = Some(error),
     }
     match get_json(http, creds, subscriptions_url, "Grok").await {
         Ok(value) => plan = parse_subscription_plan(&value),
-        Err(error) => record_timeout(error),
+        Err(error) => {
+            failure.get_or_insert(error);
+        }
     }
 
     if metrics.is_empty() && plan.is_none() {
-        return Err(presentation::error(
-            "Grok usage unavailable: no usage or active subscription data returned",
-            failure,
-        ));
+        return Err(failure.unwrap_or_else(|| {
+            presentation::error(
+                "Grok usage unavailable: no usage or active subscription data returned",
+                DiagnosticHint::NoUsage,
+            )
+        }));
     }
 
     Ok((

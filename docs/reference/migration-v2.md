@@ -121,7 +121,11 @@ The CLI `tui` alias retains its existing deprecation behavior.
 `subscription::fetch_all(&context, bypass_cache).await` now returns
 `UsageFetchOutcome { report, cache_hit }`. Use `.report` where the caller
 needs the previous `UsageFetchReport`; use `cache_hit` to show cache
-provenance. Cache documents still store `UsageFetchReport` only.
+provenance. A hit means the whole result came from cache. The top-level
+`fetched_at` and `report` remain readable. New cache records also track
+provider times and permission revisions. Older clients ignore [quota
+switches](./sync-policy#quota). Keep the quota page closed on those clients
+if any provider must remain disabled.
 
 ## Data and sync safety
 

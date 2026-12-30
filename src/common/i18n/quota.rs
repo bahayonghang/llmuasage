@@ -171,28 +171,41 @@ pub(crate) fn absolute_left(hint: &RemainingHint) -> String {
 pub(crate) fn original(detail: &str) -> String {
     format!("{}: {detail}", text("Original detail", "原始详情"))
 }
-pub(crate) fn diagnostic(provider: &str, hint: &DiagnosticHint, canonical: &str) -> String {
-    if current() == Language::English {
-        return canonical.to_string();
-    }
+pub(crate) fn diagnostic(hint: &DiagnosticHint) -> String {
     match hint {
-        DiagnosticHint::Timeout => format!("{provider} 额度请求超时。请稍后重试。"),
-        DiagnosticHint::MissingCredentials => {
-            format!("未找到 {provider} 凭据。请运行该服务商 CLI 登录。")
-        }
-        DiagnosticHint::MissingOauth => {
-            format!("没有 {provider} OAuth 凭据。请运行该服务商 CLI 登录。")
-        }
-        DiagnosticHint::MissingToken => {
-            format!("没有 {provider} 访问令牌。请运行该服务商 CLI 登录。")
-        }
-        DiagnosticHint::CredentialsModified => format!("获取额度期间 {provider} 凭据发生变化"),
-        DiagnosticHint::InvalidAuthObject => format!("{provider} auth.json 必须包含一个对象。"),
-        DiagnosticHint::Unavailable => format!("{provider} 额度不可用"),
-        DiagnosticHint::NoUsage => format!("{provider} 额度不可用：未返回用量或有效订阅数据"),
-        DiagnosticHint::Http { status } if matches!(*status, 401 | 403) => format!(
-            "{provider} 额度不可用：已保存的访问令牌被拒绝（HTTP {status}）。请运行该服务商 CLI 刷新登录后重试。"
+        DiagnosticHint::Timeout => text("Request timed out", "请求超时"),
+        DiagnosticHint::MissingCredentials
+        | DiagnosticHint::MissingOauth
+        | DiagnosticHint::MissingToken
+        | DiagnosticHint::InvalidAuthObject => text(
+            "Sign in first in the provider CLI",
+            "请先在服务商客户端登录",
         ),
-        DiagnosticHint::Http { status } => format!("{provider} 额度请求失败（HTTP {status}）"),
+        DiagnosticHint::CredentialsModified => text(
+            "Sign-in changed during the request",
+            "获取额度期间凭据发生变化",
+        ),
+        DiagnosticHint::Unavailable => text("Quota unavailable", "额度不可用"),
+        DiagnosticHint::NoUsage => text(
+            "No usage or active subscription data",
+            "未返回用量或有效订阅数据",
+        ),
+        DiagnosticHint::Http { status: 429 } => text(
+            "Rate limited (HTTP 429). Try again later.",
+            "额度请求失败（HTTP 429）· 已限流，请稍后重试",
+        ),
+        DiagnosticHint::Http { status } => {
+            let message = if matches!(status, 401 | 403) {
+                text("Sign in again", "登录已失效，请重新登录")
+            } else {
+                text("Request failed", "额度请求失败")
+            };
+            return text(
+                &format!("{message} (HTTP {status})"),
+                &format!("{message}（HTTP {status}）"),
+            )
+            .to_owned();
+        }
     }
+    .to_owned()
 }

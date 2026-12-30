@@ -24,7 +24,7 @@ pub(super) struct SyncPane {
 }
 
 #[derive(Clone, Copy)]
-enum SettingsFailure {
+pub(super) enum SettingsFailure {
     Busy { saving: bool },
     Conflict,
     Write,
@@ -32,7 +32,7 @@ enum SettingsFailure {
 }
 
 impl SettingsFailure {
-    fn from_error(error: anyhow::Error, saving: bool) -> Self {
+    pub(super) fn from_error(error: anyhow::Error, saving: bool) -> Self {
         use llmusage::runtime::policy::PolicyWriteError;
         if let Some(io) = error.downcast_ref::<std::io::Error>() {
             return if io.kind() == std::io::ErrorKind::WouldBlock {
@@ -47,7 +47,7 @@ impl SettingsFailure {
             None => Self::Damaged,
         }
     }
-    fn message(self, p: Preferences) -> &'static str {
+    pub(super) fn message(self, p: Preferences) -> &'static str {
         match self {
             Self::Busy { saving: false } => p.tr(
                 "共享设置正忙，请稍后重新读取。",

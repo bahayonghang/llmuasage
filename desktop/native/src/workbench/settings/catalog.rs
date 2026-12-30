@@ -13,10 +13,11 @@ pub(super) enum Category {
     Ssh,
     Sync,
     Schedule,
+    Quota,
 }
 
 impl Category {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::General,
         Self::Appearance,
         Self::Reading,
@@ -24,6 +25,7 @@ impl Category {
         Self::Ssh,
         Self::Sync,
         Self::Schedule,
+        Self::Quota,
     ];
 
     pub fn label(self, p: Preferences) -> &'static str {
@@ -31,6 +33,7 @@ impl Category {
             Self::General => p.tr("常规", "General"),
             Self::Appearance => p.tr("外观", "Appearance"),
             Self::Reading => p.tr("阅读", "Reading"),
+            Self::Quota => p.tr("额度", "Quota"),
             Self::Sources => p.tr("数据来源", "Data sources"),
             Self::Ssh => "SSH",
             Self::Sync => p.tr("同步", "Sync"),
@@ -47,6 +50,7 @@ impl Category {
             Self::Ssh => ("ssh", Icon::Host),
             Self::Sync => ("sync", Icon::Sync),
             Self::Schedule => ("schedule", Icon::Idle),
+            Self::Quota => ("quota-settings", Icon::Quota),
         }
     }
 }
@@ -65,13 +69,14 @@ pub(super) enum Row {
     Ssh,
     Sync,
     Schedule,
+    Quota,
 }
 
 pub(super) const SIZES: [u8; 7] = [12, 13, 14, 15, 16, 17, 18];
 pub(super) const SCALES: [u8; 9] = [80, 90, 100, 110, 120, 125, 130, 140, 150];
 
 impl Row {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Language,
         Self::Refresh,
         Self::Theme,
@@ -84,11 +89,13 @@ impl Row {
         Self::Ssh,
         Self::Sync,
         Self::Schedule,
+        Self::Quota,
     ];
 
     pub fn category(self) -> Category {
         match self {
             Self::Language | Self::Refresh => Category::General,
+            Self::Quota => Category::Quota,
             Self::Sources => Category::Sources,
             Self::Ssh => Category::Ssh,
             Self::Sync => Category::Sync,
@@ -124,6 +131,7 @@ impl Row {
             Self::Ssh => ("remote-hosts", Icon::Host),
             Self::Sync => ("sync-defaults", Icon::Sync),
             Self::Schedule => ("scheduled-sync", Icon::Idle),
+            Self::Quota => ("quota-providers", Icon::Quota),
         }
     }
 
@@ -145,6 +153,7 @@ impl Row {
             Self::Size => p.tr("字号", "Text size"),
             Self::Scale => p.tr("应用缩放", "App scale"),
             Self::Density => p.tr("密度", "Density"),
+            Self::Quota => p.tr("额度服务商与缓存", "Quota providers and cache"),
             Self::Sources => p.tr("本地同步来源", "Local sync sources"),
             Self::Ssh => p.tr("SSH 主机", "SSH hosts"),
             Self::Sync => p.tr("同步范围与并发", "Sync window and concurrency"),
@@ -154,6 +163,10 @@ impl Row {
 
     pub fn description(self, p: Preferences) -> &'static str {
         match self {
+            Self::Quota => p.tr(
+                "仅在查看额度时使用已启用服务商的现有登录。停用后不再显示旧读数。",
+                "Quota uses existing sign-ins on demand. Turning a provider off hides its saved readings.",
+            ),
             Self::Ssh => p.tr(
                 "同步仅联系已启用的主机。远端按主机水位续传，不受本地最近天数限制。",
                 "Sync contacts enabled hosts only. Each uses its own watermark, independent of local recent days.",
@@ -223,6 +236,7 @@ impl Row {
                 p.tr("标准", "Standard"),
                 p.tr("宽松", "Relaxed"),
             ],
+            Self::Quota => return super::quota::labels(p),
             Self::Sources => super::sources::action_labels(p),
             Self::Ssh => super::ssh::action_labels(p),
             Self::Sync => super::sync::labels(p),
@@ -246,6 +260,7 @@ impl Row {
         schedule: Schedule,
     ) -> String {
         let index = match self {
+            Self::Quota => return p.tr("桌面 · TUI", "Desktop · TUI").into(),
             Self::Sources | Self::Ssh | Self::Sync => {
                 return p
                     .tr(
@@ -287,6 +302,9 @@ impl Row {
             Self::Size => "text_size font size 正文 文字大小",
             Self::Scale => "ui_scale zoom 界面缩放 放大 缩小",
             Self::Density => "density spacing 行高 间距",
+            Self::Quota => {
+                "quota providers ttl_seconds cache 授权 启用 停用 缓存有效期 已启用 已停用 enabled disabled"
+            }
             Self::Ssh => {
                 "ssh remote host label target handshake version protocol watermark enable disable remove add register 远端 远程 标识 目标 连接 测试 握手 协议 启用 停用 登记 移除 水位"
             }
@@ -420,6 +438,9 @@ mod tests {
             ("compact", Row::Density),
             ("宽松", Row::Density),
             ("自动刷新", Row::Refresh),
+            ("额度服务商", Row::Quota),
+            ("10 min", Row::Quota),
+            ("缓存有效期", Row::Quota),
         ] {
             let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
             assert_eq!(hits, [expected], "{query}");

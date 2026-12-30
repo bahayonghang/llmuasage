@@ -32,7 +32,7 @@ CLI 运行时根目录优先级：`--home <PATH>` > `LLMUSAGE_HOME` > `~/.llmusa
 
 [定时导入](../reference/sync-policy#在-windows-上定时导入)默认关闭。开启计时不代表允许联系 SSH 主机或获取公开价格。两项授权相互独立，关闭计划会清除这两项授权。
 
-打开 `llmusage dash` 的 **Usage** 或 Windows 桌面端的**额度**时，应用先检查五分钟缓存。没有有效缓存或在该页手动刷新时，应用可用本机已有凭证查询 Claude、Codex、Grok Build 或 Kimi。只读查询不会刷新令牌、改写凭证文件或上传用量。自动刷新统计不轮询额度。另行发起同步时，应用可能从 LiteLLM 和 models.dev 刷新公开价表，并从已注册的 SSH 主机拉取用量。
+打开 `llmusage dash` 的 **Usage** 或 Windows 桌面端的**额度**时，应用会先检查[共享额度设置](../reference/sync-policy#额度)，再读取凭据或显示缓存。手动刷新仍跳过停用项。缓存默认有效 5 分钟，可能包含私密账号信息，请勿将其放入公开日志或对外分享的备份。没有有效缓存或在该页手动刷新时，应用可用本机已有凭证查询 Claude、Codex、Grok Build 或 Kimi。只读查询不会刷新令牌、改写凭证文件或上传用量。统计自动刷新和定时导入都不查询额度。手动同步时，应用可能从 LiteLLM 和 models.dev 刷新公开价表，并从已启用的 SSH 主机拉取用量。
 
 可选的 SSH 远端导入由你触发：用 `llmusage remote add` 注册主机后，本机执行 `ssh` 并从 stdout 拉取规范化 shard 字段。不会传输 prompt 正文或原始会话 JSON。解析发生在拥有产物的那台机器上；只有本地数据库被写入。
 

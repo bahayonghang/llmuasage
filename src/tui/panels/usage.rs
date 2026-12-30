@@ -38,6 +38,13 @@ pub fn render(
     }
 
     let content = render_action_bar(frame, inner, hide_emails, fetching);
+    let content = if let Some(report) = report
+        && !fetching
+    {
+        render_provider_statuses(frame, content, report)
+    } else {
+        content
+    };
     match report {
         None if fetching => render_message(frame, content, q(Msg::Fetching)),
         None => render_message(frame, content, q(Msg::NotLoaded)),
@@ -96,18 +103,70 @@ fn render_message(frame: &mut Frame, area: Rect, message: &str) {
     );
 }
 
+// Each missing provider uses the space its account row would have taken.
+// Keep these lines outside the optional summary, even in the 80×24 layout.
+fn render_provider_statuses(frame: &mut Frame, area: Rect, report: &UsageFetchReport) -> Rect {
+    let mut lines = Vec::new();
+    for diagnostic in &report.diagnostics {
+        lines.push(diagnostic_line(diagnostic, usize::from(area.width)));
+    }
+    if let Some(access) = quota::access().filter(|a| a.valid()) {
+        for (name, enabled) in access.providers() {
+            if report.outputs.iter().any(|r| r.provider == name)
+                || report.diagnostics.iter().any(|r| r.provider == name)
+            {
+                continue;
+            }
+            let status = if !enabled {
+                text("Disabled", "已停用")
+            } else if quota::source(name).is_none() {
+                text("Refresh to check (r)", "请刷新以查询（r）")
+            } else {
+                text("Not signed in", "未登录")
+            };
+            lines.push(Line::styled(
+                format!("  {name} · {status}"),
+                theme::muted_style(),
+            ));
+        }
+    }
+    if lines.is_empty() {
+        return area;
+    }
+    let rows = area.height.min(lines.len() as u16);
+    frame.render_widget(
+        Paragraph::new(lines),
+        Rect {
+            height: rows,
+            ..area
+        },
+    );
+    Rect {
+        y: area.y + rows,
+        height: area.height - rows,
+        ..area
+    }
+}
+
 fn render_empty(frame: &mut Frame, area: Rect, report: &UsageFetchReport) {
+    if let Some(access) = quota::access()
+        && !access.providers().any(|(_, enabled)| enabled)
+    {
+        let message = if access.valid() {
+            text(
+                "All disabled · Enable a provider in Settings",
+                "全部停用 · 请在设置中启用服务商",
+            )
+        } else {
+            text(
+                "Cannot read sync-policy.json. Restore a valid policy.",
+                "无法读取共享设置。请先还原有效配置。",
+            )
+        };
+        return render_message(frame, area, message);
+    }
     let mut lines = vec![Line::from(Span::styled(q(Msg::Empty), theme::bold_style()))];
-    if let Some(diagnostic) = report.diagnostics.first() {
-        lines.push(Line::from(Span::styled(
-            format!(
-                "{}: {}",
-                diagnostic.display_name(),
-                diagnostic_message(diagnostic)
-            ),
-            theme::error_style(),
-        )));
-    } else {
+    if report.diagnostics.is_empty() && quota::refresh_hint().is_none() {
         lines.push(Line::from(Span::styled(
             q(Msg::LoginHint),
             theme::muted_style(),
@@ -207,14 +266,6 @@ fn render_summary(frame: &mut Frame, area: Rect, report: &UsageFetchReport, hide
         readiness_style(overall_readiness(outputs)),
     );
 
-    if !report.diagnostics.is_empty() && lines.len() + 2 < inner.height as usize {
-        lines.push(Line::from(""));
-        lines.push(section(q(Msg::Diagnostics)));
-        for diagnostic in report.diagnostics.iter().take(2) {
-            lines.push(diagnostic_line(diagnostic, inner.width as usize));
-        }
-    }
-
     if lines.len() + 2 < inner.height as usize {
         lines.push(Line::from(""));
         lines.push(section(q(Msg::Attention)));
@@ -294,11 +345,26 @@ fn render_selected_account(
         q(Msg::Status),
         &format!(
             "{} · {}",
-            selected.plan.as_deref().unwrap_or(q(Msg::Unknown)),
+            plan_label(selected),
             readiness_label(readiness_status(selected))
         ),
         readiness_style(readiness_status(selected)),
     );
+    if let Some((at, cached)) = quota::source(&selected.provider)
+        && let Some(time) = chrono::DateTime::from_timestamp(at as i64, 0)
+    {
+        push_kv(
+            &mut lines,
+            if cached {
+                text("Cached", "缓存")
+            } else {
+                text("Live", "实时")
+            },
+            &time.format("%F %T UTC").to_string(),
+            theme::muted_style(),
+        );
+    }
+    let summary_rows = lines.len();
     push_kv(
         &mut lines,
         q(Msg::Email),
@@ -311,7 +377,14 @@ fn render_selected_account(
         &credential_label(selected),
         theme::muted_style(),
     );
-    lines.push(section(q(Msg::Limits)));
+    // Reserve room for readings before optional details and the section heading.
+    let metric_rows = selected.metrics.len().clamp(1, 4);
+    let available = usize::from(inner.height).saturating_sub(metric_rows);
+    if lines.len() < available {
+        lines.push(section(q(Msg::Limits)));
+    } else {
+        lines.truncate(available.max(summary_rows));
+    }
     if selected.metrics.is_empty() {
         lines.push(Line::from(Span::styled(
             q(Msg::NoMetrics),
@@ -348,23 +421,32 @@ fn render_accounts_table(
         return;
     }
 
-    let visible = super::visible_table_rows(inner);
-    let start = scroll
-        .offset
-        .min(outputs.len().saturating_sub(visible.min(outputs.len())));
-    let rows = outputs
-        .iter()
-        .enumerate()
-        .skip(start)
-        .take(visible)
-        .map(|(index, output)| account_row(output, index, scroll.selected == index, hide_emails));
+    let narrow = inner.width < 88;
+    // The inner area already excludes borders. Only the wide header has a bottom margin.
+    let header_rows = if narrow { 1 } else { 2 };
+    let visible = usize::from(inner.height.saturating_sub(header_rows));
+    let rows = scroll.visible_range(outputs.len(), visible).map(|index| {
+        account_row(
+            &outputs[index],
+            index,
+            scroll.selected == index,
+            hide_emails,
+            narrow,
+        )
+    });
 
-    if inner.width < 88 {
-        let header = Row::new([Cell::from(Span::styled(
-            q(Msg::NarrowHeader),
-            theme::header_style(),
-        ))]);
-        let table = Table::new(rows, [Constraint::Percentage(100)]).header(header);
+    if narrow {
+        let header = Row::new([q(Msg::NarrowHeader), q(Msg::Limit), q(Msg::Reset)])
+            .style(theme::header_style());
+        let table = Table::new(
+            rows,
+            [
+                Constraint::Percentage(39),
+                Constraint::Percentage(26),
+                Constraint::Percentage(35),
+            ],
+        )
+        .header(header);
         frame.render_widget(table, inner);
         return;
     }
@@ -406,6 +488,7 @@ fn account_row(
     index: usize,
     selected: bool,
     hide_emails: bool,
+    narrow: bool,
 ) -> Row<'static> {
     let readiness = readiness_status(output);
     let metric = display_metric(output);
@@ -416,21 +499,30 @@ fn account_row(
         .and_then(|metric| metric.resets_at.as_deref())
         .map(format_reset_time)
         .unwrap_or_else(|| "-".to_string());
-    let mut row = Row::new(vec![
-        Cell::from(format_number(index as i64 + 1)),
-        Cell::from(output.provider.clone()).style(theme::bold_style()),
-        Cell::from(account_name(output, hide_emails)),
-        Cell::from(
-            output
-                .plan
-                .clone()
-                .unwrap_or_else(|| q(Msg::Unknown).into()),
-        ),
-        Cell::from(auth_label(output)),
-        Cell::from(readiness_label(readiness)).style(readiness_style(readiness)),
-        Cell::from(limit),
-        Cell::from(reset),
-    ]);
+    let number = format_number(index as i64 + 1);
+    let mut row = if narrow {
+        Row::new([
+            Cell::from(Line::from(vec![
+                Span::raw(format!("{number:>2}  ")),
+                Span::styled(output.provider.clone(), theme::bold_style()),
+                Span::raw(" · "),
+                Span::styled(readiness_label(readiness), readiness_style(readiness)),
+            ])),
+            Cell::from(limit),
+            Cell::from(reset),
+        ])
+    } else {
+        Row::new([
+            Cell::from(number),
+            Cell::from(output.provider.clone()).style(theme::bold_style()),
+            Cell::from(account_name(output, hide_emails)),
+            Cell::from(plan_label(output).to_owned()),
+            Cell::from(auth_label(output)),
+            Cell::from(readiness_label(readiness)).style(readiness_style(readiness)),
+            Cell::from(limit),
+            Cell::from(reset),
+        ])
+    };
     if selected {
         row = row.style(theme::selection_style());
     } else if index % 2 == 1 {
@@ -452,7 +544,8 @@ fn section(label: &str) -> Line<'static> {
 
 fn diagnostic_line(diagnostic: &UsageFetchDiagnostic, width: usize) -> Line<'static> {
     let text = format!(
-        "  {}: {}",
+        "  {} · {} · {}",
+        q(Msg::Diagnostics),
         diagnostic.display_name(),
         diagnostic_message(diagnostic)
     );
@@ -466,12 +559,17 @@ fn metric_line(metric: &UsageMetric, width: usize) -> Line<'static> {
         .as_deref()
         .map(format_reset_time)
         .unwrap_or_default();
+    let name = quota::metric_hint(metric)
+        .as_ref()
+        .map(copy::metric_label)
+        .unwrap_or_else(|| copy::original(&metric.label));
     let text = format!(
         "  {:<10} {} {:>8}  {reset}",
-        quota::metric_hint(metric)
-            .as_ref()
-            .map(copy::metric_label)
-            .unwrap_or_else(|| copy::original(&metric.label)),
+        if public_text(&name) {
+            &name
+        } else {
+            q(Msg::Unknown)
+        },
         bar,
         remaining_label(metric)
     );
@@ -497,14 +595,41 @@ fn remaining_label(metric: &UsageMetric) -> String {
     metric
         .remaining_label
         .as_deref()
+        .filter(|value| public_text(value))
         .map(copy::original)
         .unwrap_or_else(|| copy::percent_left(metric.remaining_percent))
 }
 
+// Cached legacy labels can carry addresses even when the email is hidden.
+// Restrict disclosure to the dedicated identity fields.
+fn public_text(value: &str) -> bool {
+    !value.contains('@') && !value.contains("://") && !value.chars().any(char::is_control)
+}
+
+fn plan_label(output: &UsageOutput) -> &str {
+    output
+        .plan
+        .as_deref()
+        .filter(|s| public_text(s))
+        .unwrap_or(q(Msg::Unknown))
+}
+
 fn diagnostic_message(diagnostic: &UsageFetchDiagnostic) -> String {
-    quota::diagnostic_hint(diagnostic)
-        .map(|hint| copy::diagnostic(&diagnostic.provider, &hint, &diagnostic.message))
-        .unwrap_or_else(|| copy::original(&diagnostic.message))
+    if let Some(hint) = quota::diagnostic_hint(diagnostic) {
+        return copy::diagnostic(&hint);
+    }
+    // Preserve the exact canonical legacy rate-limit message only. No
+    // parsing or interpolation of an arbitrary cached error into the UI.
+    if crate::subscription::PROVIDER_NAMES.contains(&diagnostic.provider.as_str())
+        && diagnostic.message
+            == format!(
+                "{} usage request failed (HTTP 429 Too Many Requests)",
+                diagnostic.provider
+            )
+    {
+        return copy::original("HTTP 429 Too Many Requests");
+    }
+    text("Quota unavailable", "额度不可用").to_owned()
 }
 
 fn display_metric(output: &UsageOutput) -> Option<&UsageMetric> {
@@ -519,7 +644,7 @@ fn account_name(output: &UsageOutput, hide_emails: bool) -> String {
             .map(str::trim)
             .filter(|value| !value.is_empty())
     {
-        return label.to_string();
+        return email_display(Some(label), hide_emails);
     }
     email_display(output.email.as_deref(), hide_emails)
 }
@@ -533,7 +658,10 @@ fn output_display_name(output: &UsageOutput, hide_emails: bool) -> String {
 }
 
 fn email_display(email: Option<&str>, hide: bool) -> String {
-    match email.map(str::trim).filter(|value| !value.is_empty()) {
+    match email
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && !value.chars().any(char::is_control))
+    {
         Some(_) if hide => q(Msg::HiddenEmail).to_string(),
         Some(email) => email.to_string(),
         None => "-".to_string(),
@@ -747,6 +875,9 @@ pub fn status_label(report: &UsageFetchReport) -> String {
 }
 
 fn format_reset_time(value: &str) -> String {
+    if !public_text(value) {
+        return "-".into();
+    }
     let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(value) else {
         return value.to_string();
     };
@@ -819,14 +950,14 @@ mod tests {
             )],
         };
         let mut hints = QuotaPresentationHints::default();
-        hints.metrics.push(vec![MetricHint {
+        hints.metrics.push(Some(vec![MetricHint {
             window: WindowHint::Weekly,
             prefix: None,
             remaining: Some(RemainingHint::Integer {
                 remaining: 101,
                 limit: 100,
             }),
-        }]);
+        }]));
         hints
             .diagnostics
             .push(Some(DiagnosticHint::Http { status: 429 }));
@@ -845,7 +976,11 @@ mod tests {
     ) -> String {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         with_language(language, || {
-            quota::with_presentation(report.as_ref(), hints, || {
+            let view = hints.map(|hints| quota::QuotaView {
+                hints: hints.clone(),
+                ..Default::default()
+            });
+            quota::with_presentation(report.as_ref(), view.as_ref(), || {
                 terminal
                     .draw(|frame| {
                         render(
@@ -865,7 +1000,12 @@ mod tests {
                     .unwrap();
             })
         });
+        terminal_text(&terminal)
+    }
+
+    fn terminal_text(terminal: &Terminal<TestBackend>) -> String {
         let buffer = terminal.backend().buffer();
+        let Rect { width, height, .. } = buffer.area;
         let mut text = String::new();
         for y in 0..height {
             let mut x = 0;
@@ -877,6 +1017,127 @@ mod tests {
             text.push('\n');
         }
         text
+    }
+
+    fn sample(provider: &str, remaining: f64, reset: &str) -> UsageOutput {
+        UsageOutput {
+            provider: provider.into(),
+            account: None,
+            credential_source: None,
+            plan: None,
+            email: None,
+            metrics: vec![UsageMetric {
+                label: "Weekly".into(),
+                used_percent: 100. - remaining,
+                remaining_percent: remaining,
+                remaining_label: None,
+                resets_at: Some(reset.into()),
+            }],
+        }
+    }
+
+    #[test]
+    fn quota_80x24_keeps_readings_and_resets_beside_the_selected_update_time() {
+        let report = Some(UsageFetchReport {
+            outputs: vec![
+                sample("Alpha", 75., "2030-01-02 12:34 UTC"),
+                sample("Beta", 32., "2030-01-04 16:30 UTC"),
+            ],
+            diagnostics: vec![],
+        });
+        let view = quota::QuotaView {
+            sources: vec![("Beta", 1_704_067_200, true)],
+            ..Default::default()
+        };
+        let scroll = ScrollState {
+            selected: 1,
+            total: 2,
+            visible: 2,
+            offset: 0,
+        };
+        for (lang, reading, source) in [
+            (Language::Chinese, "剩余 32%", "缓存"),
+            (Language::English, "32% left", "Cached"),
+        ] {
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            with_language(lang, || {
+                quota::with_presentation(report.as_ref(), Some(&view), || {
+                    terminal
+                        .draw(|frame| {
+                            let [_, area, _] =
+                                crate::tui::draw::dashboard_shell_areas(frame.area());
+                            render(frame, area, &report, false, true, &scroll);
+                        })
+                        .unwrap();
+                });
+            });
+            let text = terminal_text(&terminal);
+            assert!(
+                text.contains(source) && text.contains("2024-01-01 00:00:00 UTC"),
+                "{text}"
+            );
+            assert!(
+                text.lines().any(|line| line.contains("Alpha")
+                    && line.contains("75%")
+                    && line.contains("2030-01-02 12:34 UTC")),
+                "{text}"
+            );
+            let rows = text
+                .lines()
+                .filter(|line| line.contains(reading) && line.contains("2030-01-04 16:30 UTC"))
+                .count();
+            assert_eq!(rows, 2, "Expected both table and selected card\n{text}");
+        }
+    }
+
+    #[test]
+    fn quota_table_keeps_the_last_selection_in_view_when_only_one_row_fits() {
+        let report = Some(UsageFetchReport {
+            outputs: vec![
+                sample("Alpha", 75., "12:00 UTC"),
+                sample("Beta", 32., "13:00 UTC"),
+                sample("Gamma", 64., "14:00 UTC"),
+                sample("Delta", 18., "15:00 UTC"),
+            ],
+            diagnostics: vec![],
+        });
+        let rows = [(80, 24), (104, 24), (80, 22), (104, 22)].map(|(width, height)| {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            // The dashboard estimates the viewport before this panel reserves its cards.
+            let mut scroll = ScrollState {
+                selected: 0,
+                total: 4,
+                visible: usize::from(height - 11),
+                offset: 0,
+            };
+            scroll.select_last();
+            with_language(Language::English, || {
+                terminal
+                    .draw(|frame| {
+                        let [_, area, _] = crate::tui::draw::dashboard_shell_areas(frame.area());
+                        render(frame, area, &report, false, true, &scroll);
+                    })
+                    .unwrap();
+            });
+            terminal_text(&terminal)
+                .lines()
+                .filter(|line| line.contains("% left"))
+                .filter_map(|line| {
+                    ["Alpha", "Beta", "Gamma", "Delta"]
+                        .into_iter()
+                        .find(|&name| line.contains(name))
+                })
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            rows,
+            [
+                vec!["Alpha", "Beta", "Gamma", "Delta"],
+                vec!["Beta", "Gamma", "Delta"],
+                vec!["Gamma", "Delta"],
+                vec!["Delta"],
+            ]
+        );
     }
 
     #[test]
@@ -980,6 +1241,119 @@ mod tests {
     }
 
     #[test]
+    fn quota_mixed_and_failed_providers_keep_all_statuses_on_screen() -> anyhow::Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        use crate::tui::{
+            app::{AppState, Panel},
+            draw,
+        };
+        let root = tempfile::tempdir()?;
+        let paths = crate::AppPaths::with_root(root.path().to_owned())?;
+        SharedPolicy::load(&paths)?.save(&[PolicyChange::QuotaEnabled("grok".into(), false)])?;
+        let (mut report, mut hints) = fixture();
+        for failed in [false, true] {
+            if failed {
+                report.outputs.clear();
+                hints.metrics.clear();
+                report
+                    .diagnostics
+                    .push(UsageFetchDiagnostic::error("Kimi", "synthetic-private"));
+                hints
+                    .diagnostics
+                    .push(Some(DiagnosticHint::Http { status: 401 }));
+                hints.bind(&report);
+            }
+            let mut state = AppState::new();
+            state.active_panel = Panel::Trends;
+            state.quota_report = Some(report.clone());
+            let view = quota::QuotaView {
+                hints: hints.clone(),
+                access: Some(crate::subscription::QuotaAccess::load(&paths)),
+                sources: vec![
+                    ("Codex", 100, true),
+                    ("Kimi", 100, false),
+                    ("Claude", 100, false),
+                ],
+            };
+            for (width, height) in [(80, 24), (124, 38), (158, 44)] {
+                let mut terminal = Terminal::new(TestBackend::new(width, height))?;
+                with_language(Language::English, || {
+                    quota::with_presentation(state.quota_report.as_ref(), Some(&view), || {
+                        terminal.draw(|frame| draw::draw(frame, &state)).unwrap();
+                    });
+                });
+                let shown = terminal_text(&terminal);
+                for item in [
+                    "Claude",
+                    "HTTP 429",
+                    "Rate limited",
+                    "Grok Build",
+                    "Disabled",
+                    "Codex",
+                    "Not signed in",
+                    "Kimi",
+                    if failed { "HTTP 401" } else { "101/100" },
+                ] {
+                    assert!(shown.contains(item), "Missing {item} in {shown}");
+                }
+                assert!(!shown.contains("synthetic-private"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn quota_legacy_errors_never_display_raw_diagnostics() {
+        let (mut report, mut hints) = fixture();
+        report.diagnostics[0].message = "synthetic-private".into();
+        hints.bind(&report);
+        for metadata in [None, Some(&hints)] {
+            let text = draw(
+                Some(report.clone()),
+                metadata,
+                Language::English,
+                158,
+                44,
+                false,
+                true,
+            );
+            assert!(!text.contains("synthetic-private"));
+        }
+    }
+
+    #[test]
+    fn quota_rejects_addresses_in_legacy_provider_text_even_during_disclosure() {
+        let (mut report, mut hints) = fixture();
+        let private = "private@example.invalid";
+        let output = &mut report.outputs[0];
+        output.plan = Some(private.into());
+        let metric = &mut output.metrics[0];
+        metric.label = private.into();
+        metric.remaining_label = Some(private.into());
+        metric.resets_at = Some(private.into());
+        hints.metrics[0].as_mut().unwrap()[0].prefix = Some(private.into());
+        report.diagnostics[0].message = private.into();
+        hints.bind(&report);
+        for hints in [None, Some(&hints)] {
+            for hidden in [false, true] {
+                let text = draw(
+                    Some(report.clone()),
+                    hints,
+                    Language::English,
+                    180,
+                    50,
+                    false,
+                    hidden,
+                );
+                assert!(
+                    !text.contains("private@"),
+                    "identity must be confined to disclosure"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn quota_chinese_preserves_nocolor_and_selection_styles() {
         let previous = theme::color_mode();
         struct Restore(theme::TerminalColorMode);
@@ -994,7 +1368,11 @@ mod tests {
         let report = Some(report);
         let mut terminal = Terminal::new(TestBackend::new(180, 50)).unwrap();
         with_language(Language::Chinese, || {
-            quota::with_presentation(report.as_ref(), Some(&hints), || {
+            let view = quota::QuotaView {
+                hints,
+                ..Default::default()
+            };
+            quota::with_presentation(report.as_ref(), Some(&view), || {
                 theme::with_render_snapshot(|| {
                     terminal
                         .draw(|frame| {

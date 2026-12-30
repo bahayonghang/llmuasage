@@ -1,4 +1,8 @@
-use std::{collections::BTreeSet, fs};
+use std::{
+    collections::BTreeSet,
+    fs,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Result, ensure};
 use fs4::FileExt;
@@ -69,6 +73,26 @@ impl HostWriter<'_> {
     }
 }
 
+// 只对锁争用让出执行权。即使服务商期限已到，仍可立即拿锁合并已完成的读数。
+async fn wait_for_quota<T>(
+    budget: Duration,
+    cancelled: impl Fn() -> bool,
+    mut attempt: impl FnMut() -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    let start = Instant::now();
+    while !cancelled() {
+        if let Some(value) = attempt()? {
+            return Ok(Some(value));
+        }
+        let remaining = budget.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            break;
+        }
+        tokio::time::sleep(remaining.min(Duration::from_millis(5))).await;
+    }
+    Ok(None)
+}
+
 impl SharedPolicy {
     fn writer_file(root: &std::path::Path) -> std::io::Result<fs::File> {
         fs::create_dir_all(root)?;
@@ -84,6 +108,48 @@ impl SharedPolicy {
         let file = Self::writer_file(root).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
         FileExt::lock(&file).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
         Ok(file)
+    }
+
+    /// Serialize a terminal presentation with policy saves, including the
+    /// first save in a profile that has only a legacy quota cache.
+    pub(crate) fn try_quota_snapshot(paths: &AppPaths) -> Result<Option<(Self, fs::File)>> {
+        let file = match fs::File::open(paths.root_dir.join("sync-policy.lock")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Self::writer_file(&paths.root_dir)
+            }
+            opened => opened,
+        }
+        .map_err(|_| anyhow::anyhow!(INVALID))?;
+        match file.try_lock_shared() {
+            Ok(()) => Ok(Some((Self::read_snapshot(paths)?, file))),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(_) => anyhow::bail!(INVALID),
+        }
+    }
+
+    pub(crate) async fn quota_snapshot(
+        paths: &AppPaths,
+        budget: Duration,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Option<Self>> {
+        let snapshot =
+            wait_for_quota(budget, cancelled, || Self::try_quota_snapshot(paths)).await?;
+        Ok(snapshot.map(|(policy, _lock)| policy))
+    }
+
+    pub(crate) async fn quota_writer_lock(
+        root: &std::path::Path,
+        budget: Duration,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Option<fs::File>> {
+        let file = Self::writer_file(root).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
+        let locked = wait_for_quota(budget, cancelled, || match file.try_lock() {
+            Ok(()) => Ok(Some(())),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(_) => anyhow::bail!(WRITE_ERROR),
+        })
+        .await?;
+        Ok(locked.map(|()| file))
     }
 
     pub(crate) fn try_host_writer(&self) -> std::io::Result<HostWriter<'_>> {
@@ -124,6 +190,19 @@ impl SharedPolicy {
         for change in changes {
             change.apply(&self.raw, &current.raw, &mut draft)?;
         }
+        // A disable/re-enable cycle must revoke outstanding checks even if
+        // the final boolean matches their original permission.
+        for id in super::PROVIDERS {
+            let enabled = draft["quota"]["providers"][id].as_bool().unwrap_or(true);
+            if enabled != current.quota_enabled(id) {
+                draft["quota"]["revisions"][id] = json!(
+                    current
+                        .quota_revision(id)
+                        .checked_add(1)
+                        .ok_or_else(|| anyhow::anyhow!(WRITE_ERROR))?
+                );
+            }
+        }
         let result = Self::parse(self.root.clone(), draft, true)?;
         if changes
             .iter()
@@ -154,7 +233,13 @@ impl PolicyChange {
             }
             Self::RecentDays(value) => (vec!["sync", "recent_days"], value.map(Value::from)),
             Self::Parallelism(value) => (vec!["sync", "parallelism"], value.map(Value::from)),
-            Self::QuotaEnabled(id, value) => (vec!["quota", "providers", id], Some(json!(value))),
+            Self::QuotaEnabled(id, value) => {
+                ensure!(
+                    base["quota"]["revisions"][id] == current["quota"]["revisions"][id],
+                    CONFLICT
+                );
+                (vec!["quota", "providers", id], Some(json!(value)))
+            }
             Self::QuotaTtl(value) => (vec!["quota", "ttl_seconds"], Some(json!(value))),
             Self::Host(host, enabled) => {
                 ensure!(

@@ -1,6 +1,9 @@
 //! Read-only subscription quota fetchers for the dash Usage tab.
 
+mod access;
 mod cache;
+pub use access::{LABELS as PROVIDER_NAMES, QuotaAccess};
+
 mod claude;
 mod codex;
 mod grok;
@@ -76,13 +79,68 @@ pub async fn fetch_all(ctx: &FetchContext, bypass_cache: bool) -> UsageFetchOutc
 /// Indices refer to the unmodified report. Legacy caches may lack metadata.
 pub struct QuotaFetchOutcome {
     pub outcome: UsageFetchOutcome,
+    pub access: QuotaAccess,
+    sources: [Option<ReadingSource>; 4],
     pub(crate) presentation: QuotaPresentationHints,
 }
 
+#[derive(Clone, Copy)]
+struct ReadingSource {
+    fetched_at: u64,
+    cached: bool,
+    // A legacy file may satisfy the TTL without saying whether this
+    // provider was checked. Do not infer a login state from a missing row.
+    observed: bool,
+}
+
 impl QuotaFetchOutcome {
+    /// Apply a later policy snapshot to an existing view. A grant requires
+    /// another explicit check. Revocation immediately drops the affected data.
+    pub fn restrict_to(&mut self, current: QuotaAccess) {
+        let fresh = cache::fresh_window(current.ttl);
+        for (i, source) in self.sources.iter_mut().enumerate() {
+            if !current.retains(i, self.access)
+                || source.is_some_and(|s| s.cached && !fresh.contains(&s.fetched_at))
+            {
+                *source = None;
+            }
+        }
+        let allowed = |provider: &str| {
+            access::LABELS
+                .iter()
+                .position(|p| *p == provider)
+                .is_some_and(|i| self.sources[i].is_some())
+        };
+        let report = &mut self.outcome.report;
+        let hints = &mut self.presentation;
+        if hints.matches(report) {
+            let mut rows = report.outputs.iter();
+            hints
+                .metrics
+                .retain(|_| allowed(&rows.next().unwrap().provider));
+            let mut rows = report.diagnostics.iter();
+            hints
+                .diagnostics
+                .retain(|_| allowed(&rows.next().unwrap().provider));
+        }
+        report.outputs.retain(|row| allowed(&row.provider));
+        report.diagnostics.retain(|row| allowed(&row.provider));
+        hints.bind(report);
+        self.outcome.cache_hit = all_cached(&self.sources);
+        self.access = current;
+    }
+
+    /// Unix seconds and whether this provider was read from the shared cache.
+    pub fn observation(&self, provider: &str) -> Option<(u64, bool)> {
+        let source = self.sources[access::LABELS.iter().position(|name| *name == provider)?]?;
+        source
+            .observed
+            .then_some((source.fetched_at, source.cached))
+    }
+
     /// Original units and window identity for an output's metric, if available.
     pub fn metric(&self, output: usize, metric: usize) -> Option<&MetricHint> {
-        self.presentation.metrics.get(output)?.get(metric)
+        self.presentation.metrics.get(output)?.as_ref()?.get(metric)
     }
 
     /// Classified error without a credential, endpoint URL or raw response.
@@ -96,7 +154,7 @@ pub(crate) async fn fetch_all_with_presentation(
     ctx: &FetchContext,
     bypass_cache: bool,
 ) -> QuotaFetchOutcome {
-    fetch(ctx, bypass_cache, None).await
+    fetch_all_cancellable(ctx, bypass_cache, None, || false).await
 }
 
 /// Like [`fetch_all`], but retain presentation hints and bound each live provider's
@@ -107,145 +165,286 @@ pub async fn fetch_all_with_provider_deadline(
     bypass_cache: bool,
     deadline: Instant,
 ) -> QuotaFetchOutcome {
-    fetch(ctx, bypass_cache, Some(deadline)).await
+    fetch_all_cancellable(ctx, bypass_cache, Some(deadline), || false).await
 }
 
 #[cfg(test)]
 pub(crate) static QUOTA_FETCHES: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
-async fn fetch(
+/// 在等锁、探测登录、恢复请求和发布缓存前检查取消。调用方还可直接丢弃
+/// future，中断正在等待的网络请求或策略锁。
+pub async fn fetch_all_cancellable(
     ctx: &FetchContext,
     bypass_cache: bool,
     deadline: Option<Instant>,
+    cancelled: impl Fn() -> bool,
 ) -> QuotaFetchOutcome {
     #[cfg(test)]
     QUOTA_FETCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    if !bypass_cache
-        && let Some(path) = &ctx.cache_path
-        && let Some((report, presentation)) = cache::load_with_presentation(path)
-    {
-        return QuotaFetchOutcome {
-            outcome: UsageFetchOutcome {
-                report,
-                cache_hit: true,
-            },
-            presentation,
-        };
+    let started_ns = cache::started_ns();
+    let paths = ctx.paths();
+    let initial = QuotaAccess::read(paths.as_ref(), ctx.lock_budget(deadline), &cancelled).await;
+    if cancelled() || !initial.any() {
+        return finish(initial, Default::default());
     }
-
-    let (report, presentation) = fetch_live(ctx, deadline).await;
-    if let Some(path) = &ctx.cache_path {
-        cache::save_with_presentation(path, &report, &presentation);
-    }
-    QuotaFetchOutcome {
-        outcome: UsageFetchOutcome {
-            report,
-            cache_hit: false,
-        },
-        presentation,
-    }
-}
-
-async fn fetch_live(
-    ctx: &FetchContext,
-    deadline: Option<Instant>,
-) -> (UsageFetchReport, QuotaPresentationHints) {
+    let mut rows = if bypass_cache {
+        Default::default()
+    } else {
+        cache::load(ctx.cache_path.as_deref(), initial)
+    };
     let home = &ctx.user_home;
     let endpoints = &ctx.endpoints;
-    let claude = maybe_fetch(
-        "Claude",
-        claude::has_credentials(home),
+    let needs = |i: usize| initial.enabled[i] && rows[i].is_none();
+
+    let request = Check {
+        ctx,
+        paths: paths.as_ref(),
+        initial,
+        started_ns,
         deadline,
-        claude::fetch(home, &endpoints.claude_usage, ctx.timeout),
-    );
-    let kimi = maybe_fetch(
-        "Kimi",
-        kimi::has_credentials(home),
-        deadline,
-        kimi::fetch(home, &endpoints.kimi_usage, ctx.timeout),
-    );
-    let grok = maybe_fetch(
-        "Grok Build",
-        grok::has_credentials(home),
-        deadline,
-        grok::fetch(
-            home,
-            &endpoints.grok_subscriptions,
-            &endpoints.grok_task_usage,
-            ctx.timeout,
+        cancelled: &cancelled,
+    };
+    let (claude, kimi, grok, codex) = tokio::join!(
+        request.run(
+            0,
+            needs(0),
+            claude::has_credentials,
+            claude::fetch(home, &endpoints.claude_usage, ctx.timeout)
+        ),
+        request.run(
+            1,
+            needs(1),
+            kimi::has_credentials,
+            kimi::fetch(home, &endpoints.kimi_usage, ctx.timeout)
+        ),
+        request.run(
+            2,
+            needs(2),
+            grok::has_credentials,
+            grok::fetch(
+                home,
+                &endpoints.grok_subscriptions,
+                &endpoints.grok_task_usage,
+                ctx.timeout
+            )
+        ),
+        request.run(
+            3,
+            needs(3),
+            codex::has_credentials,
+            codex::fetch(home, &endpoints.codex_usage, ctx.timeout)
         ),
     );
-    let codex = maybe_fetch(
-        "Codex",
-        codex::has_credentials(home),
-        deadline,
-        codex::fetch(home, &endpoints.codex_usage, ctx.timeout),
-    );
-
-    let (claude, kimi, grok, codex) = tokio::join!(claude, kimi, grok, codex);
-    let mut report = UsageFetchReport::default();
-    let mut presentation = QuotaPresentationHints::default();
-    for (part, hints) in [claude, kimi, grok, codex] {
-        report.extend(part);
-        presentation.metrics.extend(hints.metrics);
-        presentation.diagnostics.extend(hints.diagnostics);
+    for (row, new) in rows.iter_mut().zip([claude, kimi, grok, codex]) {
+        if new.is_some() {
+            *row = new;
+        }
     }
-    presentation.bind(&report);
-    (report, presentation)
+    if cancelled() {
+        return finish(QuotaAccess::denied(), Default::default());
+    }
+    let Some(paths) = paths else {
+        return finish(initial, rows);
+    };
+    // 桌面可用查询剩余时间等写锁，服务商超时后也至少留 1 秒。
+    // 查询最多占 20 秒工作时限中的 18 秒。终端沿用请求时限。
+    let publish_budget = if deadline.is_some() {
+        ctx.lock_budget(deadline).max(Duration::from_secs(1))
+    } else {
+        ctx.timeout
+    };
+    // Do not hold the cross-process lock over credential or network I/O.
+    // Revalidate on cache hits too. A stale response cannot replace a newer
+    // observation for another provider, even in the same wall-clock second.
+    let Ok(Some(_lock)) = crate::runtime::policy::SharedPolicy::quota_writer_lock(
+        &paths.root_dir,
+        publish_budget,
+        &cancelled,
+    )
+    .await
+    else {
+        return finish(QuotaAccess::denied(), Default::default());
+    };
+    let Ok(policy) = crate::runtime::policy::SharedPolicy::read_snapshot(&paths) else {
+        return finish(QuotaAccess::denied(), Default::default());
+    };
+    let current = QuotaAccess::from_policy(&policy);
+    if !current.any() {
+        return finish(current, Default::default());
+    }
+    let mut latest = cache::load_for_merge(ctx.cache_path.as_deref(), current);
+    let mut dirty = false;
+    for (i, row) in rows.into_iter().enumerate() {
+        if let Some(live) = row.filter(|r| !r.cached)
+            && current.retains(i, initial)
+            && latest[i]
+                .as_ref()
+                .is_none_or(|newer| newer.stamp.started_ns < live.stamp.started_ns)
+        {
+            latest[i] = Some(live);
+            dirty = true;
+        }
+    }
+    if dirty && let Some(path) = &ctx.cache_path {
+        cache::save(path, &latest, cancelled);
+    }
+    let fresh = cache::fresh_window(current.ttl);
+    for (i, row) in latest.iter_mut().enumerate() {
+        if !current.retains(i, initial)
+            || row
+                .as_ref()
+                .is_some_and(|r| r.cached && !fresh.contains(&r.stamp.fetched_at))
+        {
+            *row = None;
+        }
+    }
+    finish(current, latest)
 }
 
-async fn maybe_fetch<Fut>(
-    provider: &'static str,
-    enabled: bool,
-    deadline: Option<Instant>,
-    fetch: Fut,
-) -> (UsageFetchReport, QuotaPresentationHints)
-where
-    Fut: std::future::Future<Output = anyhow::Result<presentation::PresentedOutput>>,
-{
-    if !enabled {
-        return (
-            UsageFetchReport::default(),
-            QuotaPresentationHints::default(),
-        );
+fn all_cached(sources: &[Option<ReadingSource>; 4]) -> bool {
+    sources.iter().any(Option::is_some) && sources.iter().flatten().all(|s| s.cached)
+}
+
+fn finish(access: QuotaAccess, rows: cache::Readings) -> QuotaFetchOutcome {
+    let (report, presentation) = cache::combine(&rows);
+    let sources = rows.map(|row| {
+        row.map(|r| ReadingSource {
+            fetched_at: r.stamp.fetched_at,
+            cached: r.cached,
+            observed: r.stamp.started_ns != 0
+                || !r.report.outputs.is_empty()
+                || !r.report.diagnostics.is_empty(),
+        })
+    });
+    let cache_hit = all_cached(&sources);
+    QuotaFetchOutcome {
+        access,
+        presentation,
+        outcome: UsageFetchOutcome { report, cache_hit },
+        sources,
     }
-    let result = if let Some(deadline) = deadline {
-        tokio::time::timeout_at(deadline.into(), fetch)
-            .await
-            .unwrap_or_else(|_| {
-                Err(presentation::error(
-                    format!("{provider} usage request timed out"),
-                    DiagnosticHint::Timeout,
-                ))
-            })
-    } else {
-        fetch.await
-    };
-    let mut hints = QuotaPresentationHints::default();
-    let report = match result {
-        Ok((output, metrics)) => {
-            hints.metrics.push(metrics);
-            UsageFetchReport {
-                outputs: vec![output],
-                diagnostics: Vec::new(),
+}
+
+struct Check<'a, C> {
+    ctx: &'a FetchContext,
+    paths: Option<&'a crate::AppPaths>,
+    initial: QuotaAccess,
+    started_ns: u64,
+    deadline: Option<Instant>,
+    cancelled: &'a C,
+}
+
+#[cfg(test)]
+thread_local! {static PROBES:std::cell::Cell<[u32;4]> = const {std::cell::Cell::new([0;4])};}
+
+impl<C: Fn() -> bool> Check<'_, C> {
+    async fn run(
+        &self,
+        i: usize,
+        needed: bool,
+        discover: fn(&std::path::Path) -> bool,
+        fetch: impl std::future::Future<Output = anyhow::Result<presentation::PresentedOutput>>,
+    ) -> Option<cache::Reading> {
+        if !needed {
+            return None;
+        }
+        let provider = access::LABELS[i];
+        let timeout = || {
+            presentation::error(
+                format!("{provider} usage request timed out"),
+                DiagnosticHint::Timeout,
+            )
+        };
+        let read = || {
+            QuotaAccess::read(
+                self.paths,
+                self.ctx.lock_budget(self.deadline),
+                self.cancelled,
+            )
+        };
+        let mut permission = std::pin::pin!(read());
+        let mut fetch = std::pin::pin!(fetch);
+        let mut signed_in = false;
+        // 先核验登录探测，再核验每次请求恢复（包括 Grok 的第二个端点和备用登录）。
+        // 等锁时保留同一个读取 future，避免每次唤醒都重新开始计时。
+        let guarded = std::future::poll_fn(|cx| {
+            use std::task::{Poll, ready};
+            loop {
+                let current = ready!(permission.as_mut().poll(cx));
+                if (self.cancelled)() {
+                    return Poll::Ready(None);
+                }
+                if self.deadline.is_some_and(|end| Instant::now() >= end) {
+                    return Poll::Ready(Some(Err(timeout())));
+                }
+                if !current.retains(i, self.initial) {
+                    return Poll::Ready(None);
+                }
+                permission.set(read());
+                if signed_in {
+                    return fetch.as_mut().poll(cx).map(|r| Some(r.map(Some)));
+                }
+                #[cfg(test)]
+                PROBES.set({
+                    let mut n = PROBES.get();
+                    n[i] += 1;
+                    n
+                });
+                signed_in = discover(&self.ctx.user_home);
+                if !signed_in {
+                    return Poll::Ready(Some(Ok(None)));
+                }
+            }
+        });
+        let result = if let Some(deadline) = self.deadline {
+            tokio::time::timeout_at(deadline.into(), guarded)
+                .await
+                .unwrap_or_else(|_| Some(Err(timeout())))?
+        } else {
+            guarded.await?
+        };
+        let mut hints = QuotaPresentationHints::default();
+        let mut report = UsageFetchReport::default();
+        match result {
+            Ok(Some((output, metrics))) => {
+                hints.metrics.push(Some(metrics));
+                report.outputs.push(output);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                let hint = presentation::diagnostic_hint(&error);
+                let message = match hint {
+                    Some(DiagnosticHint::Timeout) => {
+                        format!("{provider} usage request timed out")
+                    }
+                    None => format!("{provider} quota unavailable"),
+                    _ => error.to_string(),
+                };
+                hints.diagnostics.push(hint);
+                report
+                    .diagnostics
+                    .push(UsageFetchDiagnostic::error(provider, message));
             }
         }
-        Err(error) => {
-            hints
-                .diagnostics
-                .push(presentation::diagnostic_hint(&error));
-            UsageFetchReport {
-                outputs: Vec::new(),
-                diagnostics: vec![UsageFetchDiagnostic::error(provider, error.to_string())],
-            }
-        }
-    };
-    (report, hints)
+        hints.bind(&report);
+        Some(cache::Reading {
+            stamp: cache::Stamp {
+                fetched_at: cache::unix_now(),
+                revision: self.initial.revisions[i],
+                started_ns: self.started_ns,
+            },
+            report,
+            hints,
+            cached: false,
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    mod cancel;
+
     use super::*;
     use axum::Json;
     use axum::extract::State;
@@ -479,6 +678,520 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn quota_refresh_rejects_impossible_provider_start_times() {
+        let _lock = ENV_LOCK.lock().await;
+        let _env = isolate_credential_env();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = crate::AppPaths::with_root(dir.path().join("runtime")).unwrap();
+        write_creds(dir.path());
+        let (base, hits, server) = spawn_server(StatusCode::OK).await;
+        let mut context = ctx(dir.path(), &base);
+        let path = paths.subscription_cache_path();
+        context.cache_path = Some(path.clone());
+        let now = unix_now();
+        cache::CLOCK.set(Some(now));
+        let fresh = fetch_all(&context, true).await;
+        assert_eq!(fresh.report.outputs.len(), 4);
+        let mut original: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        original["report"]["outputs"][2]["plan"] = json!("stale");
+        for bypass in [false, true] {
+            for bad in [u64::MAX, (now + 1) * 1_000_000_000, now * 1_000_000_000 + 1] {
+                original["providers"]["grok"]["started_ns"] = json!(bad);
+                std::fs::write(&path, serde_json::to_vec(&original).unwrap()).unwrap();
+                hits.store(0, Ordering::SeqCst);
+                let current = fetch_all(&context, bypass).await;
+                assert_ne!(current.report.outputs[2].plan.as_deref(), Some("stale"));
+                assert_eq!(hits.load(Ordering::SeqCst), if bypass { 5 } else { 2 });
+                assert!(!std::fs::read_to_string(&path).unwrap().contains("stale"));
+            }
+        }
+        cache::CLOCK.set(None);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn quota_ttl_uses_record_time_with_an_inclusive_boundary() {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        let _lock = ENV_LOCK.lock().await;
+        let _env = isolate_credential_env();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = crate::AppPaths::with_root(dir.path().join("runtime")).unwrap();
+        std::fs::create_dir_all(&paths.cache_dir).unwrap();
+        write_creds(dir.path());
+        let (base, hits, server) = spawn_server(StatusCode::OK).await;
+        let mut context = ctx(dir.path(), &base);
+        let path = paths.subscription_cache_path();
+        context.cache_path = Some(path.clone());
+        let mut policy = SharedPolicy::load(&paths).unwrap();
+        const NOW: u64 = 1_800_000_000;
+        cache::CLOCK.set(Some(NOW));
+        for seconds in [300_u64, 600] {
+            if seconds == 600 {
+                policy = policy.save(&[PolicyChange::QuotaTtl(600)]).unwrap();
+            }
+            assert_eq!(u64::from(policy.quota_ttl_seconds()), seconds);
+            for (at, hit) in [
+                (NOW - seconds + 1, true),
+                (NOW - seconds, true),
+                (NOW - seconds - 1, false),
+                (NOW + 1, false),
+                (0, false),
+            ] {
+                write_cache(&path, at, marker_report());
+                let result = fetch_all(&context, false).await;
+                assert_eq!(result.cache_hit, hit, "ttl={seconds}, at={at}");
+                assert_eq!(hits.swap(0, Ordering::SeqCst), if hit { 0 } else { 5 });
+            }
+        }
+        cache::CLOCK.set(None);
+        server.abort();
+    }
+
+    mod quota_cache_ttl {
+        use super::*;
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        use tokio::sync::Notify;
+
+        const START: u64 = 1_800_000_000;
+
+        #[tokio::test]
+        async fn queued_cache_respects_shorter_ttl_but_live_results_remain() -> anyhow::Result<()> {
+            let _lock = ENV_LOCK.lock().await;
+            let _env = isolate_credential_env();
+            let home = tempfile::tempdir()?;
+            let paths = crate::AppPaths::with_root(home.path().to_owned())?;
+            write_creds(home.path());
+            let (base, hits, server) = spawn_server(StatusCode::TOO_MANY_REQUESTS).await;
+            let mut context = ctx(home.path(), &base);
+            context.cache_path = Some(paths.subscription_cache_path());
+
+            cache::CLOCK.set(Some(START));
+            let mut live = fetch_all_cancellable(&context, true, None, || false).await;
+            cache::CLOCK.set(Some(START + 120));
+            let mut queued = fetch_all_cancellable(&context, false, None, || false).await;
+            server.abort();
+            assert_eq!(hits.load(Ordering::SeqCst), 5);
+            assert!(queued.outcome.cache_hit);
+            assert_eq!(queued.observation("Kimi"), Some((START, true)));
+            assert_eq!(
+                queued.diagnostic(0),
+                Some(&DiagnosticHint::Http { status: 429 })
+            );
+
+            SharedPolicy::load(&paths)?.save(&[PolicyChange::QuotaTtl(60)])?;
+            let current = QuotaAccess::load(&paths);
+            queued.restrict_to(current);
+            live.restrict_to(current);
+            cache::CLOCK.set(None);
+            assert_eq!(live.observation("Kimi"), Some((START, false)));
+            assert_eq!(
+                live.outcome.report.outputs[0].metrics[0].remaining_percent,
+                34.
+            );
+            assert_eq!(
+                live.diagnostic(0),
+                Some(&DiagnosticHint::Http { status: 429 })
+            );
+            assert_eq!(queued.observation("Kimi"), None);
+            assert_eq!(queued.outcome.report, UsageFetchReport::default());
+            assert!(!queued.outcome.cache_hit);
+            assert!(queued.metric(0, 0).is_none());
+            assert!(queued.diagnostic(0).is_none());
+            Ok(())
+        }
+
+        #[tokio::test]
+        async fn delayed_refresh_cannot_replace_expired_newer_reading() -> anyhow::Result<()> {
+            let _lock = ENV_LOCK.lock().await;
+            let _env = isolate_credential_env();
+            let home = tempfile::tempdir()?;
+            let paths = crate::AppPaths::with_root(home.path().to_owned())?;
+            write_creds(home.path());
+            let policy = SharedPolicy::load(&paths)?
+                .save(&[
+                    PolicyChange::QuotaTtl(60),
+                    PolicyChange::QuotaEnabled("claude".into(), false),
+                    PolicyChange::QuotaEnabled("grok".into(), false),
+                    PolicyChange::QuotaEnabled("kimi".into(), false),
+                ])?
+                .save(&[PolicyChange::QuotaEnabled("kimi".into(), true)])?;
+            // 另一端可复用旧版 Codex 缓存，迟到的强刷仍需合并它自己的 Codex 读数。
+            std::fs::create_dir_all(&paths.cache_dir)?;
+            let path = paths.subscription_cache_path();
+            write_cache(&path, START - 1, UsageFetchReport::default());
+            let (base, hits, server) = spawn_server(StatusCode::OK).await;
+            let mut context = ctx(home.path(), &base);
+            context.cache_path = Some(path);
+            let mut old = context.clone();
+            let entered = Arc::new(Notify::new());
+            let release = Arc::new(Notify::new());
+            let ready = entered.clone();
+            let resume = release.clone();
+            let app = axum::Router::new().route(
+                "/slow",
+                get(move || async move {
+                    ready.notify_one();
+                    resume.notified().await;
+                    Json(json!({"usage": {"limit": "100", "remaining": "7"}}))
+                }),
+            );
+            let listener = TcpListener::bind("127.0.0.1:0").await?;
+            old.endpoints.kimi_usage = format!("http://{}/slow", listener.local_addr()?);
+            let slow = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            cache::CLOCK.set(Some(START));
+            let pending =
+                tokio::spawn(
+                    async move { fetch_all_cancellable(&old, true, None, || false).await },
+                );
+            tokio::time::timeout(Duration::from_secs(2), entered.notified()).await?;
+            cache::CLOCK.set(Some(START + 1));
+            let other = fetch_all_cancellable(&context, false, None, || false).await;
+            assert_eq!(other.observation("Kimi"), Some((START + 1, false)));
+            assert_eq!(
+                other.outcome.report.outputs[0].metrics[0].remaining_percent,
+                34.
+            );
+
+            cache::CLOCK.set(Some(START + 62));
+            release.notify_one();
+            let late = pending.await?;
+            policy.save(&[PolicyChange::QuotaTtl(300)])?;
+            let restored = fetch_all_cancellable(&context, false, None, || false).await;
+            cache::CLOCK.set(None);
+            slow.abort();
+            server.abort();
+            assert!(restored.outcome.cache_hit);
+            assert_eq!(restored.observation("Kimi"), Some((START + 1, true)));
+            assert_eq!(
+                restored.outcome.report.outputs[0].metrics[0].remaining_percent,
+                34.
+            );
+            assert!(restored.observation("Codex").is_some());
+            assert_eq!(hits.load(Ordering::SeqCst), 2);
+            assert_eq!(late.observation("Kimi"), None);
+            assert_eq!(late.outcome.report.outputs[0].provider, "Codex");
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn quota_grok_reports_http_failure_unless_one_endpoint_has_data() -> anyhow::Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+
+        let _lock = ENV_LOCK.lock().await;
+        let _env = isolate_credential_env();
+        let home = tempfile::tempdir()?;
+        write_creds(home.path());
+        let paths = crate::AppPaths::with_root(home.path().to_owned())?;
+        SharedPolicy::load(&paths)?.save(
+            &["claude", "kimi", "codex"].map(|id| PolicyChange::QuotaEnabled(id.into(), false)),
+        )?;
+        for status in [401, 429, 503] {
+            let (base, hits, server) = spawn_server(StatusCode::from_u16(status)?).await;
+            let mut context = ctx(home.path(), &base);
+            let api = &mut context.endpoints;
+            let tasks = std::mem::replace(&mut api.grok_task_usage, api.claude_usage.clone());
+            api.grok_subscriptions = api.claude_usage.clone();
+            for cached in [false, true] {
+                let failed = fetch_all_with_presentation(&context, !cached).await;
+                assert_eq!(failed.outcome.cache_hit, cached);
+                assert_eq!(failed.diagnostic(0), Some(&DiagnosticHint::Http { status }));
+                assert_eq!(hits.load(Ordering::SeqCst), 2);
+            }
+            context.endpoints.grok_task_usage = tasks;
+            let partial = fetch_all(&context, true).await;
+            assert!(!partial.report.outputs[0].metrics.is_empty());
+            server.abort();
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quota_changed_claude_login_on_error_never_prints_file_contents() -> anyhow::Result<()>
+    {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+
+        let home = tempfile::tempdir()?;
+        let paths = crate::AppPaths::with_root(home.path().to_owned())?;
+        SharedPolicy::load(&paths)?.save(
+            &["grok", "kimi", "codex"].map(|id| PolicyChange::QuotaEnabled(id.into(), false)),
+        )?;
+        let path = claude::credentials_path(home.path());
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        std::fs::write(
+            &path,
+            r#"{"claudeAiOauth":{"accessToken":"synthetic-before"}}"#,
+        )?;
+        let app = axum::Router::new().route(
+            "/oauth/usage",
+            get(move || async move {
+                std::fs::write(path, "synthetic-after").unwrap();
+                StatusCode::UNAUTHORIZED
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let context = ctx(home.path(), &format!("http://{}", listener.local_addr()?));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let failed = fetch_all_with_presentation(&context, true).await;
+        server.abort();
+        assert_eq!(
+            failed.diagnostic(0),
+            Some(&DiagnosticHint::CredentialsModified)
+        );
+        assert!(
+            !failed.outcome.report.diagnostics[0]
+                .message
+                .contains("synthetic-")
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quota_partial_legacy_cache_preserves_new_limit_errors_and_units() -> anyhow::Result<()>
+    {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+
+        let _lock = ENV_LOCK.lock().await;
+        let _env = isolate_credential_env();
+        let home = tempfile::tempdir()?;
+        let paths = crate::AppPaths::with_root(home.path().join("runtime"))?;
+        write_creds(home.path());
+        std::fs::create_dir_all(&paths.cache_dir)?;
+        let cache = paths.subscription_cache_path();
+        std::fs::write(
+            &cache,
+            serde_json::to_vec(&json!({
+                "fetched_at": unix_now(),
+                "report": {
+                    "outputs": [{"provider":"Codex", "metrics":[
+                        {"label":"Legacy", "used_percent":20.0, "remaining_percent":80.0}
+                    ]}],
+                    "diagnostics": []
+                }
+            }))?,
+        )?;
+        let change = |id: &str, enabled| PolicyChange::QuotaEnabled(id.into(), enabled);
+        SharedPolicy::load(&paths)?
+            .save(&[
+                change("claude", false),
+                change("kimi", false),
+                change("grok", false),
+            ])?
+            .save(&[change("claude", true), change("kimi", true)])?;
+        let (base, hits, server) = spawn_server(StatusCode::TOO_MANY_REQUESTS).await;
+        let mut ctx = ctx(home.path(), &base);
+        ctx.cache_path = Some(cache);
+        for cached in [false, true] {
+            let result = fetch_all_with_provider_deadline(
+                &ctx,
+                false,
+                Instant::now() + Duration::from_secs(5),
+            )
+            .await;
+            assert_eq!(result.outcome.cache_hit, cached);
+            assert_eq!(result.observation("Codex").map(|v| v.1), Some(true));
+            assert_eq!(result.observation("Kimi").map(|v| v.1), Some(cached));
+            assert_eq!(
+                result.diagnostic(0),
+                Some(&DiagnosticHint::Http { status: 429 })
+            );
+            assert_eq!(result.outcome.report.outputs[0].provider, "Kimi");
+            assert_eq!(
+                result.metric(0, 0).unwrap().remaining,
+                Some(RemainingHint::Integer {
+                    remaining: 34,
+                    limit: 100
+                })
+            );
+            assert_eq!(result.outcome.report.outputs[1].provider, "Codex");
+            assert!(result.metric(1, 0).is_none());
+            assert_eq!(hits.load(Ordering::SeqCst), 2);
+        }
+        server.abort();
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quota_desktop_and_tui_reject_revoked_inflight_and_keep_newer_rows() {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        use tokio::sync::Notify;
+
+        let _lock = ENV_LOCK.lock().await;
+        let _env = isolate_credential_env();
+        let (base, hits, server) = spawn_server(StatusCode::OK).await;
+        for desktop_first in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = crate::AppPaths::with_root(dir.path().join("runtime")).unwrap();
+            write_creds(dir.path());
+            let mut new = ctx(dir.path(), &base);
+            new.cache_path = Some(paths.subscription_cache_path());
+            let mut old = new.clone();
+            let entered = Arc::new(Notify::new());
+            let release = Arc::new(Notify::new());
+            let ready = entered.clone();
+            let finish = release.clone();
+            let app = axum::Router::new().route(
+                "/slow",
+                get(move || async move {
+                    ready.notify_one();
+                    finish.notified().await;
+                    Json(json!({"usage": 7, "limit": 100}))
+                }),
+            );
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            old.endpoints.grok_task_usage =
+                format!("http://{}/slow", listener.local_addr().unwrap());
+            old.endpoints.kimi_usage = format!("{base}/missing");
+            let slow = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let client = |ctx: FetchContext, desktop: bool| async move {
+                if desktop {
+                    fetch_all_with_provider_deadline(
+                        &ctx,
+                        true,
+                        Instant::now() + Duration::from_secs(5),
+                    )
+                    .await
+                } else {
+                    fetch_all_with_presentation(&ctx, true).await
+                }
+            };
+            let pending = tokio::spawn(client(old, desktop_first));
+            tokio::time::timeout(Duration::from_secs(3), entered.notified())
+                .await
+                .unwrap();
+            let off = SharedPolicy::load(&paths)
+                .unwrap()
+                .save(&[PolicyChange::QuotaEnabled("grok".into(), false)])
+                .unwrap();
+            let newer = client(new.clone(), !desktop_first).await;
+            assert_eq!(newer.outcome.report.outputs.len(), 3);
+            assert!(
+                newer
+                    .outcome
+                    .report
+                    .outputs
+                    .iter()
+                    .any(|o| o.provider == "Kimi")
+            );
+            let count = hits.load(Ordering::SeqCst);
+            off.save(&[PolicyChange::QuotaEnabled("grok".into(), true)])
+                .unwrap();
+            release.notify_one();
+            let late = pending.await.unwrap();
+            assert!(
+                late.outcome
+                    .report
+                    .outputs
+                    .iter()
+                    .all(|o| o.provider != "Grok Build")
+            );
+            assert_eq!(
+                count,
+                hits.load(Ordering::SeqCst),
+                "revoked Grok must not issue a follow-up request"
+            );
+            let cached = std::fs::read_to_string(paths.subscription_cache_path()).unwrap();
+            assert!(!cached.contains("grok@example.com"));
+            let fresh = fetch_all_with_presentation(&new, false).await;
+            assert_eq!(fresh.outcome.report.outputs.len(), 4);
+            assert_eq!(fresh.outcome.report.outputs[1].provider, "Kimi");
+            assert_eq!(
+                fresh.outcome.report.outputs[1].metrics[0].remaining_percent,
+                34.
+            );
+            assert_eq!(
+                hits.load(Ordering::SeqCst),
+                count + 2,
+                "only the reopened provider needs a fresh check"
+            );
+            slow.abort();
+        }
+        server.abort();
+    }
+
+    #[test]
+    fn quota_revisions_detect_stale_grants_without_blocking_other_provider_edits()
+    -> anyhow::Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        let root = tempfile::tempdir()?;
+        let paths = crate::AppPaths::with_root(root.path().to_owned())?;
+        let path = root.path().join("sync-policy.json");
+        std::fs::write(
+            &path,
+            r#"{"version":1,"quota":{"future":"keep","providers":{"codex":true}}}"#,
+        )?;
+        let initial = SharedPolicy::load(&paths)?;
+        let codex = |enabled| PolicyChange::QuotaEnabled("codex".into(), enabled);
+        initial.save(&[codex(false)])?.save(&[codex(true)])?;
+        assert!(initial.save(&[codex(false)]).is_err());
+        let merged = initial.save(&[PolicyChange::QuotaEnabled("kimi".into(), false)])?;
+        assert!(merged.quota_enabled("codex") && !merged.quota_enabled("kimi"));
+        let current: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        assert_eq!(current["quota"]["future"], "keep");
+        assert_eq!(current["quota"]["revisions"], json!({"codex":2,"kimi":1}));
+        for invalid in [json!({"unknown":1}), json!({"codex":-1}), json!(null)] {
+            std::fs::write(
+                &path,
+                serde_json::to_vec(&json!({"version":1,"quota":{"revisions":invalid}}))?,
+            )?;
+            assert!(!QuotaAccess::load(&paths).valid());
+        }
+        let bytes =
+            serde_json::to_vec(&json!({"version":1,"quota":{"revisions":{"codex":u64::MAX}}}))?;
+        std::fs::write(&path, &bytes)?;
+        assert!(SharedPolicy::load(&paths)?.save(&[codex(false)]).is_err());
+        assert_eq!(std::fs::read(&path)?, bytes);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quota_policy_disables_cached_and_forced_requests_before_discovery() {
+        let _lock = ENV_LOCK.lock().await;
+        let _env = isolate_credential_env();
+        let dir = tempfile::tempdir().unwrap();
+        write_creds(dir.path());
+        let paths = crate::AppPaths::with_root(dir.path().join("runtime")).unwrap();
+        let (base, hits, server) = spawn_server(StatusCode::OK).await;
+        let mut context = ctx(dir.path(), &base);
+        context.cache_path = Some(paths.subscription_cache_path());
+        let warm = fetch_all(&context, true).await;
+        assert_eq!(warm.report.outputs.len(), 4);
+        PROBES.set([0; 4]);
+        assert_eq!(hits.swap(0, Ordering::SeqCst), 5);
+
+        for policy in [
+            include_str!("../../tests/fixtures/policy/all-disabled.json"),
+            "{",
+            r#"{"version":1,"quota":{"ttl_seconds":59}}"#,
+        ] {
+            std::fs::write(paths.root_dir.join("sync-policy.json"), policy).unwrap();
+            for bypass in [false, true] {
+                let result = fetch_all(&context, bypass).await;
+                assert!(result.report.outputs.is_empty());
+                assert_eq!(PROBES.get(), [0; 4]);
+                assert_eq!(hits.load(Ordering::SeqCst), 0);
+            }
+        }
+        std::fs::write(
+            paths.root_dir.join("sync-policy.json"),
+            include_str!("../../tests/fixtures/policy/subset.json"),
+        )
+        .unwrap();
+        let result = fetch_all(&context, true).await;
+        let providers: Vec<_> = result
+            .report
+            .outputs
+            .iter()
+            .map(|o| o.provider.as_str())
+            .collect();
+        assert_eq!(providers, ["Claude", "Kimi", "Codex"]);
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
+        assert_eq!(PROBES.get(), [1, 1, 0, 1]);
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn presentation_live_cache_and_legacy_readers_preserve_report_and_requests() {
         let _lock = ENV_LOCK.lock().await;
         let _env = isolate_credential_env();
@@ -496,14 +1209,14 @@ mod tests {
             vec![Some(DiagnosticHint::Http { status: 429 })]
         );
         assert_eq!(
-            live.presentation.metrics[0][0].remaining,
+            live.metric(0, 0).unwrap().remaining,
             Some(RemainingHint::Integer {
                 remaining: 34,
                 limit: 100
             })
         );
         assert_eq!(
-            live.presentation.metrics[1][0].remaining,
+            live.metric(1, 0).unwrap().remaining,
             Some(RemainingHint::Rounded {
                 remaining: 70.0,
                 limit: 100.0

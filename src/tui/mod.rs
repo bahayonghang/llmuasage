@@ -126,14 +126,36 @@ pub(crate) fn run_terminal_with_language(
 }
 
 fn event_loop(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, store: &Store) -> Result<()> {
+    let size = terminal.size()?;
+    let (mut events, wake) = EventHandler::with_waker(Duration::from_millis(250));
+    run_events(
+        store,
+        size,
+        wake,
+        || events.recv(),
+        |state| {
+            terminal.draw(|frame| draw::draw(frame, state))?;
+            Ok(terminal.size().ok())
+        },
+        || quota::production_context(store.paths.subscription_cache_path()),
+    )
+}
+
+fn run_events(
+    store: &Store,
+    size: ratatui::layout::Size,
+    wake: std::sync::mpsc::Sender<TuiEvent>,
+    mut recv: impl FnMut() -> Result<TuiEvent>,
+    mut paint: impl FnMut(&AppState) -> Result<Option<ratatui::layout::Size>>,
+    quota_context: impl Fn() -> crate::subscription::FetchContext,
+) -> Result<()> {
     let mut state = AppState::new();
     let mut sync = SyncController::new()?;
     let mut quota = QuotaController::new()?;
     let mut loader = PanelDataLoader::new(store)?;
     let mut quota_presentation = None;
-    let size = terminal.size()?;
     state.handle_resize(size.width, size.height);
-    let mut events = EventHandler::new(std::time::Duration::from_millis(250));
+    quota.wake_on_update(wake);
 
     // Load overview data initially (default panel)
     request_panel_data(&mut loader, &mut state, Panel::Overview, false);
@@ -141,39 +163,44 @@ fn event_loop(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, store: &Sto
 
     loop {
         if redraw.take() {
-            terminal.draw(|frame| {
-                quota::with_presentation(
-                    state.quota_report.as_ref(),
-                    quota_presentation.as_ref(),
-                    || {
-                        panels::behavior::with_presentation(
-                            state
-                                .behavior
-                                .as_ref()
-                                .and_then(|result| result.as_ref().ok())
-                                .map(|payload| &payload.optimize),
-                            loader.behavior_presentation.as_ref(),
-                            || draw::draw(frame, &state),
-                        )
-                    },
-                )
-            })?;
+            // Input and resize can cause a draw before the next timer tick.
+            if state.active_panel == Panel::Trends {
+                apply_quota_updates(&mut quota, &mut state, &mut quota_presentation);
+            }
+            let size = quota::with_presentation(
+                state.quota_report.as_ref(),
+                quota_presentation.as_ref(),
+                || {
+                    panels::behavior::with_presentation(
+                        state
+                            .behavior
+                            .as_ref()
+                            .and_then(|result| result.as_ref().ok())
+                            .map(|payload| &payload.optimize),
+                        loader.behavior_presentation.as_ref(),
+                        || paint(&state),
+                    )
+                },
+            )?;
             // Draw reads the backend size. Sync hit-test geometry to that frame
             // if a physical resize landed before the Resize event.
-            if let Ok(size) = terminal.size()
+            if let Some(size) = size
                 && (size.width != state.terminal_width || size.height != state.terminal_height)
             {
                 state.handle_resize(size.width, size.height);
                 redraw.request();
             }
+            quota.after_frame();
         }
 
-        let ev = events.recv()?;
+        let ev = recv()?;
         let action = match ev {
             TuiEvent::Tick => {
                 let mut tick_dirty = apply_panel_results(&mut loader, &mut state);
                 tick_dirty |= apply_sync_updates(&mut sync, &mut loader, &mut state);
-                tick_dirty |= apply_quota_updates(&mut quota, &mut state, &mut quota_presentation);
+                // Accept only at the pre-draw boundary, including draws
+                // triggered by a resize or key before the notification.
+                tick_dirty |= state.active_panel == Panel::Trends && quota.has_update();
                 state.sync_active = sync.is_active();
                 let animation_active = state.background_active();
                 tick_dirty |= state.on_tick(animation_active);
@@ -249,21 +276,21 @@ fn event_loop(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, store: &Sto
                 state.close_period_detail();
                 state.active_panel = p;
                 request_panel_data(&mut loader, &mut state, p, false);
-                maybe_fetch_quota(&mut quota, store, &mut state, false);
+                maybe_fetch_quota(&mut quota, &quota_context, &mut state, false);
             }
             Action::NextPanel => {
                 state.close_period_detail();
                 let p = state.active_panel.next();
                 state.active_panel = p;
                 request_panel_data(&mut loader, &mut state, p, false);
-                maybe_fetch_quota(&mut quota, store, &mut state, false);
+                maybe_fetch_quota(&mut quota, &quota_context, &mut state, false);
             }
             Action::PrevPanel => {
                 state.close_period_detail();
                 let p = state.active_panel.prev();
                 state.active_panel = p;
                 request_panel_data(&mut loader, &mut state, p, false);
-                maybe_fetch_quota(&mut quota, store, &mut state, false);
+                maybe_fetch_quota(&mut quota, &quota_context, &mut state, false);
             }
             Action::ScrollDown => {
                 state.scroll[state.active_panel as usize].scroll_down();
@@ -333,14 +360,16 @@ fn event_loop(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, store: &Sto
             }
             Action::Refresh => {
                 refresh_panel_data(&mut loader, &mut state);
-                maybe_fetch_quota(&mut quota, store, &mut state, true);
+                maybe_fetch_quota(&mut quota, &quota_context, &mut state, true);
             }
             Action::OpenSyncStatus => {
                 request_panel_data(&mut loader, &mut state, Panel::Trends, false);
                 update_overlay_scroll(&mut state);
                 state.open_sync_status();
             }
-            Action::ToggleUsageEmails => state.toggle_usage_emails(),
+            Action::ToggleUsageEmails => {
+                toggle_quota_emails(&mut quota, &mut state, quota_presentation.as_ref());
+            }
             Action::ToggleAutoRefresh => state.toggle_auto_refresh(),
             Action::StartSync => {
                 let message = sync.start_or_cancel(store);
@@ -400,14 +429,18 @@ fn refresh_panel_data(loader: &mut PanelDataLoader, state: &mut AppState) {
 
 fn maybe_fetch_quota(
     quota: &mut QuotaController,
-    store: &Store,
+    context: impl FnOnce() -> crate::subscription::FetchContext,
     state: &mut AppState,
     force: bool,
 ) {
+    state.hide_usage_emails = true;
+    state.quota_report = None;
     if state.active_panel != Panel::Trends {
+        quota.cancel_active();
+        state.quota_fetching = false;
         return;
     }
-    let ctx = quota::production_context(store.paths.subscription_cache_path());
+    let ctx = context();
     state.quota_fetch_attempted = true;
     state.quota_fetching = true;
     if force {
@@ -417,21 +450,45 @@ fn maybe_fetch_quota(
     }
 }
 
+fn toggle_quota_emails(
+    quota: &mut QuotaController,
+    state: &mut AppState,
+    presentation: Option<&quota::QuotaView>,
+) {
+    if state.active_panel == Panel::Trends
+        && state.quota_report.is_some()
+        && let Some(view) = presentation
+    {
+        if state.hide_usage_emails {
+            quota.reveal(view);
+        } else {
+            state.toggle_usage_emails();
+        }
+    }
+}
+
 fn apply_quota_updates(
     quota: &mut QuotaController,
     state: &mut AppState,
-    presentation: &mut Option<crate::subscription::QuotaPresentationHints>,
+    presentation: &mut Option<quota::QuotaView>,
 ) -> bool {
     let Some(update) = quota.try_recv() else {
         let fetching = quota.is_fetching();
         if state.quota_fetching != fetching {
             state.quota_fetching = fetching;
+            if fetching {
+                // An elapsed disclosure offer cannot keep a prior report visible.
+                state.hide_usage_emails = true;
+                state.quota_report = None;
+                *presentation = None;
+                update_scroll_total(state, Panel::Trends);
+            }
             return true;
         }
         return false;
     };
+    state.hide_usage_emails = true;
     let report = update.report;
-    *presentation = Some(update.presentation);
     state.quota_fetching = false;
     state.quota_fetch_attempted = true;
     let message = if report.outputs.is_empty() && report.diagnostics.is_empty() {
@@ -445,9 +502,28 @@ fn apply_quota_updates(
             report.diagnostics.len()
         )
     };
+    let message = match update.view.access {
+        Some(access) if !access.valid() => crate::common::i18n::text(
+            "Cannot read sync-policy.json. Restore a valid policy.",
+            "无法读取共享设置。请先还原有效配置。",
+        )
+        .to_owned(),
+        Some(access) if !access.providers().any(|(_, enabled)| enabled) => {
+            crate::common::i18n::text("All disabled", "全部停用").to_owned()
+        }
+        Some(_) if report.outputs.is_empty() && report.diagnostics.is_empty() => {
+            update.view.refresh_hint().unwrap_or(message)
+        }
+        _ => message,
+    };
+    let reveal = update.show_emails && !report.outputs.is_empty();
+    *presentation = Some(update.view);
     state.quota_report = Some(report);
     update_scroll_total(state, Panel::Trends);
     state.set_status(&message);
+    if reveal {
+        state.toggle_usage_emails();
+    }
     true
 }
 
@@ -937,6 +1013,256 @@ mod tests {
             .iter()
             .map(|cell| cell.symbol())
             .collect()
+    }
+
+    async fn next_quota_frame(
+        controller: &mut QuotaController,
+        state: &mut AppState,
+        presentation: &mut Option<quota::QuotaView>,
+    ) -> Result<String> {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let changed = apply_quota_updates(controller, state, presentation);
+                controller.after_frame();
+                if changed && !controller.is_fetching() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await?;
+        quota_frame_text(state, presentation.as_ref())
+    }
+
+    fn quota_frame_text(
+        state: &AppState,
+        presentation: Option<&quota::QuotaView>,
+    ) -> Result<String> {
+        let mut terminal = Terminal::new(TestBackend::new(158, 44))?;
+        terminal.draw(|frame| {
+            quota::with_presentation(state.quota_report.as_ref(), presentation, || {
+                draw::draw(frame, state)
+            });
+        })?;
+        Ok(buffer_text(&terminal))
+    }
+
+    fn cached_quota(root: &tempfile::TempDir) -> Result<AppPaths> {
+        let paths = crate::AppPaths::with_root(root.path().to_owned())?;
+        std::fs::create_dir_all(&paths.cache_dir)?;
+        let cache = paths.subscription_cache_path();
+        std::fs::write(
+            &cache,
+            serde_json::to_vec(&serde_json::json!({
+                "fetched_at":chrono::Utc::now().timestamp(),
+                "report":{"outputs":[{"provider":"Codex","email":"private@example.invalid","metrics":[]}],
+                "diagnostics":[{"provider":"Claude","message":"private@example.invalid"}]}
+            }))?,
+        )?;
+        Ok(paths)
+    }
+
+    #[tokio::test]
+    async fn quota_repeated_reveal_cannot_undo_a_later_hide() -> Result<()> {
+        quota::isolated_test(check_repeated_reveal()).await
+    }
+
+    async fn check_repeated_reveal() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let paths = cached_quota(&root)?;
+        let mut state = AppState::new();
+        state.active_panel = Panel::Trends;
+        let mut quota = QuotaController::new()?;
+        let mut view = None;
+        quota.fetch_if_needed(quota::isolated_context(&paths));
+        let text = next_quota_frame(&mut quota, &mut state, &mut view).await?;
+        assert!(!text.contains("private@"));
+
+        toggle_quota_emails(&mut quota, &mut state, view.as_ref());
+        quota.after_frame();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !quota.has_update() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        // 首个显示结果已入队，但通知可能排在重复按键之后。
+        toggle_quota_emails(&mut quota, &mut state, view.as_ref());
+        quota.after_frame();
+        let text = next_quota_frame(&mut quota, &mut state, &mut view).await?;
+        assert!(text.contains("private@"));
+        toggle_quota_emails(&mut quota, &mut state, view.as_ref());
+        assert!(!quota_frame_text(&state, view.as_ref())?.contains("private@"));
+
+        // 隐藏后才放行后台，过期后的复核也不能再次显示。
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        apply_quota_updates(&mut quota, &mut state, &mut view);
+        if quota.is_fetching() {
+            next_quota_frame(&mut quota, &mut state, &mut view).await?;
+        }
+        assert!(!quota_frame_text(&state, view.as_ref())?.contains("private@"));
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn quota_slow_frames_load_reveal_revoke_and_quit() -> Result<()> {
+        quota::isolated_test(check_slow_quota_frames()).await
+    }
+
+    async fn check_slow_quota_frames() -> Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        use crossterm::event::{KeyCode, KeyEvent};
+        use std::sync::mpsc;
+
+        let root = tempfile::tempdir()?;
+        let paths = cached_quota(&root)?;
+        let store = Store::new(&paths)?;
+        let mut terminal = Terminal::new(TestBackend::new(158, 44))?;
+        let (wake, events) = mpsc::channel();
+        let (painted, frames) = mpsc::channel::<String>();
+        let key = |c| TuiEvent::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        let mut entered = false;
+        let mut requested = false;
+        let mut revoked = false;
+        let mut count = 0;
+        run_events(
+            &store,
+            terminal.size()?,
+            wake,
+            || {
+                if let Ok(text) = frames.try_recv() {
+                    count += 1;
+                    assert!(
+                        count <= 16,
+                        "no progress after 16 slow frames: requested={requested}, revoked={revoked}"
+                    );
+                    if !entered {
+                        entered = true;
+                        return Ok(key('2'));
+                    }
+                    let cached = text.contains("Cached") || text.contains("缓存");
+                    let visible = text.contains("private@");
+                    if !requested {
+                        assert!(!visible);
+                        if cached && text.contains("UTC") {
+                            requested = true;
+                            return Ok(key('m'));
+                        }
+                    } else if !revoked && visible {
+                        assert!(cached);
+                        SharedPolicy::load(&paths)?.save(
+                            &["claude", "kimi", "grok", "codex"]
+                                .map(|id| PolicyChange::QuotaEnabled(id.into(), false)),
+                        )?;
+                        revoked = true;
+                    } else if revoked {
+                        assert!(!visible && !cached);
+                        if text.contains("All disabled") || text.contains("全部停用") {
+                            return Ok(key('q'));
+                        }
+                    }
+                }
+                // 不注入轮询 Tick。只有后台的通知才能驱动下一帧。
+                Ok(events.recv_timeout(Duration::from_secs(2))?)
+            },
+            |state| {
+                terminal.draw(|frame| draw::draw(frame, state))?;
+                std::thread::sleep(Duration::from_millis(30));
+                painted.send(buffer_text(&terminal))?;
+                Ok(Some(terminal.size()?))
+            },
+            || quota::isolated_context(&paths),
+        )?;
+        assert!(revoked);
+        assert!(matches!(
+            events.recv_timeout(Duration::from_secs(1)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quota_tui_masks_on_leave_and_rechecks_policy_while_visible() -> Result<()> {
+        quota::isolated_test(async {
+            replay_quota_revocation(false).await?;
+            replay_quota_revocation(true).await
+        })
+        .await
+    }
+
+    async fn replay_quota_revocation(reveal_after_save: bool) -> Result<()> {
+        use crate::runtime::policy::{PolicyChange, SharedPolicy};
+        let root = tempfile::tempdir()?;
+        let paths = cached_quota(&root)?;
+        let context = quota::isolated_context(&paths);
+        let mut state = AppState::new();
+        let mut controller = QuotaController::new()?;
+        let mut presentation = None;
+        for leave in [true, false] {
+            state.active_panel = Panel::Trends;
+            controller.fetch_if_needed(context.clone());
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while controller.is_fetching() {
+                    apply_quota_updates(&mut controller, &mut state, &mut presentation);
+                    controller.after_frame();
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await?;
+            let mut terminal = Terminal::new(TestBackend::new(158, 44))?;
+            terminal.draw(|frame| {
+                quota::with_presentation(
+                    state.quota_report.as_ref(),
+                    presentation.as_ref(),
+                    || draw::draw(frame, &state),
+                );
+            })?;
+            let text = buffer_text(&terminal);
+            assert!(!text.contains("private@"));
+            assert!(
+                text.contains("UTC") && (text.contains("Cached") || text.contains("缓存")),
+                "selected provider must show its own source and update time"
+            );
+            assert!(state.hide_usage_emails);
+            controller.reveal(presentation.as_ref().unwrap());
+            let text = next_quota_frame(&mut controller, &mut state, &mut presentation).await?;
+            assert!(text.contains("private@"));
+            if leave {
+                state.active_panel = Panel::Overview;
+                maybe_fetch_quota(&mut controller, || context.clone(), &mut state, false);
+            } else {
+                if reveal_after_save {
+                    state.toggle_usage_emails();
+                }
+                SharedPolicy::load(&paths)?.save(
+                    &["claude", "kimi", "grok", "codex"]
+                        .map(|key| PolicyChange::QuotaEnabled(key.into(), false)),
+                )?;
+                if reveal_after_save {
+                    controller.reveal(presentation.as_ref().unwrap());
+                }
+                let text = next_quota_frame(&mut controller, &mut state, &mut presentation).await?;
+                assert!(text.contains("All disabled") || text.contains("全部停用"));
+                assert!(!text.contains("private@"));
+                SharedPolicy::load(&paths)?
+                    .save(&[PolicyChange::QuotaEnabled("codex".into(), true)])?;
+                let text = next_quota_frame(&mut controller, &mut state, &mut presentation).await?;
+                assert!(text.contains("Refresh to check") || text.contains("请刷新以查询"));
+                assert!(
+                    !text.contains("private@")
+                        && !text.contains("Cached")
+                        && !text.contains("缓存")
+                );
+            }
+            assert!(state.hide_usage_emails);
+            assert!(
+                state
+                    .quota_report
+                    .as_ref()
+                    .is_none_or(|r| r.outputs.is_empty())
+            );
+        }
+        Ok(())
     }
 
     #[test]

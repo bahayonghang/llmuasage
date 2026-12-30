@@ -1,6 +1,7 @@
 //! A separate settings surface. The workspace stays mounted in the model so
 //! drafts, cutoff, cursor history, scroll handles and detail focus survive.
 mod catalog;
+mod quota;
 mod reading;
 mod schedule;
 mod sources;
@@ -20,10 +21,13 @@ use super::{
 };
 use catalog::{Category, Row};
 
+const RESET_ORDER: isize = 8 + Category::ALL.len() as isize;
+
 pub(super) struct Pane {
     invoker: WeakFocusHandle,
     category: Category,
     categories: [FocusHandle; Category::ALL.len()],
+    category_scroll: ScrollHandle,
     back: FocusHandle,
     search: Entity<Field>,
     _observe: Subscription,
@@ -38,6 +42,7 @@ pub(super) struct Pane {
     sources: sources::SourcePane,
     ssh: ssh::SshPane,
     sync: sync::SyncPane,
+    quota: quota::QuotaPane,
     reset: FocusHandle,
     actions: super::controls::CommandStops,
     jump: Option<Row>,
@@ -125,11 +130,12 @@ impl Workbench {
         let back = handle(4);
         let trigger = handle(5);
         let clear_search = handle(7);
-        let reset = handle(8 + Category::ALL.len() as isize);
+        let reset = handle(RESET_ORDER);
         let pane = Pane {
             invoker,
             category: Category::General,
             categories,
+            category_scroll: ScrollHandle::default(),
             back,
             trigger,
             clear_search,
@@ -143,6 +149,7 @@ impl Workbench {
             sources: Default::default(),
             ssh: ssh::SshPane::new(p, cx),
             sync: Default::default(),
+            quota: Default::default(),
             reset,
             actions: Default::default(),
             expanded: None,
@@ -155,6 +162,7 @@ impl Workbench {
         self.load_families(cx);
         self.request_sources(sources::Action::Reload, cx);
         self.sync_settings(false, cx);
+        self.request_quota_setting(None, cx);
         cx.notify();
     }
 
@@ -183,6 +191,7 @@ impl Workbench {
             Category::Ssh => Some(Row::Ssh),
             Category::Sync => Some(Row::Sync),
             Category::Schedule => Some(Row::Schedule),
+            Category::Quota => Some(Row::Quota),
             _ => None,
         };
         window.focus(&pane.categories[category as usize], cx);
@@ -423,7 +432,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let change = match row {
-            Row::Sources | Row::Ssh | Row::Sync => return,
+            Row::Sources | Row::Ssh | Row::Sync | Row::Quota => return,
             Row::Schedule => {
                 let minutes = crate::prefs::Schedule::INTERVALS[index];
                 return self.change_schedule(schedule::Change::Interval(minutes), cx);

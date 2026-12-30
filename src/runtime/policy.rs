@@ -83,7 +83,7 @@ impl SharedPolicy {
         Ok(policy)
     }
 
-    fn read_snapshot(paths: &AppPaths) -> Result<Self> {
+    pub(crate) fn read_snapshot(paths: &AppPaths) -> Result<Self> {
         let root = paths.root_dir.clone();
         let path = root.join(FILE_NAME);
         ensure!(
@@ -161,6 +161,17 @@ impl SharedPolicy {
             for (id, enabled) in entries {
                 ensure!(
                     PROVIDERS.contains(&id.as_str()) && enabled.is_boolean(),
+                    INVALID
+                );
+            }
+        }
+        if let Some(revisions) = raw["quota"].get("revisions") {
+            let entries = revisions
+                .as_object()
+                .ok_or_else(|| anyhow::anyhow!(INVALID))?;
+            for (id, revision) in entries {
+                ensure!(
+                    PROVIDERS.contains(&id.as_str()) && revision.is_u64(),
                     INVALID
                 );
             }
@@ -251,6 +262,10 @@ impl SharedPolicy {
         self.raw["quota"]["ttl_seconds"]
             .as_u64()
             .map_or(DEFAULT_QUOTA_TTL_SECONDS, |n| n as u32)
+    }
+
+    pub(crate) fn quota_revision(&self, id: &str) -> u64 {
+        self.raw["quota"]["revisions"][id].as_u64().unwrap_or(0)
     }
 
     pub fn quota_enabled(&self, id: &str) -> bool {

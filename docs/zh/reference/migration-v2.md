@@ -114,7 +114,9 @@ let report = ReportFilter {
 `subscription::fetch_all(&context, bypass_cache).await` 现在返回
 `UsageFetchOutcome { report, cache_hit }`。需要原 `UsageFetchReport`
 时读取 `.report`；需要展示缓存来源时读取 `cache_hit`。
-缓存文档仍只存 `UsageFetchReport`。
+只有整份结果来自缓存时，`cache_hit` 才为真。顶层 `fetched_at` 和
+`report` 保持可读，新增记录按服务商保存获取时刻和授权修订号。
+旧客户端忽略[额度开关](./sync-policy#额度)，如需保持停用，请勿在旧版打开额度页面。
 
 ## 数据与同步安全
 

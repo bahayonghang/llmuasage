@@ -107,12 +107,15 @@ fn old_mtime_still_hits_legacy_cache_and_manual_refresh_checks_for_credentials()
             .quota(ctx.clone(), false, &Cancel::default())
             .unwrap();
         assert!(cached.outcome.cache_hit);
+        assert!(cached.observation("Kimi").is_none());
+        assert_eq!(cached.observation("Codex").map(|v| v.1), Some(true));
         assert_eq!(
             cached.outcome.report.outputs[0].plan.as_deref(),
             Some("Plus")
         );
         let fresh = reader.quota(ctx, true, &Cancel::default()).unwrap();
         assert!(!fresh.outcome.cache_hit);
+        assert_eq!(fresh.observation("Kimi").map(|v| v.1), Some(false));
         assert!(fresh.outcome.report.outputs.is_empty());
         assert!(fresh.outcome.report.diagnostics.is_empty());
         listener.set_nonblocking(true)?;
@@ -125,53 +128,386 @@ fn old_mtime_still_hits_legacy_cache_and_manual_refresh_checks_for_credentials()
 }
 
 #[test]
-fn leaving_during_a_live_check_never_publishes_the_cancelled_response() -> anyhow::Result<()> {
+fn quota_source_follows_revocation_and_reopening_requires_a_new_check() -> anyhow::Result<()> {
+    use llmusage::{
+        runtime::policy::{PolicyChange, SharedPolicy},
+        subscription::QuotaAccess,
+    };
     isolated(|| {
         let runtime = Fixture::new()?;
+        let paths = runtime.paths();
         let home = tempfile::tempdir()?;
-        fs::create_dir(home.path().join(".codex"))?;
-        fs::write(
-            home.path().join(".codex/auth.json"),
-            r#"{"tokens":{"access_token":"local"}}"#,
-        )?;
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let ctx = local(&runtime, home.path(), &listener);
-        let cache = runtime.paths().subscription_cache_path();
+        let cache = paths.subscription_cache_path();
         fs::create_dir_all(cache.parent().unwrap())?;
         fs::write(
-            &cache,
+            cache,
             serde_json::json!({
                 "fetched_at": SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
-                "report": {"outputs": [{"provider":"Codex", "plan":"Original", "metrics":[]}],
-                           "diagnostics": []}
+                "report": {"outputs": [{"provider":"Codex", "metrics":[]}], "diagnostics":[]}
+            })
+            .to_string(),
+        )?;
+        let change = |name: &str, enabled| PolicyChange::QuotaEnabled(name.into(), enabled);
+        let save = |changes: &[PolicyChange]| SharedPolicy::load(paths)?.save(changes);
+        save(&[
+            change("grok", false),
+            change("kimi", false),
+            change("claude", false),
+        ])?;
+        save(&[change("claude", true)])?;
+        let mut result = Reader::default()
+            .quota(ctx, false, &Cancel::default())
+            .unwrap();
+        assert_eq!(result.observation("Claude").map(|v| v.1), Some(false));
+        assert_eq!(result.observation("Codex").map(|v| v.1), Some(true));
+        assert!(!result.outcome.cache_hit);
+
+        save(&[change("claude", false)])?;
+        result.restrict_to(QuotaAccess::load(paths));
+        assert!(result.outcome.cache_hit);
+        assert_eq!(result.outcome.report.outputs[0].provider, "Codex");
+
+        save(&[change("codex", false), change("claude", true)])?;
+        result.restrict_to(QuotaAccess::load(paths));
+        assert!(!result.outcome.cache_hit);
+        assert!(result.outcome.report.outputs.is_empty());
+        assert!(result.observation("Claude").is_none());
+        assert!(result.observation("Codex").is_none());
+        Ok(())
+    })
+}
+
+#[test]
+fn queued_desktop_reading_cannot_display_a_revoked_provider() -> anyhow::Result<()> {
+    isolated(|| queued_frame(None, true))
+}
+
+#[test]
+fn queued_desktop_disclosure_cannot_display_a_revoked_email() -> anyhow::Result<()> {
+    isolated(|| queued_frame(Some(0), true))
+}
+
+#[test]
+fn queued_desktop_check_recovers_after_an_unrelated_save() -> anyhow::Result<()> {
+    isolated(|| {
+        queued_frame(None, false)?;
+        queued_frame(Some(0), false)
+    })
+}
+
+#[test]
+fn queued_desktop_disclosure_rechecks_expiry_and_keeps_the_selected_provider() -> anyhow::Result<()>
+{
+    isolated(|| {
+        use super::presentation::Offer;
+        use llmusage::testing::with_quota_clock;
+
+        let runtime = Fixture::new()?;
+        let paths = runtime.paths();
+        let home = tempfile::tempdir()?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let ctx = local(&runtime, home.path(), &listener);
+        let cache = paths.subscription_cache_path();
+        fs::create_dir_all(cache.parent().unwrap())?;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        // 工作线程先读两条新鲜缓存，只有消费展示授权的线程推进到有效期边界。
+        let oldest = now - 60;
+        fs::write(
+            cache,
+            serde_json::json!({
+                "fetched_at": oldest,
+                "providers": {
+                    "claude": {"fetched_at": oldest, "started_ns": 0, "revision": 0},
+                    "codex": {"fetched_at": now, "started_ns": 0, "revision": 0}
+                },
+                "report": {"outputs": [
+                    {"provider":"Claude", "email":"older@example.invalid", "metrics":[]},
+                    {"provider":"Codex", "email":"newer@example.invalid", "metrics":[]}
+                ], "diagnostics":[]}
             })
             .to_string(),
         )?;
         let reader = Reader::default();
-        let cancel = Cancel::default();
-        let (send, receive) = std::sync::mpsc::channel();
-        thread::spawn(move || {
-            let _ = send.send(listener.accept());
+        let present = |mut queued: Option<_>, reveal, age: u64| {
+            for _ in 0..8 {
+                let (send, receive) = async_channel::bounded(1);
+                let profile = paths.clone();
+                let worker = thread::spawn(move || Offer::publish(&profile, send));
+                let offer = receive.recv_blocking().unwrap();
+                let frame = with_quota_clock(oldest + age, || offer.present(&mut queued, reveal));
+                worker.join().unwrap();
+                if let Some(frame) = frame {
+                    return frame;
+                }
+            }
+            panic!("quota did not reach the desktop");
+        };
+        let read = || {
+            reader
+                .quota(ctx.clone(), false, &Cancel::default())
+                .unwrap()
+        };
+        let initial = [read(), read()].map(|data| {
+            let frame = present(Some(data), None, 300);
+            assert_eq!(frame.data.observation("Claude"), Some((oldest, true)));
+            assert_eq!(frame.data.observation("Codex"), Some((now, true)));
+            assert!(frame.reveal.is_none());
+            frame.data
         });
-        let active = reader.clone();
-        let request = ctx.clone();
-        let handle = cancel.clone();
-        let read = thread::spawn(move || active.quota(request, true, &handle));
-        let (stream, _) = receive.recv_timeout(Duration::from_secs(3))??;
-        stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-        let mut line = String::new();
-        BufReader::new(&stream).read_line(&mut line)?;
-        assert!(line.starts_with("GET /codex "));
-        cancel.cancel();
-        assert!(matches!(read.join().unwrap(), Err(LoadError::Cancelled)));
-        // Returning to Quota waits for the previous in-flight request to
-        // release its cache writer, not for an unresponsive endpoint.
-        let result = reader.quota(ctx, false, &Cancel::default()).unwrap();
-        assert!(result.outcome.cache_hit);
-        assert_eq!(
-            result.outcome.report.outputs[0].plan.as_deref(),
-            Some("Original")
+
+        // 不改策略。首行刚过期，点它不能显示下一行；点第二行仍应显示原服务商。
+        for (index, data) in initial.into_iter().enumerate() {
+            let frame = present(Some(data), Some(index), 301);
+            assert!(frame.data.observation("Claude").is_none());
+            assert_eq!(frame.data.observation("Codex"), Some((now, true)));
+            let rows = &frame.data.outcome.report.outputs;
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].provider, "Codex");
+            assert_eq!(frame.reveal, (index == 1).then_some(0));
+        }
+        Ok(())
+    })
+}
+
+fn queued_frame(reveal: Option<usize>, revoke: bool) -> anyhow::Result<()> {
+    use super::presentation::Offer;
+    use llmusage::runtime::policy::{PolicyChange, SharedPolicy};
+
+    let runtime = Fixture::new()?;
+    let paths = runtime.paths();
+    let home = tempfile::tempdir()?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let ctx = local(&runtime, home.path(), &listener);
+    let cache = paths.subscription_cache_path();
+    fs::create_dir_all(cache.parent().unwrap())?;
+    fs::write(
+        cache,
+        serde_json::json!({
+            "fetched_at": SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+            "report": {"outputs": [{"provider":"Codex", "plan":"Local",
+                "email":"private@example.invalid", "metrics":[]}], "diagnostics":[]}
+        })
+        .to_string(),
+    )?;
+    let mut queued = Some(
+        Reader::default()
+            .quota(ctx, false, &Cancel::default())
+            .unwrap(),
+    );
+    let publish = || {
+        let (send, receive) = async_channel::bounded(1);
+        let profile = paths.clone();
+        let (done, finished) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            Offer::publish(&profile, send);
+            let _ = done.send(());
+        });
+        (finished, receive)
+    };
+    let next_frame = |queued: &mut _, reveal| {
+        for _ in 0..8 {
+            let (finished, receive) = publish();
+            let frame = receive.recv_blocking().unwrap().present(queued, reveal);
+            finished.recv_timeout(Duration::from_secs(1)).unwrap();
+            if let Some(frame) = frame {
+                return frame;
+            }
+        }
+        panic!("quota did not reach the desktop after the callback resumed");
+    };
+    if reveal.is_some() {
+        let initial = next_frame(&mut queued, None);
+        assert!(initial.reveal.is_none());
+        assert!(initial.data.outcome.report.outputs[0].email.is_some());
+        queued = Some(initial.data);
+    }
+
+    // 暂停 UI 收取，等后台完成交接后再由同一运行目录的另一端保存。
+    let (finished, receive) = publish();
+    finished.recv_timeout(Duration::from_secs(1))?;
+    let change = if revoke {
+        PolicyChange::QuotaEnabled("codex".into(), false)
+    } else {
+        PolicyChange::Parallelism(Some(2))
+    };
+    SharedPolicy::load(paths)?.save(&[change])?;
+    let first = receive.recv_blocking()?.present(&mut queued, reveal);
+    if revoke {
+        assert!(first.as_ref().is_none_or(|f| f.reveal.is_none()));
+        assert!(
+            first
+                .as_ref()
+                .is_none_or(|f| f.data.outcome.report.outputs.is_empty())
         );
+    }
+    assert!(first.is_none(), "expired callback must clear the page");
+    let frame = next_frame(&mut queued, reveal);
+    if revoke {
+        assert!(frame.reveal.is_none());
+        assert!(frame.data.outcome.report.outputs.is_empty());
+        assert!(frame.data.access.providers().any(|p| p == ("Codex", false)));
+    } else {
+        assert_eq!(frame.reveal, reveal);
+        assert!(frame.data.outcome.cache_hit);
+        assert_eq!(
+            frame.data.outcome.report.outputs[0].plan.as_deref(),
+            Some("Local")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn leaving_during_a_live_check_never_publishes_the_cancelled_response() -> anyhow::Result<()> {
+    isolated(|| leave_during_check(false))
+}
+
+#[test]
+fn cancelled_quota_cannot_write_a_response_that_arrives_before_the_next_timer_tick()
+-> anyhow::Result<()> {
+    isolated(|| leave_during_check(true))
+}
+
+fn leave_during_check(reply_after_exit: bool) -> anyhow::Result<()> {
+    let runtime = Fixture::new()?;
+    let home = tempfile::tempdir()?;
+    fs::create_dir(home.path().join(".codex"))?;
+    fs::write(
+        home.path().join(".codex/auth.json"),
+        r#"{"tokens":{"access_token":"local"}}"#,
+    )?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let ctx = local(&runtime, home.path(), &listener);
+    let cache = runtime.paths().subscription_cache_path();
+    fs::create_dir_all(cache.parent().unwrap())?;
+    fs::write(
+        &cache,
+        serde_json::json!({
+            "fetched_at": SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+            "report": {"outputs": [{"provider":"Codex", "plan":"Original", "metrics":[]}],
+                       "diagnostics": []}
+        })
+        .to_string(),
+    )?;
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let (send, receive) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = send.send(listener.accept());
+    });
+    let active = reader.clone();
+    let request = ctx.clone();
+    let handle = cancel.clone();
+    let read = thread::spawn(move || active.quota(request, true, &handle));
+    let (mut stream, _) = receive.recv_timeout(Duration::from_secs(3))??;
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    let mut line = String::new();
+    BufReader::new(&stream).read_line(&mut line)?;
+    assert!(line.starts_with("GET /codex "));
+    cancel.cancel();
+    if reply_after_exit {
+        let body = r#"{"plan_type":"late","rate_limit":{"primary_window":{"used_percent":83},"secondary_window":{}}}"#;
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        // The cancelled client may already have dropped its connection.
+        let _ = stream.write_all(reply.as_bytes());
+    }
+    assert!(matches!(read.join().unwrap(), Err(LoadError::Cancelled)));
+    // Returning to Quota waits for the previous in-flight request to
+    // release its cache writer, not for an unresponsive endpoint.
+    let result = reader.quota(ctx, false, &Cancel::default()).unwrap();
+    assert!(result.outcome.cache_hit);
+    assert_eq!(
+        result.outcome.report.outputs[0].plan.as_deref(),
+        Some("Original")
+    );
+    Ok(())
+}
+
+#[test]
+fn desktop_and_terminal_discard_delayed_responses_in_both_directions() -> anyhow::Result<()> {
+    use llmusage::runtime::policy::{PolicyChange, SharedPolicy};
+    isolated(|| {
+        for desktop_first in [false, true] {
+            let fixture = Fixture::new()?;
+            let paths = fixture.paths();
+            fs::create_dir(paths.root_dir.join(".codex"))?;
+            fs::write(
+                paths.root_dir.join(".codex/auth.json"),
+                r#"{"tokens":{"access_token":"local"}}"#,
+            )?;
+            let policy = SharedPolicy::load(paths)?.save(
+                &["claude", "kimi", "grok"]
+                    .map(|key| PolicyChange::QuotaEnabled(key.into(), false)),
+            )?;
+            let listener = TcpListener::bind("127.0.0.1:0")?;
+            let ctx = local(&fixture, &paths.root_dir, &listener);
+            let port = listener.local_addr()?.port();
+            let read = |desktop| {
+                if desktop {
+                    Ok(Reader::default()
+                        .quota(ctx.clone(), true, &Cancel::default())
+                        .unwrap()
+                        .outcome
+                        .report)
+                } else {
+                    fixture.replay_terminal_quota(port)
+                }
+            };
+            thread::scope(|scope| -> anyhow::Result<()> {
+                let first = scope.spawn(|| read(desktop_first));
+                let limit = std::time::Instant::now() + Duration::from_secs(3);
+                listener.set_nonblocking(true)?;
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(e)
+                            if e.kind() == std::io::ErrorKind::WouldBlock
+                                && std::time::Instant::now() < limit =>
+                        {
+                            thread::sleep(Duration::from_millis(5))
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
+                };
+                stream.set_nonblocking(false)?;
+                stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line)?;
+                assert!(line.starts_with("GET /codex "));
+                let disabled = policy.save(&[PolicyChange::QuotaEnabled("codex".into(), false)])?;
+                let second = read(!desktop_first)?;
+                assert!(second.outputs.is_empty() && second.diagnostics.is_empty());
+                assert_eq!(
+                    listener.accept().unwrap_err().kind(),
+                    std::io::ErrorKind::WouldBlock
+                );
+                // A new grant must not legitimize the first client's old response.
+                disabled.save(&[PolicyChange::QuotaEnabled("codex".into(), true)])?;
+                let body = r#"{"plan_type":"delayed","rate_limit":{"primary_window":{"used_percent":83},"secondary_window":{}}}"#;
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                // A client woken by revocation may already have dropped its
+                // socket. It still must return no row and leave no cache.
+                if let Err(err) = stream.write_all(reply.as_bytes()) {
+                    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset};
+                    assert!(matches!(
+                        err.kind(),
+                        BrokenPipe | ConnectionAborted | ConnectionReset
+                    ));
+                }
+                let stale = first.join().unwrap()?;
+                assert!(stale.outputs.is_empty() && stale.diagnostics.is_empty());
+                assert!(!paths.subscription_cache_path().exists());
+                Ok(())
+            })?;
+        }
         Ok(())
     })
 }

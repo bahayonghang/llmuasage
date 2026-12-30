@@ -63,8 +63,13 @@ monthly::render_sorted(..., sort: SortState, detail)
 - `draw::draw` enters one frame-scoped `ThemeState` snapshot. Semantic theme
   accessors use that thread-local snapshot during the frame, so the global
   `RwLock` is read once per frame and a mid-frame theme change applies next frame.
-- Scrollable bordered tables build only `area.height - 4` visible rows after the current
-  offset. Models, Daily, Hourly, and Monthly always use the raw payload
+- Scrollable bordered tables reserve two borders, a header and its bottom
+  margin, leaving `area.height - 4` visible rows. Usage accounts omit that
+  margin below 88 columns of **inner** table width, leaving `area.height - 3`.
+  With four readings and no diagnostic lines this fits four rows at 80×24
+  and three at 104×24. See
+  `quota_table_keeps_the_last_selection_in_view_when_only_one_row_fits`.
+  Models, Daily, Hourly, and Monthly always use the raw payload
   length and do not fold a long tail. Hourly date separators are visual only
   and do not change `ScrollState.total`.
 - Windowing and memoization are internal only: the same payload, scroll offset,

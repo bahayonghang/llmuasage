@@ -103,7 +103,9 @@ pub(super) type PresentedOutput = (super::UsageOutput, Vec<MetricHint>);
 #[serde(deny_unknown_fields)]
 pub(crate) struct QuotaPresentationHints {
     fingerprint: Option<[u8; 32]>,
-    pub metrics: Vec<Vec<MetricHint>>,
+    // A legacy provider can lack metadata while its neighbours have exact
+    // windows and units. Keep a slot per output, just as for diagnostics.
+    pub metrics: Vec<Option<Vec<MetricHint>>>,
     pub diagnostics: Vec<Option<DiagnosticHint>>,
 }
 
@@ -117,6 +119,7 @@ impl QuotaPresentationHints {
             && self.fingerprint == fingerprint(report)
             && self.metrics.len() == report.outputs.len()
             && self.metrics.iter().zip(&report.outputs).all(|(hints, output)| {
+                let Some(hints) = hints else { return true };
                 hints.len() == output.metrics.len() && hints.iter().all(|hint| (!matches!(hint.window, WindowHint::Seconds(seconds) if seconds <= 0)) && match hint.remaining {
                     Some(RemainingHint::Rounded { remaining, limit }) => remaining.is_finite() && limit.is_finite() && limit > 0.0,
                     Some(RemainingHint::Integer { limit, .. }) => limit > 0,

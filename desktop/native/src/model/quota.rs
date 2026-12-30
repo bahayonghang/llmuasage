@@ -1,9 +1,11 @@
+pub(crate) mod presentation;
+
 use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
 
-use llmusage::subscription::{FetchContext, QuotaFetchOutcome, fetch_all_with_provider_deadline};
+use llmusage::subscription::{FetchContext, QuotaFetchOutcome, fetch_all_cancellable};
 
 use super::{Cancel, LoadError, Reader};
 
@@ -35,8 +37,20 @@ impl Reader {
                 .enable_all()
                 .build()?
                 .block_on(async {
+                    // The timer wakes a stalled request. If a response arrives
+                    // first, check cancellation before it can update the cache.
+                    let mut fetch = std::pin::pin!(fetch_all_cancellable(
+                        &context,
+                        manual,
+                        Some(deadline),
+                        || task.check().is_err()
+                    ));
+                    let checked = std::future::poll_fn(|cx| {
+                        task.check()?;
+                        fetch.as_mut().poll(cx).map(Ok)
+                    });
                     tokio::select! {
-                        report = fetch_all_with_provider_deadline(&context, manual, deadline) => Ok(report),
+                        report = checked => report,
                         error = async {
                             loop {
                                 tokio::time::sleep(Duration::from_millis(25)).await;

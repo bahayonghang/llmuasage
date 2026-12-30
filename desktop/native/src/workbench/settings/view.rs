@@ -195,6 +195,7 @@ impl Pane {
                 .min_h_0()
                 .pt(px(8.))
                 .overflow_y_scroll()
+                .track_scroll(&self.category_scroll)
                 .children(categories),
         )
     }
@@ -252,7 +253,7 @@ impl Workbench {
                 super::super::filters::action(
                     "recover-preferences",
                     label,
-                    Row::Language.order() - 1,
+                    super::RESET_ORDER + 1,
                     false,
                     sky,
                 )
@@ -296,6 +297,13 @@ impl Workbench {
         } else {
             &pane.scroll[pane.category as usize]
         };
+        if let Some(index) = pane
+            .categories
+            .iter()
+            .position(|focus| self.reveal.targets(focus))
+        {
+            pane.category_scroll.scroll_to_item(index);
+        }
         let rows = Row::ALL
             .into_iter()
             .filter(|r| {
@@ -460,7 +468,11 @@ impl Workbench {
         } else {
             summary.clone()
         };
-        let below = stack || matches!(row, Row::Family | Row::Sources | Row::Ssh | Row::Sync);
+        let below = stack
+            || matches!(
+                row,
+                Row::Family | Row::Sources | Row::Ssh | Row::Sync | Row::Quota
+            );
         let header = div()
             .id(id)
             .group("setting-row")
@@ -541,6 +553,9 @@ impl Workbench {
                 }
                 if row == Row::Sync {
                     return el.child(self.sync_form(pane, sky, cx));
+                }
+                if row == Row::Quota {
+                    return el.child(self.quota_settings(pane, sky, cx));
                 }
                 if row == Row::Sources {
                     return el.child(self.source_list(pane, sky, stack, cx));
