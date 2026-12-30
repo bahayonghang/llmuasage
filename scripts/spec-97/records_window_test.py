@@ -28,6 +28,13 @@ class ModelExtent(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "clipped by " + key):
                     check_model_end(self.win, *pair)
 
+    def test_same_wrong_model_with_valid_endpoints_is_not_original_text(self):
+        start, end = frame(150, 935, 30), frame(-85, 935, 30)
+        for nodes in (start, end):
+            nodes[0]["name"] = nodes[0]["name"].replace("model-", "modle-", 1)
+        with self.assertRaisesRegex(RuntimeError, "Wrong model"):
+            check_model_end(self.win, start, end)
+
     def test_enlarged_text_at_125_percent_dpi(self):
         # 18 px × 150%：首帧需 608 物理像素，尾标需 304。只缩外层视口，不改文本框。
         start, end = frame(150, 1803, 58), frame(-953, 1803, 58)

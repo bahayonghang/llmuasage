@@ -19,13 +19,16 @@ from shell_window import (
 )
 
 
+MODEL = "model-" + "long." * 17 + "model-end"
+
+
 def stress(db):
     """Decorate two synthetic events in the disposable copy. Keep the 96-event cursor."""
     with closing(sqlite3.connect(db)) as connection, connection:
         stmt = connection.execute("""UPDATE usage_event SET model=?, session_label=?, project_label=?,
             pricing_status='static', cost_with_cache_usd=0.000000009
             WHERE event_key='codex:boundary:3'""", (
-            "model-" + "long." * 17 + "model-end",
+            MODEL,
             "session-" + "long." * 14 + "session-end",
             "project-" + "long." * 13 + "project-end"))
         second = connection.execute("""UPDATE usage_event SET pricing_status='static'
@@ -158,7 +161,9 @@ def check_detail_bounds(win, nodes, field, *, head=False, tail=False, body=14):
 def check_model_end(win, before, nodes, *, body=14):
     start = detail_field(before, "model-end")
     model = detail_field(nodes, "model-end")
-    require(model["x"] < start["x"] and all(model[k] == start[k] for k in ("name", "y", "width", "height")),
+    require(start["name"] in ("codex · 8 Token · " + MODEL, "codex · 8 tokens · " + MODEL)
+            and model["name"] == start["name"], "Wrong model text before or after scrolling")
+    require(model["x"] < start["x"] and all(model[k] == start[k] for k in ("y", "width", "height")),
             "Right did not scroll the same model horizontally")
     check_detail_bounds(win, before, start, head=True, body=body)
     check_detail_bounds(win, nodes, model, tail=True, body=body)
@@ -170,7 +175,9 @@ def check_disclosure(win, nodes, locale):
     require(field["name"] == hint, "Unexpected detail instructions")
     check_detail_bounds(win, nodes, field)
     text = [n["name"] for n in nodes if n["role"] == "ControlType.Text"]
-    for name in ["model-end", "session-end", "project-end", "0.000000009 USD",
+    prefix = "codex · 8 Token · " if locale == "zh" else "codex · 8 tokens · "
+    require(prefix + MODEL in text, "Wrong model in expanded record")
+    for name in ["session-end", "project-end", "0.000000009 USD",
                  "2026-11-02 01:07:13 -05:00", "2026-11-02T06:07:13Z", "codex:boundary:3"]:
         require(any(name in line for line in text), f"Detail text missing {name}")
 
