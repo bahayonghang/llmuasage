@@ -167,6 +167,22 @@ def configure(args, env, receipt):
             saved(win, "schedule-ssh", 15, True, True)
             permissions(win, True, True)
             win.shot("both-permissions", 1280, "light")
+            if args.settings_only:
+                prefs = Path(env["LLMUSAGE_HOME"]) / "desktop.json"
+                revoked = json.loads(prefs.read_bytes())
+                revoked["schedule_ssh"] = False
+                save(prefs, revoked)
+                version = digest(prefs)
+                click_control(win, "scheduled-sync-2")
+                win.see("stale permissions", "Read again", contains=["Schedule changed elsewhere."])
+                win.shot("conflict", 1280, "light")
+                require(digest(prefs) == version, "Interval edit restored a revoked grant")
+                win.click("Read again")
+                win.see("permissions reread", "Allow SSH", absent=["Read again"])
+                permissions(win, False, True)
+                click_control(win, "scheduled-sync-2")
+                saved(win, "scheduled-sync-2", 30, pricing=True)
+                schedule_info(win, "Never", 30)
             click_control(win, "scheduled-sync-0")
             saved(win, "scheduled-sync-0", 0)
             schedule_info(win, "Never", 0)
