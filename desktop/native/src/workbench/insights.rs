@@ -212,6 +212,9 @@ impl Workbench {
             stack,
             !self.export.previewing(),
         )
+        .accessibility_id("overview-viewport")
+        .role(Role::Group)
+        .aria_label(p.tr("总览内容", "Overview content"))
         .track_scroll(&self.insights.scroll);
         let content = div()
             .mt(sky.metrics.gap(20.))
@@ -422,7 +425,6 @@ impl Workbench {
                 let key = name.clone();
                 line.role(Role::Button)
                     .aria_label(format!("{} · {name}", dimension.label(active, p)))
-                    .cursor_pointer()
                     .when(active, |row| {
                         row.bg(rgb(sky.input_wash))
                             .text_color(rgb(sky.input))

@@ -15,7 +15,7 @@ from calibrate_frames import overview_ready, trend_ready
 from reading_window import ReadingWindow, visible
 from insights_window import reveal
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
-                          private_desktop, require, save)
+                          private_desktop, require, save, until)
 from workload import check_folders, isolate
 
 
@@ -59,6 +59,26 @@ def check_targets(win, nodes, scale=100):
                 "Trend or rank exceeds width")
 
 
+def check_trend(nodes):
+    # UIA exposes unclipped bounds. Both the outer sheet and the scrolling
+    # area below the date controls must contain the focus ring and the values.
+    for viewport in ("reading-sheet", "overview-viewport"):
+        visible(nodes, "overview-reading", viewport)
+        visible(nodes, "overview-trend", viewport)
+
+
+def home_trend(win, step, expected, width, theme):
+    win.key(wc.VK_HOME)
+    first = win.focus(step, "overview-trend", expected)
+    # Don't let another key or a screenshot trigger a repaint before sampling.
+    sleep(1.3)
+    settled = win.focus(step + " at rest", "overview-trend", expected)
+    win.capture(width, theme, "trend-home")
+    check_trend(first)
+    check_trend(settled)
+    return next(n["y"] for n in settled if n["id"] == "overview-trend")
+
+
 def matrix(args, work, receipt):
     env, db = fixture(args.db, work)
     expected = json.loads((args.db.parents[1] / "manifest.json").read_bytes())["expected"]["edge"]
@@ -82,11 +102,17 @@ def matrix(args, work, receipt):
                 require((entry["left"] >= plot["right"]) if width == 1280 else
                         entry["y"] >= plot["y"] + plot["height"] / 2, "Trend and list overlap")
             win.click(title, reveal(win, title))
-            win.key(wc.VK_HOME)
-            win.focus("keyboard trend", "overview-trend", title)
+            home_y = home_trend(win, "keyboard trend", title, 720, theme)
+            # The one-band fixture keeps the same selection for Home and End.
+            # The wheel must still move the chart between these two requests.
+            win.scroll(30)
+            until("Wheel did not move the focused trend", lambda: any(
+                n["id"] == "overview-trend" and n["focused"] and n["y"] > home_y
+                for n in win.snapshot()))
+            win.focus("scroll away from trend", "overview-trend", title)
             win.key(wc.VK_END)
             final = win.see("read final interval", title, contains=["+00:00"])
-            visible(final, "overview-reading", "reading-sheet")
+            check_trend(final)
             win.capture(720, theme, "trend")
             win.key(wc.VK_TAB)
             win.focus("rank focus", "overview-source-0", rank)
@@ -244,13 +270,16 @@ def refresh(args, work, receipt):
         require(stamp(win, "manual refresh", "3,029", previous=fixed) != fixed, "Manual refresh kept range")
         win.capture(1280, "dark", "rolling")
         win.click("Token 趋势", reveal(win, "Token 趋势"))
-        win.key(wc.VK_HOME)
-        win.focus("first hour", "overview-trend", "1 / 3")
+        home_trend(win, "first hour", "1 / 3", 1280, "dark")
         win.key(wc.VK_RIGHT)
-        win.see("missing hour", "2 / 3", "缺口 · 无记录")
+        check_trend(win.focus("missing hour", "overview-trend", "2 / 3", "缺口 · 无记录"))
         win.capture(1280, "dark", "gap")
+        win.key(wc.VK_UP)
+        check_trend(win.focus("previous hour", "overview-trend", "1 / 3"))
+        win.key(wc.VK_DOWN)
+        check_trend(win.focus("next hour", "overview-trend", "2 / 3", "缺口 · 无记录"))
         win.key(wc.VK_END)
-        win.see("last hour", "3 / 3", absent=["缺口 · 无记录"])
+        check_trend(win.see("last hour", "3 / 3", absent=["缺口 · 无记录"]))
         win.click("全部")
         choices = win.see("all before rapid changes", "全部时间", "3,029", "Token 趋势")
         # Queue three actual date controls without waiting for a dashboard read.

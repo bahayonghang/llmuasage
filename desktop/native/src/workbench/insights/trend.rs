@@ -148,7 +148,6 @@ pub(super) fn chart(
         .border_2()
         .border_color(gpui::transparent_black())
         .bg(rgb(sky.sheet))
-        .cursor_pointer()
         .hover(move |s| s.border_color(rgb(sky.secondary)))
         .focus(move |s| sky.focus_outline(s))
         .on_key_down(
@@ -162,9 +161,10 @@ pub(super) fn chart(
                     _ => return,
                 };
                 cx.stop_propagation();
-                // A pointer can focus the visible top of a partially clipped plot.
+                // ScrollAnchor writes the offset on the next frame. Key-up can
+                // consume an earlier redraw even when the cursor stays put.
                 reveal.scroll_to(window, cx);
-                window.refresh();
+                window.on_next_frame(|window, _| window.refresh());
                 probe(view, next, cx);
             }),
         )
