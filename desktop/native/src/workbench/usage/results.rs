@@ -362,6 +362,7 @@ impl Plot<'_> {
                         .flex()
                         .items_center()
                         .text_color(rgb(sky.secondary))
+                        .when(sky.high_contrast, |el| el.line_through())
                         .child(text!(label))
                         .into_any_element();
                 }

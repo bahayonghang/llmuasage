@@ -72,12 +72,10 @@ impl PageButton {
         if self.enabled && !self.busy {
             return bind(sky.chrome(false).button(id, label, icon, true)).into_any_element();
         }
-        Unavailable(
-            sky.chrome(false)
-                .button_frame(id, label, icon, true)
-                .cursor_not_allowed()
-                .text_color(rgb(sky.secondary)),
+        Unavailable::pager(
+            sky.chrome(false).button_frame(id, label, icon, true),
             self.busy,
+            sky,
         )
         .into_any_element()
     }

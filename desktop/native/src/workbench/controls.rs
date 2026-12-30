@@ -291,6 +291,26 @@ impl Sky {
 // painted bounds and ID. Busy controls keep existing focus but cannot activate.
 pub(super) struct Unavailable(pub Stateful<Div>, pub bool);
 
+impl Unavailable {
+    pub(super) fn pager(button: Stateful<Div>, busy: bool, sky: Sky) -> Self {
+        let button = button
+            .cursor_not_allowed()
+            .text_color(rgb(sky.secondary))
+            .when(sky.high_contrast, |el| {
+                // 文字删除线覆盖不到画布箭头。横线随内容居中，不占布局或焦点框空间。
+                el.relative().child(
+                    div()
+                        .absolute()
+                        .left(px(10.))
+                        .right(px(10.))
+                        .h(px(2.))
+                        .bg(rgb(sky.secondary)),
+                )
+            });
+        Self(button, busy)
+    }
+}
+
 impl Element for Unavailable {
     type RequestLayoutState = <Stateful<Div> as Element>::RequestLayoutState;
     type PrepaintState = <Stateful<Div> as Element>::PrepaintState;

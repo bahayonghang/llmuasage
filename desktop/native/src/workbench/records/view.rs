@@ -393,7 +393,7 @@ impl State {
                         })),
                 );
             } else {
-                bar = bar.child(Unavailable(
+                bar = bar.child(Unavailable::pager(
                     div()
                         .id(id)
                         .accessibility_id(id)
@@ -406,11 +406,10 @@ impl State {
                         .items_center()
                         .justify_center()
                         .gap(px(8.))
-                        .text_color(rgb(sky.secondary))
-                        .cursor_not_allowed()
                         .child(icon.draw())
                         .when(!compact, |el| el.child(name)),
                     self.navigating(),
+                    sky,
                 ));
             }
         }
