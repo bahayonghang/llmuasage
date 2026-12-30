@@ -350,6 +350,8 @@ def english(args, env, db, receipt):
         win.ctrl("F")
         win.see("English draft", "Draft filters", "Model · Any", "Last 24 h", "Today")
         win.shot("draft", 720, "light")
+        win.tab_to("filter-apply", "reading-sheet")
+        win.shot("focused-apply", 720, "light", "Apply")
         win.click("Model · Any")
         win.enter("GPT-5")
         nodes = win.focus("English search", "edit-value", "1 match", "gpt-5")
