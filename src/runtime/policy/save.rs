@@ -1,4 +1,8 @@
-use std::{collections::BTreeSet, fs};
+use std::{
+    collections::BTreeSet,
+    fs,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Result, ensure};
 use fs4::FileExt;
@@ -69,6 +73,26 @@ impl HostWriter<'_> {
     }
 }
 
+// 只对锁争用让出执行权。即使服务商期限已到，仍可立即拿锁合并已完成的读数。
+async fn wait_for_quota<T>(
+    budget: Duration,
+    cancelled: impl Fn() -> bool,
+    mut attempt: impl FnMut() -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    let start = Instant::now();
+    while !cancelled() {
+        if let Some(value) = attempt()? {
+            return Ok(Some(value));
+        }
+        let remaining = budget.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            break;
+        }
+        tokio::time::sleep(remaining.min(Duration::from_millis(5))).await;
+    }
+    Ok(None)
+}
+
 impl SharedPolicy {
     fn writer_file(root: &std::path::Path) -> std::io::Result<fs::File> {
         fs::create_dir_all(root)?;
@@ -103,18 +127,29 @@ impl SharedPolicy {
         }
     }
 
-    /// Quota workers must be cancellable while another client holds the lock.
-    pub(crate) async fn quota_writer_lock(root: &std::path::Path) -> Result<fs::File> {
+    pub(crate) async fn quota_snapshot(
+        paths: &AppPaths,
+        budget: Duration,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Option<Self>> {
+        let snapshot =
+            wait_for_quota(budget, cancelled, || Self::try_quota_snapshot(paths)).await?;
+        Ok(snapshot.map(|(policy, _lock)| policy))
+    }
+
+    pub(crate) async fn quota_writer_lock(
+        root: &std::path::Path,
+        budget: Duration,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Option<fs::File>> {
         let file = Self::writer_file(root).map_err(|_| anyhow::anyhow!(WRITE_ERROR))?;
-        loop {
-            match file.try_lock() {
-                Ok(()) => return Ok(file),
-                Err(fs::TryLockError::WouldBlock) => {
-                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                }
-                Err(_) => anyhow::bail!(WRITE_ERROR),
-            }
-        }
+        let locked = wait_for_quota(budget, cancelled, || match file.try_lock() {
+            Ok(()) => Ok(Some(())),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(_) => anyhow::bail!(WRITE_ERROR),
+        })
+        .await?;
+        Ok(locked.map(|()| file))
     }
 
     pub(crate) fn try_host_writer(&self) -> std::io::Result<HostWriter<'_>> {

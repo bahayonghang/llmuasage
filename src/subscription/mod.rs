@@ -164,9 +164,8 @@ pub async fn fetch_all_with_provider_deadline(
     fetch_all_cancellable(ctx, bypass_cache, Some(deadline), || false).await
 }
 
-/// As with the provider deadline, but allow the owning UI task to veto
-/// cache publication even during a synchronous merge. Drop the future to
-/// interrupt pending network or lock waits.
+/// 在等锁、探测登录、恢复请求和发布缓存前检查取消。调用方还可直接丢弃
+/// future，中断正在等待的网络请求或策略锁。
 pub async fn fetch_all_cancellable(
     ctx: &FetchContext,
     bypass_cache: bool,
@@ -174,8 +173,9 @@ pub async fn fetch_all_cancellable(
     cancelled: impl Fn() -> bool,
 ) -> QuotaFetchOutcome {
     let started_ns = cache::started_ns();
-    let initial = QuotaAccess::read(ctx);
-    if !initial.any() {
+    let paths = ctx.paths();
+    let initial = QuotaAccess::read(paths.as_ref(), ctx.lock_budget(deadline), &cancelled).await;
+    if cancelled() || !initial.any() {
         return finish(initial, Default::default());
     }
     let mut rows = if bypass_cache {
@@ -189,9 +189,11 @@ pub async fn fetch_all_cancellable(
 
     let request = Check {
         ctx,
+        paths: paths.as_ref(),
         initial,
         started_ns,
         deadline,
+        cancelled: &cancelled,
     };
     let (claude, kimi, grok, codex) = tokio::join!(
         request.run(
@@ -229,13 +231,21 @@ pub async fn fetch_all_cancellable(
             *row = new;
         }
     }
-    let Some(paths) = ctx.paths() else {
+    if cancelled() {
+        return finish(QuotaAccess::denied(), Default::default());
+    }
+    let Some(paths) = paths else {
         return finish(initial, rows);
     };
     // Do not hold the cross-process lock over credential or network I/O.
     // Revalidate on cache hits too. A stale response cannot replace a newer
     // observation for another provider, even in the same wall-clock second.
-    let Ok(_lock) = crate::runtime::policy::SharedPolicy::quota_writer_lock(&paths.root_dir).await
+    let Ok(Some(_lock)) = crate::runtime::policy::SharedPolicy::quota_writer_lock(
+        &paths.root_dir,
+        ctx.lock_budget(deadline),
+        &cancelled,
+    )
+    .await
     else {
         return finish(QuotaAccess::denied(), Default::default());
     };
@@ -294,17 +304,19 @@ fn finish(access: QuotaAccess, rows: cache::Readings) -> QuotaFetchOutcome {
     }
 }
 
-struct Check<'a> {
+struct Check<'a, C> {
     ctx: &'a FetchContext,
+    paths: Option<&'a crate::AppPaths>,
     initial: QuotaAccess,
     started_ns: u64,
     deadline: Option<Instant>,
+    cancelled: &'a C,
 }
 
 #[cfg(test)]
 thread_local! {static PROBES:std::cell::Cell<[u32;4]> = const {std::cell::Cell::new([0;4])};}
 
-impl Check<'_> {
+impl<C: Fn() -> bool> Check<'_, C> {
     async fn run(
         &self,
         i: usize,
@@ -312,61 +324,85 @@ impl Check<'_> {
         discover: fn(&std::path::Path) -> bool,
         fetch: impl std::future::Future<Output = anyhow::Result<presentation::PresentedOutput>>,
     ) -> Option<cache::Reading> {
-        if !needed || !QuotaAccess::read(self.ctx).retains(i, self.initial) {
+        if !needed {
             return None;
         }
-        #[cfg(test)]
-        PROBES.set({
-            let mut n = PROBES.get();
-            n[i] += 1;
-            n
-        });
-        let signed_in = discover(&self.ctx.user_home);
         let provider = access::LABELS[i];
+        let timeout = || {
+            presentation::error(
+                format!("{provider} usage request timed out"),
+                DiagnosticHint::Timeout,
+            )
+        };
+        let read = || {
+            QuotaAccess::read(
+                self.paths,
+                self.ctx.lock_budget(self.deadline),
+                self.cancelled,
+            )
+        };
+        let mut permission = std::pin::pin!(read());
+        let mut fetch = std::pin::pin!(fetch);
+        let mut signed_in = false;
+        // 先核验登录探测，再核验每次请求恢复（包括 Grok 的第二个端点和备用登录）。
+        // 等锁时保留同一个读取 future，避免每次唤醒都重新开始计时。
+        let guarded = std::future::poll_fn(|cx| {
+            use std::task::{Poll, ready};
+            loop {
+                let current = ready!(permission.as_mut().poll(cx));
+                if (self.cancelled)() {
+                    return Poll::Ready(None);
+                }
+                if self.deadline.is_some_and(|end| Instant::now() >= end) {
+                    return Poll::Ready(Some(Err(timeout())));
+                }
+                if !current.retains(i, self.initial) {
+                    return Poll::Ready(None);
+                }
+                permission.set(read());
+                if signed_in {
+                    return fetch.as_mut().poll(cx).map(|r| Some(r.map(Some)));
+                }
+                #[cfg(test)]
+                PROBES.set({
+                    let mut n = PROBES.get();
+                    n[i] += 1;
+                    n
+                });
+                signed_in = discover(&self.ctx.user_home);
+                if !signed_in {
+                    return Poll::Ready(Some(Ok(None)));
+                }
+            }
+        });
+        let result = if let Some(deadline) = self.deadline {
+            tokio::time::timeout_at(deadline.into(), guarded)
+                .await
+                .unwrap_or_else(|_| Some(Err(timeout())))?
+        } else {
+            guarded.await?
+        };
         let mut hints = QuotaPresentationHints::default();
         let mut report = UsageFetchReport::default();
-        if signed_in {
-            // An async provider may make several requests or re-read its
-            // credentials. Recheck before each resumption, including Grok's
-            // second endpoint and fallback credentials.
-            let mut fetch = std::pin::pin!(fetch);
-            let guarded = std::future::poll_fn(|cx| {
-                if !QuotaAccess::read(self.ctx).retains(i, self.initial) {
-                    return std::task::Poll::Ready(None);
-                }
-                fetch.as_mut().poll(cx).map(Some)
-            });
-            let result = if let Some(deadline) = self.deadline {
-                tokio::time::timeout_at(deadline.into(), guarded)
-                    .await
-                    .unwrap_or_else(|_| {
-                        Some(Err(presentation::error(
-                            format!("{provider} usage request timed out"),
-                            DiagnosticHint::Timeout,
-                        )))
-                    })?
-            } else {
-                guarded.await?
-            };
-            match result {
-                Ok((output, metrics)) => {
-                    hints.metrics.push(Some(metrics));
-                    report.outputs.push(output);
-                }
-                Err(error) => {
-                    let hint = presentation::diagnostic_hint(&error);
-                    let message = match hint {
-                        Some(DiagnosticHint::Timeout) => {
-                            format!("{provider} usage request timed out")
-                        }
-                        None => format!("{provider} quota unavailable"),
-                        _ => error.to_string(),
-                    };
-                    hints.diagnostics.push(hint);
-                    report
-                        .diagnostics
-                        .push(UsageFetchDiagnostic::error(provider, message));
-                }
+        match result {
+            Ok(Some((output, metrics))) => {
+                hints.metrics.push(Some(metrics));
+                report.outputs.push(output);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                let hint = presentation::diagnostic_hint(&error);
+                let message = match hint {
+                    Some(DiagnosticHint::Timeout) => {
+                        format!("{provider} usage request timed out")
+                    }
+                    None => format!("{provider} quota unavailable"),
+                    _ => error.to_string(),
+                };
+                hints.diagnostics.push(hint);
+                report
+                    .diagnostics
+                    .push(UsageFetchDiagnostic::error(provider, message));
             }
         }
         hints.bind(&report);
@@ -385,6 +421,8 @@ impl Check<'_> {
 
 #[cfg(test)]
 mod tests {
+    mod cancel;
+
     use super::*;
     use axum::Json;
     use axum::extract::State;

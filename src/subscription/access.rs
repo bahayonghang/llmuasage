@@ -1,4 +1,4 @@
-use super::FetchContext;
+use super::{Duration, FetchContext, Instant};
 use crate::{
     AppPaths,
     runtime::policy::{DEFAULT_QUOTA_TTL_SECONDS, PROVIDERS, SharedPolicy},
@@ -25,16 +25,21 @@ impl QuotaAccess {
         }
     }
 
-    /// Run the bounded terminal handoff under the shared policy lock.
-    /// A busy writer needs a retry. A failed read can only publish denial.
     pub(crate) fn try_present(ctx: &FetchContext, present: impl FnOnce(Self)) -> bool {
-        match ctx
-            .paths()
-            .map(|paths| SharedPolicy::try_quota_snapshot(&paths))
-        {
-            Some(Ok(Some((policy, _lock)))) => present(Self::from_policy(&policy)),
-            Some(Ok(None)) => return false,
-            Some(Err(_)) | None => present(Self::denied()),
+        let Some(paths) = ctx.paths() else {
+            present(Self::denied());
+            return true;
+        };
+        Self::try_present_at(&paths, present)
+    }
+
+    /// 在共享策略锁内完成有界的展示交接。写锁忙时返回 false，由调用方重试；
+    /// 读取失败只能交付拒绝状态。不得在回调中等待网络或保存策略。
+    pub fn try_present_at(paths: &AppPaths, present: impl FnOnce(Self)) -> bool {
+        match SharedPolicy::try_quota_snapshot(paths) {
+            Ok(Some((policy, _lock))) => present(Self::from_policy(&policy)),
+            Ok(None) => return false,
+            Err(_) => present(Self::denied()),
         }
         true
     }
@@ -60,13 +65,24 @@ impl QuotaAccess {
     pub fn valid(self) -> bool {
         self.valid
     }
-    pub(crate) fn read(ctx: &FetchContext) -> Self {
-        ctx.paths().as_ref().map(Self::load).unwrap_or(Self {
-            enabled: [true; 4],
-            revisions: [0; 4],
-            ttl: DEFAULT_QUOTA_TTL_SECONDS,
-            valid: true,
-        })
+
+    pub(super) async fn read(
+        paths: Option<&AppPaths>,
+        budget: Duration,
+        cancelled: impl Fn() -> bool,
+    ) -> Self {
+        let Some(paths) = paths else {
+            return Self {
+                enabled: [true; 4],
+                revisions: [0; 4],
+                ttl: DEFAULT_QUOTA_TTL_SECONDS,
+                valid: true,
+            };
+        };
+        match SharedPolicy::quota_snapshot(paths, budget, cancelled).await {
+            Ok(Some(policy)) => Self::from_policy(&policy),
+            Ok(None) | Err(_) => Self::denied(),
+        }
     }
 
     pub(super) fn retains(self, i: usize, initial: Self) -> bool {
@@ -82,6 +98,12 @@ impl QuotaAccess {
 }
 
 impl FetchContext {
+    pub(super) fn lock_budget(&self, deadline: Option<Instant>) -> Duration {
+        deadline.map_or(self.timeout, |end| {
+            end.saturating_duration_since(Instant::now())
+        })
+    }
+
     // AppPaths fixes the production cache at <runtime>/cache/subscription-usage.json.
     // Library callers may also supply an isolated standalone file or no cache.
     pub(super) fn paths(&self) -> Option<AppPaths> {
