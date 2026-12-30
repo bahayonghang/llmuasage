@@ -21,12 +21,15 @@ from time import monotonic, time
 from uuid import uuid4
 
 import psutil
+import pywintypes
 import win32api
 import win32con as wc
 import win32event
+import win32file
 import win32gui as gui
 import win32job
 import win32process
+from winerror import ERROR_SHARING_VIOLATION
 
 from ssh_window import click_control, opened
 from ssh_cli import calls, invoke, prepare
@@ -110,9 +113,22 @@ foreach ($id in 'schedule-ssh','schedule-pricing') {
 
 def saved(win, key, minutes, ssh=False, pricing=False):
     prefs = Path(win.env["LLMUSAGE_HOME"]) / "desktop.json"
+    share = wc.FILE_SHARE_READ | wc.FILE_SHARE_WRITE | wc.FILE_SHARE_DELETE
 
     def persisted():
-        doc = json.loads(prefs.read_bytes())
+        # ReplaceFileW 需要删除权限；观察者不能阻止替换。只在原期限内等待共享冲突解除。
+        try:
+            handle = win32file.CreateFile(str(prefs), wc.GENERIC_READ, share, None,
+                                          wc.OPEN_EXISTING, 0, None)
+        except pywintypes.error as error:
+            if error.winerror != ERROR_SHARING_VIOLATION:
+                raise
+            field = "preference_sharing_violations"
+            win.receipt[field] = win.receipt.get(field, 0) + 1
+            return False
+        with closing(handle):
+            _, data = win32file.ReadFile(handle, win32file.GetFileSize(handle))
+        doc = json.loads(data)
         return (doc.get("schedule_minutes", 0) == minutes and doc.get("schedule_ssh", False) is ssh
                 and doc.get("schedule_pricing", False) is pricing and doc["auto_refresh_ms"] == 0)
 
