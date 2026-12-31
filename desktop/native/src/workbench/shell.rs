@@ -1,8 +1,8 @@
 //! Common Windows shell primitives. Panels consume semantic roles, never
 //! platform backdrop flags, hex colours or global destination offsets.
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Pixels, Role, SharedString, Stateful, Window, div,
-    prelude::*, px, rgb,
+    AnyElement, Context, Div, FontWeight, Pixels, Role, SharedString, Stateful, Window, canvas,
+    div, fill, prelude::*, px, rgb,
 };
 
 use super::{Chrome, Control, Page, Slot, Workbench, icon::Icon};
@@ -99,6 +99,31 @@ impl Chrome {
             .when(!compact, |el| el.child(name))
     }
 
+    pub(super) fn active_marker_top(target: Pixels) -> Pixels {
+        // `button_frame` has a 2px border on top and bottom; `top` is measured
+        // from the padding box, so subtract 4px before centering the 20px bar.
+        (target - px(24.)) / 2.
+    }
+
+    pub(super) fn active_marker(self, selected: bool) -> impl IntoElement {
+        let top = Self::active_marker_top(self.sky.metrics.target());
+        // Inherit the button's resolved ink so High Contrast inversion stays accurate.
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                if selected {
+                    window
+                        .paint_quad(fill(bounds, window.text_style().color).corner_radii(px(1.5)));
+                }
+            },
+        )
+        .absolute()
+        .left(px(0.))
+        .top(top)
+        .w(px(3.))
+        .h(px(20.))
+    }
+
     pub(super) fn heading(self, title: &'static str) -> Stateful<Div> {
         div()
             .id("page")
@@ -109,8 +134,7 @@ impl Chrome {
             .text_size(crate::theme::type_size(24.))
             .line_height(crate::theme::type_size(32.))
             .font_weight(FontWeight::SEMIBOLD)
-            .flex_shrink_0()
-            .whitespace_nowrap()
+            .min_w_0()
             .rounded(px(6.))
             .px(px(8.))
             .child(title)
@@ -332,6 +356,16 @@ mod tests {
                 assert_eq!(active.text.color, Some(rgb(chrome.sky.ink).into()));
                 assert_eq!(active.border_color, Some(rgb(chrome.sky.focus).into()));
             }
+        }
+    }
+
+    #[test]
+    fn active_marker_centers_inside_two_pixel_button_border() {
+        for target in [44., 52., 66.] {
+            let top = Chrome::active_marker_top(px(target));
+            let outer_top = top + px(2.);
+            let outer_bottom = outer_top + px(20.);
+            assert_eq!(outer_top, px(target) - outer_bottom);
         }
     }
 }

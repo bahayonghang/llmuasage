@@ -1,4 +1,4 @@
-use gpui::{Context, Div, Role, Window, canvas, div, fill, prelude::*, px, rgb, text};
+use gpui::{Context, Div, Role, Window, div, prelude::*, px, rgb, text};
 
 use super::{Chrome, Control, Preferences, Sky, Slot, Workbench, icon::Icon};
 
@@ -72,25 +72,7 @@ impl Page {
             .w_full()
             .relative()
             .when(!folded, |row| row.justify_start().px(px(12.)))
-            // Inherit the icon's ink on every state. The system may invert
-            // the highlighted pair, even to black on white vs white on black.
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        if selected {
-                            window.paint_quad(
-                                fill(bounds, window.text_style().color).corner_radii(px(1.5)),
-                            );
-                        }
-                    },
-                )
-                .absolute()
-                .left(px(0.))
-                .top((chrome.sky.metrics.target() - px(24.)) / 2.)
-                .w(px(3.))
-                .h(px(20.)),
-            )
+            .child(chrome.active_marker(selected))
     }
 }
 

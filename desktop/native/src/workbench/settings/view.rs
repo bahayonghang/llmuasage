@@ -138,18 +138,7 @@ impl Pane {
                 .aria_selected(selected)
                 .track_focus(&self.categories[category as usize])
                 .when(!narrow, |el| el.justify_start().px(px(12.)))
-                .when(selected, |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .top(px(8.))
-                            .left(px(0.))
-                            .h(px(24.))
-                            .w(px(3.))
-                            .rounded(px(2.))
-                            .bg(rgb(chrome.sky.input)),
-                    )
-                })
+                .child(chrome.active_marker(selected))
                 .on_click(cx.listener(move |view, _, window, cx| {
                     view.select_category(category, window, cx)
                 }))
