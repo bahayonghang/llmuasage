@@ -1,10 +1,13 @@
 use gpui::{
-    Context, Div, FontWeight, KeyDownEvent, Role, Stateful, Toggled, Window, div, prelude::*, px,
-    rgb, text,
+    AnyElement, Context, Div, FontWeight, KeyDownEvent, Role, Stateful, Toggled, Window, div,
+    prelude::*, px, rgb, text,
 };
 
 use super::{
-    Category, Field, Pane, Preferences, Row, Save, Sky, Workbench, live_status, search_label,
+    Category, Field, Pane, Preferences, Row, Save, Sky, Workbench,
+    catalog::DetailSlot,
+    controls::{SegmentedSpec, segmented_control, setting_card},
+    live_status, search_label,
 };
 use crate::workbench::controls::Reveal;
 use crate::{
@@ -129,8 +132,6 @@ impl Pane {
             .px(chrome.sky.metrics.px(if narrow { 4. } else { 8. }))
             .pt(px(4.))
             .gap(px(8.))
-            .border_r_1()
-            .border_color(rgb(chrome.sky.divider))
             .child(
                 div()
                     .flex()
@@ -222,7 +223,7 @@ impl Workbench {
     fn preference_warning(&self, sky: Sky, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.prefs;
         let pane = self.settings.as_ref().unwrap();
-        let order = super::RESET_ORDER + 1;
+        let order = super::RECOVER_ORDER;
         let recover = pane.actions.focus("recover-preferences", order, cx);
         // 保存回执和到期核对都可能移除计划控件，只接替仍在这些控件上的焦点。
         if self.schedule_conflict
@@ -267,6 +268,8 @@ impl Workbench {
             )
         };
         div()
+            .w_full()
+            .max_w(sky.metrics.px(980.))
             .flex()
             .items_center()
             .flex_shrink_0()
@@ -326,27 +329,47 @@ impl Workbench {
         {
             pane.category_scroll.scroll_to_item(index);
         }
-        let rows = Row::ALL
-            .into_iter()
-            .filter(|r| {
-                if searching {
-                    self.matches_setting(*r, query)
+        let entries: Vec<(DetailSlot, AnyElement)> =
+            if !searching && pane.category == Category::Appearance {
+                let mut combined = self.appearance_entries(chrome, appearance, stack, cx);
+                combined.extend(self.typography_entries(chrome, appearance, stack, cx));
+                combined
+            } else {
+                Row::ALL
+                    .into_iter()
+                    .filter(|r| {
+                        if searching {
+                            self.matches_setting(*r, query)
+                        } else {
+                            r.category() == pane.category
+                        }
+                    })
+                    .map(|row| {
+                        (
+                            DetailSlot::Row(row),
+                            self.setting_row(row, appearance, chrome, stack, cx)
+                                .into_any_element(),
+                        )
+                    })
+                    .collect()
+            };
+        let mut visible = pane.visible.borrow_mut();
+        visible.clear();
+        let mut list_items = Vec::with_capacity(entries.len());
+        for (index, (slot, element)) in entries.into_iter().enumerate() {
+            visible.push(slot);
+            if let DetailSlot::Row(row) = slot
+                && self.reveal.targets(&pane.rows[row as usize])
+            {
+                if !searching && pane.expanded == Some(row) {
+                    scroll.scroll_to_top_of_item(index);
                 } else {
-                    r.category() == pane.category
+                    scroll.scroll_to_item(index);
                 }
-            })
-            .enumerate()
-            .map(|(index, row)| {
-                if self.reveal.targets(&pane.rows[row as usize]) {
-                    if !searching && pane.expanded == Some(row) {
-                        scroll.scroll_to_top_of_item(index);
-                    } else {
-                        scroll.scroll_to_item(index);
-                    }
-                }
-                self.setting_row(row, appearance, sky, stack, cx)
-            })
-            .collect::<Vec<_>>();
+            }
+            list_items.push(element);
+        }
+        drop(visible);
         let list = div()
             .id("settings-list")
             .accessibility_id("settings-list")
@@ -356,7 +379,9 @@ impl Workbench {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(scroll)
-            .when(rows.is_empty(), |el| {
+            .px(px(20.))
+            .py(px(16.))
+            .when(list_items.is_empty(), |el| {
                 el.child(live_status(
                     "no-preferences",
                     p.tr(
@@ -365,20 +390,21 @@ impl Workbench {
                     ),
                 ))
             })
-            .children(rows);
+            .children(list_items);
         let detail = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_w_0()
-            .max_w(sky.metrics.px(980.))
-            .gap(px(12.))
+            .min_h_0()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .flex_shrink_0()
                     .min_h(sky.metrics.target().max(px(48.)))
+                    .px(px(20.))
+                    .pb(px(8.))
                     .gap(px(12.))
                     .justify_between()
                     .when(
@@ -390,26 +416,6 @@ impl Workbench {
                         |el| el.flex_col().items_start(),
                     )
                     .child(chrome.heading(title))
-                    .when(
-                        !searching
-                            && pane.category == Category::Reading
-                            && !(narrow && pane.show_search),
-                        |el| {
-                            el.child(
-                                chrome
-                                    .button(
-                                        "reading-reset",
-                                        p.tr("恢复阅读默认值", "Reset reading"),
-                                        Icon::Refresh,
-                                        false,
-                                    )
-                                    .track_focus(&pane.reset)
-                                    .on_click(cx.listener(|view, _, window, cx| {
-                                        view.reset_reading(window, cx)
-                                    })),
-                            )
-                        },
-                    )
                     .when(
                         narrow
                             && (pane.show_search
@@ -428,13 +434,17 @@ impl Workbench {
             )
             .child(
                 div()
+                    .id("settings-sheet")
+                    .accessibility_id("settings-sheet")
                     .flex()
                     .flex_col()
                     .min_h_0()
                     .flex_1()
-                    .bg(rgb(sky.sheet))
-                    .rounded(px(12.))
-                    .p(px(16.))
+                    .bg(chrome.content)
+                    .border_t_1()
+                    .border_l_1()
+                    .border_color(rgb(sky.divider))
+                    .rounded_tl(px(8.))
                     .when(
                         p.damaged || self.schedule_conflict || self.save_failed,
                         |el| el.child(self.preference_warning(sky, window, cx)),
@@ -445,26 +455,111 @@ impl Workbench {
             .flex()
             .flex_1()
             .min_h_0()
-            .pb(px(12.))
-            .pr(px(12.))
-            .gap(px(12.))
             .child(pane.rail(chrome, p, narrow, cx))
             .child(detail)
     }
 
-    fn setting_row(
+    pub(super) fn setting_row(
         &self,
         row: Row,
         actual: Appearance,
-        sky: Sky,
+        chrome: Chrome,
         stack: bool,
         cx: &Context<Self>,
     ) -> Div {
+        let sky = chrome.sky;
         let pane = self.settings.as_ref().unwrap();
         let p = self.prefs;
         let searching = pane.searching(cx);
-        let expanded = !searching && pane.expanded == Some(row);
+        let inline_general = !searching && matches!(row, Row::Language | Row::Refresh);
         let highlighted = pane.jump == Some(row) && pane.highlight.is_some();
+        let (id, icon) = row.identity();
+        let title = row.title(p);
+        let description = row.description(p);
+        if inline_general {
+            let choices = row.choices(p);
+            let selected = match row {
+                Row::Language => usize::from(p.english),
+                Row::Refresh => crate::prefs::REFRESH_INTERVALS_MS
+                    .iter()
+                    .position(|&ms| ms == self.auto_refresh_ms)
+                    .unwrap_or(0),
+                _ => 0,
+            };
+            let picker = segmented_control(
+                SegmentedSpec {
+                    id,
+                    labels: &choices,
+                    selected,
+                    base_order: row.order() + 1,
+                },
+                &pane.actions,
+                sky,
+                cx,
+                move |view, index, window, cx| {
+                    if let Some(choice) = row.choices(view.prefs).get(index) {
+                        view.choose(row, index, choice, window, cx);
+                    }
+                },
+            );
+            return setting_card(chrome, highlighted).child(
+                div()
+                    .id((id, 100usize))
+                    .role(Role::Group)
+                    .aria_label(match row.shortcut() {
+                        Some((key, _)) => format!("{title} · {key}"),
+                        None => title.to_owned(),
+                    })
+                    .flex()
+                    .when(stack, |el| el.flex_col().items_start())
+                    .when(!stack, |el| el.items_center())
+                    .gap(px(12.))
+                    .p(sky.metrics.gap(12.))
+                    .min_h(sky.metrics.px(64.).max(px(64.)))
+                    .child(
+                        div()
+                            .id(id)
+                            .accessibility_id(id)
+                            .track_focus(&pane.rows[row as usize])
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
+                            .rounded(px(6.))
+                            .border_2()
+                            .border_color(gpui::transparent_black())
+                            .focus(move |s| sky.focus_outline(s))
+                            .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
+                            .child(icon.draw())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .gap(px(12.))
+                                            .flex_wrap()
+                                            .items_center()
+                                            .child(
+                                                div()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .child(title),
+                                            )
+                                            .when_some(row.shortcut(), |el, (key, _)| {
+                                                el.child(key)
+                                            }),
+                                    )
+                                    .child(div().text_color(rgb(sky.secondary)).child(description)),
+                            ),
+                    )
+                    .child(picker),
+            );
+        }
+        let expanded = !searching && pane.expanded == Some(row);
         let (choices, pages) = if !expanded {
             (Vec::new(), 0)
         } else if row == Row::Family {
@@ -472,9 +567,6 @@ impl Workbench {
         } else {
             (row.choices(p), 0)
         };
-        let (id, icon) = row.identity();
-        let title = row.title(p);
-        let description = row.description(p);
         let summary = if row == Row::Schedule && self.schedule_conflict {
             p.tr("已暂停", "Paused").to_owned()
         } else {
@@ -562,11 +654,7 @@ impl Workbench {
             .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
             .when(!below, |el| el.child(text!(value)))
             .child(if expanded { Icon::Up } else { Icon::Down }.draw());
-        div()
-            .mb(sky.metrics.gap(12.))
-            .when(highlighted, |el| {
-                el.rounded(px(8.)).border_2().border_color(rgb(sky.focus))
-            })
+        setting_card(chrome, highlighted)
             .child(header)
             .when(expanded, |el| {
                 if row == Row::Ssh {
@@ -654,9 +742,6 @@ impl Workbench {
                         .px(px(12.))
                         .pb(px(8.))
                         .when(!stack, |el| el.pl(sky.metrics.target()))
-                        .when(row.category() == Category::Reading, |el| {
-                            el.child(self.reading_preview(sky))
-                        })
                         .child(Reveal::child(
                             options,
                             focused,

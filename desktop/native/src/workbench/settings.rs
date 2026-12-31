@@ -1,6 +1,8 @@
 //! A separate settings surface. The workspace stays mounted in the model so
 //! drafts, cutoff, cursor history, scroll handles and detail focus survive.
+mod appearance;
 mod catalog;
+mod controls;
 mod quota;
 mod reading;
 mod schedule;
@@ -9,7 +11,7 @@ mod ssh;
 mod sync;
 mod view;
 
-use std::time::Duration;
+use std::{cell::RefCell, time::Duration};
 
 use gpui::{
     AppContext, Context, Div, Entity, FocusHandle, ScrollHandle, Subscription, Task,
@@ -21,7 +23,9 @@ use super::{
 };
 use catalog::{Category, Row};
 
-const RESET_ORDER: isize = 8 + Category::ALL.len() as isize;
+const RESET_APPEARANCE_ORDER: isize = 8 + Category::ALL.len() as isize;
+const RESET_TYPOGRAPHY_ORDER: isize = RESET_APPEARANCE_ORDER + 1;
+pub(super) const RECOVER_ORDER: isize = RESET_TYPOGRAPHY_ORDER + 1;
 
 pub(super) struct Pane {
     invoker: WeakFocusHandle,
@@ -43,7 +47,9 @@ pub(super) struct Pane {
     ssh: ssh::SshPane,
     sync: sync::SyncPane,
     quota: quota::QuotaPane,
-    reset: FocusHandle,
+    reset_appearance: FocusHandle,
+    reset_typography: FocusHandle,
+    visible: RefCell<catalog::VisibleIndexMap>,
     actions: super::controls::CommandStops,
     jump: Option<Row>,
     highlight: Option<Task<()>>,
@@ -130,7 +136,8 @@ impl Workbench {
         let back = handle(4);
         let trigger = handle(5);
         let clear_search = handle(7);
-        let reset = handle(RESET_ORDER);
+        let reset_appearance = handle(RESET_APPEARANCE_ORDER);
+        let reset_typography = handle(RESET_TYPOGRAPHY_ORDER);
         let pane = Pane {
             invoker,
             category: Category::General,
@@ -150,7 +157,9 @@ impl Workbench {
             ssh: ssh::SshPane::new(p, cx),
             sync: Default::default(),
             quota: Default::default(),
-            reset,
+            reset_appearance,
+            reset_typography,
+            visible: RefCell::default(),
             actions: Default::default(),
             expanded: None,
             jump: None,
@@ -205,6 +214,7 @@ impl Workbench {
         let Some(pane) = &mut self.settings else {
             return;
         };
+        let inline_row = matches!(row, Row::Language | Row::Refresh);
         if pane.searching(cx) {
             pane.jump = Some(row);
             pane.category = row.category();
@@ -219,13 +229,19 @@ impl Workbench {
                     }
                 });
             }));
-            pane.expanded = Some(row);
+            pane.expanded = (!inline_row).then_some(row);
         } else {
             pane.highlight = None;
-            pane.expanded = (pane.expanded != Some(row)).then_some(row);
+            pane.expanded = if inline_row {
+                None
+            } else {
+                (pane.expanded != Some(row)).then_some(row)
+            };
         }
         pane.font_page = 0;
-        pane.scroll[pane.category as usize].scroll_to_top_of_item(row.position());
+        if let Some(index) = pane.visible.borrow().index_of_row(row) {
+            pane.scroll[pane.category as usize].scroll_to_top_of_item(index);
+        }
         window.focus(&pane.rows[row as usize], cx);
         if pane.expanded == Some(Row::Ssh) {
             self.load_ssh(cx);

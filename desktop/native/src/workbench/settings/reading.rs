@@ -1,7 +1,11 @@
-use gpui::{Context, Div, Window, div, prelude::*, px, rgb, text};
+use gpui::{AnyElement, Context, Div, Window, div, prelude::*, px, rgb, text};
 
-use super::{Pane, Row, Sky, Workbench};
-use crate::{prefs::Reading, theme};
+use super::{
+    Pane, Row, Sky, Workbench,
+    catalog::{AppearanceSection, DetailSlot},
+    controls::{section_header, setting_card},
+};
+use crate::{platform::Appearance, prefs::Reading, theme, theme::Chrome, workbench::icon::Icon};
 
 const PAGE: usize = 4;
 
@@ -39,15 +43,66 @@ impl Workbench {
         self.font = theme::body_font(cx.text_system(), &self.reading.family);
     }
 
-    pub(super) fn reset_reading(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reset_typography(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.reading = Reading::default();
         self.resolve_family(cx);
         if let Some(pane) = &mut self.settings {
             pane.font_page = 0;
-            window.focus(&pane.reset, cx);
+            window.focus(&pane.reset_typography, cx);
         }
         self.save_preferences(self.reading.edits());
         cx.notify();
+    }
+
+    pub(super) fn typography_entries(
+        &self,
+        chrome: Chrome,
+        appearance: Appearance,
+        stack: bool,
+        cx: &Context<Self>,
+    ) -> Vec<(DetailSlot, AnyElement)> {
+        let p = self.prefs;
+        let sky = chrome.sky;
+        let pane = self.settings.as_ref().unwrap();
+        let reset = chrome
+            .button(
+                "typography-reset",
+                p.tr("重置排版默认", "Reset typography"),
+                Icon::Refresh,
+                false,
+            )
+            .accessibility_id("typography-reset")
+            .track_focus(&pane.reset_typography)
+            .on_click(cx.listener(|view, _, window, cx| view.reset_typography(window, cx)))
+            .into_any_element();
+        let mut entries = vec![(
+            DetailSlot::Section(AppearanceSection::Typography),
+            section_header(
+                AppearanceSection::Typography.identity(),
+                AppearanceSection::Typography.title(p),
+                Some(reset),
+                sky,
+            )
+            .into_any_element(),
+        )];
+        for row in [Row::Family, Row::Size, Row::Scale, Row::Density] {
+            entries.push((
+                DetailSlot::Row(row),
+                self.setting_row(row, appearance, chrome, stack, cx)
+                    .into_any_element(),
+            ));
+        }
+        entries.push((
+            DetailSlot::Auxiliary("typography-preview"),
+            setting_card(chrome, false)
+                .id("typography-preview")
+                .accessibility_id("typography-preview")
+                .px(sky.metrics.gap(16.))
+                .py(sky.metrics.gap(8.))
+                .child(self.reading_preview(sky))
+                .into_any_element(),
+        ));
+        entries
     }
 
     pub(super) fn matches_setting(&self, row: Row, query: &str) -> bool {

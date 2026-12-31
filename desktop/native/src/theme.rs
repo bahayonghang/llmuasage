@@ -70,7 +70,6 @@ pub(crate) struct Chrome {
     pub root: gpui::Rgba,
     pub strip: gpui::Rgba,
     pub content: gpui::Rgba,
-    #[allow(dead_code)] // Consumed by 64px setting cards in #121.
     pub card: gpui::Rgba,
     pub hover_wash: gpui::Rgba,
     pub press_wash: gpui::Rgba,

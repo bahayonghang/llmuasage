@@ -1,0 +1,456 @@
+use std::{cell::Cell, rc::Rc};
+
+use gpui::{
+    AnyElement, Bounds, Context, Div, FocusHandle, FontWeight, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, Pixels, Role, SharedString, Stateful, Toggled, Window,
+    accesskit, canvas, div, prelude::*, px, rgb,
+};
+
+use super::Workbench;
+use crate::{
+    theme::{Chrome, Sky},
+    workbench::controls::CommandStops,
+    workbench::icon::Icon,
+};
+
+pub(super) fn section_header(
+    id: &'static str,
+    title: &'static str,
+    trailing: Option<AnyElement>,
+    sky: Sky,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .w_full()
+        .max_w(sky.metrics.px(980.))
+        .flex()
+        .items_center()
+        .justify_between()
+        .flex_wrap()
+        .gap(px(8.))
+        .pt(sky.metrics.gap(8.))
+        .pb(sky.metrics.gap(4.))
+        .child(
+            div()
+                .id((id, 0usize))
+                .role(Role::Heading)
+                .aria_level(2)
+                .aria_label(title)
+                .text_size(crate::theme::type_size(14.))
+                .line_height(crate::theme::type_size(20.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(sky.secondary))
+                .child(title),
+        )
+        .when_some(trailing, |el, node| el.child(node))
+}
+
+pub(super) fn setting_card(chrome: Chrome, highlighted: bool) -> Div {
+    let sky = chrome.sky;
+    div()
+        .w_full()
+        .max_w(sky.metrics.px(980.))
+        .mb(sky.metrics.gap(8.))
+        .bg(chrome.card)
+        .rounded(px(8.))
+        .border_color(rgb(if highlighted { sky.focus } else { sky.divider }))
+        .when(!highlighted, |el| el.border_1())
+        .when(highlighted, |el| el.border_2())
+}
+
+pub(super) struct SegmentedSpec<'a> {
+    pub id: &'static str,
+    pub labels: &'a [String],
+    pub selected: usize,
+    pub base_order: isize,
+}
+
+pub(super) fn segmented_control(
+    spec: SegmentedSpec<'_>,
+    actions: &CommandStops,
+    sky: Sky,
+    cx: &Context<Workbench>,
+    on_select: impl Fn(&mut Workbench, usize, &mut Window, &mut Context<Workbench>) + Clone + 'static,
+) -> Stateful<Div> {
+    let SegmentedSpec {
+        id,
+        labels,
+        selected,
+        base_order,
+    } = spec;
+    div()
+        .id(id)
+        .accessibility_id(id)
+        .role(Role::RadioGroup)
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(4.))
+        .children(labels.iter().enumerate().map(|(index, label)| {
+            let active = index == selected;
+            let focus = actions.focus((id, index), base_order + index as isize, cx);
+            let handler = on_select.clone();
+            let text_label = label.clone();
+            div()
+                .id((id, index))
+                .accessibility_id(format!("{id}-{index}"))
+                .role(Role::RadioButton)
+                .aria_label(text_label.clone())
+                .aria_toggled(if active {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .track_focus(&focus)
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .min_h(sky.metrics.target())
+                .min_w(sky.metrics.target())
+                .px(px(12.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(rgb(if active { sky.focus } else { sky.control_edge }))
+                .when(active, |el| {
+                    el.bg(rgb(sky.input_wash))
+                        .text_color(rgb(sky.input))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .gap(px(4.))
+                        .child(Icon::Done.sized(sky.metrics.px(16.)))
+                })
+                .when(!active, |el| el.bg(rgb(sky.sheet)).text_color(rgb(sky.ink)))
+                .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+                .active(move |s| s.border_2().border_color(rgb(sky.focus)))
+                .focus(move |s| sky.focus_outline(s).border_2())
+                .child(text_label)
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    handler(view, index, window, cx);
+                }))
+        }))
+}
+
+#[allow(dead_code)] // Consumed by appearance switches in #122.
+pub(super) struct SwitchSpec {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub checked: bool,
+    pub enabled: bool,
+}
+
+#[allow(dead_code)] // Consumed by appearance switches in #122.
+pub(super) fn toggle_switch(
+    spec: SwitchSpec,
+    focus: &FocusHandle,
+    sky: Sky,
+    cx: &Context<Workbench>,
+    on_toggle: impl Fn(&mut Workbench, bool, &mut Window, &mut Context<Workbench>) + 'static,
+) -> impl IntoElement {
+    let SwitchSpec {
+        id,
+        label,
+        checked,
+        enabled,
+    } = spec;
+    let track = div()
+        .w(px(40.))
+        .h(px(20.))
+        .rounded(px(999.))
+        .border_1()
+        .border_color(rgb(if checked { sky.focus } else { sky.control_edge }))
+        .when(checked, |el| el.bg(rgb(sky.focus)))
+        .when(!checked, |el| el.bg(rgb(sky.sheet)))
+        .flex()
+        .items_center()
+        .px(px(3.))
+        .when(checked, |el| el.justify_end())
+        .child(div().size(px(12.)).rounded(px(999.)).bg(rgb(if checked {
+            sky.sheet
+        } else {
+            sky.ink
+        })));
+    let control = div()
+        .id(id)
+        .accessibility_id(id)
+        .role(Role::Switch)
+        .aria_label(label)
+        .aria_toggled(if checked {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
+        .track_focus(focus)
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(8.))
+        .min_h(sky.metrics.target())
+        .min_w(sky.metrics.target())
+        .px(px(8.))
+        .rounded(px(6.))
+        .border_2()
+        .border_color(gpui::transparent_black())
+        .focus(move |s| sky.focus_outline(s))
+        .when(enabled, |el| {
+            el.hover(move |s| s.bg(rgb(sky.input_wash)))
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    on_toggle(view, !checked, window, cx);
+                }))
+        })
+        .child(track);
+    if enabled {
+        control.into_any_element()
+    } else {
+        crate::workbench::controls::Unavailable::pager(control, false, false, sky)
+            .into_any_element()
+    }
+}
+
+#[allow(dead_code)] // Consumed by the Surface Wash slider in #122.
+pub(super) struct SliderSpec {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub value: u8,
+    pub min: u8,
+    pub max: u8,
+    pub enabled: bool,
+}
+
+#[allow(dead_code)] // Consumed by the Surface Wash slider in #122.
+pub(super) fn slider_control(
+    spec: SliderSpec,
+    focus: &FocusHandle,
+    sky: Sky,
+    cx: &Context<Workbench>,
+    on_change: impl Fn(&mut Workbench, u8, &mut Window, &mut Context<Workbench>) + Clone + 'static,
+) -> impl IntoElement {
+    let SliderSpec {
+        id,
+        label,
+        value,
+        min,
+        max,
+        enabled,
+    } = spec;
+    let clamped = value.clamp(min, max);
+    let span = f32::from(max.saturating_sub(min).max(1));
+    let ratio = f32::from(clamped.saturating_sub(min)) / span;
+    let track_bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
+    let capture = track_bounds.clone();
+    let down_bounds = track_bounds.clone();
+    let move_bounds = track_bounds;
+    let down_cb = on_change.clone();
+    let move_cb = on_change.clone();
+    let key_cb = on_change;
+
+    let value_for_pos =
+        move |position: gpui::Point<Pixels>, bounds: Bounds<Pixels>| -> Option<u8> {
+            let width = f32::from(bounds.size.width);
+            if width <= 1. {
+                return None;
+            }
+            let frac = ((f32::from(position.x) - f32::from(bounds.origin.x)) / width).clamp(0., 1.);
+            Some(min + (frac * span).round() as u8)
+        };
+
+    let track = div()
+        .relative()
+        .flex()
+        .items_center()
+        .flex_1()
+        .min_w(px(140.))
+        .h(sky.metrics.target())
+        .child(
+            canvas(
+                move |bounds, _, _| {
+                    capture.set(bounds);
+                },
+                |_, _, _, _| (),
+            )
+            .absolute()
+            .inset_0(),
+        )
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .h(px(6.))
+                .rounded(px(999.))
+                .bg(rgb(sky.divider))
+                .border_1()
+                .border_color(rgb(sky.control_edge))
+                .child(
+                    div()
+                        .h_full()
+                        .rounded(px(999.))
+                        .w(gpui::relative(ratio))
+                        .bg(rgb(if enabled { sky.focus } else { sky.secondary })),
+                ),
+        )
+        .when(enabled, |el| {
+            el.on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, event: &MouseDownEvent, window, cx| {
+                    if let Some(next) = value_for_pos(event.position, down_bounds.get()) {
+                        down_cb(view, next, window, cx);
+                    }
+                }),
+            )
+            .on_mouse_move(cx.listener(
+                move |view, event: &MouseMoveEvent, window, cx| {
+                    if event.pressed_button == Some(MouseButton::Left)
+                        && let Some(next) = value_for_pos(event.position, move_bounds.get())
+                    {
+                        move_cb(view, next, window, cx);
+                    }
+                },
+            ))
+        });
+
+    let root = div()
+        .id(id)
+        .accessibility_id(id)
+        .role(Role::Slider)
+        .aria_label(label)
+        .aria_value(format!("{clamped}%"))
+        .aria_numeric_value(f64::from(clamped))
+        .aria_min_numeric_value(f64::from(min))
+        .aria_max_numeric_value(f64::from(max))
+        .aria_numeric_value_step(1.)
+        .aria_orientation(accesskit::Orientation::Horizontal)
+        .track_focus(focus)
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .min_h(sky.metrics.target())
+        .min_w(px(220.))
+        .px(px(8.))
+        .rounded(px(6.))
+        .border_2()
+        .border_color(gpui::transparent_black())
+        .focus(move |s| sky.focus_outline(s))
+        .when(enabled, |el| {
+            el.on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
+                let next = match event.keystroke.key.as_str() {
+                    "left" | "down" => clamped.saturating_sub(1).max(min),
+                    "right" | "up" => clamped.saturating_add(1).min(max),
+                    "pagedown" => clamped.saturating_sub(10).max(min),
+                    "pageup" => clamped.saturating_add(10).min(max),
+                    "home" => min,
+                    "end" => max,
+                    _ => return,
+                };
+                if next != clamped {
+                    key_cb(view, next, window, cx);
+                }
+                cx.stop_propagation();
+            }))
+        })
+        .child(track)
+        .child(
+            div()
+                .min_w(px(44.))
+                .text_right()
+                .font_family(sky.numbers)
+                .child(format!("{clamped}%")),
+        );
+
+    if enabled {
+        root.into_any_element()
+    } else {
+        crate::workbench::controls::Unavailable::pager(root, false, false, sky).into_any_element()
+    }
+}
+
+#[allow(dead_code)] // Consumed by the 12-20px font size stepper in #123.
+pub(super) struct StepperSpec {
+    pub id: &'static str,
+    pub dec_label: &'static str,
+    pub inc_label: &'static str,
+    pub value_label: SharedString,
+    pub can_dec: bool,
+    pub can_inc: bool,
+    pub base_order: isize,
+}
+
+#[allow(dead_code)] // Consumed by the 12-20px font size stepper in #123.
+pub(super) fn stepper_control(
+    spec: StepperSpec,
+    actions: &CommandStops,
+    sky: Sky,
+    cx: &Context<Workbench>,
+    on_step: impl Fn(&mut Workbench, i8, &mut Window, &mut Context<Workbench>) + Clone + 'static,
+) -> Stateful<Div> {
+    let StepperSpec {
+        id,
+        dec_label,
+        inc_label,
+        value_label,
+        can_dec,
+        can_inc,
+        base_order,
+    } = spec;
+    let make_btn = |suffix: &'static str,
+                    slot: usize,
+                    text_symbol: &'static str,
+                    label: &'static str,
+                    enabled: bool,
+                    delta: i8,
+                    order: isize| {
+        let focus = actions.focus((id, slot), order, cx);
+        let handler = on_step.clone();
+        let btn: Stateful<Div> = div()
+            .id((id, slot))
+            .accessibility_id(format!("{id}-{suffix}"))
+            .role(Role::Button)
+            .aria_label(label)
+            .track_focus(&focus)
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_w(sky.metrics.target())
+            .min_h(sky.metrics.target())
+            .rounded(px(6.))
+            .border_1()
+            .border_color(rgb(sky.control_edge))
+            .bg(rgb(sky.sheet))
+            .focus(move |s| sky.focus_outline(s).border_2())
+            .child(text_symbol)
+            .when(enabled, |el| {
+                el.hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        handler(view, delta, window, cx);
+                    }))
+            });
+        if enabled {
+            btn.into_any_element()
+        } else {
+            crate::workbench::controls::Unavailable::pager(btn, false, false, sky)
+                .into_any_element()
+        }
+    };
+    div()
+        .id(id)
+        .accessibility_id(id)
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(make_btn("dec", 0, "−", dec_label, can_dec, -1, base_order))
+        .child(
+            div()
+                .min_w(px(56.))
+                .text_center()
+                .font_family(sky.numbers)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(value_label),
+        )
+        .child(make_btn(
+            "inc",
+            1,
+            "+",
+            inc_label,
+            can_inc,
+            1,
+            base_order + 1,
+        ))
+}

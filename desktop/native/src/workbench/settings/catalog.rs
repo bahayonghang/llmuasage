@@ -8,7 +8,6 @@ use crate::{
 pub(super) enum Category {
     General,
     Appearance,
-    Reading,
     Sources,
     Ssh,
     Sync,
@@ -17,10 +16,9 @@ pub(super) enum Category {
 }
 
 impl Category {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::General,
         Self::Appearance,
-        Self::Reading,
         Self::Sources,
         Self::Ssh,
         Self::Sync,
@@ -31,8 +29,7 @@ impl Category {
     pub fn label(self, p: Preferences) -> &'static str {
         match self {
             Self::General => p.tr("常规", "General"),
-            Self::Appearance => p.tr("外观", "Appearance"),
-            Self::Reading => p.tr("阅读", "Reading"),
+            Self::Appearance => p.tr("外观与排版", "Appearance & Typography"),
             Self::Quota => p.tr("额度", "Quota"),
             Self::Sources => p.tr("数据来源", "Data sources"),
             Self::Ssh => "SSH",
@@ -45,13 +42,84 @@ impl Category {
         match self {
             Self::General => ("general", Icon::Settings),
             Self::Appearance => ("appearance", Icon::Theme),
-            Self::Reading => ("reading", Icon::Reading),
             Self::Sources => ("sources", Icon::Sources),
             Self::Ssh => ("ssh", Icon::Host),
             Self::Sync => ("sync", Icon::Sync),
             Self::Schedule => ("schedule", Icon::Idle),
             Self::Quota => ("quota-settings", Icon::Quota),
         }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum AppearanceSection {
+    Theme,
+    Material,
+    Typography,
+}
+
+impl AppearanceSection {
+    #[cfg(test)]
+    pub const ALL: [Self; 3] = [Self::Theme, Self::Material, Self::Typography];
+
+    pub fn identity(self) -> &'static str {
+        match self {
+            Self::Theme => "section-theme",
+            Self::Material => "section-material",
+            Self::Typography => "section-typography",
+        }
+    }
+
+    pub fn title(self, p: Preferences) -> &'static str {
+        match self {
+            Self::Theme => p.tr("主题与配色", "Theme & colors"),
+            Self::Material => p.tr("毛玻璃与窗口材质", "Glass & window material"),
+            Self::Typography => p.tr("字体与排版", "Typography"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum DetailSlot {
+    Section(AppearanceSection),
+    Row(Row),
+    Auxiliary(&'static str),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct VisibleIndexMap {
+    slots: Vec<DetailSlot>,
+}
+
+impl VisibleIndexMap {
+    pub fn clear(&mut self) {
+        self.slots.clear();
+    }
+
+    pub fn push(&mut self, slot: DetailSlot) -> usize {
+        let index = self.slots.len();
+        self.slots.push(slot);
+        index
+    }
+
+    pub fn index_of_row(&self, row: Row) -> Option<usize> {
+        self.slots
+            .iter()
+            .position(|slot| *slot == DetailSlot::Row(row))
+    }
+
+    #[cfg(test)]
+    pub fn index_of_section(&self, section: AppearanceSection) -> Option<usize> {
+        self.slots
+            .iter()
+            .position(|slot| *slot == DetailSlot::Section(section))
+    }
+
+    #[cfg(test)]
+    pub fn index_of_aux(&self, key: &'static str) -> Option<usize> {
+        self.slots
+            .iter()
+            .position(|slot| *slot == DetailSlot::Auxiliary(key))
     }
 }
 
@@ -100,21 +168,29 @@ impl Row {
             Self::Ssh => Category::Ssh,
             Self::Sync => Category::Sync,
             Self::Schedule => Category::Schedule,
-            Self::Theme | Self::Material => Category::Appearance,
-            Self::Family | Self::Size | Self::Scale | Self::Density => Category::Reading,
+            Self::Theme
+            | Self::Material
+            | Self::Family
+            | Self::Size
+            | Self::Scale
+            | Self::Density => Category::Appearance,
         }
     }
 
-    pub fn position(self) -> usize {
-        Self::ALL
-            .into_iter()
-            .filter(|r| r.category() == self.category())
-            .position(|r| r == self)
-            .unwrap()
+    #[cfg(test)]
+    pub fn section(self) -> Option<AppearanceSection> {
+        match self {
+            Self::Theme => Some(AppearanceSection::Theme),
+            Self::Material => Some(AppearanceSection::Material),
+            Self::Family | Self::Size | Self::Scale | Self::Density => {
+                Some(AppearanceSection::Typography)
+            }
+            _ => None,
+        }
     }
 
     pub fn order(self) -> isize {
-        20 + (self as isize) * 16
+        100 + (self as isize) * 64
     }
 
     pub fn identity(self) -> (&'static str, Icon) {
@@ -298,10 +374,12 @@ impl Row {
             Self::Refresh => "auto_refresh_ms timer auto-refresh 30s 60s 自动刷新 间隔 计时",
             Self::Theme => "follow_system_theme light dark system mode 明亮 夜间 配色 ctrl+t",
             Self::Material => "backdrop mica glass transparency 透明 玻璃 云母",
-            Self::Family => "font_family typeface segoe ui 字体 字型 恢复阅读默认值 reset reading",
-            Self::Size => "text_size font size 正文 文字大小",
-            Self::Scale => "ui_scale zoom 界面缩放 放大 缩小",
-            Self::Density => "density spacing 行高 间距",
+            Self::Family => {
+                "font_family typeface segoe ui 字体 字型 阅读 reading 恢复排版默认 reset typography"
+            }
+            Self::Size => "text_size font size 正文 文字大小 阅读 reading",
+            Self::Scale => "ui_scale zoom 界面缩放 放大 缩小 阅读 reading",
+            Self::Density => "density spacing 行高 间距 阅读 reading",
             Self::Quota => {
                 "quota providers ttl_seconds cache 授权 启用 停用 缓存有效期 已启用 已停用 enabled disabled"
             }
@@ -418,6 +496,67 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn reading_category_is_merged_into_seven_categories_with_three_sections_and_aliases() {
+        use super::{AppearanceSection, Category, DetailSlot, VisibleIndexMap};
+        assert_eq!(Category::ALL.len(), 7);
+        assert_eq!(
+            Category::Appearance.label(Preferences::default()),
+            "外观与排版"
+        );
+        assert_eq!(
+            Category::Appearance.label(Preferences {
+                english: true,
+                ..Default::default()
+            }),
+            "Appearance & Typography"
+        );
+        assert_eq!(AppearanceSection::ALL.len(), 3);
+        for row in [Row::Family, Row::Size, Row::Scale, Row::Density] {
+            assert_eq!(row.category(), Category::Appearance);
+            assert_eq!(row.section(), Some(AppearanceSection::Typography));
+        }
+        assert_eq!(Row::Theme.section(), Some(AppearanceSection::Theme));
+        assert_eq!(Row::Material.section(), Some(AppearanceSection::Material));
+
+        let zh_hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches("阅读")).collect();
+        assert_eq!(zh_hits, [Row::Family, Row::Size, Row::Scale, Row::Density]);
+        // Quota's description mentions "saved readings", so verify all four
+        // former Reading rows match English "Reading" without matching Theme/Material.
+        for query in ["Reading", "reading"] {
+            let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
+            for row in [Row::Family, Row::Size, Row::Scale, Row::Density] {
+                assert!(hits.contains(&row), "{query} missing {row:?}");
+            }
+            assert!(!hits.contains(&Row::Theme) && !hits.contains(&Row::Material));
+        }
+
+        // Scroll index mapping accounts for section headers and auxiliary cards.
+        let mut map = VisibleIndexMap::default();
+        map.push(DetailSlot::Section(AppearanceSection::Theme));
+        map.push(DetailSlot::Row(Row::Theme));
+        map.push(DetailSlot::Section(AppearanceSection::Material));
+        map.push(DetailSlot::Row(Row::Material));
+        map.push(DetailSlot::Auxiliary("material-diagnostics"));
+        map.push(DetailSlot::Section(AppearanceSection::Typography));
+        map.push(DetailSlot::Row(Row::Family));
+        map.push(DetailSlot::Auxiliary("typography-preview"));
+        assert_eq!(map.index_of_section(AppearanceSection::Material), Some(2));
+        assert_eq!(map.index_of_row(Row::Material), Some(3));
+        assert_eq!(map.index_of_aux("material-diagnostics"), Some(4));
+        assert_eq!(map.index_of_row(Row::Family), Some(6));
+        assert_eq!(map.index_of_aux("typography-preview"), Some(7));
+        assert_eq!(map.index_of_row(Row::Sources), None);
+    }
+
+    #[test]
+    fn row_order_stride_prevents_focus_collisions_across_settings() {
+        for pair in Row::ALL.windows(2) {
+            assert!(pair[1].order() - pair[0].order() >= 64);
+        }
+        assert!(Row::ALL[0].order() > super::super::RECOVER_ORDER);
     }
 
     #[test]

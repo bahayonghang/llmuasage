@@ -36,7 +36,6 @@ pub(super) enum Icon {
     Back,
     Up,
     Material,
-    Reading,
     Family,
     Size,
     Scale,
@@ -47,22 +46,6 @@ pub(super) enum Icon {
 impl Icon {
     fn lines(self) -> &'static [&'static [(u8, u8)]] {
         match self {
-            Self::Reading => &[
-                &[
-                    (2, 3),
-                    (6, 3),
-                    (9, 5),
-                    (12, 3),
-                    (16, 3),
-                    (16, 14),
-                    (12, 14),
-                    (9, 16),
-                    (6, 14),
-                    (2, 14),
-                    (2, 3),
-                ],
-                &[(9, 5), (9, 16)],
-            ],
             Self::Family => &[&[(2, 15), (8, 3), (14, 15)], &[(4, 11), (12, 11)]],
             Self::Size => &[
                 &[(2, 4), (12, 4)],
