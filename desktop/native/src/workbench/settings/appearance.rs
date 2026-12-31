@@ -509,6 +509,9 @@ impl Workbench {
                 .gap(px(12.))
                 .p(sky.metrics.gap(12.))
                 .min_h(sky.metrics.px(64.).max(px(64.)))
+                .rounded(px(8.))
+                .border_2()
+                .border_color(gpui::transparent_black())
                 .child(row_heading(
                     Icon::Material,
                     title,
@@ -562,6 +565,9 @@ impl Workbench {
                 .gap(px(12.))
                 .p(sky.metrics.gap(12.))
                 .min_h(sky.metrics.px(64.).max(px(64.)))
+                .rounded(px(8.))
+                .border_2()
+                .border_color(gpui::transparent_black())
                 .child(row_heading(
                     Icon::Material,
                     title,
@@ -623,6 +629,9 @@ impl Workbench {
                 .gap(px(12.))
                 .p(sky.metrics.gap(12.))
                 .min_h(sky.metrics.px(64.).max(px(64.)))
+                .rounded(px(8.))
+                .border_2()
+                .border_color(gpui::transparent_black())
                 .child(row_heading(
                     Icon::Material,
                     title,
@@ -663,6 +672,9 @@ impl Workbench {
                 .flex_col()
                 .gap(px(8.))
                 .p(sky.metrics.gap(12.))
+                .rounded(px(8.))
+                .border_2()
+                .border_color(gpui::transparent_black())
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                 .child(diagnostic_line(
                     "material-diagnostics-preferred",

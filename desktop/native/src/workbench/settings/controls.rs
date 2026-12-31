@@ -3,7 +3,7 @@ use std::{cell::Cell, rc::Rc};
 use gpui::{
     AnyElement, Bounds, Context, Div, FocusHandle, FontWeight, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, Pixels, Role, SharedString, Stateful, Toggled, Window,
-    accesskit, canvas, div, prelude::*, px, rgb,
+    accesskit, canvas, div, fill, point, prelude::*, px, rgb, size,
 };
 
 use super::Workbench;
@@ -45,12 +45,14 @@ pub(super) fn section_header(
         .when_some(trailing, |el, node| el.child(node))
 }
 
+pub(super) const CARD_OUTER_GAP: f32 = 16.;
+
 pub(super) fn setting_card(chrome: Chrome, highlighted: bool) -> Div {
     let sky = chrome.sky;
     div()
         .w_full()
         .max_w(sky.metrics.px(980.))
-        .mb(sky.metrics.gap(8.))
+        .mb(sky.metrics.gap(CARD_OUTER_GAP))
         .bg(chrome.card)
         .rounded(px(8.))
         .border_color(rgb(if highlighted { sky.focus } else { sky.divider }))
@@ -111,8 +113,8 @@ pub(super) fn segmented_control(
                 .items_center()
                 .justify_center()
                 .flex_shrink_0()
-                .min_h(sky.metrics.target())
-                .min_w(sky.metrics.target())
+                .min_h(sky.metrics.target().max(px(45.)))
+                .min_w(sky.metrics.target().max(px(45.)))
                 .px(px(12.))
                 .rounded(px(6.))
                 .border_1()
@@ -203,8 +205,8 @@ pub(super) fn toggle_switch(
         .items_center()
         .justify_center()
         .gap(px(8.))
-        .min_h(sky.metrics.target())
-        .min_w(sky.metrics.target())
+        .min_h(sky.metrics.target().max(px(45.)))
+        .min_w(sky.metrics.target().max(px(45.)))
         .px(px(8.))
         .rounded(px(6.))
         .border_2()
@@ -232,6 +234,32 @@ pub(super) struct SliderSpec {
     pub min: u8,
     pub max: u8,
     pub enabled: bool,
+}
+
+const SLIDER_THUMB_SIZE: f32 = 16.;
+const SLIDER_THUMB_BORDER: f32 = 2.;
+
+pub(super) fn slider_thumb_bounds(
+    track: Bounds<Pixels>,
+    ratio: f32,
+) -> (Bounds<Pixels>, Bounds<Pixels>) {
+    let half = px(SLIDER_THUMB_SIZE / 2.);
+    let min_x = track.origin.x + half;
+    let max_x = (track.origin.x + track.size.width - half).max(min_x);
+    let cx = min_x + (max_x - min_x) * ratio.clamp(0., 1.);
+    let cy = track.origin.y + track.size.height / 2.;
+    let inner_size = SLIDER_THUMB_SIZE - SLIDER_THUMB_BORDER * 2.;
+    let inner_half = px(inner_size / 2.);
+    (
+        Bounds::new(
+            point(cx - half, cy - half),
+            size(px(SLIDER_THUMB_SIZE), px(SLIDER_THUMB_SIZE)),
+        ),
+        Bounds::new(
+            point(cx - inner_half, cy - inner_half),
+            size(px(inner_size), px(inner_size)),
+        ),
+    )
 }
 
 pub(super) fn slider_control(
@@ -305,6 +333,24 @@ pub(super) fn slider_control(
                         .bg(rgb(if enabled { sky.focus } else { sky.secondary })),
                 ),
         )
+        .child(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    let (outer, inner) = slider_thumb_bounds(bounds, ratio);
+                    let border_color = if enabled { sky.focus } else { sky.secondary };
+                    window.paint_quad(
+                        fill(outer, rgb(border_color)).corner_radii(px(SLIDER_THUMB_SIZE / 2.)),
+                    );
+                    window.paint_quad(
+                        fill(inner, rgb(sky.sheet))
+                            .corner_radii(px((SLIDER_THUMB_SIZE - SLIDER_THUMB_BORDER * 2.) / 2.)),
+                    );
+                },
+            )
+            .absolute()
+            .inset_0(),
+        )
         .when(enabled, |el| {
             el.on_mouse_down(
                 MouseButton::Left,
@@ -341,7 +387,7 @@ pub(super) fn slider_control(
         .flex()
         .items_center()
         .gap(px(12.))
-        .min_h(sky.metrics.target())
+        .min_h(sky.metrics.target().max(px(45.)))
         .min_w(px(220.))
         .px(px(8.))
         .rounded(px(6.))
@@ -431,8 +477,8 @@ pub(super) fn stepper_control(
             .flex()
             .items_center()
             .justify_center()
-            .min_w(sky.metrics.target())
-            .min_h(sky.metrics.target())
+            .min_w(sky.metrics.target().max(px(45.)))
+            .min_h(sky.metrics.target().max(px(45.)))
             .rounded(px(6.))
             .border_1()
             .border_color(rgb(sky.control_edge))
@@ -476,4 +522,61 @@ pub(super) fn stepper_control(
             focused,
             follow.scroll,
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slider_thumb_stays_centered_and_inside_track_at_extremes() {
+        let track = Bounds::new(point(px(10.), px(20.)), size(px(160.), px(44.)));
+        for (ratio, expected_cx) in [(0., 18.), (0.5, 90.), (1., 162.)] {
+            let (outer, inner) = slider_thumb_bounds(track, ratio);
+            assert_eq!(outer.size, size(px(16.), px(16.)));
+            assert_eq!(inner.size, size(px(12.), px(12.)));
+            assert_eq!(outer.origin.x + px(8.), px(expected_cx));
+            assert_eq!(outer.origin.y + px(8.), px(42.));
+            assert!(outer.origin.x >= track.origin.x);
+            assert!(outer.origin.x + outer.size.width <= track.origin.x + track.size.width);
+            assert_eq!(inner.origin.x - outer.origin.x, px(2.));
+            assert_eq!(inner.origin.y - outer.origin.y, px(2.));
+        }
+    }
+
+    fn contrast_ratio(fg: u32, bg: u32) -> f64 {
+        fn luminance(hex: u32) -> f64 {
+            let channel = |shift: u32| {
+                let s = ((hex >> shift) & 0xff) as f64 / 255.0;
+                if s <= 0.04045 {
+                    s / 12.92
+                } else {
+                    ((s + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        }
+        let (a, b) = (luminance(fg), luminance(bg));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn slider_thumb_border_meets_non_text_contrast() {
+        for (light, oled) in [(true, false), (false, false), (false, true)] {
+            let sky = Sky::new(light, oled, None);
+            for border in [sky.focus, sky.secondary] {
+                let contrast = contrast_ratio(border, sky.sheet);
+                assert!(
+                    contrast >= 3.0,
+                    "thumb border {border:#08x} on {:#08x} contrast {contrast:.4} < 3.0 (light={light}, oled={oled})",
+                    sky.sheet
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn card_outer_gap_exceeds_inner_padding_and_gap() {
+        const { assert!(CARD_OUTER_GAP > 12.) };
+    }
 }
