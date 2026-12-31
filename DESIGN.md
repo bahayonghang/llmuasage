@@ -205,8 +205,8 @@ colours. Use the following opaque light / dark pairs:
 
 | Role | Light ink on surface | Dark ink on surface |
 | --- | --- | --- |
-| Body | `#24303A` on `#FFFFFF` | `#E7EDF3` on `#18212B` |
-| Secondary | `#5C6B76` on `#FFFFFF` | `#A3AFBD` on `#18212B` |
+| Body | `#24303A` on `#FFFFFF` (rail `#F3F3F3`, card `#FAFAFA`) | `#E7EDF3` on `#242424` (rail `#202020`, card `#2C2C2C`) |
+| Secondary | `#52616B` on `#FFFFFF` (darkened from `#5C6B76` for native glass-wash contrast) | `#A3AFBD` on `#242424` |
 | Input / focus | `#1F6CB0` on `#EBF5FF` | `#82C0FF` on `#233242` |
 | Output | `#317A45` on `#EBF8EC` | `#7CD18F` on `#233527` |
 
