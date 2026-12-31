@@ -217,6 +217,7 @@ pub struct Workbench {
     numbers: &'static str,
     reading: crate::prefs::Reading,
     families: Option<Vec<String>>,
+    number_families: Option<Vec<String>>,
     _appearance_watch: gpui::Subscription,
 }
 
@@ -315,9 +316,13 @@ impl Workbench {
             focus,
             range_focus: filters::RangeFocus::new(cx),
             font: theme::body_font(cx.text_system(), &initial.reading.family),
+            numbers: theme::resolve_number_family(
+                cx.text_system(),
+                initial.reading.number_font.as_deref(),
+            ),
             reading: initial.reading,
             families: None,
-            numbers: theme::number_family(cx.text_system()),
+            number_families: None,
             _appearance_watch: appearance_watch,
         };
         cx.spawn(async move |this, cx| {

@@ -471,66 +471,113 @@ impl Workbench {
         let pane = self.settings.as_ref().unwrap();
         let p = self.prefs;
         let searching = pane.searching(cx);
-        let inline_general = !searching && matches!(row, Row::Language | Row::Refresh);
+        let inline_row = !searching
+            && matches!(
+                row,
+                Row::Language | Row::Refresh | Row::Size | Row::Scale | Row::Density
+            );
         let highlighted = pane.jump == Some(row) && pane.highlight.is_some();
         let (id, icon) = row.identity();
         let title = row.title(p);
         let description = row.description(p);
-        if inline_general {
-            let choices = row.choices(p);
-            let selected = match row {
-                Row::Language => usize::from(p.english),
-                Row::Refresh => crate::prefs::REFRESH_INTERVALS_MS
-                    .iter()
-                    .position(|&ms| ms == self.auto_refresh_ms)
-                    .unwrap_or(0),
-                _ => 0,
-            };
-            let picker = segmented_control(
-                SegmentedSpec {
-                    id,
-                    labels: &choices,
-                    selected,
-                    base_order: row.order() + 1,
-                },
-                &pane.actions,
-                sky,
-                cx,
-                move |view, index, window, cx| {
-                    if let Some(choice) = row.choices(view.prefs).get(index) {
-                        view.choose(row, index, choice, window, cx);
-                    }
-                },
+        if inline_row {
+            let stack_inline = stack || row == Row::Scale;
+            let summary = row.summary(
+                p,
+                self.auto_refresh_ms,
+                &self.reading,
+                self.selected_schedule(),
             );
+            let picker = if row == Row::Size {
+                super::controls::stepper_control(
+                    super::controls::StepperSpec {
+                        id: "text-size-stepper",
+                        dec_label: p.tr("减小字号", "Decrease text size"),
+                        inc_label: p.tr("增大字号", "Increase text size"),
+                        value_label: format!("{} px", self.reading.text_size).into(),
+                        can_dec: self.reading.text_size > super::catalog::SIZES[0],
+                        can_inc: self.reading.text_size
+                            < super::catalog::SIZES[super::catalog::SIZES.len() - 1],
+                        base_order: row.order() + 1,
+                    },
+                    &pane.actions,
+                    sky,
+                    cx,
+                    |view, delta, window, cx| {
+                        let min = super::catalog::SIZES[0];
+                        let max = super::catalog::SIZES[super::catalog::SIZES.len() - 1];
+                        let next = (i16::from(view.reading.text_size) + i16::from(delta))
+                            .clamp(i16::from(min), i16::from(max))
+                            as u8;
+                        if let Some(index) = super::catalog::SIZES.iter().position(|&s| s == next)
+                            && next != view.reading.text_size
+                        {
+                            view.choose(Row::Size, index, &format!("{next} px"), window, cx);
+                        }
+                    },
+                )
+                .into_any_element()
+            } else {
+                let choices = row.choices(p);
+                let selected = match row {
+                    Row::Language => usize::from(p.english),
+                    Row::Refresh => crate::prefs::REFRESH_INTERVALS_MS
+                        .iter()
+                        .position(|&ms| ms == self.auto_refresh_ms)
+                        .unwrap_or(0),
+                    Row::Scale => super::catalog::SCALES
+                        .iter()
+                        .position(|&s| s == self.reading.ui_scale)
+                        .unwrap_or(2),
+                    Row::Density => self.reading.density as usize,
+                    _ => 0,
+                };
+                segmented_control(
+                    SegmentedSpec {
+                        id,
+                        labels: &choices,
+                        selected,
+                        base_order: row.order() + 1,
+                    },
+                    &pane.actions,
+                    sky,
+                    cx,
+                    move |view, index, window, cx| {
+                        if let Some(choice) = row.choices(view.prefs).get(index) {
+                            view.choose(row, index, choice, window, cx);
+                        }
+                    },
+                )
+                .into_any_element()
+            };
             return setting_card(chrome, highlighted).child(
                 div()
-                    .id((id, 100usize))
+                    .id(id)
+                    .accessibility_id(id)
                     .role(Role::Group)
                     .aria_label(match row.shortcut() {
-                        Some((key, _)) => format!("{title} · {key}"),
-                        None => title.to_owned(),
+                        Some((key, _)) => format!("{title} · {key} · {summary}"),
+                        None => format!("{title} · {summary}"),
                     })
+                    .track_focus(&pane.rows[row as usize])
+                    .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
                     .flex()
-                    .when(stack, |el| el.flex_col().items_start())
-                    .when(!stack, |el| el.items_center())
+                    .when(stack_inline, |el| el.flex_col().items_start())
+                    .when(!stack_inline, |el| el.items_center())
                     .gap(px(12.))
                     .p(sky.metrics.gap(12.))
                     .min_h(sky.metrics.px(64.).max(px(64.)))
+                    .rounded(px(6.))
+                    .border_2()
+                    .border_color(gpui::transparent_black())
+                    .focus(move |s| sky.focus_outline(s))
                     .child(
                         div()
-                            .id(id)
-                            .accessibility_id(id)
-                            .track_focus(&pane.rows[row as usize])
                             .flex_1()
                             .min_w_0()
                             .flex()
                             .items_center()
                             .gap(px(12.))
-                            .rounded(px(6.))
-                            .border_2()
-                            .border_color(gpui::transparent_black())
-                            .focus(move |s| sky.focus_outline(s))
-                            .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
                             .child(icon.draw())
                             .child(
                                 div()
@@ -560,15 +607,15 @@ impl Workbench {
             );
         }
         let expanded = !searching && pane.expanded == Some(row);
-        let (choices, pages) = if !expanded {
-            (Vec::new(), 0)
-        } else if row == Row::Family {
-            self.font_options(pane, cx)
+        let choices = if !expanded || matches!(row, Row::Family | Row::NumberFont) {
+            Vec::new()
         } else {
-            (row.choices(p), 0)
+            row.choices(p)
         };
         let summary = if row == Row::Schedule && self.schedule_conflict {
             p.tr("已暂停", "Paused").to_owned()
+        } else if row == Row::NumberFont && self.reading.number_font.is_none() {
+            format!("{} · {}", p.tr("自动", "Auto"), self.numbers)
         } else {
             row.summary(
                 p,
@@ -585,7 +632,7 @@ impl Workbench {
         let below = stack
             || matches!(
                 row,
-                Row::Family | Row::Sources | Row::Ssh | Row::Sync | Row::Quota
+                Row::Family | Row::NumberFont | Row::Sources | Row::Ssh | Row::Sync | Row::Quota
             );
         let header = div()
             .id(id)
@@ -642,8 +689,13 @@ impl Workbench {
                             .child(description),
                     )
                     .when(below, |el| el.child(div().child(text!(value.clone()))))
-                    .when(row == Row::Family && !searching && !expanded, |el| {
+                    .when(row == Row::Family && (searching || !expanded), |el| {
                         el.when_some(self.fallback_notice(), |el, message| {
+                            el.child(text!(message))
+                        })
+                    })
+                    .when(row == Row::NumberFont && (searching || !expanded), |el| {
+                        el.when_some(self.number_fallback_notice(), |el, message| {
                             el.child(text!(message))
                         })
                     })
@@ -657,6 +709,24 @@ impl Workbench {
         setting_card(chrome, highlighted)
             .child(header)
             .when(expanded, |el| {
+                if row == Row::Family {
+                    return el.child(
+                        div()
+                            .px(px(12.))
+                            .pb(px(12.))
+                            .when(!stack, |el| el.pl(sky.metrics.target()))
+                            .child(self.font_picker_panel(pane, sky, cx)),
+                    );
+                }
+                if row == Row::NumberFont {
+                    return el.child(
+                        div()
+                            .px(px(12.))
+                            .pb(px(12.))
+                            .when(!stack, |el| el.pl(sky.metrics.target()))
+                            .child(self.number_font_picker_panel(pane, sky, cx)),
+                    );
+                }
                 if row == Row::Ssh {
                     return el.child(self.ssh_list(pane, sky, stack, cx));
                 }
@@ -747,9 +817,6 @@ impl Workbench {
                             focused,
                             &pane.scroll[row.category() as usize],
                         ))
-                        .when(row == Row::Family, |el| {
-                            el.child(self.font_pager(pages, sky, cx))
-                        })
                         .when(row == Row::Schedule, |el| {
                             el.child(self.schedule_permissions(pane, sky, cx))
                         }),

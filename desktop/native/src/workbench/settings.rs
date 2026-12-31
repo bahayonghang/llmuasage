@@ -42,7 +42,8 @@ pub(super) struct Pane {
     results: ScrollHandle,
     rows: [FocusHandle; Row::ALL.len()],
     expanded: Option<Row>,
-    font_page: usize,
+    font_picker: reading::FontPicker,
+    number_picker: reading::FontPicker,
     sources: sources::SourcePane,
     ssh: ssh::SshPane,
     sync: sync::SyncPane,
@@ -152,7 +153,8 @@ impl Workbench {
             scroll: Default::default(),
             results: ScrollHandle::default(),
             rows,
-            font_page: 0,
+            font_picker: reading::FontPicker::new(reading::FontKind::Body, p, cx),
+            number_picker: reading::FontPicker::new(reading::FontKind::Number, p, cx),
             sources: Default::default(),
             ssh: ssh::SshPane::new(p, cx),
             sync: Default::default(),
@@ -214,7 +216,10 @@ impl Workbench {
         let Some(pane) = &mut self.settings else {
             return;
         };
-        let inline_row = matches!(row, Row::Language | Row::Refresh);
+        let inline_row = matches!(
+            row,
+            Row::Language | Row::Refresh | Row::Size | Row::Scale | Row::Density
+        );
         if pane.searching(cx) {
             pane.jump = Some(row);
             pane.category = row.category();
@@ -238,15 +243,18 @@ impl Workbench {
                 (pane.expanded != Some(row)).then_some(row)
             };
         }
-        pane.font_page = 0;
         if let Some(index) = pane.visible.borrow().index_of_row(row) {
             pane.scroll[pane.category as usize].scroll_to_top_of_item(index);
         }
         window.focus(&pane.rows[row as usize], cx);
-        if pane.expanded == Some(Row::Ssh) {
+        let expanded = pane.expanded;
+        if expanded == Some(Row::Ssh) {
             self.load_ssh(cx);
         } else {
             pane.ssh.dismiss();
+        }
+        if matches!(expanded, Some(Row::Family | Row::NumberFont)) {
+            self.prepare_font_picker(row, window, cx);
         }
         cx.notify();
     }
@@ -262,7 +270,7 @@ impl Workbench {
         let Some(pane) = &mut self.settings else {
             return;
         };
-        if pane.search.read(cx).composing() {
+        if pane.search.read(cx).composing() || pane.font_filter_composing(cx) {
             cx.propagate();
             return;
         }
@@ -391,6 +399,7 @@ impl Workbench {
                 self.prefs = profile.prefs;
                 self.reading = profile.reading;
                 self.resolve_family(cx);
+                self.resolve_number_family(cx);
                 self.auto_refresh_ms = profile.auto_refresh_ms;
                 self.reschedule_sync(profile.schedule, cx);
                 self.save_failed = false;
@@ -407,6 +416,8 @@ impl Workbench {
         if let Some(pane) = &self.settings {
             pane.ssh.localize(self.prefs, cx);
             pane.sync.translate(self.prefs, cx);
+            pane.font_picker.localize(self.prefs, cx);
+            pane.number_picker.localize(self.prefs, cx);
             pane.search.update(cx, |field, _| {
                 field.set_labels(search_label(self.prefs), search_hint(self.prefs))
             });
@@ -464,6 +475,11 @@ impl Workbench {
                 self.reading.family = choice.into();
                 self.resolve_family(cx);
                 Edit::FontFamily(choice.into())
+            }
+            Row::NumberFont => {
+                self.reading.number_font = (index > 0).then(|| choice.into());
+                self.resolve_number_family(cx);
+                Edit::NumberFont(self.reading.number_font.clone())
             }
             Row::Size => {
                 self.reading.text_size = catalog::SIZES[index];
