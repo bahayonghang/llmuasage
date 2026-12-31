@@ -214,7 +214,10 @@ impl Workbench {
         let Some(pane) = &mut self.settings else {
             return;
         };
-        let inline_row = matches!(row, Row::Language | Row::Refresh);
+        let inline_row = matches!(
+            row,
+            Row::Language | Row::Refresh | Row::Theme | Row::Material
+        );
         if pane.searching(cx) {
             pane.jump = Some(row);
             pane.category = row.category();
@@ -451,14 +454,10 @@ impl Workbench {
             }
             Row::Language => return self.change_locale(index == 1, cx),
             Row::Theme => {
-                self.prefs.oled = false;
-                self.prefs.follow_system = index == 0;
-                self.prefs.light = index == 1;
-                self.prefs.system_changed(matches!(
-                    window.appearance(),
-                    gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
-                ));
-                return self.save_theme(cx);
+                if let Some(&choice) = appearance::ThemeChoice::ALL.get(index) {
+                    return self.select_theme(choice, window, cx);
+                }
+                return;
             }
             Row::Family => {
                 self.reading.family = choice.into();
@@ -478,12 +477,10 @@ impl Workbench {
                 Edit::Density(self.reading.density)
             }
             Row::Material => {
-                self.prefs.backdrop = if index == 1 {
-                    crate::prefs::Backdrop::Solid
-                } else {
-                    crate::prefs::Backdrop::Mica
-                };
-                Edit::Backdrop(self.prefs.backdrop)
+                if let Some(&backdrop) = crate::prefs::Backdrop::ALL.get(index) {
+                    return self.select_backdrop(backdrop, cx);
+                }
+                return;
             }
             Row::Refresh => {
                 self.auto_refresh_ms = crate::prefs::REFRESH_INTERVALS_MS[index];

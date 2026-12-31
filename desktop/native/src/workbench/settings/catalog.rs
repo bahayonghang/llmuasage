@@ -268,8 +268,8 @@ impl Row {
                 "Reread local reports without running sync.",
             ),
             Self::Theme => p.tr(
-                "跟随 Windows，或指定浅色或深色。",
-                "Match Windows or choose light or dark.",
+                "跟随 Windows，或选择浅色、深色或 OLED 纯黑。",
+                "Match Windows, or choose light, dark, or OLED Pure Black.",
             ),
             Self::Material => p.tr(
                 "设置标题栏、侧栏和页头的背景。",
@@ -303,8 +303,9 @@ impl Row {
                 p.tr("跟随系统", "System"),
                 p.tr("浅色", "Light"),
                 p.tr("深色", "Dark"),
+                p.tr("OLED 纯黑", "OLED Pure Black"),
             ],
-            Self::Material => vec![p.tr("自动 Mica", "Auto Mica"), p.tr("实色", "Solid")],
+            Self::Material => vec!["Mica", "Mica Alt", "Acrylic", p.tr("实色", "Solid")],
             Self::Size => return SIZES.map(|s| format!("{s} px")).into(),
             Self::Scale => return SCALES.map(|s| format!("{s}%")).into(),
             Self::Density => vec![
@@ -355,15 +356,11 @@ impl Row {
                 .iter()
                 .position(|&ms| ms == interval)
                 .expect("validated refresh interval"),
-            Self::Theme if p.follow_system => 0,
-            Self::Theme => {
-                if p.light {
-                    1
-                } else {
-                    2
-                }
-            }
-            Self::Material => usize::from(p.backdrop == crate::prefs::Backdrop::Solid),
+            Self::Theme => super::appearance::theme_index(p),
+            Self::Material => crate::prefs::Backdrop::ALL
+                .iter()
+                .position(|&b| b == p.backdrop)
+                .unwrap_or(0),
         };
         self.choices(p).swap_remove(index)
     }
@@ -372,8 +369,12 @@ impl Row {
         let aliases = match self {
             Self::Language => "locale chinese english 简体中文 语言 ctrl+l",
             Self::Refresh => "auto_refresh_ms timer auto-refresh 30s 60s 自动刷新 间隔 计时",
-            Self::Theme => "follow_system_theme light dark system mode 明亮 夜间 配色 ctrl+t",
-            Self::Material => "backdrop mica glass transparency 透明 玻璃 云母",
+            Self::Theme => {
+                "follow_system_theme light dark system mode oled pure black 纯黑 明亮 夜间 配色 跟随系统 ctrl+t"
+            }
+            Self::Material => {
+                "backdrop mica mica alt mica_alt acrylic 亚克力 云母 glass 毛玻璃 transparency 透明 玻璃 surface_wash 柔雾 雾度 通透度 reduce_transparency 降低透明度 cleartype solid_cleartype 清晰文本 实色 窗口材质"
+            }
             Self::Family => {
                 "font_family typeface segoe ui 字体 字型 阅读 reading 恢复排版默认 reset typography"
             }
@@ -585,5 +586,80 @@ mod tests {
             assert_eq!(hits, [expected], "{query}");
         }
         assert!(!Row::ALL.into_iter().any(|r| r.matches("no-such-option")));
+    }
+
+    #[test]
+    fn theme_and_material_aliases_route_hidden_targets_cleanly() {
+        for query in [
+            "oled",
+            "pure black",
+            "OLED Pure Black",
+            "纯黑",
+            "follow_system_theme",
+            "跟随系统",
+            "明亮",
+            "夜间",
+            "配色",
+            "ctrl+t",
+        ] {
+            let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
+            assert_eq!(hits, [Row::Theme], "{query}");
+        }
+        for query in [
+            "backdrop",
+            "mica",
+            "mica alt",
+            "mica_alt",
+            "acrylic",
+            "亚克力",
+            "云母",
+            "glass",
+            "毛玻璃",
+            "transparency",
+            "透明",
+            "surface_wash",
+            "柔雾",
+            "雾度",
+            "通透度",
+            "reduce_transparency",
+            "降低透明度",
+            "cleartype",
+            "solid_cleartype",
+            "清晰文本",
+            "实色",
+            "窗口材质",
+        ] {
+            let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
+            assert_eq!(hits, [Row::Material], "{query}");
+        }
+        for english in [false, true] {
+            let base = Preferences {
+                english,
+                ..Preferences::default()
+            };
+            assert_eq!(Row::Theme.choices(base).len(), 4);
+            assert_eq!(Row::Material.choices(base).len(), 4);
+            assert_eq!(
+                Row::Theme.summary(
+                    Preferences { oled: true, ..base },
+                    0,
+                    &Default::default(),
+                    Default::default(),
+                ),
+                base.tr("OLED 纯黑", "OLED Pure Black")
+            );
+            assert_eq!(
+                Row::Material.summary(
+                    Preferences {
+                        backdrop: crate::prefs::Backdrop::Acrylic,
+                        ..base
+                    },
+                    0,
+                    &Default::default(),
+                    Default::default(),
+                ),
+                "Acrylic"
+            );
+        }
     }
 }

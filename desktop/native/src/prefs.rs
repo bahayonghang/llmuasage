@@ -24,7 +24,6 @@ pub enum Backdrop {
 }
 
 impl Backdrop {
-    #[allow(dead_code)] // Consumed by the Win11 backdrop picker in #122.
     pub const ALL: [Self; 4] = [Self::Mica, Self::MicaAlt, Self::Acrylic, Self::Solid];
 
     pub const fn key(self) -> &'static str {
@@ -113,7 +112,6 @@ impl Preferences {
         }
     }
 
-    #[allow(dead_code)] // Consumed by the appearance reset action in #122.
     pub fn appearance_default_edits() -> Vec<Edit> {
         vec![
             Edit::Theme {
@@ -466,7 +464,6 @@ pub fn load(paths: &AppPaths) -> Profile {
     })
 }
 
-#[allow(dead_code)] // Variants SurfaceWash/ReduceTransparency/SolidClearType are wired in #122.
 #[derive(Clone, Debug)]
 pub enum Edit {
     Locale(bool),
