@@ -342,7 +342,7 @@ def run(args, env, receipt, prefs):
         win.click("Back")
         win.see("back to reports", "Sync")
         win.click("Sync")
-        win.see("GPUI sync scope", "Start sync", contains=["pi (paths 1)", "All time"])
+        win.see("GPUI sync scope", "Start sync", contains=["pi (path 1)", "All time"])
         win.click("Start sync")
         win.see("GPUI sync completed", "Sync again", timeout=25)
         check("GPUI", 2)

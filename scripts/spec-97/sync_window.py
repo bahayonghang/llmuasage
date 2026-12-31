@@ -253,7 +253,7 @@ def run(args, env, receipt, prefs):
             win.see(period + " report", "Sync")
             win.click("Sync")
             win.see(period + " independent", "Start sync",
-                    contains=["Last 7 days", "Concurrency 2", "pi (paths 1)",
+                    contains=["Last 7 days", "Concurrency 2", "pi (path 1)",
                               "No online price updates.", "Report filters no longer limit sync."])
             win.click("Back")
             verify(period, 0)
@@ -263,7 +263,7 @@ def run(args, env, receipt, prefs):
         verify("refresh", 0)
         win.click("Sync")
         win.focus("review", "sync-back", "Start sync", "Review sync")
-        win.see("today is independent", contains=["Last 7 days", "Concurrency 2", "pi (paths 1)"])
+        win.see("today is independent", contains=["Last 7 days", "Concurrency 2", "pi (path 1)"])
         win.shot("sync-preview", 1280, "light")
         win.key(wc.VK_TAB)
         win.focus("confirm by keyboard", "sync-confirm", "Start sync")
@@ -373,7 +373,7 @@ def run(args, env, receipt, prefs):
             win.focus("return to retry", "toolbar-sync", "Retry sync")
         save(policy, {**old, "sources": {**old["sources"], "enabled": ["pi", "codex"]}})
         win.click("Retry sync")
-        win.see("confirm legacy", "Start sync", contains=["codex (paths 1)", "pi (paths 1)"])
+        win.see("confirm legacy", "Start sync", contains=["codex (path 1)", "pi (path 1)"])
         win.click("Start sync")
         win.see("legacy skipped", "Retry sync", contains=["Partial success"])
         win.shot("partial", 1280, "light")
@@ -394,7 +394,7 @@ def run(args, env, receipt, prefs):
             seed(f"scope-{index}", 3)
             win.click(action)
             win.see("confirm from " + period, "Start sync",
-                    contains=["Last 7 days", "Concurrency 2", "pi (paths 1)"])
+                    contains=["Last 7 days", "Concurrency 2", "pi (path 1)"])
             win.click("Start sync")
             win.see("completed from " + period, "Sync again")
             verify("execute " + period, 2 + index)
