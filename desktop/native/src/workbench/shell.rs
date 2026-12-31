@@ -18,15 +18,18 @@ impl Chrome {
         self.selectable_button(id, name, icon, compact, false)
     }
 
-    pub(super) fn selectable_button(
-        self,
-        id: &'static str,
-        name: impl Into<SharedString>,
-        icon: Icon,
-        compact: bool,
-        selected: bool,
-    ) -> Stateful<Div> {
-        let sky = self.sky;
+    fn hover_style(self, selected: bool, style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+        // GPUI 0.3 retains hover_state across Unavailable swaps sharing an
+        // ElementId and evaluates text colour during layout vs fill during
+        // paint. Keep each high-contrast foreground/background pair intact.
+        if self.sky.high_contrast {
+            let style = style.rounded(px(12.));
+            return if selected {
+                style
+            } else {
+                style.border_color(rgb(self.sky.focus))
+            };
+        }
         let (ink, wash) = self.highlighted();
         let (pressed_ink, pressed) = self.pressed();
         // A selected tab already uses the highlight. GPUI accepts one hover style per element.
@@ -35,18 +38,37 @@ impl Chrome {
         } else {
             (ink, wash)
         };
+        style.bg(rgb(hover)).text_color(rgb(hover_ink))
+    }
+
+    fn active_style(self, style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+        if self.sky.high_contrast {
+            return style.rounded(px(2.));
+        }
+        let (pressed_ink, pressed) = self.pressed();
+        style
+            .bg(rgb(pressed))
+            .text_color(rgb(pressed_ink))
+            .border_color(rgb(self.sky.focus))
+    }
+
+    pub(super) fn selectable_button(
+        self,
+        id: &'static str,
+        name: impl Into<SharedString>,
+        icon: Icon,
+        compact: bool,
+        selected: bool,
+    ) -> Stateful<Div> {
+        let (ink, wash) = self.highlighted();
         self.button_frame(id, name, icon, compact)
             .when(selected, |el| {
                 el.font_weight(FontWeight::SEMIBOLD)
                     .bg(rgb(wash))
                     .text_color(rgb(ink))
             })
-            .hover(move |s| s.bg(rgb(hover)).text_color(rgb(hover_ink)))
-            .active(move |s| {
-                s.bg(rgb(pressed))
-                    .text_color(rgb(pressed_ink))
-                    .border_color(rgb(sky.focus))
-            })
+            .hover(move |s| self.hover_style(selected, s))
+            .active(move |s| self.active_style(s))
     }
 
     // Shared structure and focus ring, without hover, press or pointer affordances.
@@ -230,5 +252,84 @@ impl Workbench {
     pub(super) fn collapsed(&self, window: &Window) -> bool {
         self.folded
             .unwrap_or(self.reading.metrics().narrow(window.viewport_size().width))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::Contrast;
+    use crate::theme::Sky;
+
+    fn hc_chrome(background: u32, text: u32) -> Chrome {
+        Sky::new(
+            false,
+            Some(Contrast {
+                background,
+                text,
+                highlight: text,
+                selected_text: background,
+            }),
+        )
+        .chrome(false)
+    }
+
+    #[test]
+    fn high_contrast_hover_and_active_preserve_colour_pair() {
+        for (background, text) in [(0, 0xffffff), (0xffffff, 0)] {
+            let chrome = hc_chrome(background, text);
+            for selected in [false, true] {
+                let hovered = chrome.hover_style(selected, gpui::StyleRefinement::default());
+                assert!(
+                    hovered.background.is_none(),
+                    "HC hover must not swap background (selected={selected})"
+                );
+                assert!(
+                    hovered.text.color.is_none(),
+                    "HC hover must not swap text colour (selected={selected})"
+                );
+                assert_eq!(
+                    hovered.corner_radii.top_left,
+                    Some(gpui::AbsoluteLength::Pixels(px(12.)))
+                );
+                if selected {
+                    assert!(hovered.border_color.is_none());
+                } else {
+                    assert_eq!(hovered.border_color, Some(rgb(chrome.sky.focus).into()));
+                }
+            }
+            let active = chrome.active_style(gpui::StyleRefinement::default());
+            assert!(
+                active.background.is_none(),
+                "HC active must not swap background"
+            );
+            assert!(
+                active.text.color.is_none(),
+                "HC active must not swap text colour"
+            );
+            assert_eq!(
+                active.corner_radii.top_left,
+                Some(gpui::AbsoluteLength::Pixels(px(2.)))
+            );
+        }
+    }
+
+    #[test]
+    fn standard_themes_keep_paired_hover_and_active_colours() {
+        for light in [false, true] {
+            let chrome = Sky::new(light, None).chrome(false);
+            let (ink, wash) = chrome.highlighted();
+            let (pressed_ink, pressed) = chrome.pressed();
+            let unselected = chrome.hover_style(false, gpui::StyleRefinement::default());
+            assert_eq!(unselected.background, Some(rgb(wash).into()));
+            assert_eq!(unselected.text.color, Some(rgb(ink).into()));
+            let selected = chrome.hover_style(true, gpui::StyleRefinement::default());
+            assert_eq!(selected.background, Some(rgb(pressed).into()));
+            assert_eq!(selected.text.color, Some(rgb(pressed_ink).into()));
+            let active = chrome.active_style(gpui::StyleRefinement::default());
+            assert_eq!(active.background, Some(rgb(pressed).into()));
+            assert_eq!(active.text.color, Some(rgb(pressed_ink).into()));
+            assert_eq!(active.border_color, Some(rgb(chrome.sky.focus).into()));
+        }
     }
 }
