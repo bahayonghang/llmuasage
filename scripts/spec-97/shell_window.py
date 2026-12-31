@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "spec-77"))
 from first_window import USER, check_exe, launch, require, until, windows as owned_windows
 from scope_window import ScopeWindow, assert_private, private_desktop
 from workload import check_folders, digest, isolate, save
-from shell_material import shell_contrast
+from shell_material import contrast_neutral, shell_contrast
 
 
 class ShellWindow(ScopeWindow):
@@ -34,7 +34,26 @@ class ShellWindow(ScopeWindow):
                       .replace("name=$c.Name;", """name=$c.Name; id=$c.AutomationId; key=$c.AcceleratorKey;
                          width=$c.BoundingRectangle.Width; height=$c.BoundingRectangle.Height;"""))
 
+    def post_click(self, name, nodes):
+        def named(node):
+            label = node["name"] or ""
+            return label == name or label.startswith(name + " · Ctrl+")
+        node, = [n for n in nodes if named(n) and n["enabled"] and not n["offscreen"]
+                 and n["role"] in ("ControlType.Button", "ControlType.TabItem",
+                                   "ControlType.RadioButton", "ControlType.ListItem",
+                                   "ControlType.CheckBox")]
+        x, y = gui.ScreenToClient(self.hwnd, (round(node["x"]), round(node["y"])))
+        w, h = self.size()
+        require(self.owned() and 0 <= x < w and 0 <= y < h, "Control left the target client")
+        pos = win32api.MAKELONG(x, y)
+        for msg, state in [(wc.WM_MOUSEMOVE, 0), (wc.WM_LBUTTONDOWN, wc.MK_LBUTTON),
+                           (wc.WM_LBUTTONUP, 0)]:
+            gui.PostMessage(self.hwnd, msg, state, pos)
+
     def capture(self, width, mode, panel=None):
+        from PIL import Image, ImageStat
+        from first_window import GET_BITS, attribute
+
         # Multiple private launches share one receipt and output directory.
         # Preserve every inactive frame, even for the same size and theme.
         label = panel
@@ -43,10 +62,41 @@ class ShellWindow(ScopeWindow):
             require(panel, "Duplicate unlabelled screenshot")
             sequence += 1
             label = f"{panel}-{sequence}"
-        super().capture(width, mode, label)
-        shot = self.receipt["images"][-1]
-        shot["sha256"] = digest(self.out / shot["file"])
-        shot["step_count"] = len(self.receipt["steps"])
+        self.check()
+        w, h = self.pixels(width)
+        require(self.size() == (w, h), f"Expected {w} x {h} client, got {self.size()}")
+        clear = self.interactive and self.unobscured()
+        backdrop = attribute(self.hwnd, 38)
+        caption = attribute(self.hwnd, 20)
+        dc = gui.GetWindowDC(self.hwnd)
+        target = gui.CreateCompatibleDC(dc)
+        bitmap = gui.CreateCompatibleBitmap(dc, w, h)
+        previous = gui.SelectObject(target, bitmap)
+        try:
+            require(self.owned(), "Window lost before capture")
+            require(USER.PrintWindow(self.hwnd, target, 3), "PrintWindow failed")
+            data = ctypes.create_string_buffer(w * h * 4)
+            require(GET_BITS(int(bitmap), len(data), data) == len(data), "Expected 32-bit device pixels")
+            image = Image.frombytes("RGB", (w, h), data, "raw", "BGRX")
+        finally:
+            gui.SelectObject(target, previous)
+            gui.DeleteObject(bitmap)
+            gui.DeleteDC(target)
+            gui.ReleaseDC(self.hwnd, dc)
+        levels = ImageStat.Stat(image.convert("L"))
+        require(levels.stddev[0] > 5, "Blank window capture")
+        require((levels.mean[0] > 128) == (mode == "light"), f"Expected rendered {mode} theme")
+        prefix = f"{label}-" if label else ""
+        name = f"{prefix}{mode}-{width}x800.png"
+        image.save(self.out / name)
+        self.receipt["images"].append({
+            "file": name, "client_px": [w, h], "mean_luma": levels.mean[0],
+            "contrast": contrast_neutral(image, mode, series=panel is None),
+            "foreground_clear": clear and self.unobscured(),
+            "dwm_backdrop": backdrop, "dwm_dark_caption": caption,
+            "sha256": digest(self.out / name),
+            "step_count": len(self.receipt["steps"]),
+        })
 
     def capture_overview(self, theme, backdrop, *, hovered=False, active=True):
         from PIL import Image
@@ -174,10 +224,15 @@ if ($button.Current.ProcessId -ne $element.Current.ProcessId) { throw 'Foreign c
 if ('__EXPAND__') {
     $pattern = $button.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     if ('__EXPAND__' -eq 'Expand') { $pattern.Expand() } else { $pattern.Collapse() }
-} elseif ($button.Current.ControlType -eq [System.Windows.Automation.ControlType]::TabItem) {
-    $button.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
 } else {
-    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $pat = $null
+    if ($button.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pat)) {
+        $pat.Select()
+    } elseif ($button.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pat)) {
+        $pat.Toggle()
+    } else {
+        $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
 }
 """.replace("__CONTROL__", control)
         script = script.replace("__EXPAND__", "" if expanded is None else "Expand" if expanded else "Collapse")

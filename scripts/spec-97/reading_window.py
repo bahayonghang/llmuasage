@@ -48,26 +48,25 @@ def rank_bounds(nodes):
     return long_rank["id"]
 
 
-def stacked_columns(win):
-    """Check solid ink in the numeric line, independent of AccessKit row labels."""
+def stacked_columns(win, text_size=18, ui_scale=150):
+    """Check solid ink in the numeric line, parameterized by (text_size, ui_scale)."""
     shot = win.receipt["images"][-1]
     nodes = win.receipt["steps"][-1]["uia"]
     ids = {node["id"]: node for node in nodes if node["id"]}
     pane, = [n for n in nodes if n["role"] == "ControlType.Pane"]
     scale = win.dpi / 96
+    ratio = (text_size / 14) * (ui_scale / 100)
     with Image.open(win.out / shot["file"]) as raw:
         image = raw.convert("L")
     edges = []
     for key in ("records-header", "event-row-0", "event-row-1"):
         node = ids[key]
-        # Header line two, or row line three. 24 logical px leading scaled
-        # by 18/14 (text), 150% (app) and the observed monitor DPI.
-        leading = 24 * 18 / 14 * 1.5
+        leading = 24 * ratio
         shift = leading / 2 if key == "records-header" else leading
         y = round(node["y"] - pane["y"] + image.height / 2 + shift * scale)
         start = round(node["left"] - pane["left"] + 80 * scale)
         end = round(node["right"] - pane["left"] - 8 * scale)
-        boundary = end - round(104 * 18 / 14 * 1.5 * scale)
+        boundary = end - round(104 * ratio * scale)
         dy = round(12 * scale)
         ink = [x for x in range(start, end)
                if min(image.getpixel((x, i)) for i in range(y - dy, y + dy)) < 170]
@@ -122,7 +121,8 @@ class ReadingWindow(SettingsWindow):
         for node in nodes:
             if node["offscreen"] or node["id"].startswith("caption-") or node["role"] not in (
                     "ControlType.Button", "ControlType.TabItem", "ControlType.Edit",
-                    "ControlType.RadioButton"):
+                    "ControlType.RadioButton", "ControlType.Slider", "ControlType.CheckBox",
+                    "ControlType.ListItem"):
                 continue
             require(node["name"] and min(node["width"], node["height"]) * 96 / self.dpi >= 44,
                     f"Small or unnamed control {node['id']}: {node['width']} × {node['height']}")
@@ -156,7 +156,7 @@ class ReadingWindow(SettingsWindow):
             ids = {n["id"]: n for n in nodes if n["id"]}
             node = ids[key]
             viewport = ids.get("settings-list")
-            if not viewport or key in ("reading-reset", "reading", "settings-back"):
+            if not viewport or key in ("appearance", "settings-back"):
                 return node, nodes
             offset = node["y"] - viewport["y"]
             if abs(offset) + node["height"] / 2 <= viewport["height"] / 2 + 1:
@@ -175,7 +175,7 @@ class ReadingWindow(SettingsWindow):
         self.enter(query)
         self.see("find " + query, name, "Search results")
         self.key(wc.VK_RETURN)
-        self.focus("reveal " + key, key, name)
+        self.focus("reveal " + key, key, contains=[name])
 
 
 @contextmanager
@@ -270,13 +270,23 @@ def journey(args, env, receipt, file):
     receipt["reading"] = [values]
     save(file, values)
     with opened(args, env, receipt, "light") as win:
+        win.click("Usage records")
+        win.see("default records", contains=["Expand record"])
+        default_ids = win.shot("default-records", 1280, "light")
+        default_img = win.receipt["images"][-1]
+        require(default_img.get("complete_rows", 0) >= 6,
+                f"Expected >= 6 complete rows at 1280x800, got {default_img.get('complete_rows')}")
         win.ctrl(",")
-        win.see("reading category", "Reading", timeout=3)
-        win.click("Reading")
-        win.shot("reading", 1280, "light", "Font family", "Text size", "App scale", "Density")
+        win.see("appearance category", "Appearance & Typography", timeout=3)
+        win.click("Appearance & Typography")
+        win.shot("reading", 1280, "light", "Font family", "Number font",
+                 "Text size · 14 px", "App scale · 100%", "Density · Standard")
         win.see("missing face is temporary", contains=["Font unavailable", "Segoe UI"])
         win.find("18 px", "text-size", "Text size")
-        win.choose_id("text-size-6")
+        for step_size in (15, 16, 17, 18):
+            win.choose_id("text-size-stepper-inc")
+            until(f"Text size did not step to {step_size}",
+                  lambda s=step_size: saved_document(file).get("text_size") == s)
         changed(file, receipt, text_size=18)
         win.shot("larger", 1280, "light")
         win.find("宽松", "density", "Density")
@@ -346,7 +356,8 @@ def journey(args, env, receipt, file):
         nodes = win.focus("large previous", "event-row-0")
         visible(nodes, "event-row-0", "reading-sheet")
         win.shot("big-rows", 720, "light")
-        stacked_columns(win)
+        reading = receipt["reading"][-1]
+        stacked_columns(win, reading["text_size"], reading["ui_scale"])
         win.key(wc.VK_RETURN)
         win.see("large disclosure", contains=["Collapse record 1 ·"])
         win.shot("big-details", 720, "light")
@@ -399,7 +410,7 @@ def journey(args, env, receipt, file):
         win.focus("return to events", "events-tab", "Next page")
         win.click("Settings")
         win.focus("settings at 150%", "settings-back")
-        win.click("Reading")
+        win.click("Appearance & Typography")
         win.shot("big-reading", 720, "light")
         win.see("missing face after restart", contains=["Font unavailable", "Segoe UI"])
         win.click("Search settings")
@@ -408,15 +419,14 @@ def journey(args, env, receipt, file):
         win.tab_to("density", "settings-list")
         win.shot("big-result-focus", 720, "light")
         win.key(wc.VK_ESCAPE)
-        win.click("Reading")
-        win.click("Font family")
-        for index in range(4):
-            win.tab_to(f"font-family-{index}", "settings-list")
-        win.tab_to("font-next", "settings-list")
+        win.click("Appearance & Typography")
+        win.choose_id("font-family")
+        win.tab_to("font-option-0", "settings-list")
+        win.key(wc.VK_DOWN)
+        win.key(wc.VK_DOWN)
         win.shot("big-font-focus", 720, "light")
-        win.key(wc.VK_RETURN)
-        win.tab_to("font-previous", "settings-list")
-        win.key(wc.VK_RETURN)
+        win.key(wc.VK_HOME)
+        win.key(wc.VK_END)
         win.ctrl("F")
         win.enter("compact")
         win.shot("big-search", 720, "light", "Search results", "Density")
@@ -428,7 +438,12 @@ def journey(args, env, receipt, file):
         win.key(wc.VK_SPACE)
         changed(file, receipt, density="compact")
         win.shot("big-change", 720, "light")
-        win.invoke("reading-reset")
+        win.choose_id("text-size-stepper-inc")
+        until("Text size did not step to 19", lambda: saved_document(file).get("text_size") == 19)
+        win.choose_id("text-size-stepper-inc")
+        changed(file, receipt, text_size=20)
+        win.shot("max-20px-150", 720, "light")
+        win.choose_id("typography-reset")
         changed(file, receipt, text_size=14, ui_scale=100, density="standard", font_family="Segoe UI")
         win.shot("reset", 720, "light")
         win.key(wc.VK_ESCAPE)
@@ -440,12 +455,17 @@ def journey(args, env, receipt, file):
     with opened(args, env, receipt, "light") as win:
         win.invoke("settings")
         win.find("Arial", "font-family", "Font family")
+        win.tab_to("font-filter", "settings-list")
+        win.enter("Arial")
         win.see("listed local font", "Arial")
         win.click("Arial")
         changed(file, receipt, font_family="Arial")
         win.shot("local-font", 1280, "light", "Arial")
         win.find("12 px", "text-size", "Text size")
-        win.choose_id("text-size-0")
+        for step_size in (13, 12):
+            win.choose_id("text-size-stepper-dec")
+            until(f"Text size did not step to {step_size}",
+                  lambda s=step_size: saved_document(file).get("text_size") == s)
         changed(file, receipt, text_size=12)
         win.find("compact", "density", "Density")
         win.choose_id("density-0")
@@ -463,9 +483,9 @@ def journey(args, env, receipt, file):
         win.see("small type records", contains=["Expand record"])
         win.shot("small-records", 720, "light")
         win.invoke("settings")
-        win.click("Reading")
+        win.click("Appearance & Typography")
         win.shot("small-reading", 720, "light")
-        win.click("Reset reading")
+        win.choose_id("typography-reset")
         changed(file, receipt, text_size=14, ui_scale=100, density="standard", font_family="Segoe UI")
 
 
@@ -474,24 +494,24 @@ def recovery(args, env, receipt, file):
     original = file.read_bytes()
     with opened(args, env, receipt, "light") as win:
         win.ctrl(",")
-        win.click("Reading")
+        win.click("Appearance & Typography")
         win.see("symbol font fallback", contains=["Font unavailable", "Segoe UI"])
         win.shot("symbol", 1280, "light", "Wingdings")
         require(original == file.read_bytes(), "A substitute font rewrote preferences")
-    for field, value in [("text_size", 19), ("ui_scale", "100"), ("density", True),
+    for field, value in [("text_size", 21), ("ui_scale", "100"), ("density", True),
                          ("font_family", 42)]:
         save(file, {field: value, "locale": "en"})
         damaged = file.read_bytes()
         with opened(args, env, receipt, "dark") as win:
             win.click("设置")
-            win.click("阅读")
-            win.click("恢复阅读默认值")
+            win.click("外观与排版")
+            win.choose_id("typography-reset")
             win.shot(field + "-protected", 1280, "dark", "重新读取")
             require(file.read_bytes() == damaged, "Automatic normalization overwrote a broken file")
-            save(file, dict(locale="en", theme="light", text_size=18, ui_scale=100))
+            save(file, dict(locale="en", theme="light", text_size=20, ui_scale=100))
             win.click("重新读取")
-            win.see("read valid replacement", "Reading", "Text size", absent=["重新读取"])
-            win.invoke("reading-reset")
+            win.see("read valid replacement", "Appearance & Typography", "Text size · 20 px", absent=["重新读取"])
+            win.choose_id("typography-reset")
             until("Could not save after repair", lambda: saved_document(file).get("text_size") == 14)
 
 

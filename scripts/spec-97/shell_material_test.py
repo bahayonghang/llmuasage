@@ -17,13 +17,24 @@ class MaterialPair(unittest.TestCase):
         common = dict(theme="dark", origin=(0, 0), client=(1280, 800), dpi=96,
                       foreground_unobstructed=True, advanced_effects=True, dwm_dark=1)
         areas = ("title", "header", "rail")
-        self.auto = dict(common, backdrop="auto", dwm_backdrop=2, controls={r: {} for r in roles},
+        self.auto = dict(common, backdrop="mica", dwm_backdrop=2, controls={r: {} for r in roles},
                          samples={area: [(40, 29, 26), (39, 29, 26)] for area in areas})
-        self.solid = dict(common, backdrop="solid", dwm_backdrop=1, controls={r: {} for r in roles},
-                          samples={area: [(18, 26, 34)] for area in areas})
+        self.solid = dict(common, backdrop="solid", solid_cleartype=True, dwm_backdrop=1,
+                          controls={r: {} for r in roles},
+                          samples={area: [(0x20, 0x20, 0x20)] for area in areas})
 
     def test_accepts_both_sync_status_and_sync_action(self):
         material.verify_pair(self.auto, self.solid)
+
+    def test_expected_dwm_matrix_distinguishes_solid_backings_and_materials(self):
+        self.assertEqual(material.expected_dwm_backdrops("mica"), (2,))
+        self.assertEqual(material.expected_dwm_backdrops("mica_alt"), (4,))
+        self.assertEqual(material.expected_dwm_backdrops("acrylic"), (3,))
+        self.assertEqual(material.expected_dwm_backdrops("solid", solid_cleartype=False), (2,))
+        self.assertEqual(material.expected_dwm_backdrops("solid", solid_cleartype=True), (0, 1))
+        self.assertEqual(material.expected_dwm_backdrops("acrylic", reduce_transparency=True), (2,))
+        self.assertEqual(material.expected_dwm_backdrops("acrylic", win11_supported=False), (0, 1))
+        self.assertEqual(material.expected_dwm_backdrops("acrylic", high_contrast=True), (0, 1))
 
     def test_rejects_missing_extra_or_substituted_controls_in_either_capture(self):
         for capture in (self.auto, self.solid):
@@ -103,11 +114,11 @@ class CompositedClient(unittest.TestCase):
         from tempfile import TemporaryDirectory
 
         sample = Image.new("RGB", (1600, 1000), "white")
-        sample.paste((90, 90, 90), (1360, 900, 1590, 990))
+        sample.paste((90, 90, 90), (1360, 900, 1600, 1000))
         with TemporaryDirectory() as temp, patch.object(material, "effects", return_value=True), \
                 patch.object(material, "pixels", return_value=sample), \
                 patch.object(material, "attribute", return_value=0):
-            with self.assertRaisesRegex(RuntimeError, "Sheet margin"):
+            with self.assertRaisesRegex(RuntimeError, "flush"):
                 material.capture(self.win, "light", "solid", Path(temp))
             self.assertEqual(list(Path(temp).iterdir()), [])
 

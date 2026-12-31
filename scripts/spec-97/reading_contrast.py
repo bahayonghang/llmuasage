@@ -79,9 +79,10 @@ def samples(image, nodes, name):
         result[label] = local_sample(image, box, ink, minimum, ring=ring)
 
     check("page", INK)
-    check(focus, BLUE, 3, ring=True)
+    ring_target = "font-list" if focus.startswith("font-option-") else focus
+    check(ring_target, BLUE, 3, ring=True)
     check(focus, BLUE if name in BLUE_FOCUS_CONTENT else INK,
-          3 if focus in {"reading", "nav-overview", "nav-records"} else 4.5)
+          3 if focus in {"appearance", "reading", "nav-overview", "nav-records", "font-list"} else 4.5)
     if name == "big-period-tail":
         check("record-period-1", INK)
     if name in CHARTS:
