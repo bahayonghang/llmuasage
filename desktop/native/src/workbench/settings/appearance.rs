@@ -706,6 +706,7 @@ impl Workbench {
                 false,
             )
             .accessibility_id("appearance-reset")
+            .h(sky.metrics.target().max(px(45.)))
             .track_focus(&pane.reset_appearance)
             .on_click(cx.listener(|view, _, window, cx| view.reset_appearance(window, cx)))
             .into_any_element();

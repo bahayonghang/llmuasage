@@ -285,6 +285,7 @@ impl Workbench {
                 false,
             )
             .accessibility_id("typography-reset")
+            .h(sky.metrics.target().max(px(45.)))
             .track_focus(&pane.reset_typography)
             .on_click(cx.listener(|view, _, window, cx| view.reset_typography(window, cx)))
             .into_any_element();
