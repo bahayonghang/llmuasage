@@ -23,3 +23,5 @@ ADR 目前以英文工程记录为主，并复用仓库根目录 `CONTEXT.md` �
 - [0015 — Oh My Pi source split](../../adr/0015-omp-source-split)
 - [0016 — Source-reported cost for Pi / Oh My Pi](../../adr/0016-source-reported-cost)
 - [0018 — Cindy passive source](../../adr/0018-cindy-passive-source)
+- [0019 — Runtime policy for local clients](../../adr/0019-runtime-policy)
+- [0020 — Windows GPUI native glass surface stack and preferences contract](../../adr/0020-windows-native-glass)

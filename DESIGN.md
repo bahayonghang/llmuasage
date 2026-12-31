@@ -228,22 +228,48 @@ localized accessible name and keyboard activation. Distinguish inactive
 chrome and restore/maximize. Keep business commands in the page header
 below. Start at 1280 × 800, clamping initial and minimum sizes to the work area.
 
-On Windows 11 desktop build 22621 or later with transparency enabled, use
-one system Mica backdrop through a clear root. Leave open space in the
-title bar, navigation and page header transparent. Protect individual
-labels and icons locally. Never tint the whole window, capture the desktop
-to fake glass, stack blurs or request continuous frames. Keep the reading
-sheet, charts, menus, tips, popups and notices opaque. Re-evaluate on
-activation, system changes and user changes. High contrast wins and uses
-system colours and shapes. Explicit solid, disabled transparency, Windows
-10, unsupported or unknown capabilities and failed read-back all use a
-solid field immediately.
+On Windows 11 desktop build 22621 or later, adopt the `style:native-glass`
+layered surface stack using upstream `gpui = "=0.3.0"` without forking the
+engine or attempting same-HWND external **HyperGlass** (`gpui_renderer_d3d11`
+already occupies the single `CreateTargetForHwnd(hwnd, false)` slot per
+ADR 0020 / Design Atlas ADR-0005). Support four user-selectable window
+materials: `mica` (`DWMSBT_MAINWINDOW`), `mica_alt` (`DWMSBT_TABBEDWINDOW`),
+`acrylic` (`DWMSBT_TRANSIENTWINDOW`), and `solid` (with `solid_cleartype`
+distinguishing instant-toggle Mica backing from full opaque ClearType
+backing). Do not paint `0.82` per-label/button backing patches behind chrome
+text or unselected navigation items; instead, coordinate the transparent title
+bar, full-height docked rail, and page header with one continuous asymmetric
+neutral **Surface Wash** driven by `surface_wash` (`0..=100`, default `50`),
+enforcing a higher readability floor on Acrylic chrome strips. Dock the main
+reading surface (all 7 business pages, startup/sync review, and Settings
+detail pane) flush `0 px` against the right and bottom window edges, separated
+from chrome by `1 px` hairlines with an `8 px` top-left inner corner. Keep
+chart plots, filters, menus, tooltips, dialogs, and popups opaque
+(`alpha == 1.0`) with `1 px` borders and zero outer halo shadow.
 
-Measure text (4.5:1), large type, controls, focus and essential graphics
-(3:1) against their final composited backgrounds, including black and white
-extremes. Compare unrounded ratios. Check pixels in unobstructed foreground
-light and dark captures against solid controls on the same wallpaper.
-Non-input desktop screenshots and DWM flags alone cannot establish Mica.
+Evaluate the fail-closed R1 precedence order at startup and on every system
+or setting change, preserving saved user preferences across overrides and
+restoring them automatically once cleared: (1) High contrast on, (2) high
+contrast query unknown, (3) damaged preferences read-only (reported
+distinctly from user-selected Solid), (4) system transparency off, (5) system
+transparency query unknown, (6) in-app reduce transparency on, (7) OLED Pure
+Black (`#000000`, yielding to High Contrast palettes when High Contrast is
+active), (8) Windows 10 (`< 22621`) or unknown OS build (Solid only, with
+Mica/Mica Alt/Acrylic hidden and explained inline), (9) Windows 11 user
+material choice, and (10) DWM write/readback failure. Synchronize
+`DWMWA_USE_IMMERSIVE_DARK_MODE` unconditionally at four moments (before first
+frame, system-appearance callback, window activation, and settings change).
+Restore `DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DEFAULT` explicitly when
+leaving Acrylic. Re-evaluate the material cache whenever any material input
+changes or a forced resync arrives. High contrast always wins and uses system
+colours and shape/border feedback without swapping foreground/background pairs.
+
+Measure unrounded text (4.5:1), large type, controls, focus and essential
+graphics (3:1) against their final composited backgrounds, including black
+and white extremes. Check pixels in unobstructed foreground light, dark,
+OLED, and reduced-transparency captures against solid controls on the same
+wallpaper. Non-input desktop screenshots and DWM flags alone cannot
+establish glass translucency.
 
 ### Navigation and commands
 
@@ -263,11 +289,25 @@ Tab and Shift+Tab move focus without selecting. Enter and Space activate
 once. Return focus to the invoker after dismissal. Keep sync, refresh,
 filters and export accessible wherever applicable as layouts change. Pin
 Settings in the footer. Keep language and appearance in Settings and expose
-Ctrl+L and Ctrl+T on the respective rows. Settings replaces business navigation
-with a searchable 232 px category rail and an independently scrollable detail
-column up to 980 px. At 760 px and below keep a 56 px rail with a search
-trigger. Use 64 px or taller expandable rows, and keep child actions separate
-from the header target. Search includes collapsed choices in both languages.
+Ctrl+L and Ctrl+T on the respective rows (`Ctrl+T` toggles Light and Dark;
+when OLED Pure Black is active, it switches to Light). Settings replaces
+business navigation with a searchable 232 px category rail covering 7
+categories in order: General, Appearance & Typography, Data sources, SSH,
+Sync, Schedule and Quota (merging the former Reading category into Appearance
+& Typography with three clear sections: Theme & colors, Glass & window
+material, and Font & typography). The detail surface fills the right pane
+flush `0 px` to the right and bottom edges with zero exposed wide-screen gap,
+while constraining its inner card stream to at most 980 px wide. At 760 px and
+below keep a 56 px rail with a search trigger. All 7 categories use standard
+64 px min-height, 8 px radius, bordered setting cards. General (Language and
+Statistics refresh) and Appearance & Typography use inline direct controls
+(segmented selectors, switches, sliders, steppers, and searchable scrollable
+font lists), with independent Reset actions for Glass/Appearance and
+Typography. Data sources, SSH, Sync, Schedule and Quota keep their existing
+expandable business forms inside the unified card frame. Search includes
+collapsed choices and bilingual `Reading` / `阅读` aliases across all
+typography rows; aliases for hidden or OS-unsupported material controls route
+to the visible material parent row and explain why they are unavailable.
 Return one level at a time, preserving report state and clearing quota identity
 on exit. Statistics refresh belongs to General and pauses in Settings.
 
@@ -284,19 +324,26 @@ settings or editing, preserve the current task and show the warning on
 ### Reading preferences
 
 Keep the default 14/24 type rhythm, 100% app scale and standard density.
-Offer local text families with a Segoe UI fallback, including CJK and
-symbols on custom faces. Keep numeric columns on a tabular face even
-when the chosen text family has proportional digits. Keep a missing
-family in the profile and identify the active substitute in Settings.
+Offer local text families through a searchable scrollable list (single Tab
+stop with arrow-key roaming, no 4-per-page pagination) with a Segoe UI
+fallback, including CJK and symbols on custom faces. Add an optional
+DirectWrite-verified monospace `number_font` (default Auto) wired dynamically
+to numeric columns and live preview across all report pages. Keep numeric
+columns on a tabular face even when the chosen text family has proportional
+digits. Keep a missing family or number font in the profile and identify the
+active substitute in Settings.
 
-Let the user choose 12–18 px body text before applying 80–150% app scale.
-Derive heading sizes and leading from the body. Scale app controls, chart
-labels and spacing in logical units. Leave DPI conversion to GPUI and keep
-the native caption geometry independent. Compact, standard and relaxed
-density change layout spacing and row height. Keep business targets at
-least 44 × 44 logical px even when zooming out. Reflow a crowded header,
-stack record fields and scroll enlarged content. Keep Back and Reset
-reachable at 720 × 800 with 18 px text and 150% app scale.
+Let the user choose 12–20 px body text (`1 px` stepper) before applying
+80–150% app scale. Derive heading sizes and leading from the body. Scale app
+controls, chart labels and spacing in logical units. Leave DPI conversion to
+GPUI and keep the native caption geometry independent. Compact, standard and
+relaxed density change layout spacing and row height. Keep business targets at
+least 44 × 44 logical px even when zooming out. Keep the proportional narrow
+collapse breakpoint (`20 px + 150%` ≈ `1628.57 px` may auto-collapse at
+`1600 px` while `<= 18 px + 150%` stays expanded at `1600 px` and all
+`12–20 px` combinations stay expanded at `>= 1700 px`). Reflow a crowded
+header, stack record fields and scroll enlarged content. Keep Back and Reset
+typography reachable at 720 × 800 with 20 px text and 150% app scale.
 
 ### Reading behavior analysis
 
@@ -359,7 +406,10 @@ and a full 20-event page at default settings in either language.
 
 ### Exploring usage and exporting CSV
 
-Keep Events, Trend and ranks, and Calendar on the same opaque sheet. Label
+Keep Events, Trend and ranks, and Calendar on the same flush reading surface
+(soft-washed when glass is active, opaque `alpha == 1.0` under Solid and
+overrides) while keeping chart plots, menus, tooltips, and dialogs opaque
+(`alpha == 1.0`). Label
 the metric and grouping separately. Match series numbers to rank numbers.
 Show local offsets on hourly marks and test for gaps between actual instants.
 Keep empty intervals distinct from zero readings. Mark the current keyboard
