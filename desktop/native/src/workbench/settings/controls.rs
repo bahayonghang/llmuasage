@@ -79,8 +79,8 @@ pub(super) fn segmented_control(
         base_order,
     } = spec;
     div()
-        .id(id)
-        .accessibility_id(id)
+        .id((id, 100usize))
+        .accessibility_id(format!("{id}-group"))
         .role(Role::RadioGroup)
         .flex()
         .flex_wrap()
@@ -130,7 +130,6 @@ pub(super) fn segmented_control(
         }))
 }
 
-#[allow(dead_code)] // Consumed by appearance switches in #122.
 pub(super) struct SwitchSpec {
     pub id: &'static str,
     pub label: &'static str,
@@ -138,7 +137,6 @@ pub(super) struct SwitchSpec {
     pub enabled: bool,
 }
 
-#[allow(dead_code)] // Consumed by appearance switches in #122.
 pub(super) fn toggle_switch(
     spec: SwitchSpec,
     focus: &FocusHandle,
@@ -206,7 +204,6 @@ pub(super) fn toggle_switch(
     }
 }
 
-#[allow(dead_code)] // Consumed by the Surface Wash slider in #122.
 pub(super) struct SliderSpec {
     pub id: &'static str,
     pub label: &'static str,
@@ -216,7 +213,6 @@ pub(super) struct SliderSpec {
     pub enabled: bool,
 }
 
-#[allow(dead_code)] // Consumed by the Surface Wash slider in #122.
 pub(super) fn slider_control(
     spec: SliderSpec,
     focus: &FocusHandle,
@@ -240,6 +236,7 @@ pub(super) fn slider_control(
     let down_bounds = track_bounds.clone();
     let move_bounds = track_bounds;
     let down_cb = on_change.clone();
+    let down_focus = focus.clone();
     let move_cb = on_change.clone();
     let key_cb = on_change;
 
@@ -291,6 +288,7 @@ pub(super) fn slider_control(
             el.on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, event: &MouseDownEvent, window, cx| {
+                    window.focus(&down_focus, cx);
                     if let Some(next) = value_for_pos(event.position, down_bounds.get()) {
                         down_cb(view, next, window, cx);
                     }
@@ -362,7 +360,6 @@ pub(super) fn slider_control(
     }
 }
 
-#[allow(dead_code)] // Consumed by the 12-20px font size stepper in #123.
 pub(super) struct StepperSpec {
     pub id: &'static str,
     pub dec_label: &'static str,
@@ -373,7 +370,6 @@ pub(super) struct StepperSpec {
     pub base_order: isize,
 }
 
-#[allow(dead_code)] // Consumed by the 12-20px font size stepper in #123.
 pub(super) fn stepper_control(
     spec: StepperSpec,
     actions: &CommandStops,
