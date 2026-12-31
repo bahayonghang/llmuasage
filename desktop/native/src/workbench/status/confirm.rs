@@ -177,7 +177,7 @@ impl Workbench {
                 let sources = preview.sources().map(|(source,count)| {
                     let name = source.as_str();
                     if count==0 { format!("{name} ({})",p.tr("自动","auto")) }
-                    else {format!("{name} ({} {count})",p.tr("指定路径","paths"))}
+                    else {format!("{name} ({} {count})",p.unit(count as u64,"指定路径","path","paths"))}
                 }).collect::<Vec<_>>();
                 let local = if sources.is_empty() {p.tr("本地全部停用","All local sources disabled").to_owned()} else {sources.join(" · ")};
                 body = body.child(section("sync-window", p.tr("本地时间范围与并发","Local window and workers"),scope))
