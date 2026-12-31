@@ -55,9 +55,8 @@ pub(super) fn setting_card(chrome: Chrome, highlighted: bool) -> Div {
         .mb(sky.metrics.gap(CARD_OUTER_GAP))
         .bg(chrome.card)
         .rounded(px(8.))
+        .border_1()
         .border_color(rgb(if highlighted { sky.focus } else { sky.divider }))
-        .when(!highlighted, |el| el.border_1())
-        .when(highlighted, |el| el.border_2())
 }
 
 pub(super) struct FocusScroll<'a> {
@@ -117,7 +116,7 @@ pub(super) fn segmented_control(
                 .min_w(sky.metrics.target().max(px(45.)))
                 .px(px(12.))
                 .rounded(px(6.))
-                .border_1()
+                .border_2()
                 .border_color(rgb(if active { sky.focus } else { sky.control_edge }))
                 .when(active, |el| {
                     el.bg(rgb(sky.input_wash))
@@ -128,8 +127,8 @@ pub(super) fn segmented_control(
                 })
                 .when(!active, |el| el.bg(rgb(sky.sheet)).text_color(rgb(sky.ink)))
                 .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-                .active(move |s| s.border_2().border_color(rgb(sky.focus)))
-                .focus(move |s| sky.focus_outline(s).border_2())
+                .active(move |s| s.border_color(rgb(sky.focus)))
+                .focus(move |s| sky.focus_outline(s))
                 .child(text_label)
                 .on_click(cx.listener(move |view, _, window, cx| {
                     handler(view, index, window, cx);
@@ -222,8 +221,7 @@ pub(super) fn toggle_switch(
     if enabled {
         control.into_any_element()
     } else {
-        crate::workbench::controls::Unavailable::pager(control, false, false, sky)
-            .into_any_element()
+        crate::workbench::controls::Unavailable::inline_control(control, sky).into_any_element()
     }
 }
 
@@ -386,7 +384,7 @@ pub(super) fn slider_control(
         .track_focus(focus)
         .flex()
         .items_center()
-        .gap(px(12.))
+        .gap(sky.metrics.gap(8.))
         .min_h(sky.metrics.target().max(px(45.)))
         .min_w(px(220.))
         .px(px(8.))
@@ -423,7 +421,7 @@ pub(super) fn slider_control(
     if enabled {
         root.into_any_element()
     } else {
-        crate::workbench::controls::Unavailable::pager(root, false, false, sky).into_any_element()
+        crate::workbench::controls::Unavailable::inline_control(root, sky).into_any_element()
     }
 }
 
@@ -431,7 +429,8 @@ pub(super) struct StepperSpec {
     pub id: &'static str,
     pub dec_label: &'static str,
     pub inc_label: &'static str,
-    pub value_label: SharedString,
+    pub value_number: SharedString,
+    pub value_unit: &'static str,
     pub can_dec: bool,
     pub can_inc: bool,
     pub base_order: isize,
@@ -449,7 +448,8 @@ pub(super) fn stepper_control(
         id,
         dec_label,
         inc_label,
-        value_label,
+        value_number,
+        value_unit,
         can_dec,
         can_inc,
         base_order,
@@ -480,10 +480,10 @@ pub(super) fn stepper_control(
             .min_w(sky.metrics.target().max(px(45.)))
             .min_h(sky.metrics.target().max(px(45.)))
             .rounded(px(6.))
-            .border_1()
+            .border_2()
             .border_color(rgb(sky.control_edge))
             .bg(rgb(sky.sheet))
-            .focus(move |s| sky.focus_outline(s).border_2())
+            .focus(move |s| sky.focus_outline(s))
             .child(text_symbol)
             .when(enabled, |el| {
                 el.hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
@@ -494,8 +494,7 @@ pub(super) fn stepper_control(
         if enabled {
             btn.into_any_element()
         } else {
-            crate::workbench::controls::Unavailable::pager(btn, false, false, sky)
-                .into_any_element()
+            crate::workbench::controls::Unavailable::inline_control(btn, sky).into_any_element()
         }
     };
     let dec = make_btn("dec", 0, 0, "−", dec_label, can_dec, -1, base_order);
@@ -508,10 +507,13 @@ pub(super) fn stepper_control(
         .child(
             div()
                 .min_w(px(56.))
-                .text_center()
-                .font_family(sky.numbers)
+                .flex()
+                .items_baseline()
+                .justify_center()
+                .gap(px(4.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(value_label),
+                .child(div().font_family(sky.numbers).child(value_number))
+                .child(value_unit),
         )
         .child(inc);
     div()

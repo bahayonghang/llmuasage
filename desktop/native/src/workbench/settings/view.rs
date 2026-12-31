@@ -318,8 +318,8 @@ impl Workbench {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(scroll)
-            .px(px(20.))
-            .py(px(16.))
+            .px(sky.metrics.gap(20.))
+            .py(sky.metrics.gap(16.))
             .when(list_items.is_empty(), |el| {
                 el.child(live_status(
                     "no-preferences",
@@ -342,10 +342,10 @@ impl Workbench {
                     .items_center()
                     .flex_shrink_0()
                     .min_h(sky.metrics.target().max(px(48.)))
-                    .px(px(20.))
-                    .pb(px(8.))
+                    .px(sky.metrics.gap(20.))
+                    .pb(sky.metrics.gap(8.))
                     .bg(chrome.strip)
-                    .gap(px(12.))
+                    .gap(sky.metrics.gap(8.))
                     .justify_between()
                     .when(
                         stack
@@ -436,7 +436,8 @@ impl Workbench {
                         id: "text-size-stepper",
                         dec_label: p.tr("减小字号", "Decrease text size"),
                         inc_label: p.tr("增大字号", "Increase text size"),
-                        value_label: format!("{} px", self.reading.text_size).into(),
+                        value_number: self.reading.text_size.to_string().into(),
+                        value_unit: "px",
                         can_dec: self.reading.text_size > super::catalog::SIZES[0],
                         can_inc: self.reading.text_size
                             < super::catalog::SIZES[super::catalog::SIZES.len() - 1],
@@ -514,7 +515,7 @@ impl Workbench {
                     .flex()
                     .when(stack_inline, |el| el.flex_col().items_start())
                     .when(!stack_inline, |el| el.items_center())
-                    .gap(px(12.))
+                    .gap(sky.metrics.gap(8.))
                     .p(sky.metrics.gap(12.))
                     .min_h(sky.metrics.px(64.).max(px(64.)))
                     .rounded(px(6.))
@@ -604,7 +605,7 @@ impl Workbench {
             .track_focus(&pane.rows[row as usize])
             .flex()
             .items_center()
-            .gap(px(12.))
+            .gap(sky.metrics.gap(8.))
             .p(sky.metrics.gap(12.))
             .min_h(sky.metrics.px(64.).max(px(64.)))
             .rounded(px(6.))

@@ -337,6 +337,16 @@ impl Unavailable {
         }
     }
 
+    pub(super) fn inline_control(control: Stateful<Div>, sky: Sky) -> Self {
+        let control = control.cursor_not_allowed().text_color(rgb(sky.secondary));
+        let control = if sky.high_contrast {
+            control.border_dashed().border_color(rgb(sky.secondary))
+        } else {
+            control
+        };
+        Self(control, false)
+    }
+
     pub(super) fn pager(button: Stateful<Div>, busy: bool, icon_only: bool, sky: Sky) -> Self {
         let mark = Self::pager_mark(icon_only, sky.high_contrast);
         let button = button
