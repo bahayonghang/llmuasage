@@ -6,7 +6,7 @@ use gpui::{
 use super::{
     Category, Field, Pane, Preferences, Row, Save, Sky, Workbench,
     catalog::DetailSlot,
-    controls::{SegmentedSpec, segmented_control, setting_card},
+    controls::{FocusScroll, SegmentedSpec, segmented_control, setting_card},
     live_status, search_label,
 };
 use crate::workbench::controls::Reveal;
@@ -314,7 +314,7 @@ impl Workbench {
             if let DetailSlot::Row(row) = slot
                 && self.reveal.targets(&pane.rows[row as usize])
             {
-                if !searching && pane.expanded == Some(row) {
+                if !searching && (pane.expanded == Some(row) || pane.jump == Some(row)) {
                     scroll.scroll_to_top_of_item(index);
                 } else {
                     scroll.scroll_to_item(index);
@@ -389,6 +389,8 @@ impl Workbench {
                 div()
                     .id("settings-sheet")
                     .accessibility_id("settings-sheet")
+                    .role(Role::Group)
+                    .aria_label(p.tr("设置内容", "Settings content"))
                     .flex()
                     .flex_col()
                     .min_h_0()
@@ -454,6 +456,10 @@ impl Workbench {
                         base_order: row.order() + 1,
                     },
                     &pane.actions,
+                    FocusScroll {
+                        reveal: &self.reveal,
+                        scroll: &pane.scroll[row.category() as usize],
+                    },
                     sky,
                     cx,
                     |view, delta, window, cx| {
@@ -493,6 +499,10 @@ impl Workbench {
                         base_order: row.order() + 1,
                     },
                     &pane.actions,
+                    FocusScroll {
+                        reveal: &self.reveal,
+                        scroll: &pane.scroll[row.category() as usize],
+                    },
                     sky,
                     cx,
                     move |view, index, window, cx| {

@@ -4,8 +4,8 @@ use super::{
     Workbench,
     catalog::{AppearanceSection, DetailSlot, Row},
     controls::{
-        SegmentedSpec, SliderSpec, SwitchSpec, section_header, segmented_control, setting_card,
-        slider_control, toggle_switch,
+        FocusScroll, SegmentedSpec, SliderSpec, SwitchSpec, section_header, segmented_control,
+        setting_card, slider_control, toggle_switch,
     },
 };
 use crate::{
@@ -348,6 +348,10 @@ impl Workbench {
                 base_order: row.order() + 1,
             },
             &pane.actions,
+            FocusScroll {
+                reveal: &self.reveal,
+                scroll: &pane.scroll[row.category() as usize],
+            },
             sky,
             cx,
             |view, index, window, cx| {
@@ -424,6 +428,10 @@ impl Workbench {
                 base_order: row.order() + 1,
             },
             &pane.actions,
+            FocusScroll {
+                reveal: &self.reveal,
+                scroll: &pane.scroll[row.category() as usize],
+            },
             sky,
             cx,
             move |view, index, _, cx| {

@@ -58,6 +58,11 @@ pub(super) fn setting_card(chrome: Chrome, highlighted: bool) -> Div {
         .when(highlighted, |el| el.border_2())
 }
 
+pub(super) struct FocusScroll<'a> {
+    pub reveal: &'a crate::workbench::controls::Reveal,
+    pub scroll: &'a gpui::ScrollHandle,
+}
+
 pub(super) struct SegmentedSpec<'a> {
     pub id: &'static str,
     pub labels: &'a [String],
@@ -68,6 +73,7 @@ pub(super) struct SegmentedSpec<'a> {
 pub(super) fn segmented_control(
     spec: SegmentedSpec<'_>,
     actions: &CommandStops,
+    follow: FocusScroll<'_>,
     sky: Sky,
     cx: &Context<Workbench>,
     on_select: impl Fn(&mut Workbench, usize, &mut Window, &mut Context<Workbench>) + Clone + 'static,
@@ -78,17 +84,16 @@ pub(super) fn segmented_control(
         selected,
         base_order,
     } = spec;
-    div()
-        .id((id, 100usize))
-        .accessibility_id(format!("{id}-group"))
-        .role(Role::RadioGroup)
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(px(4.))
-        .children(labels.iter().enumerate().map(|(index, label)| {
+    let mut focused = None;
+    let items = labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| {
             let active = index == selected;
             let focus = actions.focus((id, index), base_order + index as isize, cx);
+            if follow.reveal.targets(&focus) {
+                focused = Some(index);
+            }
             let handler = on_select.clone();
             let text_label = label.clone();
             div()
@@ -127,7 +132,23 @@ pub(super) fn segmented_control(
                 .on_click(cx.listener(move |view, _, window, cx| {
                     handler(view, index, window, cx);
                 }))
-        }))
+        })
+        .collect::<Vec<_>>();
+    let row = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(4.))
+        .children(items);
+    div()
+        .id((id, 100usize))
+        .accessibility_id(format!("{id}-group"))
+        .role(Role::RadioGroup)
+        .child(crate::workbench::controls::Reveal::child(
+            row,
+            focused,
+            follow.scroll,
+        ))
 }
 
 pub(super) struct SwitchSpec {
@@ -373,6 +394,7 @@ pub(super) struct StepperSpec {
 pub(super) fn stepper_control(
     spec: StepperSpec,
     actions: &CommandStops,
+    follow: FocusScroll<'_>,
     sky: Sky,
     cx: &Context<Workbench>,
     on_step: impl Fn(&mut Workbench, i8, &mut Window, &mut Context<Workbench>) + Clone + 'static,
@@ -386,14 +408,19 @@ pub(super) fn stepper_control(
         can_inc,
         base_order,
     } = spec;
-    let make_btn = |suffix: &'static str,
-                    slot: usize,
-                    text_symbol: &'static str,
-                    label: &'static str,
-                    enabled: bool,
-                    delta: i8,
-                    order: isize| {
+    let mut focused = None;
+    let mut make_btn = |suffix: &'static str,
+                        slot: usize,
+                        child_index: usize,
+                        text_symbol: &'static str,
+                        label: &'static str,
+                        enabled: bool,
+                        delta: i8,
+                        order: isize| {
         let focus = actions.focus((id, slot), order, cx);
+        if follow.reveal.targets(&focus) {
+            focused = Some(child_index);
+        }
         let handler = on_step.clone();
         let btn: Stateful<Div> = div()
             .id((id, slot))
@@ -425,13 +452,13 @@ pub(super) fn stepper_control(
                 .into_any_element()
         }
     };
-    div()
-        .id(id)
-        .accessibility_id(id)
+    let dec = make_btn("dec", 0, 0, "−", dec_label, can_dec, -1, base_order);
+    let inc = make_btn("inc", 1, 2, "+", inc_label, can_inc, 1, base_order + 1);
+    let inner = div()
         .flex()
         .items_center()
         .gap(px(8.))
-        .child(make_btn("dec", 0, "−", dec_label, can_dec, -1, base_order))
+        .child(dec)
         .child(
             div()
                 .min_w(px(56.))
@@ -440,13 +467,13 @@ pub(super) fn stepper_control(
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(value_label),
         )
-        .child(make_btn(
-            "inc",
-            1,
-            "+",
-            inc_label,
-            can_inc,
-            1,
-            base_order + 1,
+        .child(inc);
+    div()
+        .id(id)
+        .accessibility_id(id)
+        .child(crate::workbench::controls::Reveal::child(
+            inner,
+            focused,
+            follow.scroll,
         ))
 }
