@@ -1210,9 +1210,10 @@ mod tests {
         let mica = ctrl.apply(Some(&os), req(Backdrop::Mica), &mut ops);
         assert_eq!(mica.effective, EffectiveMaterial::Mica);
         assert_eq!(ops.applied_calls, [AppliedBackdrop::Mica]);
-        let chrome = crate::theme::Sky::new(false, mica.contrast).chrome(true);
+        let chrome = crate::theme::Sky::new(false, false, mica.contrast).chrome(mica.effective, 50);
         assert_eq!(chrome.root.a, 0.);
-        assert_eq!(chrome.label.a, 0.82);
+        assert!(chrome.strip.a > 0. && chrome.strip.a < 1.);
+        assert!(chrome.content.a > chrome.strip.a && chrome.content.a < 1.);
 
         // Identical request hits cache without re-invoking DWM.
         ctrl.apply(Some(&os), req(Backdrop::Mica), &mut ops);
@@ -1260,5 +1261,10 @@ mod tests {
             ops.applied_calls.last().copied(),
             Some(AppliedBackdrop::Opaque)
         );
+        let solid_chrome = crate::theme::Sky::new(false, false, cleartype.contrast)
+            .chrome(cleartype.effective, 50);
+        assert_eq!(solid_chrome.root.a, 1.);
+        assert_eq!(solid_chrome.strip.a, 1.);
+        assert_eq!(solid_chrome.content.a, 1.);
     }
 }

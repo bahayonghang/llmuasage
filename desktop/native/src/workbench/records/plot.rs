@@ -162,6 +162,11 @@ impl View<'_, '_> {
             .flex_1()
             .min_w_0()
             .when(stack, |el| el.flex_none().w_full())
+            .bg(rgb(self.sky.sheet))
+            .border_1()
+            .border_color(rgb(self.sky.divider))
+            .rounded(px(8.))
+            .p(self.sky.metrics.gap(8.))
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)

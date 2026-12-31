@@ -71,10 +71,15 @@ impl PageButton {
         };
         let id = self.id;
         if self.enabled && !self.busy {
-            return bind(sky.chrome(false).button(id, label, icon, true)).into_any_element();
+            return bind(
+                sky.chrome(crate::platform::EffectiveMaterial::Solid, 50)
+                    .button(id, label, icon, true),
+            )
+            .into_any_element();
         }
         Unavailable::pager(
-            sky.chrome(false).button_frame(id, label, icon, true),
+            sky.chrome(crate::platform::EffectiveMaterial::Solid, 50)
+                .button_frame(id, label, icon, true),
             self.busy,
             true,
             sky,

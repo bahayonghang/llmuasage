@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn quota_press_changes_the_hover_fill_and_preserves_keyboard_focus() {
         for light in [true, false] {
-            let sky = Sky::new(light, None);
+            let sky = Sky::new(light, false, None);
             let hover = StyleRefinement::default()
                 .bg(rgb(sky.input_wash))
                 .text_color(rgb(sky.input));

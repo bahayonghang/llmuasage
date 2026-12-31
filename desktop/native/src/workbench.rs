@@ -609,9 +609,8 @@ impl Workbench {
                     .flex()
                     .items_end()
                     .gap(px(4.))
-                    .bg(rgb(sky.sheet))
-                    .rounded(px(8.))
-                    .p(px(8.))
+                    .rounded(px(6.))
+                    .p(px(4.))
                     .child(
                         div()
                             .w(px(6.))
@@ -658,10 +657,10 @@ impl Render for Workbench {
         );
         let metrics = self.reading.metrics();
         window.set_rem_size(metrics.text(16.));
-        let mut sky = Sky::new(prefs.light, appearance.contrast);
+        let mut sky = Sky::new(prefs.light, prefs.oled, appearance.contrast);
         sky.metrics = metrics;
         sky.numbers = self.numbers;
-        let chrome = sky.chrome(appearance.is_translucent());
+        let chrome = sky.chrome(appearance.effective, prefs.surface_wash);
         // 点击、快捷键或同步都可能撤下重载提示，只接回仍在该按钮上的焦点。
         if !self.expired && self.reload_focus.is_focused(window) {
             window.focus(&self.focus[Control::Refresh as usize], cx);
@@ -669,10 +668,10 @@ impl Render for Workbench {
         self.recover_preview_focus(window, cx);
         self.reveal.update(window, cx, metrics);
         let root = self.root_element(chrome, window, cx);
-        if let Some(panel) = self.startup.panel(prefs, sky) {
+        if let Some(panel) = self.startup.panel(prefs, chrome) {
             return root.child(panel);
         }
-        if let Some(failure) = self.setup_failure(sky, cx) {
+        if let Some(failure) = self.setup_failure(chrome, cx) {
             if window.focused(cx).is_none() || self.tabs[0].is_focused(window) {
                 window.focus(&self.focus[Control::Refresh as usize], cx);
             }
@@ -702,7 +701,7 @@ impl Render for Workbench {
         if folded == metrics.narrow(width) {
             self.folded = None;
         }
-        let available = width - metrics.rail(folded) - px(12.);
+        let available = width - metrics.rail(folded);
         let compact = available < metrics.text(720.).max(px(720.));
         let gap = if compact { 12. } else { 20. };
         let notice = if prefs.damaged {
@@ -732,8 +731,11 @@ impl Render for Workbench {
             .min_h_0()
             .flex()
             .flex_col()
-            .bg(rgb(sky.sheet))
-            .rounded(px(12.))
+            .bg(chrome.content)
+            .border_t_1()
+            .border_l_1()
+            .border_color(rgb(sky.divider))
+            .rounded_tl(px(8.))
             .id("reading-sheet")
             .track_scroll(&self.sheet_scroll)
             .accessibility_id("reading-sheet")
@@ -798,8 +800,6 @@ impl Render for Workbench {
                 .flex()
                 .flex_1()
                 .min_h_0()
-                .pr(px(12.))
-                .pb(px(12.))
                 .child(self.rail(folded, chrome, cx))
                 .child(
                     div()
@@ -807,7 +807,6 @@ impl Render for Workbench {
                         .flex_col()
                         .flex_1()
                         .min_w_0()
-                        .gap(px(8.))
                         .child(header)
                         .child(content),
                 ),

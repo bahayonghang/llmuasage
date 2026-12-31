@@ -151,7 +151,6 @@ impl Pane {
                     .when(!narrow, |header| {
                         header.child(
                             div()
-                                .bg(chrome.label)
                                 .rounded(px(4.))
                                 .px(px(8.))
                                 .font_weight(FontWeight::SEMIBOLD)

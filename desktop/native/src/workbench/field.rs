@@ -324,9 +324,9 @@ impl gpui::View for FieldView {
             .py(((sky.metrics.target() - sky.metrics.text(24.) - px(4.)) / 2.).max(px(2.)))
             .rounded(px(8.))
             .bg(rgb(sky.sheet))
-            .border_2()
-            .border_color(rgb(sky.secondary))
-            .focus(move |s| sky.focus_outline(s))
+            .border_1()
+            .border_color(rgb(sky.control_edge))
+            .focus(move |s| sky.focus_outline(s).border_2())
             .on_key_down(window.listener_for(&entity, Field::key))
             .on_mouse_down(
                 MouseButton::Left,

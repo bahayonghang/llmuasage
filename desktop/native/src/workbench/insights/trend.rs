@@ -146,7 +146,7 @@ pub(super) fn chart(
         .p(sky.metrics.gap(8.))
         .rounded(px(8.))
         .border_2()
-        .border_color(gpui::transparent_black())
+        .border_color(rgb(sky.divider))
         .bg(rgb(sky.sheet))
         .hover(move |s| s.border_color(rgb(sky.secondary)))
         .focus(move |s| sky.focus_outline(s))

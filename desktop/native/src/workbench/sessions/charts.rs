@@ -84,7 +84,7 @@ impl Plot {
             .p(px(8.))
             .bg(rgb(sky.sheet))
             .border_2()
-            .border_color(gpui::transparent_black())
+            .border_color(rgb(sky.divider))
             .rounded(px(8.))
             .hover(move |s| s.border_color(rgb(sky.secondary)))
             .focus(move |s| sky.focus_outline(s))
