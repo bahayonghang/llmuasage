@@ -482,7 +482,6 @@ pub struct MaterialRequest {
     pub damaged: bool,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub struct Appearance {
     pub preferred: Backdrop,
