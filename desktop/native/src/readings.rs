@@ -9,9 +9,17 @@ pub fn grouped(value: u64) -> String {
     digits
 }
 
-pub fn cost(value: Option<f64>, priced: u64, events: u64, english: bool) -> String {
+pub fn cost_parts(
+    value: Option<f64>,
+    priced: u64,
+    events: u64,
+    english: bool,
+) -> (String, Option<&'static str>) {
     let Some(amount) = value.filter(|_| priced > 0) else {
-        return if english { "Unpriced" } else { "未计价" }.into();
+        return (
+            String::new(),
+            Some(if english { "Unpriced" } else { "未计价" }),
+        );
     };
     let mut label = format!("${amount:.8}");
     // Strip at most six of the eight decimals, retaining cents even for zero.
@@ -20,12 +28,18 @@ pub fn cost(value: Option<f64>, priced: u64, events: u64, english: bool) -> Stri
     if amount > 0.0 && amount < 0.00000001 {
         label = "<$0.00000001".into();
     }
-    if priced < events {
-        label.push_str(if english {
-            " · Partial"
-        } else {
-            " · 部分计价"
-        });
+    let suffix = (priced < events).then_some(if english {
+        " · Partial"
+    } else {
+        " · 部分计价"
+    });
+    (label, suffix)
+}
+
+pub fn cost(value: Option<f64>, priced: u64, events: u64, english: bool) -> String {
+    let (mut label, suffix) = cost_parts(value, priced, events, english);
+    if let Some(text) = suffix {
+        label.push_str(text);
     }
     label
 }
@@ -56,5 +70,21 @@ mod tests {
         assert_eq!(grouped(3_028), "3,028");
         assert_eq!(grouped(0), "0");
         assert_eq!(grouped(u64::MAX), "18,446,744,073,709,551,615");
+    }
+
+    #[test]
+    fn cost_parts_separates_numeric_amount_from_status_prose() {
+        assert_eq!(
+            cost_parts(None, 0, 10, true),
+            (String::new(), Some("Unpriced"))
+        );
+        assert_eq!(
+            cost_parts(Some(0.375), 3, 96, false),
+            ("$0.375".to_owned(), Some(" · 部分计价"))
+        );
+        assert_eq!(
+            cost_parts(Some(0.25), 5, 5, true),
+            ("$0.25".to_owned(), None)
+        );
     }
 }

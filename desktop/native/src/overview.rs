@@ -3,7 +3,7 @@ use gpui::{Div, FontWeight, Role, div, prelude::*, px, rgb, text};
 use crate::{
     model::{LoadError, Summary},
     prefs::Preferences,
-    readings::{cost, grouped},
+    readings::{cost, cost_parts, grouped},
     scope::Scope,
     theme::Sky,
 };
@@ -16,6 +16,30 @@ fn reading(sky: Sky, value: String, size: f32) -> Div {
         .text_size(crate::theme::type_size(size))
         .line_height(crate::theme::type_size(size + 8.))
         .child(text!(value))
+}
+
+fn cost_reading(sky: Sky, data: &Summary, english: bool, size: f32) -> impl IntoElement {
+    let (amount, suffix) = cost_parts(data.cost, data.priced, data.events, english);
+    let full = cost(data.cost, data.priced, data.events, english);
+    div()
+        .id("cost-value")
+        .role(Role::Group)
+        .aria_label(full)
+        .flex()
+        .flex_wrap()
+        .items_baseline()
+        .font_weight(FontWeight::NORMAL)
+        .text_size(crate::theme::type_size(size))
+        .line_height(crate::theme::type_size(size + 8.))
+        .when(!amount.is_empty(), |el| {
+            el.child(
+                div()
+                    .font_family(sky.numbers)
+                    .whitespace_nowrap()
+                    .child(amount),
+            )
+        })
+        .when_some(suffix, |el, label| el.child(text!(label)))
 }
 
 // Repeated text! sites need distinct GPUI element paths. Without them,
@@ -66,11 +90,7 @@ fn totals(data: &Summary, prefs: Preferences, sky: Sky, compact: bool) -> Div {
                 .text_color(rgb(sky.secondary))
                 .child(text!(tr("已知费用 · USD", "Known cost · USD"))),
         )
-        .child(reading(
-            sky,
-            cost(data.cost, data.priced, data.events, prefs.english),
-            20.,
-        ))
+        .child(cost_reading(sky, data, prefs.english, 20.))
         .child(
             div()
                 .id("coverage")

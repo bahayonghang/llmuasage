@@ -554,19 +554,16 @@ impl Workbench {
         let p = self.prefs;
         let picker = kind.picker(pane);
         let query = picker.filter.read(cx).value.clone();
-        let (list_id, item_prefix, count_label, notice, loaded) = match kind {
+        let (list_id, item_prefix, count_num, count_unit, notice, loaded) = match kind {
             FontKind::Body => {
                 let names = self.matching_families(&query);
                 let count = names.len();
-                let label = if p.english {
-                    format!("{count} fonts")
-                } else {
-                    format!("{count} 个字体")
-                };
+                let unit = if p.english { "fonts" } else { "个字体" };
                 (
                     "font-list",
                     "font-option",
-                    label,
+                    count.to_string(),
+                    unit,
                     self.fallback_notice(),
                     self.families.is_some(),
                 )
@@ -574,15 +571,12 @@ impl Workbench {
             FontKind::Number => {
                 let choices = self.matching_number_choices(&query);
                 let count = choices.len();
-                let label = if p.english {
-                    format!("{count} options")
-                } else {
-                    format!("{count} 项")
-                };
+                let unit = if p.english { "options" } else { "项" };
                 (
                     "number-font-list",
                     "number-font-option",
-                    label,
+                    count.to_string(),
+                    unit,
                     self.number_fallback_notice(),
                     self.number_families.is_some(),
                 )
@@ -806,9 +800,12 @@ impl Workbench {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .font_family(sky.numbers)
+                            .flex()
+                            .items_baseline()
+                            .gap(px(4.))
                             .text_color(rgb(sky.secondary))
-                            .child(count_label),
+                            .child(div().font_family(sky.numbers).child(count_num))
+                            .child(count_unit),
                     ),
             )
             .child(list_content)
@@ -905,12 +902,19 @@ impl Workbench {
                             .flex_col()
                             .items_end()
                             .gap(px(4.))
-                            .font_family(sky.numbers)
                             .text_color(rgb(sky.ink))
                             .whitespace_nowrap()
-                            .child(text!("123,456 Token"))
                             .child(
                                 div()
+                                    .flex()
+                                    .items_baseline()
+                                    .gap(px(4.))
+                                    .child(div().font_family(sky.numbers).child(text!("123,456")))
+                                    .child(text!("Token")),
+                            )
+                            .child(
+                                div()
+                                    .font_family(sky.numbers)
                                     .text_color(rgb(sky.secondary))
                                     .child(text!("0123456789")),
                             ),
