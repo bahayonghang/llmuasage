@@ -71,6 +71,23 @@ pub(super) struct SegmentedSpec<'a> {
     pub base_order: isize,
 }
 
+fn segmented_focus_style(
+    sky: Sky,
+    active: bool,
+    style: gpui::StyleRefinement,
+) -> gpui::StyleRefinement {
+    let outline = sky.focus_outline(style);
+    if !active || sky.high_contrast {
+        return outline;
+    }
+    // Keep a 2px solid gap inside the 2px focus ring so focused+selected stays distinct.
+    outline.shadow(vec![
+        gpui::BoxShadow::new(px(0.), px(0.), rgb(sky.sheet).into())
+            .spread_radius(px(4.))
+            .inset(),
+    ])
+}
+
 pub(super) fn segmented_control(
     spec: SegmentedSpec<'_>,
     actions: &CommandStops,
@@ -128,7 +145,7 @@ pub(super) fn segmented_control(
                 .when(!active, |el| el.bg(rgb(sky.sheet)).text_color(rgb(sky.ink)))
                 .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
                 .active(move |s| s.border_color(rgb(sky.focus)))
-                .focus(move |s| sky.focus_outline(s))
+                .focus(move |s| segmented_focus_style(sky, active, s))
                 .child(text_label)
                 .on_click(cx.listener(move |view, _, window, cx| {
                     handler(view, index, window, cx);
@@ -583,5 +600,31 @@ mod tests {
     #[test]
     fn card_outer_gap_exceeds_inner_padding_and_gap() {
         const { assert!(CARD_OUTER_GAP > 12.) };
+    }
+
+    #[test]
+    fn segmented_focus_separates_ring_only_on_active_standard_option() {
+        for light in [true, false] {
+            let sky = Sky::new(light, false, None);
+            let active = segmented_focus_style(sky, true, gpui::StyleRefinement::default());
+            let backing = active.box_shadow.expect("active focus separation");
+            assert!(backing.iter().any(|s| s.inset && s.spread_radius >= px(4.)));
+            assert_eq!(active.border_color, Some(rgb(sky.focus).into()));
+            let inactive = segmented_focus_style(sky, false, gpui::StyleRefinement::default());
+            assert!(inactive.box_shadow.is_none());
+        }
+        let hc = Sky::new(
+            false,
+            false,
+            Some(crate::platform::Contrast {
+                background: 0,
+                text: 0xffffff,
+                highlight: 0xffffff,
+                selected_text: 0,
+            }),
+        );
+        let hc_active = segmented_focus_style(hc, true, gpui::StyleRefinement::default());
+        assert_eq!(hc_active.border_style, Some(gpui::BorderStyle::Dashed));
+        assert_eq!(hc_active.box_shadow.unwrap().len(), 1);
     }
 }
