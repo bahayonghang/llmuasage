@@ -308,23 +308,72 @@ impl Sky {
 
 // GPUI 0.3.0 exposes neither disabled nor busy on Div. Preserve the exact
 // painted bounds and ID. Busy controls keep existing focus but cannot activate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DisabledMark {
+    Horizontal,
+    DiagonalSlash,
+}
+
+fn disabled_slash_segment(bounds: Bounds<Pixels>) -> (gpui::Point<Pixels>, gpui::Point<Pixels>) {
+    let inset = (bounds.size.width * 0.22)
+        .min(bounds.size.height * 0.22)
+        .max(px(10.));
+    (
+        gpui::point(bounds.left() + inset, bounds.top() + inset),
+        gpui::point(bounds.right() - inset, bounds.bottom() - inset),
+    )
+}
+
 pub(super) struct Unavailable(pub Stateful<Div>, pub bool);
 
 impl Unavailable {
-    pub(super) fn pager(button: Stateful<Div>, busy: bool, sky: Sky) -> Self {
+    fn pager_mark(icon_only: bool, high_contrast: bool) -> Option<DisabledMark> {
+        if !high_contrast {
+            None
+        } else if icon_only {
+            Some(DisabledMark::DiagonalSlash)
+        } else {
+            Some(DisabledMark::Horizontal)
+        }
+    }
+
+    pub(super) fn pager(button: Stateful<Div>, busy: bool, icon_only: bool, sky: Sky) -> Self {
+        let mark = Self::pager_mark(icon_only, sky.high_contrast);
         let button = button
             .cursor_not_allowed()
             .text_color(rgb(sky.secondary))
-            .when(sky.high_contrast, |el| {
-                // 文字删除线覆盖不到画布箭头。横线随内容居中，不占布局或焦点框空间。
-                el.relative().child(
-                    div()
-                        .absolute()
-                        .left(px(10.))
-                        .right(px(10.))
-                        .h(px(2.))
-                        .bg(rgb(sky.secondary)),
-                )
+            .when_some(mark, |el, mark| {
+                // 文字删除线覆盖不到画布箭头。文字按钮保留横线，纯图标按钮改用斜杠避免读成正常箭头。
+                let el = el.relative();
+                match mark {
+                    DisabledMark::Horizontal => el.child(
+                        div()
+                            .absolute()
+                            .left(px(10.))
+                            .right(px(10.))
+                            .h(px(2.))
+                            .bg(rgb(sky.secondary)),
+                    ),
+                    DisabledMark::DiagonalSlash => {
+                        let color = rgb(sky.secondary);
+                        el.child(
+                            canvas(
+                                |_, _, _| (),
+                                move |bounds, _, window, _| {
+                                    let (start, end) = disabled_slash_segment(bounds);
+                                    let mut path = gpui::PathBuilder::stroke(px(2.));
+                                    path.move_to(start);
+                                    path.line_to(end);
+                                    if let Ok(path) = path.build() {
+                                        window.paint_path(path, color);
+                                    }
+                                },
+                            )
+                            .absolute()
+                            .inset_0(),
+                        )
+                    }
+                }
             });
         Self(button, busy)
     }
@@ -382,5 +431,40 @@ impl Element for Unavailable {
     ) {
         self.0
             .paint(id, inspector, bounds, state, prepaint, window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pager_mark_uses_slash_only_for_high_contrast_icon_only_buttons() {
+        assert_eq!(Unavailable::pager_mark(true, false), None);
+        assert_eq!(Unavailable::pager_mark(false, false), None);
+        assert_eq!(
+            Unavailable::pager_mark(false, true),
+            Some(DisabledMark::Horizontal)
+        );
+        assert_eq!(
+            Unavailable::pager_mark(true, true),
+            Some(DisabledMark::DiagonalSlash)
+        );
+    }
+
+    #[test]
+    fn disabled_slash_segment_is_diagonal_and_inset_within_bounds() {
+        let bounds = Bounds {
+            origin: gpui::point(px(100.), px(200.)),
+            size: gpui::size(px(44.), px(44.)),
+        };
+        let (start, end) = disabled_slash_segment(bounds);
+        assert!(start.x > bounds.left() && start.y > bounds.top());
+        assert!(end.x < bounds.right() && end.y < bounds.bottom());
+        assert!(start.x < end.x && start.y < end.y);
+        assert_eq!(start.x - bounds.left(), px(10.));
+        assert_eq!(start.y - bounds.top(), px(10.));
+        assert_eq!(bounds.right() - end.x, px(10.));
+        assert_eq!(bounds.bottom() - end.y, px(10.));
     }
 }

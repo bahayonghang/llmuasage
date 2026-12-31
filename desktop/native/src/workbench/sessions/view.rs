@@ -76,6 +76,7 @@ impl PageButton {
         Unavailable::pager(
             sky.chrome(false).button_frame(id, label, icon, true),
             self.busy,
+            true,
             sky,
         )
         .into_any_element()

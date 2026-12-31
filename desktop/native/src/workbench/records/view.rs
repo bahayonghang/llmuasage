@@ -409,6 +409,7 @@ impl State {
                         .child(icon.draw())
                         .when(!compact, |el| el.child(name)),
                     self.navigating(),
+                    compact,
                     sky,
                 ));
             }
