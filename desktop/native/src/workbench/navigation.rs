@@ -80,14 +80,14 @@ impl Page {
                     move |bounds, _, window, _| {
                         if selected {
                             window.paint_quad(
-                                fill(bounds, window.text_style().color).corner_radii(px(999.)),
+                                fill(bounds, window.text_style().color).corner_radii(px(1.5)),
                             );
                         }
                     },
                 )
                 .absolute()
                 .left(px(0.))
-                .top((chrome.sky.metrics.target() - px(20.)) / 2.)
+                .top((chrome.sky.metrics.target() - px(24.)) / 2.)
                 .w(px(3.))
                 .h(px(20.)),
             )
