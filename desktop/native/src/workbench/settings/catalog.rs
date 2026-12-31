@@ -287,7 +287,7 @@ impl Row {
                     2
                 }
             }
-            Self::Material => usize::from(p.solid),
+            Self::Material => usize::from(p.backdrop == crate::prefs::Backdrop::Solid),
         };
         self.choices(p).swap_remove(index)
     }

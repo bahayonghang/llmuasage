@@ -8,36 +8,54 @@ use super::{
 };
 use crate::workbench::controls::Reveal;
 use crate::{
-    platform::{Appearance, Fallback},
+    platform::{Appearance, EffectiveMaterial, MaterialReason},
     theme::Chrome,
     workbench::icon::Icon,
 };
 
 fn material_status(p: Preferences, actual: Appearance) -> &'static str {
-    if actual.mica {
-        return p.tr("当前使用 Mica", "Mica is active");
+    if actual.is_translucent() {
+        return match actual.effective {
+            EffectiveMaterial::Mica => p.tr("当前使用 Mica", "Mica is active"),
+            EffectiveMaterial::MicaAlt => p.tr("当前使用 Mica Alt", "Mica Alt is active"),
+            EffectiveMaterial::Acrylic => p.tr("当前使用 Acrylic", "Acrylic is active"),
+            EffectiveMaterial::Solid => p.tr("当前使用实色", "Solid is selected"),
+        };
     }
-    if p.damaged {
-        return p.tr("实色 · 偏好只读", "Solid · Preferences are read-only");
-    }
-    match actual.fallback {
-        Fallback::HighContrast => p.tr("实色 · 已开启高对比度", "Solid · High contrast is on"),
-        Fallback::Disabled => p.tr(
+    match actual.reason {
+        MaterialReason::PreferencesDamaged => {
+            p.tr("实色 · 偏好只读", "Solid · Preferences are read-only")
+        }
+        MaterialReason::HighContrast => {
+            p.tr("实色 · 已开启高对比度", "Solid · High contrast is on")
+        }
+        MaterialReason::HighContrastUnknown => p.tr(
+            "实色 · 无法确认高对比度状态",
+            "Solid · High contrast status unavailable",
+        ),
+        MaterialReason::SystemTransparencyOff => p.tr(
             "实色 · Windows 透明效果已关闭",
             "Solid · Windows transparency is off",
         ),
-        Fallback::Unsupported => p.tr(
+        MaterialReason::SystemTransparencyUnknown => p.tr(
+            "实色 · 无法确认系统材质支持",
+            "Solid · System support could not be verified",
+        ),
+        MaterialReason::ReduceTransparency => p.tr(
+            "实色 · 已开启降低透明度",
+            "Solid · Reduce transparency is on",
+        ),
+        MaterialReason::OledPureBlack => p.tr("实色 · OLED 纯黑", "Solid · OLED Pure Black"),
+        MaterialReason::UnsupportedOs => p.tr(
             "实色 · 此系统不支持 Mica",
             "Solid · Mica is not supported on this system",
         ),
-        Fallback::Solid => p.tr("当前使用实色", "Solid is selected"),
-        Fallback::Dwm => p.tr(
-            "实色 · Windows 未能应用 Mica",
-            "Solid · Windows could not apply Mica",
-        ),
-        Fallback::Unavailable => p.tr(
-            "实色 · 无法确认系统材质支持",
-            "Solid · System support could not be verified",
+        MaterialReason::UserSelectedSolid | MaterialReason::Active => {
+            p.tr("当前使用实色", "Solid is selected")
+        }
+        MaterialReason::DwmFailed => p.tr(
+            "实色 · Windows 未能应用材质",
+            "Solid · Windows could not apply backdrop",
         ),
     }
 }

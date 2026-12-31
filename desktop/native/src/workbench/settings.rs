@@ -414,6 +414,7 @@ impl Workbench {
         self.save_preferences(vec![Edit::Theme {
             light: self.prefs.light,
             follow: self.prefs.follow_system,
+            oled: self.prefs.oled,
         }]);
         cx.notify();
     }
@@ -434,6 +435,7 @@ impl Workbench {
             }
             Row::Language => return self.change_locale(index == 1, cx),
             Row::Theme => {
+                self.prefs.oled = false;
                 self.prefs.follow_system = index == 0;
                 self.prefs.light = index == 1;
                 self.prefs.system_changed(matches!(
@@ -460,8 +462,12 @@ impl Workbench {
                 Edit::Density(self.reading.density)
             }
             Row::Material => {
-                self.prefs.solid = index == 1;
-                Edit::Backdrop(self.prefs.solid)
+                self.prefs.backdrop = if index == 1 {
+                    crate::prefs::Backdrop::Solid
+                } else {
+                    crate::prefs::Backdrop::Mica
+                };
+                Edit::Backdrop(self.prefs.backdrop)
             }
             Row::Refresh => {
                 self.auto_refresh_ms = crate::prefs::REFRESH_INTERVALS_MS[index];

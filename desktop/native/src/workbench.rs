@@ -217,6 +217,7 @@ pub struct Workbench {
     numbers: &'static str,
     reading: crate::prefs::Reading,
     families: Option<Vec<String>>,
+    _appearance_watch: gpui::Subscription,
 }
 
 fn apply_scope(
@@ -251,6 +252,19 @@ impl Workbench {
         let progress_focus = handle(Slot::Progress);
         let export_focus = handle(Slot::Export);
         window.focus(&tabs[0], cx);
+        let initial_request = platform::MaterialRequest {
+            light: initial.prefs.light,
+            oled: initial.prefs.oled,
+            preferred: initial.prefs.backdrop,
+            reduce_transparency: initial.prefs.reduce_transparency,
+            solid_cleartype: initial.prefs.solid_cleartype,
+            damaged: initial.prefs.damaged,
+        };
+        let _ = platform::appearance(window, initial_request);
+        let appearance_watch = window.observe_window_appearance(|window, _| {
+            platform::invalidate_appearance(window);
+            window.refresh();
+        });
         let mut view = Self {
             paths,
             prefs: initial.prefs,
@@ -304,6 +318,7 @@ impl Workbench {
             reading: initial.reading,
             families: None,
             numbers: theme::number_family(cx.text_system()),
+            _appearance_watch: appearance_watch,
         };
         cx.spawn(async move |this, cx| {
             while let Ok(saved) = reports.recv().await {
@@ -630,13 +645,23 @@ impl Render for Workbench {
             gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
         ));
         let prefs = self.prefs;
-        let appearance = platform::appearance(window, prefs.light, prefs.solid || prefs.damaged);
+        let appearance = platform::appearance(
+            window,
+            platform::MaterialRequest {
+                light: prefs.light,
+                oled: prefs.oled,
+                preferred: prefs.backdrop,
+                reduce_transparency: prefs.reduce_transparency,
+                solid_cleartype: prefs.solid_cleartype,
+                damaged: prefs.damaged,
+            },
+        );
         let metrics = self.reading.metrics();
         window.set_rem_size(metrics.text(16.));
         let mut sky = Sky::new(prefs.light, appearance.contrast);
         sky.metrics = metrics;
         sky.numbers = self.numbers;
-        let chrome = sky.chrome(appearance.mica);
+        let chrome = sky.chrome(appearance.is_translucent());
         // 点击、快捷键或同步都可能撤下重载提示，只接回仍在该按钮上的焦点。
         if !self.expired && self.reload_focus.is_focused(window) {
             window.focus(&self.focus[Control::Refresh as usize], cx);
