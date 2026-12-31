@@ -212,7 +212,7 @@ impl Phase {
             Self::Waiting(Some(owner)) => format!("{} · {owner}", tr("工作锁已占用，正在等待", "Waiting for worker lock")),
             Self::Waiting(None) => tr("正在等待工作锁…", "Waiting for worker lock…").into(),
             Self::Acquired => tr("已取得工作锁，正在同步…", "Worker lock acquired · Syncing…").into(),
-            Self::Source { source, files } => format!("{} · {} · {files} {}", tr("正在同步", "Syncing"), source.as_str(), tr("个文件", "files")),
+            Self::Source { source, files } => format!("{} · {} · {files} {}", tr("正在同步", "Syncing"), source.as_str(), p.unit(*files, "个文件", "file", "files")),
             Self::Progress { source, files, imported } => format!("{} · {} · {} {files} · {} {imported}", tr("正在同步", "Syncing"), source.as_str(), tr("已扫描", "Scanned"), tr("已导入", "Imported")),
             Self::Remote => tr("正在导入远程主机…", "Importing remote usage…").into(),
             Self::Cancelling => tr("正在取消，等待已启动的读取结束…", "Cancelling · Waiting for readers to stop…").into(),
@@ -235,7 +235,7 @@ impl Phase {
                     }
                 }
                 if *affected != 0 {
-                    values.push(format!("{affected} {}", tr("个本地来源需要检查", "local sources need attention")));
+                    values.push(format!("{affected} {}", p.unit(*affected as u64, "个本地来源需要检查", "local source needs attention", "local sources need attention")));
                 }
                 if *issues != 0 {
                     values.push(format!("{} {issues}", tr("解析异常", "Parse issues")));

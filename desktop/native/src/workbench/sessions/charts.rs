@@ -198,7 +198,10 @@ impl State {
         }
         let heading = p.tr("日期与读数", "Date and value");
         let hint = if p.english {
-            format!("Last {n} active dates · Click for next date or use arrows")
+            format!(
+                "Last {n} active {} · Click for next date or use arrows",
+                p.unit(n as u64, "个活跃日期", "date", "dates")
+            )
         } else {
             format!("最近 {n} 个活跃日期 · 点击看下一日，方向键切换")
         };
@@ -289,9 +292,9 @@ impl State {
             days[current.dow as usize],
             current.hour,
             grouped(current.total_tokens as u64),
-            p.tr("Token", "tokens"),
+            p.unit(current.total_tokens as u64, "Token", "token", "tokens"),
             grouped(current.event_count as u64),
-            p.tr("条记录", "records")
+            p.unit(current.event_count as u64, "条记录", "record", "records")
         );
         let peak = cells.iter().map(|c| c.total_tokens).max().unwrap().max(1) as f32;
         let mut grid = Plot::Weekly

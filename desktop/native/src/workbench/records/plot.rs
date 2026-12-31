@@ -380,7 +380,11 @@ impl View<'_, '_> {
             let events = grouped(point.event_count as u64);
             let tokens = grouped(point.total_tokens as u64);
             let title = if p.english {
-                format!("Date · {key} · {events} records · {tokens} tokens")
+                format!(
+                    "Date · {key} · {events} {} · {tokens} {}",
+                    p.unit(point.event_count as u64, "条记录", "record", "records"),
+                    p.unit(point.total_tokens as u64, "Token", "token", "tokens")
+                )
             } else {
                 format!("日期 · {key} · {events} 条记录 · {tokens} Token")
             };

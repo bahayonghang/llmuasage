@@ -24,6 +24,22 @@ pub struct Preferences {
 }
 
 impl Preferences {
+    pub(crate) fn unit(
+        self,
+        count: u64,
+        zh: &'static str,
+        singular: &'static str,
+        plural: &'static str,
+    ) -> &'static str {
+        if !self.english {
+            zh
+        } else if count == 1 {
+            singular
+        } else {
+            plural
+        }
+    }
+
     pub fn system_changed(&mut self, light: bool) {
         if self.follow_system {
             self.light = light;

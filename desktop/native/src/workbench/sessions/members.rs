@@ -262,7 +262,7 @@ impl Members {
                 "{ordinal}. {} · {} {} · {amount} · {}",
                 row.source,
                 grouped(row.total_tokens as u64),
-                p.tr("Token", "tokens"),
+                p.unit(row.total_tokens as u64, "Token", "token", "tokens"),
                 row.model
             );
             let names = [row.session_label.as_deref(), row.project_label.as_deref()]

@@ -97,6 +97,56 @@ fn row_order(index: usize) -> isize {
     100 + 2 * index as isize
 }
 
+fn row_accessibility_label(
+    row: &LogRecord,
+    number: usize,
+    expanded: bool,
+    timezone: &ReportTimezone,
+    p: Preferences,
+) -> String {
+    let verb = if expanded {
+        p.tr("收起记录", "Collapse record")
+    } else {
+        p.tr("展开记录", "Expand record")
+    };
+    let tokens = grouped(row.total_tokens as u64);
+    let amount = cost(
+        Some(row.cost_with_cache_usd),
+        u64::from(row.pricing_status != "unpriced"),
+        1,
+        p.english,
+    );
+    let at = timestamp(row, timezone);
+    let missing = p.tr("未提供", "Not provided");
+    let session = row
+        .session_label
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .or(row.session_id.as_deref().filter(|s| !s.trim().is_empty()))
+        .unwrap_or(missing);
+    let project = row
+        .project_label
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(missing);
+    format!(
+        "{verb} {number} · {} · {} · {tokens} {} · {amount} · {at} · {session} · {project}",
+        row.source,
+        row.model,
+        p.unit(row.total_tokens as u64, "Token", "token", "tokens")
+    )
+}
+
+fn detail_token_summary(row: &LogRecord, p: Preferences) -> String {
+    format!(
+        "{} · {} {} · {}",
+        row.source,
+        row.total_tokens,
+        p.unit(row.total_tokens as u64, "Token", "token", "tokens"),
+        row.model
+    )
+}
+
 impl Workbench {
     pub(in crate::workbench) fn render_records(
         &mut self,
@@ -576,11 +626,6 @@ impl Columns {
         let busy = state.navigating();
         let expanded = state.row_expanded(index);
         let number = state.history.len() * PAGE_SIZE as usize + index + 1;
-        let verb = if expanded {
-            p.tr("收起记录", "Collapse record")
-        } else {
-            p.tr("展开记录", "Expand record")
-        };
         let tokens = grouped(row.total_tokens as u64);
         let amount = cost(
             Some(row.cost_with_cache_usd),
@@ -588,10 +633,8 @@ impl Columns {
             1,
             p.english,
         );
-        let at = timestamp(
-            row,
-            &state.page.as_ref().unwrap().position.selection.timezone,
-        );
+        let timezone = &state.page.as_ref().unwrap().position.selection.timezone;
+        let at = timestamp(row, timezone);
         let missing = p.tr("未提供", "Not provided");
         let session = row
             .session_label
@@ -604,12 +647,7 @@ impl Columns {
             .as_deref()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(missing);
-        let label = format!(
-            "{verb} {number} · {} · {} · {tokens} {} · {amount} · {at} · {session} · {project}",
-            row.source,
-            row.model,
-            p.tr("Token", "tokens")
-        );
+        let label = row_accessibility_label(row, number, expanded, timezone, p);
         let time = if self.wide {
             at
         } else {
@@ -768,13 +806,7 @@ impl Detail {
                 p.tr("事件 ID", "Event ID"),
                 row.event_key
             )))
-            .child(text!(format!(
-                "{} · {} {} · {}",
-                row.source,
-                row.total_tokens,
-                p.tr("Token", "tokens"),
-                row.model
-            )))
+            .child(text!(detail_token_summary(row, p)))
             .child(text!(format!(
                 "{} {} · {} {} · {} {} · {} {} · {} {}",
                 p.tr("输入", "Input"),
@@ -861,5 +893,94 @@ impl Detail {
                 .track_scroll(&self.scroll)
                 .child(lines),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        model::{
+            Cancel, Reader,
+            records::{Drill, Request},
+        },
+        scope::Scope,
+    };
+    use llmusage::{Fixture, SeedEvent};
+
+    #[test]
+    fn preferences_unit_distinguishes_english_singular_and_plural() {
+        let en = Preferences {
+            english: true,
+            ..Default::default()
+        };
+        let zh = Preferences {
+            english: false,
+            ..Default::default()
+        };
+        assert_eq!(en.unit(0, "Token", "token", "tokens"), "tokens");
+        assert_eq!(en.unit(1, "Token", "token", "tokens"), "token");
+        assert_eq!(en.unit(2, "Token", "token", "tokens"), "tokens");
+        assert_eq!(zh.unit(0, "Token", "token", "tokens"), "Token");
+        assert_eq!(zh.unit(1, "Token", "token", "tokens"), "Token");
+        assert_eq!(zh.unit(2, "Token", "token", "tokens"), "Token");
+    }
+
+    #[test]
+    fn record_row_and_detail_use_singular_token_for_one_in_english() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        for (idx, count) in [(0, 0_i64), (1, 1), (2, 2)] {
+            fixture.seed_event(SeedEvent {
+                event_key: &format!("evt-{idx}"),
+                event_at: &format!("2026-05-06T00:00:0{idx}Z"),
+                input_tokens: count,
+                output_tokens: 0,
+                total_tokens: count,
+                ..SeedEvent::default()
+            })?;
+        }
+        let cutoff = "2026-05-08T01:00:00Z".parse()?;
+        let page = Reader::default()
+            .records(
+                fixture.paths(),
+                Request::First(Scope::default(), cutoff, Drill::default()),
+                &Cancel::default(),
+            )
+            .expect("records page should load");
+        let en = Preferences {
+            english: true,
+            ..Default::default()
+        };
+        let zh = Preferences {
+            english: false,
+            ..Default::default()
+        };
+        for row in &page.rows {
+            let expected_en = match row.total_tokens {
+                1 => "1 token",
+                n => {
+                    assert!(n == 0 || n == 2, "unexpected total_tokens: {n}");
+                    if n == 0 { "0 tokens" } else { "2 tokens" }
+                }
+            };
+            let label = row_accessibility_label(row, 1, false, &ReportTimezone::Utc, en);
+            let detail = detail_token_summary(row, en);
+            assert!(label.contains(&format!("· {expected_en} ·")), "{label}");
+            assert!(detail.contains(&format!("· {expected_en} ·")), "{detail}");
+
+            let count = row.total_tokens;
+            let zh_label = row_accessibility_label(row, 1, false, &ReportTimezone::Utc, zh);
+            let zh_detail = detail_token_summary(row, zh);
+            assert!(
+                zh_label.contains(&format!("· {count} Token ·")),
+                "{zh_label}"
+            );
+            assert!(
+                zh_detail.contains(&format!("· {count} Token ·")),
+                "{zh_detail}"
+            );
+        }
+        assert_eq!(page.rows.len(), 3);
+        Ok(())
     }
 }

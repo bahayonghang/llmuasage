@@ -256,10 +256,16 @@ impl Table<'_> {
 
     fn activity(&self, body: Div, data: &ActivityPayload) -> Div {
         let p = self.p;
-        let turns = number(data.breakdown.iter().map(|r| r.turns).sum());
-        let calls = number(data.breakdown.iter().map(|r| r.call_count).sum());
+        let turn_count: u64 = data.breakdown.iter().map(|r| r.turns as u64).sum();
+        let call_count: u64 = data.breakdown.iter().map(|r| r.call_count as u64).sum();
+        let turns = number(turn_count as i64);
+        let calls = number(call_count as i64);
         let sample = if p.english {
-            format!("{turns} turns · {calls} calls")
+            format!(
+                "{turns} {} · {calls} {}",
+                p.unit(turn_count, "个回合", "turn", "turns"),
+                p.unit(call_count, "次请求", "call", "calls")
+            )
         } else {
             format!("{turns} 个回合 · {calls} 次请求")
         };
@@ -322,10 +328,14 @@ impl Table<'_> {
                 "Some or all records lack linked tool details. This does not mean no tools were used.",
             ), self.sky))
         });
-        let calls = number(data.breakdown.iter().map(|r| r.calls).sum());
+        let call_count: u64 = data.breakdown.iter().map(|r| r.calls as u64).sum();
+        let calls = number(call_count as i64);
         body.when(data.breakdown.iter().any(|r| r.calls > 0), |body| {
             let sample = if p.english {
-                format!("{calls} linked calls shown across up to {TOOL_GROUP_LIMIT} groups. Shares use calls shown. Sibling calls split the record’s cost.")
+                format!(
+                    "{calls} {} shown across up to {TOOL_GROUP_LIMIT} groups. Shares use calls shown. Sibling calls split the record’s cost.",
+                    p.unit(call_count, "次关联调用", "linked call", "linked calls")
+                )
             } else {
                 format!("表内共 {calls} 次关联调用，最多显示 {TOOL_GROUP_LIMIT} 组。占比按表内调用计算，同一记录的费用由关联调用分摊。")
             };

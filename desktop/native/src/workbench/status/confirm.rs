@@ -168,7 +168,7 @@ impl Workbench {
                         })));
                 }
                 let days = preview.recent_days().map_or_else(||p.tr("不限","All time").to_string(),
-                    |n|if p.english {format!("Last {n} days")} else {format!("最近 {n} 天")});
+                    |n|if p.english {format!("Last {n} {}", p.unit(n as u64, "天", "day", "days"))} else {format!("最近 {n} 天")});
                 let workers = preview.parallelism().map_or_else(||p.tr("自动","Automatic").to_owned(),|n|n.to_string());
                 let scope = format!("{days} · UTC     {} {workers}",p.tr("并发","Concurrency"));
                 let hosts = preview.hosts().collect::<Vec<_>>();

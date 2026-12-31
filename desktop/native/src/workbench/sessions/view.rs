@@ -88,7 +88,11 @@ fn totals(data: &SessionAnalysis, p: Preferences, sky: Sky) -> Div {
     let sessions = grouped(t.session_count as u64);
     let tokens = grouped(t.total_tokens as u64);
     let headline = if p.english {
-        format!("{sessions} sessions · {tokens} tokens")
+        format!(
+            "{sessions} {} · {tokens} {}",
+            p.unit(t.session_count as u64, "个会话", "session", "sessions"),
+            p.unit(t.total_tokens as u64, "Token", "token", "tokens")
+        )
     } else {
         format!("{sessions} 个会话 · {tokens} Token")
     };
@@ -110,7 +114,7 @@ fn totals(data: &SessionAnalysis, p: Preferences, sky: Sky) -> Div {
         "{} {} {} · {share}",
         p.tr("缓存读取", "Cache read"),
         grouped(t.cache_read_tokens as u64),
-        p.tr("Token", "tokens"),
+        p.unit(t.cache_read_tokens as u64, "Token", "token", "tokens"),
     );
     div()
         .flex()
@@ -798,7 +802,10 @@ impl State {
         let minutes = grouped(row.active_minutes as u64);
         let cost = cost(Some(row.cost_usd), priced, count, p.english);
         let value = if p.english {
-            format!("{tokens} tokens · {minutes} min")
+            format!(
+                "{tokens} {} · {minutes} min",
+                p.unit(row.total_tokens as u64, "Token", "token", "tokens")
+            )
         } else {
             format!("{tokens} Token · {minutes} 分钟")
         };

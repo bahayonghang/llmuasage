@@ -349,7 +349,7 @@ impl Workbench {
                 .child(text!(format!(
                     "{} {} · {} / {pages}",
                     report.count,
-                    tr("项", "rows"),
+                    p.unit(report.count as u64, "项", "row", "rows"),
                     page + 1
                 )))
                 .when(page > 0, |el| {
@@ -387,9 +387,9 @@ impl Workbench {
         for (index, row) in report.rows.iter().enumerate() {
             let detail = row_detail(row, p);
             let tokens = grouped(row.tokens as u64);
-            let unit = tr("Token", if row.tokens == 1 { "token" } else { "tokens" });
+            let unit = p.unit(row.tokens as u64, "Token", "token", "tokens");
             let reading = if let Some(events) = row.events {
-                let records = tr("条记录", if events == 1 { "record" } else { "records" });
+                let records = p.unit(events as u64, "条记录", "record", "records");
                 format!("{tokens} {unit} · {events} {records}")
             } else {
                 format!("{tokens} {unit}")

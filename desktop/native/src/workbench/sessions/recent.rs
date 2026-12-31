@@ -344,7 +344,7 @@ impl State {
                                     .child(format!(
                                         "{} {}",
                                         grouped(row.total_tokens as u64),
-                                        p.tr("Token", "tokens")
+                                        p.unit(row.total_tokens as u64, "Token", "token", "tokens")
                                     )),
                             ),
                     )

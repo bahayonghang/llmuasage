@@ -202,7 +202,7 @@ impl Workbench {
             let coverage = format!(
                 "{} {} · {amount} · {} {}/{}",
                 grouped(report.tokens),
-                p.tr("Token", "tokens"),
+                p.unit(report.tokens, "Token", "token", "tokens"),
                 p.tr("已计价", "Priced"),
                 grouped(report.priced),
                 grouped(report.events)
