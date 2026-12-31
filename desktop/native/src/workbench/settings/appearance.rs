@@ -228,7 +228,7 @@ fn row_heading(
         .flex()
         .items_center()
         .gap(px(12.))
-        .child(icon.draw())
+        .child(icon.sized(sky.metrics.px(18.)))
         .child(
             div()
                 .flex_1()

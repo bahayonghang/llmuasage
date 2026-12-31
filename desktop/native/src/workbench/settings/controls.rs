@@ -173,8 +173,8 @@ pub(super) fn toggle_switch(
         enabled,
     } = spec;
     let track = div()
-        .w(px(40.))
-        .h(px(20.))
+        .w(sky.metrics.px(40.))
+        .h(sky.metrics.px(20.))
         .rounded(px(999.))
         .border_1()
         .border_color(rgb(if checked { sky.focus } else { sky.control_edge }))
@@ -182,13 +182,14 @@ pub(super) fn toggle_switch(
         .when(!checked, |el| el.bg(rgb(sky.sheet)))
         .flex()
         .items_center()
-        .px(px(3.))
+        .px(sky.metrics.px(3.))
         .when(checked, |el| el.justify_end())
-        .child(div().size(px(12.)).rounded(px(999.)).bg(rgb(if checked {
-            sky.sheet
-        } else {
-            sky.ink
-        })));
+        .child(
+            div()
+                .size(sky.metrics.px(12.))
+                .rounded(px(999.))
+                .bg(rgb(if checked { sky.sheet } else { sky.ink })),
+        );
     let control = div()
         .id(id)
         .accessibility_id(id)
@@ -240,22 +241,20 @@ const SLIDER_THUMB_BORDER: f32 = 2.;
 pub(super) fn slider_thumb_bounds(
     track: Bounds<Pixels>,
     ratio: f32,
+    thumb_size: Pixels,
 ) -> (Bounds<Pixels>, Bounds<Pixels>) {
-    let half = px(SLIDER_THUMB_SIZE / 2.);
+    let half = thumb_size / 2.;
     let min_x = track.origin.x + half;
     let max_x = (track.origin.x + track.size.width - half).max(min_x);
     let cx = min_x + (max_x - min_x) * ratio.clamp(0., 1.);
     let cy = track.origin.y + track.size.height / 2.;
-    let inner_size = SLIDER_THUMB_SIZE - SLIDER_THUMB_BORDER * 2.;
-    let inner_half = px(inner_size / 2.);
+    let inner_size = (thumb_size - px(SLIDER_THUMB_BORDER * 2.)).max(px(4.));
+    let inner_half = inner_size / 2.;
     (
-        Bounds::new(
-            point(cx - half, cy - half),
-            size(px(SLIDER_THUMB_SIZE), px(SLIDER_THUMB_SIZE)),
-        ),
+        Bounds::new(point(cx - half, cy - half), size(thumb_size, thumb_size)),
         Bounds::new(
             point(cx - inner_half, cy - inner_half),
-            size(px(inner_size), px(inner_size)),
+            size(inner_size, inner_size),
         ),
     )
 }
@@ -318,7 +317,7 @@ pub(super) fn slider_control(
             div()
                 .relative()
                 .w_full()
-                .h(px(6.))
+                .h(sky.metrics.px(6.))
                 .rounded(px(999.))
                 .bg(rgb(sky.divider))
                 .border_1()
@@ -335,14 +334,12 @@ pub(super) fn slider_control(
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, _| {
-                    let (outer, inner) = slider_thumb_bounds(bounds, ratio);
+                    let thumb_size = sky.metrics.px(SLIDER_THUMB_SIZE);
+                    let (outer, inner) = slider_thumb_bounds(bounds, ratio, thumb_size);
                     let border_color = if enabled { sky.focus } else { sky.secondary };
+                    window.paint_quad(fill(outer, rgb(border_color)).corner_radii(thumb_size / 2.));
                     window.paint_quad(
-                        fill(outer, rgb(border_color)).corner_radii(px(SLIDER_THUMB_SIZE / 2.)),
-                    );
-                    window.paint_quad(
-                        fill(inner, rgb(sky.sheet))
-                            .corner_radii(px((SLIDER_THUMB_SIZE - SLIDER_THUMB_BORDER * 2.) / 2.)),
+                        fill(inner, rgb(sky.sheet)).corner_radii(inner.size.width / 2.),
                     );
                 },
             )
@@ -502,15 +499,15 @@ pub(super) fn stepper_control(
     let inner = div()
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(sky.metrics.px(8.))
         .child(dec)
         .child(
             div()
-                .min_w(px(56.))
+                .min_w(sky.metrics.px(56.))
                 .flex()
                 .items_baseline()
                 .justify_center()
-                .gap(px(4.))
+                .gap(sky.metrics.px(4.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(div().font_family(sky.numbers).child(value_number))
                 .child(value_unit),
@@ -533,16 +530,22 @@ mod tests {
     #[test]
     fn slider_thumb_stays_centered_and_inside_track_at_extremes() {
         let track = Bounds::new(point(px(10.), px(20.)), size(px(160.), px(44.)));
-        for (ratio, expected_cx) in [(0., 18.), (0.5, 90.), (1., 162.)] {
-            let (outer, inner) = slider_thumb_bounds(track, ratio);
-            assert_eq!(outer.size, size(px(16.), px(16.)));
-            assert_eq!(inner.size, size(px(12.), px(12.)));
-            assert_eq!(outer.origin.x + px(8.), px(expected_cx));
-            assert_eq!(outer.origin.y + px(8.), px(42.));
-            assert!(outer.origin.x >= track.origin.x);
-            assert!(outer.origin.x + outer.size.width <= track.origin.x + track.size.width);
-            assert_eq!(inner.origin.x - outer.origin.x, px(2.));
-            assert_eq!(inner.origin.y - outer.origin.y, px(2.));
+        for (thumb_size, expected_inner, centers) in [
+            (16., 12., [(0., 18.), (0.5, 90.), (1., 162.)]),
+            (24., 20., [(0., 22.), (0.5, 90.), (1., 158.)]),
+        ] {
+            let half = px(thumb_size / 2.);
+            for (ratio, expected_cx) in centers {
+                let (outer, inner) = slider_thumb_bounds(track, ratio, px(thumb_size));
+                assert_eq!(outer.size, size(px(thumb_size), px(thumb_size)));
+                assert_eq!(inner.size, size(px(expected_inner), px(expected_inner)));
+                assert_eq!(outer.origin.x + half, px(expected_cx));
+                assert_eq!(outer.origin.y + half, px(42.));
+                assert!(outer.origin.x >= track.origin.x);
+                assert!(outer.origin.x + outer.size.width <= track.origin.x + track.size.width);
+                assert_eq!(inner.origin.x - outer.origin.x, px(2.));
+                assert_eq!(inner.origin.y - outer.origin.y, px(2.));
+            }
         }
     }
 

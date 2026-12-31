@@ -25,6 +25,14 @@ fn hint(button: Stateful<Div>, label: &'static str, cx: &Context<Workbench>) -> 
     }))
 }
 
+fn setting_row_hover_style(chrome: Chrome, style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    if chrome.sky.high_contrast {
+        return style.rounded(px(12.)).border_color(rgb(chrome.sky.focus));
+    }
+    // Keep foreground ink intact to avoid GPUI 0.3 layout-vs-paint hover desync.
+    style.bg(chrome.hover_wash)
+}
+
 impl Pane {
     fn search_bar(&self, chrome: Chrome, p: Preferences, cx: &Context<Workbench>) -> Div {
         div()
@@ -529,7 +537,7 @@ impl Workbench {
                             .flex()
                             .items_center()
                             .gap(px(12.))
-                            .child(icon.draw())
+                            .child(icon.sized(sky.metrics.px(18.)))
                             .child(
                                 div()
                                     .flex_1()
@@ -587,7 +595,6 @@ impl Workbench {
             );
         let header = div()
             .id(id)
-            .group("setting-row")
             .accessibility_id(id)
             .role(Role::Button)
             // The Windows AccessKit adapter may leave AcceleratorKey and
@@ -611,11 +618,11 @@ impl Workbench {
             .rounded(px(6.))
             .border_2()
             .border_color(gpui::transparent_black())
-            .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+            .hover(move |s| setting_row_hover_style(chrome, s))
             .active(move |s| s.border_color(rgb(sky.focus)))
             .focus(move |s| sky.focus_outline(s))
             .on_click(cx.listener(move |view, _, window, cx| view.reveal_setting(row, window, cx)))
-            .child(icon.draw())
+            .child(icon.sized(sky.metrics.px(18.)))
             .child(
                 div()
                     .flex_1()
@@ -631,14 +638,7 @@ impl Workbench {
                             .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                             .when_some(row.shortcut(), |el, (key, _)| el.child(key)),
                     )
-                    .child(
-                        div()
-                            .text_color(rgb(sky.secondary))
-                            .group_hover("setting-row", move |style| {
-                                style.text_color(rgb(sky.input))
-                            })
-                            .child(description),
-                    )
+                    .child(div().text_color(rgb(sky.secondary)).child(description))
                     .when(below, |el| el.child(div().child(text!(value.clone()))))
                     .when(row == Row::Family && (searching || !expanded), |el| {
                         el.when_some(self.fallback_notice(), |el, message| {
@@ -656,7 +656,7 @@ impl Workbench {
             )
             .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
             .when(!below, |el| el.child(text!(value)))
-            .child(if expanded { Icon::Up } else { Icon::Down }.draw());
+            .child(if expanded { Icon::Up } else { Icon::Down }.sized(sky.metrics.px(18.)));
         setting_card(chrome, highlighted)
             .child(header)
             .when(expanded, |el| {
@@ -773,5 +773,42 @@ impl Workbench {
                         }),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::{Contrast, EffectiveMaterial};
+
+    #[test]
+    fn setting_row_hover_keeps_text_colour_intact_and_protects_high_contrast() {
+        for light in [false, true] {
+            let chrome = Sky::new(light, false, None).chrome(EffectiveMaterial::Mica, 50);
+            let hovered = setting_row_hover_style(chrome, gpui::StyleRefinement::default());
+            assert_eq!(hovered.background, Some(chrome.hover_wash.into()));
+            assert!(hovered.text.color.is_none());
+        }
+        for (background, text) in [(0, 0xffffff), (0xffffff, 0)] {
+            let chrome = Sky::new(
+                false,
+                false,
+                Some(Contrast {
+                    background,
+                    text,
+                    highlight: text,
+                    selected_text: background,
+                }),
+            )
+            .chrome(EffectiveMaterial::Solid, 50);
+            let hovered = setting_row_hover_style(chrome, gpui::StyleRefinement::default());
+            assert!(hovered.background.is_none());
+            assert!(hovered.text.color.is_none());
+            assert_eq!(hovered.border_color, Some(rgb(chrome.sky.focus).into()));
+            assert_eq!(
+                hovered.corner_radii.top_left,
+                Some(gpui::AbsoluteLength::Pixels(px(12.)))
+            );
+        }
     }
 }
