@@ -187,14 +187,14 @@ pub(super) fn material_diagnostics(p: Preferences, actual: Appearance) -> Materi
     let wash = p.surface_wash;
     let preferred_value = if p.oled {
         if p.english {
-            format!("{base} · Wash {wash}% · OLED Pure Black")
+            format!("{base} (Wash {wash}%, OLED Pure Black)")
         } else {
-            format!("{base} · 柔雾 {wash}% · OLED 纯黑")
+            format!("{base}（柔雾 {wash}%，OLED 纯黑）")
         }
     } else if p.english {
-        format!("{base} · Wash {wash}%")
+        format!("{base} (Wash {wash}%)")
     } else {
-        format!("{base} · 柔雾 {wash}%")
+        format!("{base}（柔雾 {wash}%）")
     };
     MaterialDiagnostics {
         preferred_label: p.tr("当前偏好", "Preferred"),

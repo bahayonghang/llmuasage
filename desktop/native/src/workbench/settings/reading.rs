@@ -15,6 +15,11 @@ use crate::{platform::Appearance, prefs::Reading, theme, theme::Chrome, workbenc
 
 const MAX_LIST_HEIGHT: f32 = 264.;
 
+pub(super) fn font_list_visible_rows(count: usize, row_h: gpui::Pixels) -> usize {
+    let max_rows = (MAX_LIST_HEIGHT / f32::from(row_h).max(1.)).floor() as usize;
+    count.min(max_rows.clamp(3, 6))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FontKind {
     Body,
@@ -635,7 +640,7 @@ impl Workbench {
                 .child(empty_text)
                 .into_any_element()
         } else {
-            let list_height = (row_h * count.min(6) as f32).min(px(MAX_LIST_HEIGHT).max(row_h));
+            let list_height = row_h * font_list_visible_rows(count, row_h) as f32;
             let focus_for_rows = list_focus.clone();
             let uniform = uniform_list(
                 (list_id, 1usize),
@@ -975,5 +980,15 @@ mod tests {
         assert_eq!(reading.density, Density::Standard);
         // Appearance prefs remain completely untouched.
         assert_eq!(prefs, before_prefs);
+    }
+
+    #[test]
+    fn font_list_visible_rows_scales_to_whole_rows() {
+        assert_eq!(font_list_visible_rows(100, px(44.)), 6);
+        assert_eq!(font_list_visible_rows(100, px(55.)), 4);
+        assert_eq!(font_list_visible_rows(100, px(66.)), 4);
+        assert_eq!(font_list_visible_rows(100, px(88.)), 3);
+        assert_eq!(font_list_visible_rows(2, px(44.)), 2);
+        assert_eq!(font_list_visible_rows(0, px(44.)), 0);
     }
 }

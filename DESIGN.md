@@ -295,7 +295,7 @@ business navigation with a searchable 232 px category rail covering 7
 categories in order: General, Appearance & Typography, Data sources, SSH,
 Sync, Schedule and Quota (merging the former Reading category into Appearance
 & Typography with three clear sections: Theme & colors, Glass & window
-material, and Font & typography). The detail surface fills the right pane
+material, and Typography). The detail surface fills the right pane
 flush `0 px` to the right and bottom edges with zero exposed wide-screen gap,
 while constraining its inner card stream to at most 980 px wide. At 760 px and
 below keep a 56 px rail with a search trigger. All 7 categories use standard

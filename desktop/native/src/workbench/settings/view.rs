@@ -593,6 +593,16 @@ impl Workbench {
                 row,
                 Row::Family | Row::NumberFont | Row::Sources | Row::Ssh | Row::Sync | Row::Quota
             );
+        let is_inline_target = matches!(
+            row,
+            Row::Language
+                | Row::Refresh
+                | Row::Theme
+                | Row::Material
+                | Row::Size
+                | Row::Scale
+                | Row::Density
+        );
         let header = div()
             .id(id)
             .accessibility_id(id)
@@ -603,7 +613,7 @@ impl Workbench {
                 Some((key, _)) => format!("{title} · {key} · {summary}"),
                 None => title.to_owned(),
             })
-            .aria_expanded(expanded)
+            .when(!is_inline_target, |el| el.aria_expanded(expanded))
             .aria_value(summary.clone())
             .aria_description(format!(
                 "{description} {summary} {}",
@@ -656,7 +666,16 @@ impl Workbench {
             )
             .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
             .when(!below, |el| el.child(text!(value)))
-            .child(if expanded { Icon::Up } else { Icon::Down }.sized(sky.metrics.px(18.)));
+            .child(
+                if is_inline_target {
+                    Icon::Next
+                } else if expanded {
+                    Icon::Up
+                } else {
+                    Icon::Down
+                }
+                .sized(sky.metrics.px(18.)),
+            );
         setting_card(chrome, highlighted)
             .child(header)
             .when(expanded, |el| {
