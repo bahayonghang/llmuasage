@@ -1,5 +1,7 @@
 mod reading;
-pub(crate) use reading::{LocalFonts, Metrics, body_font, number_family, type_size};
+pub(crate) use reading::{
+    LocalFonts, Metrics, body_font, enumerate_number_fonts, resolve_number_family, type_size,
+};
 
 use crate::platform::{Contrast, EffectiveMaterial};
 use gpui::{Background, BoxShadow, Styled, checkerboard, pattern_slash, px, rgb};

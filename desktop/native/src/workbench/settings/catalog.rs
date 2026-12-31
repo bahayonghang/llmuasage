@@ -130,6 +130,7 @@ pub(super) enum Row {
     Theme,
     Material,
     Family,
+    NumberFont,
     Size,
     Scale,
     Density,
@@ -140,16 +141,17 @@ pub(super) enum Row {
     Quota,
 }
 
-pub(super) const SIZES: [u8; 7] = [12, 13, 14, 15, 16, 17, 18];
+pub(super) const SIZES: [u8; 9] = [12, 13, 14, 15, 16, 17, 18, 19, 20];
 pub(super) const SCALES: [u8; 9] = [80, 90, 100, 110, 120, 125, 130, 140, 150];
 
 impl Row {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Language,
         Self::Refresh,
         Self::Theme,
         Self::Material,
         Self::Family,
+        Self::NumberFont,
         Self::Size,
         Self::Scale,
         Self::Density,
@@ -171,6 +173,7 @@ impl Row {
             Self::Theme
             | Self::Material
             | Self::Family
+            | Self::NumberFont
             | Self::Size
             | Self::Scale
             | Self::Density => Category::Appearance,
@@ -182,7 +185,7 @@ impl Row {
         match self {
             Self::Theme => Some(AppearanceSection::Theme),
             Self::Material => Some(AppearanceSection::Material),
-            Self::Family | Self::Size | Self::Scale | Self::Density => {
+            Self::Family | Self::NumberFont | Self::Size | Self::Scale | Self::Density => {
                 Some(AppearanceSection::Typography)
             }
             _ => None,
@@ -200,6 +203,7 @@ impl Row {
             Self::Theme => ("theme", Icon::Theme),
             Self::Material => ("backdrop", Icon::Material),
             Self::Family => ("font-family", Icon::Family),
+            Self::NumberFont => ("number-font", Icon::Family),
             Self::Size => ("text-size", Icon::Size),
             Self::Scale => ("ui-scale", Icon::Scale),
             Self::Density => ("density", Icon::Density),
@@ -226,6 +230,7 @@ impl Row {
             Self::Theme => p.tr("主题", "Theme"),
             Self::Material => p.tr("窗口材质", "Window material"),
             Self::Family => p.tr("字体", "Font family"),
+            Self::NumberFont => p.tr("等宽数字字体", "Number font"),
             Self::Size => p.tr("字号", "Text size"),
             Self::Scale => p.tr("应用缩放", "App scale"),
             Self::Density => p.tr("密度", "Density"),
@@ -276,8 +281,12 @@ impl Row {
                 "Set the background of the title bar, sidebar and header.",
             ),
             Self::Family => p.tr(
-                "按名称搜索本机字体。",
-                "Search settings by local font name.",
+                "搜索并选择本机正文字体。",
+                "Search and choose a local body font.",
+            ),
+            Self::NumberFont => p.tr(
+                "用于表格、图表与统计列的等宽数字。",
+                "Monospace digits for tables, charts and metrics.",
             ),
             Self::Size => p.tr(
                 "调整正文、行距和标题。",
@@ -322,7 +331,7 @@ impl Row {
                     .map(|minutes| super::schedule::interval(p, minutes))
                     .into();
             }
-            Self::Family => vec![],
+            Self::Family | Self::NumberFont => vec![],
         }
         .into_iter()
         .map(str::to_owned)
@@ -348,6 +357,12 @@ impl Row {
             }
             Self::Schedule => return super::schedule::interval(p, schedule.minutes),
             Self::Family => return reading.family.clone(),
+            Self::NumberFont => {
+                return reading
+                    .number_font
+                    .clone()
+                    .unwrap_or_else(|| p.tr("自动", "Auto").to_owned());
+            }
             Self::Size => return format!("{} px", reading.text_size),
             Self::Scale => return format!("{}%", reading.ui_scale),
             Self::Density => reading.density as usize,
@@ -378,7 +393,10 @@ impl Row {
             Self::Family => {
                 "font_family typeface segoe ui 字体 字型 阅读 reading 恢复排版默认 reset typography"
             }
-            Self::Size => "text_size font size 正文 文字大小 阅读 reading",
+            Self::NumberFont => {
+                "number_font tabular monospace mono digits numeric consolas cascadia courier 等宽 数字 字体 字型 阅读 reading 恢复排版默认 reset typography"
+            }
+            Self::Size => "text_size font size 字号 正文 文字大小 阅读 reading",
             Self::Scale => "ui_scale zoom 界面缩放 放大 缩小 阅读 reading",
             Self::Density => "density spacing 行高 间距 阅读 reading",
             Self::Quota => {
@@ -515,7 +533,13 @@ mod tests {
             "Appearance & Typography"
         );
         assert_eq!(AppearanceSection::ALL.len(), 3);
-        for row in [Row::Family, Row::Size, Row::Scale, Row::Density] {
+        for row in [
+            Row::Family,
+            Row::NumberFont,
+            Row::Size,
+            Row::Scale,
+            Row::Density,
+        ] {
             assert_eq!(row.category(), Category::Appearance);
             assert_eq!(row.section(), Some(AppearanceSection::Typography));
         }
@@ -523,12 +547,27 @@ mod tests {
         assert_eq!(Row::Material.section(), Some(AppearanceSection::Material));
 
         let zh_hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches("阅读")).collect();
-        assert_eq!(zh_hits, [Row::Family, Row::Size, Row::Scale, Row::Density]);
-        // Quota's description mentions "saved readings", so verify all four
+        assert_eq!(
+            zh_hits,
+            [
+                Row::Family,
+                Row::NumberFont,
+                Row::Size,
+                Row::Scale,
+                Row::Density,
+            ]
+        );
+        // Quota's description mentions "saved readings", so verify all five
         // former Reading rows match English "Reading" without matching Theme/Material.
         for query in ["Reading", "reading"] {
             let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
-            for row in [Row::Family, Row::Size, Row::Scale, Row::Density] {
+            for row in [
+                Row::Family,
+                Row::NumberFont,
+                Row::Size,
+                Row::Scale,
+                Row::Density,
+            ] {
                 assert!(hits.contains(&row), "{query} missing {row:?}");
             }
             assert!(!hits.contains(&Row::Theme) && !hits.contains(&Row::Material));
@@ -571,10 +610,17 @@ mod tests {
             ("Ctrl+L", Row::Language),
             ("60 s", Row::Refresh),
             ("18 px", Row::Size),
+            ("19 px", Row::Size),
+            ("20 px", Row::Size),
             ("字号", Row::Size),
+            ("text_size", Row::Size),
             ("ui_scale", Row::Scale),
             ("150%", Row::Scale),
-            ("字体", Row::Family),
+            ("等宽", Row::NumberFont),
+            ("number_font", Row::NumberFont),
+            ("tabular", Row::NumberFont),
+            ("monospace", Row::NumberFont),
+            ("consolas", Row::NumberFont),
             ("compact", Row::Density),
             ("宽松", Row::Density),
             ("自动刷新", Row::Refresh),
@@ -585,6 +631,8 @@ mod tests {
             let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
             assert_eq!(hits, [expected], "{query}");
         }
+        let font_hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches("字体")).collect();
+        assert_eq!(font_hits, [Row::Family, Row::NumberFont]);
         assert!(!Row::ALL.into_iter().any(|r| r.matches("no-such-option")));
     }
 
