@@ -1043,26 +1043,23 @@ mod tests {
         presentation: &mut Option<quota::QuotaView>,
         stage: &str,
     ) -> Result<String> {
-        let mut expired = 0usize;
+        let start_expired = controller.expired_offers();
         let waited = tokio::time::timeout(Duration::from_secs(2), async {
             loop {
                 // 先注册通知再消费队列，避免检查与等待之间丢失唤醒。
                 let notified = wake.notify.notified();
                 tokio::pin!(notified);
                 notified.as_mut().enable();
-                let had_update = controller.has_update();
                 let changed = apply_quota_updates(controller, state, presentation);
                 controller.after_frame();
                 if changed && !controller.is_fetching() {
                     break;
                 }
-                if had_update && !changed {
-                    expired += 1;
-                }
                 notified.await;
             }
         })
         .await;
+        let expired = controller.expired_offers() - start_expired;
         if waited.is_err() {
             anyhow::bail!(
                 "quota frame timed out at stage={stage}, expired={expired}, fetching={}, has_update={}",
@@ -1114,6 +1111,54 @@ mod tests {
                 .to_string();
             assert!(err.contains("test-stage"), "{err}");
             assert!(err.contains("expired=0"), "{err}");
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn quota_expired_offer_increments_exact_counter() -> Result<()> {
+        quota::isolated_test(async {
+            let root = tempfile::tempdir()?;
+            let paths = cached_quota(&root)?;
+            let mut state = AppState::new();
+            state.active_panel = Panel::Trends;
+            let mut controller = QuotaController::new()?;
+            let wake = QuotaWake::attach(&mut controller);
+            let mut view = None;
+            controller.fetch_if_needed(quota::isolated_context(&paths));
+            let _ = next_quota_frame(&mut controller, &wake, &mut state, &mut view, "load").await?;
+            let before = controller.expired_offers();
+            toggle_quota_emails(&mut controller, &mut state, view.as_ref());
+            controller.after_frame();
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while !controller.has_update() {
+                    let notified = wake.notify.notified();
+                    tokio::pin!(notified);
+                    notified.as_mut().enable();
+                    if controller.has_update() {
+                        break;
+                    }
+                    notified.await;
+                }
+            })
+            .await?;
+            // 超过 8 ms 授权窗口，确保首个 reveal offer 在 try_recv 中计为过期。
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            let text = next_quota_frame(
+                &mut controller,
+                &wake,
+                &mut state,
+                &mut view,
+                "expired-reveal",
+            )
+            .await?;
+            assert!(text.contains("private@"));
+            assert!(
+                controller.expired_offers() > before,
+                "expected expired offer count to increase: before={before} after={}",
+                controller.expired_offers()
+            );
             Ok(())
         })
         .await

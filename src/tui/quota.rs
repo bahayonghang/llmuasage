@@ -101,6 +101,8 @@ pub(super) struct QuotaController {
     fetching: bool,
     revealing: bool,
     request: u64,
+    #[cfg(test)]
+    expired_offers: usize,
 }
 
 impl QuotaController {
@@ -125,11 +127,18 @@ impl QuotaController {
             fetching: false,
             revealing: false,
             request: 0,
+            #[cfg(test)]
+            expired_offers: 0,
         })
     }
 
     pub(super) fn wake_on_update(&mut self, wake: Wake) {
         self.wake = Some(wake);
+    }
+
+    #[cfg(test)]
+    pub(super) fn expired_offers(&self) -> usize {
+        self.expired_offers
     }
 
     pub(super) fn has_update(&self) -> bool {
@@ -223,6 +232,10 @@ impl QuotaController {
                 }
                 // Expiry is not authorization. Mask the page and retry only
                 // after this stale offer has actually left the queue.
+                #[cfg(test)]
+                {
+                    self.expired_offers += 1;
+                }
                 self.fetching = true;
                 latest = None;
                 if update.show_emails
