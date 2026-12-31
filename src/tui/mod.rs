@@ -1015,22 +1015,61 @@ mod tests {
             .collect()
     }
 
+    struct QuotaWake {
+        notify: std::sync::Arc<tokio::sync::Notify>,
+    }
+
+    impl QuotaWake {
+        fn attach(controller: &mut QuotaController) -> Self {
+            let (wake, events) = std::sync::mpsc::channel();
+            let notify = std::sync::Arc::new(tokio::sync::Notify::new());
+            let relay = notify.clone();
+            std::thread::spawn(move || {
+                while let Ok(event) = events.recv() {
+                    if matches!(event, TuiEvent::Tick) {
+                        relay.notify_one();
+                    }
+                }
+            });
+            controller.wake_on_update(wake);
+            Self { notify }
+        }
+    }
+
     async fn next_quota_frame(
         controller: &mut QuotaController,
+        wake: &QuotaWake,
         state: &mut AppState,
         presentation: &mut Option<quota::QuotaView>,
+        stage: &str,
     ) -> Result<String> {
-        tokio::time::timeout(Duration::from_secs(2), async {
+        let mut expired = 0usize;
+        let waited = tokio::time::timeout(Duration::from_secs(2), async {
             loop {
+                // 先注册通知再消费队列，避免检查与等待之间丢失唤醒。
+                let notified = wake.notify.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                let had_update = controller.has_update();
                 let changed = apply_quota_updates(controller, state, presentation);
                 controller.after_frame();
                 if changed && !controller.is_fetching() {
                     break;
                 }
-                tokio::time::sleep(Duration::from_millis(1)).await;
+                if had_update && !changed {
+                    expired += 1;
+                }
+                notified.await;
             }
         })
-        .await?;
+        .await;
+        if waited.is_err() {
+            anyhow::bail!(
+                "quota frame timed out at stage={stage}, expired={expired}, fetching={}, has_update={}",
+                controller.is_fetching(),
+                controller.has_update()
+            );
+        }
         quota_frame_text(state, presentation.as_ref())
     }
 
@@ -1063,6 +1102,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn quota_wake_timeout_reports_stage_and_expired_count() -> Result<()> {
+        quota::isolated_test(async {
+            let mut controller = QuotaController::new()?;
+            let wake = QuotaWake::attach(&mut controller);
+            let mut state = AppState::new();
+            let mut view = None;
+            let err = next_quota_frame(&mut controller, &wake, &mut state, &mut view, "test-stage")
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("test-stage"), "{err}");
+            assert!(err.contains("expired=0"), "{err}");
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
     async fn quota_repeated_reveal_cannot_undo_a_later_hide() -> Result<()> {
         quota::isolated_test(check_repeated_reveal()).await
     }
@@ -1073,23 +1130,32 @@ mod tests {
         let mut state = AppState::new();
         state.active_panel = Panel::Trends;
         let mut quota = QuotaController::new()?;
+        let wake = QuotaWake::attach(&mut quota);
         let mut view = None;
         quota.fetch_if_needed(quota::isolated_context(&paths));
-        let text = next_quota_frame(&mut quota, &mut state, &mut view).await?;
+        let text =
+            next_quota_frame(&mut quota, &wake, &mut state, &mut view, "initial-load").await?;
         assert!(!text.contains("private@"));
 
         toggle_quota_emails(&mut quota, &mut state, view.as_ref());
         quota.after_frame();
         tokio::time::timeout(Duration::from_secs(2), async {
             while !quota.has_update() {
-                tokio::task::yield_now().await;
+                let notified = wake.notify.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                if quota.has_update() {
+                    break;
+                }
+                notified.await;
             }
         })
         .await?;
         // 首个显示结果已入队，但通知可能排在重复按键之后。
         toggle_quota_emails(&mut quota, &mut state, view.as_ref());
         quota.after_frame();
-        let text = next_quota_frame(&mut quota, &mut state, &mut view).await?;
+        let text =
+            next_quota_frame(&mut quota, &wake, &mut state, &mut view, "repeated-reveal").await?;
         assert!(text.contains("private@"));
         toggle_quota_emails(&mut quota, &mut state, view.as_ref());
         assert!(!quota_frame_text(&state, view.as_ref())?.contains("private@"));
@@ -1098,7 +1164,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(30)).await;
         apply_quota_updates(&mut quota, &mut state, &mut view);
         if quota.is_fetching() {
-            next_quota_frame(&mut quota, &mut state, &mut view).await?;
+            next_quota_frame(&mut quota, &wake, &mut state, &mut view, "post-hide-drain").await?;
         }
         assert!(!quota_frame_text(&state, view.as_ref())?.contains("private@"));
         Ok(())
@@ -1197,15 +1263,21 @@ mod tests {
         let context = quota::isolated_context(&paths);
         let mut state = AppState::new();
         let mut controller = QuotaController::new()?;
+        let wake = QuotaWake::attach(&mut controller);
         let mut presentation = None;
         for leave in [true, false] {
             state.active_panel = Panel::Trends;
             controller.fetch_if_needed(context.clone());
             tokio::time::timeout(Duration::from_secs(2), async {
                 while controller.is_fetching() {
+                    let notified = wake.notify.notified();
+                    tokio::pin!(notified);
+                    notified.as_mut().enable();
                     apply_quota_updates(&mut controller, &mut state, &mut presentation);
                     controller.after_frame();
-                    tokio::task::yield_now().await;
+                    if controller.is_fetching() {
+                        notified.await;
+                    }
                 }
             })
             .await?;
@@ -1225,7 +1297,14 @@ mod tests {
             );
             assert!(state.hide_usage_emails);
             controller.reveal(presentation.as_ref().unwrap());
-            let text = next_quota_frame(&mut controller, &mut state, &mut presentation).await?;
+            let text = next_quota_frame(
+                &mut controller,
+                &wake,
+                &mut state,
+                &mut presentation,
+                "reveal",
+            )
+            .await?;
             assert!(text.contains("private@"));
             if leave {
                 state.active_panel = Panel::Overview;
@@ -1241,12 +1320,26 @@ mod tests {
                 if reveal_after_save {
                     controller.reveal(presentation.as_ref().unwrap());
                 }
-                let text = next_quota_frame(&mut controller, &mut state, &mut presentation).await?;
+                let text = next_quota_frame(
+                    &mut controller,
+                    &wake,
+                    &mut state,
+                    &mut presentation,
+                    "all-disabled-watch",
+                )
+                .await?;
                 assert!(text.contains("All disabled") || text.contains("全部停用"));
                 assert!(!text.contains("private@"));
                 SharedPolicy::load(&paths)?
                     .save(&[PolicyChange::QuotaEnabled("codex".into(), true)])?;
-                let text = next_quota_frame(&mut controller, &mut state, &mut presentation).await?;
+                let text = next_quota_frame(
+                    &mut controller,
+                    &wake,
+                    &mut state,
+                    &mut presentation,
+                    "codex-reenabled-watch",
+                )
+                .await?;
                 assert!(text.contains("Refresh to check") || text.contains("请刷新以查询"));
                 assert!(
                     !text.contains("private@")
