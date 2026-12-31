@@ -320,7 +320,7 @@ def safe_prefs(path):
         if error.winerror not in (2, 5, 32):
             raise
         return {}
-    except (OSError, json.JSONDecodeError):
+    except (FileNotFoundError, PermissionError):
         return {}
 
 

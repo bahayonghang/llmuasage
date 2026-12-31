@@ -677,18 +677,29 @@ impl MaterialController {
         let resolved =
             match Self::resolve_target(req, win11, contrast_state, || ops.advanced_effects()) {
                 Err(reason) => {
-                    if previous_applied.is_some_and(|p| p != AppliedBackdrop::Opaque) {
-                        let _ = ops.apply_backdrop(AppliedBackdrop::Opaque);
-                    }
+                    let mut final_reason = reason;
+                    let applied_now =
+                        if previous_applied.is_some_and(|p| p != AppliedBackdrop::Opaque) {
+                            if ops.apply_backdrop(AppliedBackdrop::Opaque)
+                                == Some(AppliedBackdrop::Opaque.dwm_type())
+                            {
+                                Some(AppliedBackdrop::Opaque)
+                            } else {
+                                final_reason = MaterialReason::DwmFailed;
+                                None
+                            }
+                        } else {
+                            Some(AppliedBackdrop::Opaque)
+                        };
                     if previous_applied == Some(AppliedBackdrop::Acrylic) {
                         ops.restore_default_corners();
                     }
-                    self.applied = Some(AppliedBackdrop::Opaque);
+                    self.applied = applied_now;
                     Appearance {
                         preferred: req.preferred,
                         effective: EffectiveMaterial::Solid,
                         backing: SolidBacking::Opaque,
-                        reason,
+                        reason: final_reason,
                         win11_supported: win11,
                         contrast,
                     }
@@ -720,13 +731,14 @@ impl MaterialController {
                             contrast: None,
                         }
                     } else {
-                        let _ = ops.apply_backdrop(AppliedBackdrop::Opaque);
+                        let rollback_ok = ops.apply_backdrop(AppliedBackdrop::Opaque)
+                            == Some(AppliedBackdrop::Opaque.dwm_type());
                         if previous_applied == Some(AppliedBackdrop::Acrylic)
                             || next_applied == AppliedBackdrop::Acrylic
                         {
                             ops.restore_default_corners();
                         }
-                        self.applied = Some(AppliedBackdrop::Opaque);
+                        self.applied = rollback_ok.then_some(AppliedBackdrop::Opaque);
                         Appearance {
                             preferred: req.preferred,
                             effective: EffectiveMaterial::Solid,

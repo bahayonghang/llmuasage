@@ -539,6 +539,7 @@ mod tests {
                         let strip = over(chrome.strip, field);
                         let hovered = over(chrome.hover_wash, strip);
                         let pressed = over(chrome.press_wash, strip);
+                        let selected = over(chrome.selected_wash, strip);
                         let content = over(chrome.content, field);
                         let card = over(chrome.card, field);
                         for (ink, bg, target, label) in [
@@ -547,6 +548,8 @@ mod tests {
                             (p.focus, strip, 3., "focus/strip"),
                             (p.ink, hovered, 4.5, "ink/hover"),
                             (p.ink, pressed, 4.5, "ink/press"),
+                            (p.input, selected, 4.5, "input/selected"),
+                            (p.focus, selected, 3., "focus/selected"),
                             (p.ink, content, 4.5, "ink/content"),
                             (p.secondary, content, 4.5, "sec/content"),
                             (p.focus, content, 3., "focus/content"),

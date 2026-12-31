@@ -98,7 +98,7 @@ def observe_corner_restore(args, proof, launchers, work):
         until("DWM did not switch to Mica", lambda: material.attribute(win.hwnd, 38) == 2, timeout=4)
         sleep(.3)
         after_corner = material.attribute(win.hwnd, 33)
-        require(after_corner in (0, None), f"Expected DWMWCP_DEFAULT (0) after leaving Acrylic, got {after_corner}")
+        require(after_corner == 0, f"Expected DWMWCP_DEFAULT (0) after leaving Acrylic, got {after_corner}")
         proof["corner_restore"] = dict(
             before_dwm_backdrop=before_backdrop,
             after_dwm_backdrop=material.attribute(win.hwnd, 38),

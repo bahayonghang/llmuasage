@@ -813,7 +813,7 @@ impl Workbench {
                     ),
             )
             .child(list_content)
-            .when(kind == FontKind::Number && !loaded, |el| {
+            .when(kind == FontKind::Number && !loaded && count > 0, |el| {
                 el.child(
                     div()
                         .text_color(rgb(sky.secondary))

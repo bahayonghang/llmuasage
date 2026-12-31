@@ -238,9 +238,21 @@ def check_sheet_margins(image, theme, dpi, *, flush=True, backdrop="solid"):
             require(area.getcolors(1) == [(area.width * area.height, tok["sheet"])],
                     f"{label}: expected flush opaque content sheet {tok['sheet']}")
     else:
-        for label, area in (("right-flush", right_strip), ("bottom-flush", bottom_strip)):
-            colors = area.getcolors(area.width * area.height)
-            require(colors and len(colors) >= 1, f"{label}: empty edge sample")
+        def median_rgb(area):
+            raw = list(area.getdata())
+            require(raw, "Empty edge sample")
+            return tuple(sorted(c[i] for c in raw)[len(raw) // 2] for i in range(3))
+
+        right_inner = image.crop((w - px(20), px(140), w - px(16), h - px(24)))
+        bottom_inner = image.crop((px(260), h - px(20), w - px(24), h - px(16)))
+        for label, outer, inner in (
+            ("right-flush", right_strip, right_inner),
+            ("bottom-flush", bottom_strip, bottom_inner),
+        ):
+            edge_rgb, inner_rgb = median_rgb(outer), median_rgb(inner)
+            delta = max(abs(a - b) for a, b in zip(edge_rgb, inner_rgb))
+            require(delta <= 6,
+                    f"{label}: edge {edge_rgb} diverges from inner content {inner_rgb} (possible seam gap)")
 
 
 def capture(win, theme, backdrop, output, *, label=None, width=1280, height=800,

@@ -12,10 +12,6 @@ use super::{
 use crate::workbench::controls::Reveal;
 use crate::{platform::Appearance, theme::Chrome, workbench::icon::Icon};
 
-fn material_status(p: Preferences, actual: Appearance) -> String {
-    super::appearance::material_status_summary(p, actual)
-}
-
 fn hint(button: Stateful<Div>, label: &'static str, cx: &Context<Workbench>) -> Stateful<Div> {
     button.on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
         if let Some(pane) = &mut view.settings {
@@ -85,6 +81,7 @@ impl Pane {
             .px(chrome.sky.metrics.px(if narrow { 4. } else { 8. }))
             .pt(px(4.))
             .gap(px(8.))
+            .bg(chrome.strip)
             .child(
                 div()
                     .flex()
@@ -358,6 +355,7 @@ impl Workbench {
                     .min_h(sky.metrics.target().max(px(48.)))
                     .px(px(20.))
                     .pb(px(8.))
+                    .bg(chrome.strip)
                     .gap(px(12.))
                     .justify_between()
                     .when(
@@ -663,7 +661,7 @@ impl Workbench {
                         })
                     })
                     .when(row == Row::Material, |el| {
-                        el.child(text!(material_status(p, actual)))
+                        el.child(text!(super::appearance::material_status_summary(p, actual)))
                     }),
             )
             .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
