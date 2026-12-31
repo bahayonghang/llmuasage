@@ -770,7 +770,6 @@ impl Workbench {
                 .border_1()
                 .border_color(rgb(sky.divider))
                 .bg(rgb(sky.sheet))
-                .focus(move |s| sky.focus_outline(s).border_2())
                 .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
                     view.handle_font_list_key(kind, event, window, cx);
                 }))
