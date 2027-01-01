@@ -1,4 +1,6 @@
+mod basis;
 mod granularity;
+mod stack;
 mod trend;
 mod update;
 pub(super) use update::Update;
@@ -16,7 +18,10 @@ use llmusage::{
 
 use super::{Control, Workbench};
 use crate::{
-    model::{Cancel, LoadError, insights::Insights},
+    model::{
+        Cancel, LoadError,
+        insights::{Basis, Insights},
+    },
     overview,
     prefs::Preferences,
     readings::grouped,
@@ -31,6 +36,7 @@ struct View {
     granularity: TrendGranularity,
     /// A choice that the range could not honour, until the next choice or range.
     rejected: Option<TrendOption>,
+    basis: Basis,
 }
 
 #[derive(Default)]
@@ -323,7 +329,15 @@ impl Workbench {
                     }
                     let anchor = self.summary.as_ref()
                         .and_then(|s| overview::rolling_anchor(s.as_ref().ok()?, p));
-                    let plot = trend::chart(data, self.insights.cursor, &targets[0], p, sky, cx)
+                    let plot = trend::chart(
+                        data,
+                        self.insights.cursor,
+                        self.insights.view.basis,
+                        &targets[0],
+                        p,
+                        sky,
+                        cx,
+                    )
                         .when_some(anchor, |chart, label| {
                             chart.child(div().text_color(rgb(sky.secondary)).child(text!(label)))
                         });
