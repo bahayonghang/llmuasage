@@ -7,6 +7,7 @@ mod filters;
 mod icon;
 mod insights;
 mod navigation;
+mod popover;
 mod quota;
 mod records;
 mod schedule;
@@ -175,6 +176,7 @@ pub struct Workbench {
     schedule_conflict: bool,
     schedule_draft: ScheduleDraft,
     settings: Option<settings::Pane>,
+    popover: Option<popover::Popover>,
     validation: Option<Task<()>>,
     expired: bool,
     reload_focus: controls::TabStop,
@@ -274,6 +276,7 @@ impl Workbench {
             schedule_conflict: false,
             schedule_draft: ScheduleDraft::default(),
             settings: None,
+            popover: None,
             validation: None,
             expired: false,
             reload_focus: Default::default(),
@@ -575,7 +578,9 @@ impl Workbench {
                 view.activate(Control::Settings, window, cx)
             }))
             .on_action(cx.listener(|view, _: &Back, window, cx| {
-                if view.reviewing_sync() {
+                if view.back_popover(window, cx) {
+                    // 浮层是最上层，关掉它之后不再往下退。
+                } else if view.reviewing_sync() {
                     view.exit_sync_review(window, cx);
                 } else if view.settings.is_some() {
                     view.back_settings(window, cx);
@@ -584,7 +589,9 @@ impl Workbench {
                 }
             }))
             .on_action(cx.listener(|view, _: &Dismiss, window, cx| {
-                if view.reviewing_sync() {
+                if view.back_popover(window, cx) {
+                    // 浮层是最上层，关掉它之后不再往下退。
+                } else if view.reviewing_sync() {
                     view.exit_sync_review(window, cx);
                 } else if view.settings.is_some() {
                     view.back_settings(window, cx);

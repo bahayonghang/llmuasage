@@ -192,6 +192,14 @@ impl Row {
         }
     }
 
+    /// 点开后在原位展开下级内容的行。其余各行的控件直接放在卡片里。
+    pub fn disclosed(self) -> bool {
+        matches!(
+            self,
+            Self::Sources | Self::Ssh | Self::Sync | Self::Schedule | Self::Quota
+        )
+    }
+
     pub fn order(self) -> isize {
         100 + (self as isize) * 64
     }

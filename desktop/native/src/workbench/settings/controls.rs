@@ -439,6 +439,51 @@ pub(super) fn slider_control(
     }
 }
 
+/// 显示当前值的按钮，点开浮层挑选。名称与值分别读出，长值只在画面上截断。
+pub(super) fn value_button(
+    id: &'static str,
+    label: &'static str,
+    value: String,
+    open: bool,
+    focus: &FocusHandle,
+    sky: Sky,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .accessibility_id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .aria_value(value.clone())
+        .track_focus(focus)
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(8.))
+        .min_h(sky.metrics.target().max(px(45.)))
+        .min_w(sky.metrics.text(160.))
+        .max_w(sky.metrics.text(280.))
+        .px(px(12.))
+        .rounded(px(6.))
+        .border_2()
+        .border_color(rgb(sky.control_edge))
+        .bg(rgb(sky.sheet))
+        .hover(move |s| value_hover_style(sky, s))
+        .active(move |s| s.border_color(rgb(sky.focus)))
+        .focus(move |s| sky.focus_outline(s))
+        .child(div().min_w_0().truncate().child(value))
+        .child(if open { Icon::Up } else { Icon::Down }.sized(sky.metrics.px(16.)))
+}
+
+/// 字色在排版时写入，底色到绘制时才按命中确定，两者可能差一帧。悬停因此
+/// 不改字色，高对比度下也不改底色，只换边框。
+pub(super) fn value_hover_style(sky: Sky, style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    if sky.high_contrast {
+        style.border_color(rgb(sky.focus))
+    } else {
+        style.bg(rgb(sky.input_wash))
+    }
+}
+
 pub(super) struct StepperSpec {
     pub id: &'static str,
     pub dec_label: &'static str,
