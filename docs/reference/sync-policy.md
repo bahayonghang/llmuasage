@@ -1,12 +1,12 @@
 # Shared sync settings
 
-Open **Settings → Data sources** in the Windows app. Search for a tool with **Ctrl+F**. Use **Check paths** to test whether the app can open the expected directory or file and to check for protected legacy history. A directory can be readable even when it has no usage. Monitor-only tools have no parser and cannot be selected.
+Open **Settings → Data & Sync → Local sync sources** in the Windows app. Search for a tool with **Ctrl+F**. Use **Check paths** to test whether the app can open the expected directory or file and to check for protected legacy history. A directory can be readable even when it has no usage. Monitor-only tools have no parser and cannot be selected.
 
 Source selections save automatically. The next ordinary CLI sync, **Sync** on Windows, **x** in the terminal dashboard and **Sync** on the local web dashboard all use the same settings when pointed at the same runtime directory. Running jobs keep their original selection. Filters change reports only. Disabling a source preserves its records and cursors. A new location changes discovery for future imports. It leaves login, quota and third-party settings alone.
 
 ## Set the import window
 
-In **Settings → Sync**, enter a whole number from 1 to 3650 in **Recent days** and 1 to 32 in **Concurrency**, then select **Save**. A blank field restores all time or automatic concurrency. Search for “parallelism” with **Ctrl+F**. If settings are busy, wait for the other client to finish, then select **Reload**. No edit stays queued. If another client changed the same field, reload and review the new value before editing again. Restore a valid version 1 copy if the policy is damaged.
+In **Settings → Data & Sync → Sync window and concurrency**, enter a whole number from 1 to 3650 in **Recent days** and 1 to 32 in **Concurrency**, then select **Save**. A blank field restores all time or automatic concurrency. Search for “parallelism” with **Ctrl+F**. If settings are busy, wait for the other client to finish, then select **Reload**. No edit stays queued. If another client changed the same field, reload and review the new value before editing again. Restore a valid version 1 copy if the policy is damaged.
 
 For example, save 7 days and 2 workers. A report filtered to one model today still syncs seven rolling UTC days from the enabled local sources. SSH imports use each host’s watermark. **Refresh** and the automatic statistics timer only read stored usage.
 
@@ -16,11 +16,11 @@ On the **Status** page, local counts show how many records were found and added.
 
 When only remote hosts run and every host fails before committing a shard, the status shows **Sync error**. Check host diagnostics and retry. If some hosts fail but others finish, or a failing host committed a shard, **Partial success** reports the work retained. A shard can update the file inventory without adding records.
 
-If a confirmed directory points elsewhere or a missing input appears while the job waits, sync stops when it detects the change. Previously committed records stay in the report. Check **Settings → Data sources** and review the new scope. If you are editing settings or filters, finish the edit and choose **Retry sync** to reopen the preview. Only **Start sync** authorizes another import.
+If a confirmed directory points elsewhere or a missing input appears while the job waits, sync stops when it detects the change. Previously committed records stay in the report. Check **Settings → Data & Sync → Local sync sources** and review the new scope. If you are editing settings or filters, finish the edit and choose **Retry sync** to reopen the preview. Only **Start sync** authorizes another import.
 
 ## Schedule imports on Windows
 
-Open **Settings > Schedule > Scheduled sync** and choose 15, 30 or 60 minutes. The default is off. The first run waits a full interval, including after reopening the app or changing the interval. This page shows the next run and the last result. Closing the window stops the timer and cancels any active sync. The app does not create a Windows task or catch up on missed runs.
+Open **Settings → Data & Sync → Scheduled sync** and choose 15, 30 or 60 minutes. The default is off. The first run waits a full interval, including after reopening the app or changing the interval. This page shows the next run and the last result. Closing the window stops the timer and cancels any active sync. The app does not create a Windows task or catch up on missed runs.
 
 Each run reads the current sources, locations, time window and concurrency from the same profile. It ignores report filters. By default it stays offline, even after a manual online sync. Allow SSH to include only enabled registrations. Allow online price updates separately. `LLMUSAGE_PRICING_REFRESH=off` still prevents price requests. A scheduled sync never queries quota providers.
 
@@ -52,7 +52,7 @@ An empty `sources.enabled` array disables **local scans**. SSH is independent. O
 
 ## Manage SSH hosts
 
-In Windows **Settings → SSH**, enter a unique label and an SSH alias or `user@host`. Keep passwords and private keys out of both fields. The system SSH client needs working non-interactive authentication, a trusted host key, and a compatible remote installation. Configure those separately. Opening Settings and searching only read local state.
+In Windows **Settings → Data & Sync → SSH hosts**, enter a unique label and an SSH alias or `user@host`. Keep passwords and private keys out of both fields. The system SSH client needs working non-interactive authentication, a trusted host key, and a compatible remote installation. Configure those separately. Opening Settings and searching only read local state.
 
 **Test connection** checks the remote version and shard protocol. It leaves registrations, policy, watermarks and usage untouched. Editing either field invalidates the result. **Save host** checks the connection again before registering and enabling it. If a sync is running, wait for it to finish, reload and retry. Reload after an external edit. If another client is saving settings, reload when it finishes. You can cancel a check or a pending save. A successful test expires after five minutes. Each connection attempt has a 20-second limit.
 
@@ -84,7 +84,7 @@ When you switch OpenCode or ZCode databases, sync rereads the selected window an
 
 ## Quota
 
-Windows **Settings → Quota** and the terminal **Usage** panel share this profile. Claude, Kimi, Grok Build and Codex start enabled. Each switch controls credential discovery, network requests and whether a reading can appear. Viewing settings never checks credentials.
+Windows **Settings → General → Quota providers and cache** and the terminal **Usage** panel share this profile. Claude, Kimi, Grok Build and Codex start enabled. Each switch controls credential discovery, network requests and whether a reading can appear. Viewing settings never checks credentials.
 
 Both clients recheck the policy before showing a result or revealing an address. When the terminal is busy, **Usage** can briefly hide a pending result while it checks permissions again. This does not send another request to the provider. If you disable a provider in another client, an open page removes its existing readings and hides any revealed address at the next background policy check. A late response cannot restore them. If you turn the provider back on while Quota is open, choose **Refresh** or press `r` in **Usage** to check again. Reopening the page also checks newly enabled providers. Each reading keeps its own source and update time. Leaving the page hides addresses.
 

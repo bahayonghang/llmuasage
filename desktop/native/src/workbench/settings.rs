@@ -26,9 +26,45 @@ use super::{
 };
 use catalog::{Category, Row};
 
-const RESET_APPEARANCE_ORDER: isize = 8 + Category::ALL.len() as isize;
-const RESET_TYPOGRAPHY_ORDER: isize = RESET_APPEARANCE_ORDER + 1;
-pub(super) const RECOVER_ORDER: isize = RESET_TYPOGRAPHY_ORDER + 1;
+pub(super) const RECOVER_ORDER: isize = 8 + Category::ALL.len() as isize;
+
+/// 各业务表单逐帧画出的控件，用来发现随回执或冲突一起消失的焦点。
+struct FormStops<T = FocusHandle> {
+    drawn: RefCell<Vec<(Row, T)>>,
+    previous: RefCell<Vec<(Row, T)>>,
+}
+
+impl<T> Default for FormStops<T> {
+    fn default() -> Self {
+        Self {
+            drawn: RefCell::default(),
+            previous: RefCell::default(),
+        }
+    }
+}
+
+impl<T: PartialEq> FormStops<T> {
+    fn draw(&self, row: Row, control: T) {
+        self.drawn.borrow_mut().push((row, control));
+    }
+
+    fn shows(&self, control: &T) -> bool {
+        let drawn = self.drawn.borrow();
+        drawn.iter().any(|(_, stop)| stop == control)
+    }
+
+    /// 焦点停在上一帧有、本帧没有的控件上时，返回原来的表单。用户已移走的焦点不在此列。
+    fn lost(&self, focused: Option<&T>) -> Option<Row> {
+        let focused = focused.filter(|focus| !self.shows(focus))?;
+        let previous = self.previous.borrow();
+        let (row, _) = previous.iter().find(|(_, stop)| stop == focused)?;
+        Some(*row)
+    }
+
+    fn finish(&self) {
+        self.previous.replace(self.drawn.take());
+    }
+}
 
 pub(super) struct Pane {
     invoker: WeakFocusHandle,
@@ -44,7 +80,7 @@ pub(super) struct Pane {
     scroll: [ScrollHandle; Category::ALL.len()],
     results: ScrollHandle,
     rows: [FocusHandle; Row::ALL.len()],
-    expanded: Option<Row>,
+    stops: FormStops,
     font_picker: reading::FontPicker,
     number_picker: reading::FontPicker,
     sources: sources::SourcePane,
@@ -53,10 +89,9 @@ pub(super) struct Pane {
     quota: quota::QuotaPane,
     reset_appearance: FocusHandle,
     reset_typography: FocusHandle,
-    visible: RefCell<catalog::VisibleIndexMap>,
     actions: super::controls::CommandStops,
     jump: Option<Row>,
-    /// 搜索跳转后的首帧把目标行顶到列表上沿，此后不再挪动滚动位置。
+    /// 搜索跳转后把目标行顶到列表上沿，本地配置读完后不再挪动滚动位置。
     landing: Cell<bool>,
     highlight: Option<Task<()>>,
     hint: Option<&'static str>,
@@ -81,6 +116,28 @@ impl Pane {
         self.hint = None;
         self.show_search = false;
         self.search.update(cx, |field, cx| field.clear(window, cx));
+    }
+
+    /// 表单控件共用固定顺序，在所属表单内按排列先后接受 Tab。
+    fn form_stop(
+        &self,
+        row: Row,
+        id: impl Into<gpui::ElementId>,
+        order: isize,
+        cx: &gpui::App,
+    ) -> FocusHandle {
+        let handle = self.actions.focus(id, order, cx);
+        self.stops.draw(row, handle.clone());
+        handle
+    }
+
+    fn composing(&self, cx: &Context<Workbench>) -> bool {
+        self.search.read(cx).composing() || self.ssh.composing(cx) || self.sync.composing(cx)
+    }
+
+    /// 同类表单仍在读取本地配置，行高还会变化。
+    fn loading(&self) -> bool {
+        self.sources.loading() || self.ssh.loading() || self.sync.loading() || self.quota.loading()
     }
 
     pub(super) fn hint(
@@ -144,8 +201,8 @@ impl Workbench {
         let back = handle(4);
         let trigger = handle(5);
         let clear_search = handle(7);
-        let reset_appearance = handle(RESET_APPEARANCE_ORDER);
-        let reset_typography = handle(RESET_TYPOGRAPHY_ORDER);
+        let reset_appearance = handle(Row::Material.order() - 1);
+        let reset_typography = handle(Row::Family.order() - 1);
         let pane = Pane {
             invoker,
             category: Category::General,
@@ -168,9 +225,8 @@ impl Workbench {
             quota: Default::default(),
             reset_appearance,
             reset_typography,
-            visible: RefCell::default(),
             actions: Default::default(),
-            expanded: None,
+            stops: FormStops::default(),
             jump: None,
             landing: Cell::default(),
             highlight: None,
@@ -203,89 +259,85 @@ impl Workbench {
             return;
         };
         pane.clear(window, cx);
-        pane.category = category;
-        pane.ssh.dismiss();
-        pane.expanded = match category {
-            Category::Sources => Some(Row::Sources),
-            Category::Ssh => Some(Row::Ssh),
-            Category::Sync => Some(Row::Sync),
-            Category::Schedule => Some(Row::Schedule),
-            Category::Quota => Some(Row::Quota),
-            _ => None,
-        };
         window.focus(&pane.categories[category as usize], cx);
-        if category == Category::Ssh {
-            self.load_ssh(cx);
-        }
+        self.enter_category(category, cx);
         cx.notify();
     }
 
-    fn reveal_setting(&mut self, row: Row, window: &mut Window, cx: &mut Context<Self>) {
+    /// 只有离开“数据与同步”才取消 SSH 测试或登记。类内操作不影响它们。
+    fn enter_category(&mut self, category: Category, cx: &mut Context<Self>) {
         let Some(pane) = &mut self.settings else {
             return;
         };
-        if pane.searching(cx) {
-            pane.jump = Some(row);
-            pane.landing.set(true);
-            pane.category = row.category();
-            pane.show_search = false;
-            let delay = cx.background_executor().timer(Duration::from_millis(1800));
-            pane.highlight = Some(cx.spawn(async move |this, cx| {
-                delay.await;
-                let _ = this.update(cx, |view, cx| {
-                    if let Some(pane) = &mut view.settings {
-                        pane.highlight = None;
-                        cx.notify();
-                    }
-                });
-            }));
-            pane.expanded = row.disclosed().then_some(row);
-        } else {
-            pane.highlight = None;
-            pane.expanded = (row.disclosed() && pane.expanded != Some(row)).then_some(row);
+        let previous = std::mem::replace(&mut pane.category, category);
+        if previous == category {
+            return;
         }
-        if let Some(index) = pane.visible.borrow().index_of_row(row) {
-            pane.scroll[pane.category as usize].scroll_to_top_of_item(index);
-        }
-        window.focus(&pane.rows[row as usize], cx);
-        let expanded = pane.expanded;
-        if expanded == Some(Row::Ssh) {
-            self.load_ssh(cx);
-        } else {
+        if previous == Category::Data {
             pane.ssh.dismiss();
         }
+        if category == Category::Data {
+            self.load_ssh(cx);
+        }
+    }
+
+    /// 各表单始终保留的重新读取或重试按钮，用来接替随回执或冲突消失的焦点。
+    fn form_fallback(&self, pane: &Pane, row: Row, cx: &Context<Self>) -> Option<FocusHandle> {
+        Some(match row {
+            Row::Sources => pane.actions.focus("source-reload", 0, cx),
+            Row::Ssh => pane.ssh.fallback(pane, cx),
+            Row::Sync => pane.actions.focus("sync-reload", 0, cx),
+            Row::Schedule => self.schedule_fallback(pane, cx),
+            Row::Quota => pane.actions.focus("quota-reload", 0, cx),
+            _ => return None,
+        })
+    }
+
+    fn jump_to_setting(&mut self, row: Row, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = &mut self.settings else {
+            return;
+        };
+        pane.jump = Some(row);
+        pane.landing.set(true);
+        pane.show_search = false;
+        let delay = cx.background_executor().timer(Duration::from_millis(1800));
+        pane.highlight = Some(cx.spawn(async move |this, cx| {
+            delay.await;
+            let _ = this.update(cx, |view, cx| {
+                if let Some(pane) = &mut view.settings {
+                    pane.highlight = None;
+                    cx.notify();
+                }
+            });
+        }));
+        window.focus(&pane.rows[row as usize], cx);
+        self.enter_category(row.category(), cx);
         cx.notify();
     }
 
+    /// 每次只退一层：输入法组字、搜索结果、SSH 确认或进行中的操作、搜索跳转、设置页。
     pub(super) fn back_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let narrow = self.reading.metrics().narrow(window.viewport_size().width);
         let Some(pane) = &mut self.settings else {
             return;
         };
-        if pane.expanded == Some(Row::Ssh) && !pane.searching(cx) && self.back_ssh(window, cx) {
-            return;
-        }
-        let Some(pane) = &mut self.settings else {
-            return;
-        };
-        if pane.search.read(cx).composing() {
+        if pane.composing(cx) {
             cx.propagate();
             return;
         }
-        if pane.jump.take().is_some() {
-            pane.highlight = None;
-            pane.expanded = None;
-            pane.show_search = true;
-            window.focus(&pane.search.read(cx).focus.clone(), cx);
-        } else if pane.searching(cx) || pane.show_search {
+        if pane.searching(cx) || pane.show_search {
             pane.clear(window, cx);
             if narrow {
                 window.focus(&pane.trigger, cx);
             } else {
                 window.focus(&pane.search.read(cx).focus.clone(), cx);
             }
-        } else if let Some(row) = pane.expanded.take() {
-            window.focus(&pane.rows[row as usize], cx);
+        } else if pane.ssh.interrupt(cx) {
+            return;
+        } else if pane.jump.take().is_some() {
+            pane.highlight = None;
+            pane.show_search = true;
+            window.focus(&pane.search.read(cx).focus.clone(), cx);
         } else {
             let pane = self.settings.take().unwrap();
             let caller = pane.invoker.upgrade();
@@ -453,11 +505,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let change = match row {
-            Row::Sources | Row::Ssh | Row::Sync | Row::Quota => return,
-            Row::Schedule => {
-                let minutes = crate::prefs::Schedule::INTERVALS[index];
-                return self.change_schedule(schedule::Change::Interval(minutes), cx);
-            }
+            Row::Sources | Row::Ssh | Row::Sync | Row::Schedule | Row::Quota => return,
             Row::Language => return self.change_locale(index == 1, cx),
             Row::Theme => {
                 if let Some(&choice) = appearance::ThemeChoice::ALL.get(index) {
@@ -500,5 +548,35 @@ impl Workbench {
         };
         self.save_preferences(vec![change]);
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FormStops, Row};
+
+    #[test]
+    fn only_focus_left_on_a_removed_control_needs_a_replacement() {
+        let stops = FormStops::default();
+        let frame = |controls: &[&'static str], focused: Option<&'static str>| {
+            for control in controls {
+                stops.draw(Row::Quota, *control);
+            }
+            let lost = stops.lost(focused.as_ref());
+            stops.finish();
+            lost
+        };
+        // 表单刚出现时没有旧控件可以接替。
+        assert_eq!(frame(&["reload", "toggle"], Some("search")), None);
+        assert_eq!(frame(&["reload", "toggle"], Some("toggle")), None);
+        assert_eq!(frame(&["reload"], Some("toggle")), Some(Row::Quota));
+        // 控件消失前后，用户已经把焦点移到别处。
+        for elsewhere in [Some("reload"), Some("search"), None] {
+            frame(&["reload", "toggle"], Some("toggle"));
+            assert_eq!(frame(&["reload"], elsewhere), None);
+        }
+        // 计划冲突时整组控件都会撤下。
+        frame(&["interval"], Some("interval"));
+        assert_eq!(frame(&[], Some("interval")), Some(Row::Quota));
     }
 }

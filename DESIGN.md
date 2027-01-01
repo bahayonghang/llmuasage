@@ -308,25 +308,48 @@ filters and export accessible wherever applicable as layouts change. Pin
 Settings in the footer. Keep language and appearance in Settings and expose
 Ctrl+L and Ctrl+T on the respective rows (`Ctrl+T` toggles Light and Dark;
 when OLED Pure Black is active, it switches to Light). Settings replaces
-business navigation with a searchable 232 px category rail covering 7
-categories in order: General, Appearance & Typography, Data sources, SSH,
-Sync, Schedule and Quota (merging the former Reading category into Appearance
-& Typography with three clear sections: Theme & colors, Glass & window
-material, and Typography). The detail surface fills the right pane
+business navigation with a searchable 232 px category rail covering 3
+categories in order: General (Language, Statistics refresh, Quota providers
+and cache), Appearance & Typography (Theme & colors, Glass & window material,
+and Typography) and Data & Sync (Local sync sources, SSH hosts, Sync window
+and concurrency, Scheduled sync). This replaces the 7-category decision of
+Spec #117. The material, typography and card contracts of #117 still apply.
+The detail surface fills the right pane
 flush `0 px` to the right and bottom edges with zero exposed wide-screen gap,
 while constraining its inner card stream to at most 980 px wide. At 760 px and
-below keep a 56 px rail with a search trigger. All 7 categories use standard
-64 px min-height, 8 px radius, bordered setting cards. General (Language and
-Statistics refresh) and Appearance & Typography use inline direct controls
+below keep a 56 px rail with a search trigger. All 3 categories use standard
+64 px min-height, 8 px radius, bordered setting cards. Language, Statistics
+refresh and Appearance & Typography use inline direct controls
 (segmented selectors, switches, sliders and steppers). The two font rows show
 the current face on a button that opens the shared popover. Glass/Appearance
-and Typography keep independent Reset actions. Data sources, SSH, Sync, Schedule and Quota keep their existing
-expandable business forms inside the unified card frame. Search includes
-collapsed choices and bilingual `Reading` / `阅读` aliases across all
-typography rows; aliases for hidden or OS-unsupported material controls route
-to the visible material parent row and explain why they are unavailable.
-Return one level at a time, preserving report state and clearing quota identity
-on exit. Statistics refresh belongs to General and pauses in Settings.
+and Typography keep independent Reset actions.
+
+The quota, source, SSH, sync and schedule forms are always shown inside their
+card. They have no disclosure header. Opening Settings or changing category
+reads local configuration only. It never contacts an SSH host, reads quota
+credentials, requests quota or starts a sync. Saving, validation, conflict
+recovery and network consent work as before. Each form is one Tab group, so
+the number of hosts or folders cannot interleave two forms. Each category also
+lists its settings in a left and a right group, which is the order of the
+single column and of Tab.
+
+Search covers every choice, source names, the bilingual `Reading` / `阅读`
+aliases across all typography rows and the former category names in both
+languages. An exact former category name lists its form first. A source name
+lists the source form before the quota provider of the same name. Opening a
+result scrolls to the setting and highlights it briefly. Aliases for hidden or
+OS-unsupported material controls route to the visible material parent row and
+explain why they are unavailable.
+
+Esc and Alt+Left close one layer at a time, in this order: input method
+composition, popover, search results, an SSH removal confirmation or a running
+SSH test or registration, the jump back to the search results, then Settings.
+Edits to other settings in Data & Sync keep a running SSH test or registration
+and a passed test. Leaving the category or Settings cancels the operation and
+clears the result. When a reply or a conflict removes the focused control, focus moves
+to the reload or retry button of that form. Focus that the user has already
+moved stays where it is. Exit preserves report state and clears quota identity.
+Statistics refresh pauses in Settings.
 
 In SSH settings, **Test connection** checks the current draft. **Save host**
 rechecks and registers it. Report each completed change in the existing

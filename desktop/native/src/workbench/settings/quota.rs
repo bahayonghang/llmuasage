@@ -1,5 +1,5 @@
 //! Only policy reads happen here. Visiting settings never starts a quota check.
-use super::{Category, Pane, Preferences, Row, Sky, Workbench, live_status, sync::SettingsFailure};
+use super::{Pane, Preferences, Row, Sky, Workbench, live_status, sync::SettingsFailure};
 use crate::workbench::{
     controls::{Reveal, Unavailable},
     filters::action,
@@ -48,10 +48,16 @@ pub(super) struct QuotaPane {
     failed: Option<SettingsFailure>,
 }
 
+impl QuotaPane {
+    pub(super) fn loading(&self) -> bool {
+        self.pending.is_some()
+    }
+}
+
 impl Workbench {
     pub(super) fn request_quota_setting(
         &mut self,
-        edit: Option<(PolicyChange, gpui::FocusHandle)>,
+        change: Option<PolicyChange>,
         cx: &mut Context<Self>,
     ) {
         let Some(pane) = self.settings.as_mut() else {
@@ -61,7 +67,6 @@ impl Workbench {
         if state.pending.is_some() {
             return;
         }
-        let (change, invoker) = edit.unzip();
         if let Some(PolicyChange::QuotaTtl(seconds)) = &change
             && state
                 .policy
@@ -84,7 +89,7 @@ impl Workbench {
         });
         cx.spawn(async move |this, cx| {
             let result = io.await;
-            let _ = this.update_in(cx, |view, window, cx| {
+            let _ = this.update(cx, |view, cx| {
                 let Some(pane) = &mut view.settings else {
                     return;
                 };
@@ -106,14 +111,6 @@ impl Workbench {
                     Err(error) => {
                         state.failed = Some(error);
                         state.policy = None;
-                        // 保存失败会移除编辑控件。只接替仍在该控件上的焦点。
-                        if pane.expanded == Some(Row::Quota)
-                            && invoker.is_some_and(|focus| focus.is_focused(window))
-                        {
-                            let order = Row::Quota.order() + 1;
-                            let reload = pane.actions.focus(Command::Reload.id(), order, cx);
-                            window.focus(&reload, cx);
-                        }
                     }
                 }
                 cx.notify();
@@ -126,18 +123,15 @@ impl Workbench {
     pub(super) fn quota_settings(&self, pane: &Pane, sky: Sky, cx: &Context<Self>) -> Div {
         let p = self.prefs;
         let state = &pane.quota;
-        let mut slot = 0;
         let mut focused = None;
         let mut button = |index: usize, label: String, command: Command| {
-            slot += 1;
             let id = SharedString::from(command.id());
-            let order = Row::Quota.order() + slot;
-            let focus = pane.actions.focus(id.clone(), order, cx);
+            let focus = pane.form_stop(Row::Quota, id.clone(), 0, cx);
             if self.reveal.targets(&focus) {
                 focused = Some(index);
             }
             let selected = command.selected(state.policy.as_deref());
-            let mut control = action(id.clone(), label.clone(), order, selected, sky)
+            let mut control = action(id.clone(), label.clone(), 0, selected, sky)
                 .track_focus(&focus)
                 .min_h(sky.metrics.target().max(px(45.)))
                 .min_w(sky.metrics.target().max(px(45.)))
@@ -162,10 +156,7 @@ impl Workbench {
                 .when(!sky.high_contrast, |el| el.active(move |s| pressed(sky, s)))
                 .on_click(cx.listener(move |view, _, window: &mut Window, cx| {
                     window.focus(&focus, cx);
-                    let edit = command
-                        .change(selected)
-                        .map(|change| (change, focus.clone()));
-                    view.request_quota_setting(edit, cx);
+                    view.request_quota_setting(command.change(selected), cx);
                 }))
                 .into_any_element()
         };
@@ -191,26 +182,21 @@ impl Workbench {
                 .flex_wrap()
                 .gap(sky.metrics.gap(8.))
         };
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .px(sky.metrics.gap(8.))
-            .gap(sky.metrics.gap(12.))
-            .child(
-                group()
-                    .child(button(
-                        0,
-                        p.tr("重新加载", "Reload").into(),
-                        Command::Reload,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(live_status("quota-settings-state", notice)),
-                    ),
-            );
-        let scroll = &pane.scroll[Category::Quota as usize];
+        let mut list = div().flex().flex_col().gap(sky.metrics.gap(12.)).child(
+            group()
+                .child(button(
+                    0,
+                    p.tr("重新加载", "Reload").into(),
+                    Command::Reload,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(live_status("quota-settings-state", notice)),
+                ),
+        );
+        let scroll = &pane.scroll[Row::Quota.category() as usize];
         let Some(policy) = &state.policy else {
             return Reveal::child(list, focused, scroll);
         };

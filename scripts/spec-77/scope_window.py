@@ -116,13 +116,15 @@ class ScopeWindow(Window):
         self.post_click(name, nodes or self.snapshot())
 
     def english_theme(self, theme='Light'):
+        # Settings show every choice in place, so one Back leaves them.
+        category = 'Appearance & Typography'
         self.click('设置')
-        self.click('界面语言')
+        self.see('settings', 'English')
         self.click('English')
-        self.click('Appearance')
-        self.click('Theme')
+        self.see('English settings', category)
+        self.click(category)
+        self.see('appearance settings', theme)
         self.click(theme)
-        self.click('Back')
         self.click('Back')
 
     def post_click(self, name, nodes):
@@ -159,9 +161,8 @@ def exercise(args, env, db, receipt):
         win.see('Reset date bounds and explicit time zone', '报告时区 · local',
                 absent=['报告时区 · America/New_York', '开始日期 · 2026-11-01', '结束日期 · 2026-11-01'])
         win.click('设置')
-        win.click('统计刷新')
+        win.see('Refresh choices', '30 秒')
         win.click('30 秒')
-        win.click('返回')
         win.click('返回')
         win.click('应用')
         win.see('Cleared all dimensions', '3,028', '全部来源', '全部时间', absent=['3,014'])
