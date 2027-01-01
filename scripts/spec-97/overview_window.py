@@ -23,12 +23,37 @@ from workload import check_folders, isolate
 def opened(args, env, receipt, theme="dark"):
     with launch(args.exe, env) as pid:
         win = ReadingWindow(pid, env, args.out, receipt)
+        # The granularity controls are radio buttons. Read which one is selected.
+        win.query = win.query.replace("::ListItem) {", """::ListItem -or
+            $c.ControlType -eq [System.Windows.Automation.ControlType]::RadioButton) {""")
         with win.observer():
             win.layout(1280)
             receipt["dpi"] = win.dpi
             win.private_input(args.desktop, theme, "auto")
             yield win
             win.close()
+
+
+GRANULARITIES = tuple("granularity-" + key for key in ("auto", "hour", "day", "week", "month"))
+
+
+def granularities(nodes):
+    return {n["id"]: n for n in nodes if n["id"] in GRANULARITIES}
+
+
+def choose(win, name):
+    # Above the chart: return to the top before looking for the control.
+    win.scroll(30)
+    sleep(.3)
+    win.click(name, reveal(win, name))
+
+
+def check_choice(nodes, selected, unavailable=()):
+    choices = granularities(nodes)
+    require([key for key, n in choices.items() if n["selected"]] == ["granularity-" + selected],
+            "Wrong selected granularity")
+    require([key for key, n in choices.items() if not n["enabled"]]
+            == ["granularity-" + key for key in unavailable], "Wrong unavailable granularities")
 
 
 def labels(nodes):
@@ -44,7 +69,8 @@ def verify(nodes, expected, db):
     require(overview_ready(names, expected["all"], expected["channels"]),
             "Totals or coverage disagree with #98")
     with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
-        require(trend_ready(names, conn), "Trend or ranks disagree with SQLite")
+        # The edge fixture covers two UTC dates.
+        require(trend_ready(names, conn, hourly=True), "Trend or ranks disagree with SQLite")
 
 
 def check_targets(win, nodes, scale=100):
@@ -57,6 +83,12 @@ def check_targets(win, nodes, scale=100):
         require(min(node["height"], node["width"]) + 1 >= minimum, "Small trend or rank")
         require(sheet["left"] <= node["left"] and node["right"] <= sheet["right"],
                 "Trend or rank exceeds width")
+    choices = granularities(nodes)
+    require(list(choices) == list(GRANULARITIES), "Expected five granularities")
+    for node in choices.values():
+        require(min(node["height"], node["width"]) + 1 >= 44 * win.dpi / 96, "Small granularity")
+        require(sheet["left"] <= node["left"] and node["right"] <= sheet["right"],
+                "Granularity exceeds width")
 
 
 def check_trend(nodes):
@@ -103,8 +135,7 @@ def matrix(args, work, receipt):
                         entry["y"] >= plot["y"] + plot["height"] / 2, "Trend and list overlap")
             win.click(title, reveal(win, title))
             home_y = home_trend(win, "keyboard trend", title, 720, theme)
-            # The one-band fixture keeps the same selection for Home and End.
-            # The wheel must still move the chart between these two requests.
+            # The wheel must move the chart between these two requests.
             win.scroll(30)
             until("Wheel did not move the focused trend", lambda: any(
                 n["id"] == "overview-trend" and n["focused"] and n["y"] > home_y
@@ -125,6 +156,82 @@ def matrix(args, work, receipt):
             win.layout(1280)
             win.ctrl("R")
             win.see("manual refresh", title, "3,028", "3 / 96", rank)
+
+
+def granularity(args, work, receipt):
+    env, db = fixture(args.db, work)
+    with closing(sqlite3.connect(db)) as conn, conn:
+        # Ninety UTC dates from Monday, August 3, with one model on three of them.
+        conn.execute("""UPDATE usage_event SET event_at=date('2026-08-03', (rowid % 90) || ' days') || 'T12:00:00Z',
+                     hour_start=date('2026-08-03', (rowid % 90) || ' days') || 'T12:00:00Z'""")
+        conn.execute("UPDATE usage_event SET model='burst' WHERE event_at BETWEEN '2026-09-01' AND '2026-09-04'")
+        first, last = conn.execute("SELECT min(event_at), max(event_at) FROM usage_event").fetchone()
+        require((first[:10], last[:10]) == ("2026-08-03", "2026-10-31"), "Unexpected range")
+    prefs = db.parent / "desktop.json"
+    save(prefs, dict(locale="zh", filter={"timezone": "UTC"}))
+    saved = prefs.read_bytes()
+    limit = "小时：最多 7 天"
+    with opened(args, env, receipt) as win:
+        nodes = win.see("all time is daily", "3,028", "Token 趋势", "按日显示 · " + limit)
+        check_choice(nodes, "auto", ["hour"])
+        check_targets(win, nodes)
+        win.capture(1280, "dark", "daily")
+        win.click("Token 趋势", reveal(win, "Token 趋势"))
+        daily = home_trend(win, "first day", "2026-08-03 00:00 +00:00", 1280, "dark")
+        require(daily, "Missing trend")
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.tab_to("granularity-week", "overview-viewport")
+        # Blocked choices keep their place in the tab order and do nothing.
+        with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+            win.tab_to("granularity-hour", "overview-viewport")
+        win.key(wc.VK_RETURN)
+        check_choice(win.focus("hour stays blocked", "granularity-hour", "按日显示 · " + limit), "auto", ["hour"])
+        win.tab_to("granularity-week", "overview-viewport")
+        win.key(wc.VK_RETURN)
+        weekly = win.focus("weekly keeps focus and totals", "granularity-week",
+                           "3,028", "3 / 96", "按周显示 · " + limit, "1 / 13")
+        check_choice(weekly, "week", ["hour"])
+        win.capture(1280, "dark", "weekly")
+        win.click("Token 趋势", reveal(win, "Token 趋势"))
+        win.key(wc.VK_END)
+        win.focus("last week", "overview-trend", "13 / 13")
+        win.key(wc.VK_LEFT)
+        win.focus("previous week", "overview-trend", "12 / 13")
+        win.key(wc.VK_HOME)
+        win.focus("first week", "overview-trend", "1 / 13", "2026-08-10 00:00 +00:00")
+        choose(win, "月")
+        check_choice(win.see("pointer selects months", "3,028", "按月显示 · " + limit, "1 / 3"), "month", ["hour"])
+        # An empty range is not an error and keeps the selection for the next one.
+        empty = "没有符合筛选条件的记录。"
+        win.click("今天")
+        win.see("empty range", empty, absent=["3,028", "重试趋势和排行", "重新读取总览"])
+        sleep(1)
+        win.see("empty range does not retry", empty, absent=["重试趋势和排行", "重新读取总览"],
+                timeout=2)
+        win.click("全部")
+        check_choice(win.see("selection returns with the range", "3,028", "按月显示 · " + limit), "month", ["hour"])
+        require(json.loads(prefs.read_bytes()).keys() >= json.loads(saved).keys()
+                and b"granularity" not in prefs.read_bytes(), "Granularity was saved")
+        # Three days cannot be read by the month.
+        win.click("筛选模型 · burst", reveal(win, "筛选模型 · burst"))
+        fallback = "“月”不可用（至少需要 8 天），已切回自动 · 按日显示 · 周、月：至少需要 8 天"
+        check_choice(win.see("fallback explains itself", "清除模型 · burst", fallback), "auto", ["week", "month"])
+        win.capture(1280, "dark", "fallback")
+        win.click("清除模型 · burst", reveal(win, "清除模型 · burst"))
+        win.see("explanation ends with the range", "3,028", "按日显示 · " + limit)
+        # The overview summary is not read again. A newer commit surfaces as a change.
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("""UPDATE usage_event SET input_tokens=input_tokens+1,
+                         total_tokens=total_tokens+1 WHERE event_key='codex:exact'""")
+        choose(win, "周")
+        nodes = win.see("old summary is kept", "3,028", "重新读取总览", absent=["3,029", "Token 趋势"])
+        check_choice(nodes, "week", ["hour"])
+        win.click("重新读取总览")
+        check_choice(win.see("reload applies the selection", "3,029", "按周显示 · " + limit), "week", ["hour"])
+        win.ctrl("R")
+        check_choice(win.see("refresh keeps the selection", "3,029", "按周显示 · " + limit), "week", ["hour"])
+    with opened(args, env, receipt) as win:
+        check_choice(win.see("a new run is automatic", "3,029", "按日显示 · " + limit), "auto", ["hour"])
 
 
 def zoom(args, work, receipt):
@@ -420,7 +527,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
-    cases = {"matrix": matrix, "startup": startup, "retry": retry, "refresh": refresh, "zoom": zoom,
+    cases = {"matrix": matrix, "granularity": granularity, "startup": startup, "retry": retry, "refresh": refresh, "zoom": zoom,
              "stale-custom": stale_range, "stale-rolling": stale_range,
              "rank-history": long_rank, "rank-model": long_rank}
     parser.add_argument("--case", choices=cases, required=True)

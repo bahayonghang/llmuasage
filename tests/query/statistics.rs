@@ -976,3 +976,59 @@ fn exact_source_and_model_summary_keeps_whole_events_and_sqlite_sum_order() -> R
     check()?;
     Ok(())
 }
+
+#[test]
+fn distributions_without_a_granularity_keep_their_exact_serialized_form() -> Result<()> {
+    use llmusage::query::{RecordScope, StatisticsMetric, StatisticsSplit, StatisticsWindow};
+    let temp = tempfile::tempdir()?;
+    let store = Store::new(&AppPaths::with_root(temp.path().to_owned())?)?;
+    store.bootstrap()?;
+    store.open_connection()?.execute_batch("INSERT INTO usage_event(event_key,source,model,event_at,hour_start,input_tokens,cache_read_tokens,cache_creation_tokens,output_tokens,reasoning_output_tokens,total_tokens,created_at,pricing_status,cost_with_cache_usd)
+        VALUES ('a','codex','A','2026-11-01T05:20:00Z','',1,0,0,2,0,3,'','static',0.25),
+               ('b','pi','B','2026-11-01T06:20:00Z','',4,0,0,0,0,4,'','unpriced',9);")?;
+    let read = |range: &str, split| -> Result<String> {
+        let window = StatisticsWindow::parse(Some(range), Some("2026-11-01T17:00:00Z")).unwrap();
+        let mut filter = QueryFilter {
+            timezone: llmusage::ReportTimezone::Iana(chrono_tz::America::New_York),
+            ..Default::default()
+        };
+        filter.apply_statistics_range(range, window.as_of().unwrap(), false);
+        let data = Dashboard::open(&store)?
+            .with_statistics_window(window)
+            .record_distribution(
+                &filter,
+                StatisticsMetric::Tokens,
+                split,
+                &RecordScope::default(),
+            )?;
+        Ok(serde_json::to_string(&data)?)
+    };
+    // Captured before the trend query gained an optional granularity.
+    let ranks = concat!(
+        r#""models":[{"name":"B","total_tokens":4,"event_count":1,"priced_records":0,"cost_usd":null},"#,
+        r#"{"name":"A","total_tokens":3,"event_count":1,"priced_records":1,"cost_usd":0.25}],"#,
+        r#""sources":[{"name":"pi","total_tokens":4,"event_count":1,"priced_records":0,"cost_usd":null},"#,
+        r#"{"name":"codex","total_tokens":3,"event_count":1,"priced_records":1,"cost_usd":0.25}]}"#
+    );
+    let all = concat!(
+        r#"{"periods":[{"label":"2026-11","unit":"month","start_at":"2026-11-01T04:00:00Z","#,
+        r#""end_at":"2026-12-01T05:00:00Z","since":"2026-11-01","until":"2026-11-30","input_tokens":5,"#,
+        r#""output_tokens":2,"total_tokens":7,"event_count":2,"priced_records":1,"cost_usd":0.25}],"#
+    );
+    let today = concat!(
+        r#"{"series":[{"period":0,"rank":1,"total_tokens":3,"event_count":1,"priced_records":1,"cost_usd":0.25},"#,
+        r#"{"period":1,"rank":0,"total_tokens":4,"event_count":1,"priced_records":0,"cost_usd":null}],"#,
+        r#""periods":[{"label":"2026-11-01T01:00:00-04:00","unit":"hour","start_at":"2026-11-01T05:00:00Z","#,
+        r#""end_at":"2026-11-01T06:00:00Z","since":"2026-11-01","until":"2026-11-01","input_tokens":1,"#,
+        r#""output_tokens":2,"total_tokens":3,"event_count":1,"priced_records":1,"cost_usd":0.25},"#,
+        r#"{"label":"2026-11-01T01:00:00-05:00","unit":"hour","start_at":"2026-11-01T06:00:00Z","#,
+        r#""end_at":"2026-11-01T07:00:00Z","since":"2026-11-01","until":"2026-11-01","input_tokens":4,"#,
+        r#""output_tokens":0,"total_tokens":4,"event_count":1,"priced_records":0,"cost_usd":null}],"#
+    );
+    assert_eq!(read("all", None)?, format!("{all}{ranks}"));
+    assert_eq!(
+        read("today", Some(StatisticsSplit::Model))?,
+        format!("{today}{ranks}")
+    );
+    Ok(())
+}

@@ -843,7 +843,14 @@ mod tests {
         for summary in [first, read(delayed)] {
             assert_eq!(summary.tokens, 1);
             let chart = reader
-                .insights(paths, scope.clone(), cutoff, summary, &cancel)
+                .insights(
+                    paths,
+                    scope.clone(),
+                    cutoff,
+                    Default::default(),
+                    summary,
+                    &cancel,
+                )
                 .expect("预检跳过后无需手动刷新即可读取趋势和排行");
             assert_eq!(chart.bands[0].reading.unwrap().total, 1);
             assert_eq!(chart.models[0].name.as_deref(), Some("history"));

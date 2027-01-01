@@ -728,6 +728,35 @@ fn record_distribution_groups_events_once_per_request() -> Result<()> {
 }
 
 #[test]
+fn trend_reads_matching_events_once_at_any_granularity() -> Result<()> {
+    use super::{StatisticsMetric, TrendGranularity};
+    let fixture = Fixture::new()?;
+    fixture.seed_dashboard(24)?;
+    let closed = QueryFilter {
+        since: Some("2026-04-01".parse()?),
+        until: Some("2026-06-30".parse()?),
+        timezone: ReportTimezone::Utc,
+        ..Default::default()
+    };
+    let open = QueryFilter {
+        until: None,
+        ..closed.clone()
+    };
+    // Only an open end needs the indexed first and last timestamps.
+    for (filter, limit) in [(closed, 1), (open, 2)] {
+        for granularity in [TrendGranularity::Auto, TrendGranularity::Week] {
+            let mut dashboard = Dashboard::open(fixture.store())?;
+            let queries = dashboard_read_statements(&mut dashboard, |dashboard| {
+                dashboard.statistics_trend(&filter, StatisticsMetric::Tokens, granularity)?;
+                Ok(())
+            })?;
+            assert_eq!(queries.len(), limit, "{granularity:?}: {queries:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn statistics_distribution_reduces_repeated_long_keys_without_sqlite_sort() -> Result<()> {
     use rusqlite::{
         StatementStatus,

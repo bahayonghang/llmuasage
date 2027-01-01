@@ -66,6 +66,8 @@ pub use statistics::{
 };
 pub use status::{PricingGroup, PricingPage, PricingRow};
 mod tools;
+mod trend;
+pub use trend::{StatisticsTrend, TrendGranularity, TrendLimit, TrendOption, TrendUnit};
 
 pub use activity::{ActivityBreakdown, ActivityPayload, BehaviorSupport};
 pub use breakdowns::{CostLine, HostBreakdown, ModelBreakdown, ProjectBreakdown, SourceBreakdown};

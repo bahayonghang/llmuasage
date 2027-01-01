@@ -416,6 +416,25 @@ on the same row. Count only rows entirely between the header and the bottom
 of the scroll viewport. Six must fit at 1280 × 800 with an expanded rail
 and a full 20-event page at default settings in either language.
 
+### Choosing the trend's granularity
+
+Offer Auto, Hour, Day, Week and Month above the Overview trend. The shared
+query decides what Auto means for a range and which choices it allows: hours
+for 2 days or less, days to 180, weeks to 1096, then months, years or groups
+of years. Never work that out again in the interface. Name the period length
+in use beside the control, and never draw more than 180 periods.
+
+Show why a choice is unavailable as text in the same row. Keep the choice
+focusable and give assistive technology the same reason. When a new range
+rules out the current choice, return to Auto and say so. Keep a choice until
+the app closes, across ranges, pages and empty results. Do not write it to
+preferences.
+
+Changing granularity reads the chart only. Keep the summary, range, filters,
+scroll position and keyboard focus. Discard a result that arrives after a
+newer choice. Keep the control in place while the chart loads or fails. With
+no matching records show the page's empty state without the control.
+
 ### Exploring usage and exporting CSV
 
 Keep Events, Trend and ranks, and Calendar on the same flush reading surface
