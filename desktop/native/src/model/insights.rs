@@ -1,13 +1,19 @@
 use chrono::{DateTime, FixedOffset, Utc};
 use llmusage::{
     AppPaths, ReportTimezone,
-    query::{StatisticsDistribution, StatisticsMetric, StatisticsRank},
+    query::{
+        StatisticsMetric, StatisticsRank, StatisticsTrend, TrendGranularity, TrendOption, TrendUnit,
+    },
 };
 
 use super::{Budget, Cancel, LOAD_TIMEOUT, LoadError, Reader, Scope, Summary};
 
 #[derive(Debug)]
 pub(crate) struct Insights {
+    /// The unit in use. It can differ from the request, and is `None` when an
+    /// open range has no matching records.
+    pub unit: Option<TrendUnit>,
+    pub options: [TrendOption; 4],
     pub bands: Vec<Band>,
     pub peak: u64,
     pub sources: Vec<StatisticsRank>,
@@ -36,6 +42,7 @@ impl Reader {
         paths: &AppPaths,
         scope: Scope,
         cutoff: DateTime<Utc>,
+        granularity: TrendGranularity,
         summary: Summary,
         cancel: &Cancel,
     ) -> Result<Insights, LoadError> {
@@ -55,24 +62,36 @@ impl Reader {
                     return Err(LoadError::Changed);
                 }
                 let dashboard = read.dashboard(resolved.window)?;
-                let data = dashboard
-                    .statistics_distribution(&resolved.filter, StatisticsMetric::Tokens)?;
-                Insights::from_distribution(data, resolved.filter.timezone)
+                let data = dashboard.statistics_trend(
+                    &resolved.filter,
+                    StatisticsMetric::Tokens,
+                    granularity,
+                )?;
+                // Never present missing periods as an empty or zero series.
+                if data.distribution.periods.is_empty() && summary.events > 0 {
+                    return Err(LoadError::Changed);
+                }
+                Insights::from_trend(data, resolved.filter.timezone)
             },
         )
     }
 }
 
 impl Insights {
-    fn from_distribution(
-        data: StatisticsDistribution,
-        zone: ReportTimezone,
-    ) -> Result<Self, LoadError> {
+    fn from_trend(trend: StatisticsTrend, zone: ReportTimezone) -> Result<Self, LoadError> {
+        let (unit, options, data) = (trend.unit, trend.options, trend.distribution);
         let periods = data.periods;
-        // The summary was nonempty. Never represent a missing distribution as
-        // a zero series, including when the database changes between reads.
-        let first = periods.first().ok_or(LoadError::Changed)?.start_at;
-        let last = periods.last().unwrap().end_at;
+        let (Some(first), Some(last)) = (periods.first(), periods.last()) else {
+            return Ok(Self {
+                unit,
+                options,
+                bands: Vec::new(),
+                peak: 0,
+                sources: data.sources,
+                models: data.models,
+            });
+        };
+        let (first, last) = (first.start_at, last.end_at);
         let span = (last - first).as_seconds_f64();
         let local = |time: DateTime<Utc>| match zone {
             ReportTimezone::Iana(zone) => time.with_timezone(&zone).fixed_offset(),
@@ -109,6 +128,8 @@ impl Insights {
             cursor = period.end_at;
         }
         Ok(Self {
+            unit,
+            options,
             bands,
             peak,
             sources: data.sources,

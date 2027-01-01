@@ -442,6 +442,11 @@ impl Workbench {
                 if let Update::Stale(error) = update {
                     if matches!(view.summary, Some(Ok(_))) {
                         view.stale = Some(error);
+                        // A granularity chosen during this refresh still applies
+                        // to the readings that stay on screen.
+                        if view.insights.outdated() {
+                            view.load_insights(false, cx);
+                        }
                     } else {
                         view.summary = Some(Err(error));
                     }
