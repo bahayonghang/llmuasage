@@ -358,6 +358,37 @@ closes it. Switching to another window leaves it open.
 Expose the setting name, the current value and the expanded state on the
 trigger, and the setting name on the popover.
 
+### Choosing a custom time range
+
+**Custom** in the time range bar opens the shared popover on every page that has
+the bar, which is every page except Quota. The report stays visible behind it.
+The popover holds the start and end fields, a month calendar, **Cancel** and
+**Apply**. Start from the applied custom dates, otherwise from empty fields and
+the current month. Mark today by the report time zone, and begin the week on
+Monday. Keep six calendar rows so that turning months cannot move the controls.
+
+The first day chosen is the start and the second is the end, whichever comes
+first. With both ends present, the next day starts again. A day also completes a
+range that has one end typed. Both ends are included, and a blank end is open.
+Fill the ends, tint the days between and mark today with a short bar. Under high
+contrast outline the days between instead of tinting them.
+
+Only **Apply** changes the scope, saves it and reads the report, once. Choosing
+days, turning months and pressing Enter in a field never do. Enter in a field
+checks that date alone and shows its month. Cancel, Escape and a press outside
+drop the draft and keep the applied range. An invalid or reversed range stays
+open with the message under the fields and focus on the field to correct. After
+Apply, focus returns to **Custom**, which carries the applied range as its value.
+
+The calendar is one Tab stop between the month buttons and Cancel. Arrow keys
+move by day and week, Page Up and Page Down by month, Home and End to Monday and
+Sunday. Enter or Space chooses the day. An active composition keeps Enter and
+Escape. Days are at least 44 × 44 logical px. When the window is too small for
+the calendar, scroll inside the popover and reveal whatever has focus.
+
+The complete filter form keeps its own date fields and draft. Opening it closes
+the calendar.
+
 ### Reading preferences
 
 Keep the default 14/24 type rhythm, 100% app scale and standard density.
