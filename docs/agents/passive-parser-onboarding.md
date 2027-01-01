@@ -22,4 +22,17 @@ Use this checklist before adding any passive reader source. A passive reader doe
 
 ## Stop rule
 
-If samples or token semantics are missing, do not write a parser. Add only a descriptor/candidate note and mark the source blocked.
+If samples or token semantics are missing, do not write a parser. Add only a descriptor/candidate note and mark the source blocked. The experimental tier below is the only exception.
+
+## Experimental tier
+
+Status: confirmed by the maintainer on 2027-01-01 for 2.3.0. Not implemented yet.
+
+A source without local samples may have a parser when a maintained open-source implementation documents its paths and token channels and ships test fixtures for them. Such a source must:
+
+- Be off by default and never turn on through an upgrade or an "all sources" selection.
+- Show "not verified against real samples" wherever its status or totals appear, and use the `estimated` quality label.
+- Cite the upstream repository, commit and license, and state which fields are inferred.
+- Pass every test listed above, using fixtures rebuilt from the documented structure.
+
+Real samples with an independent total are still required to leave this tier. Sources that need credentials, a network request or transcript text do not qualify.

@@ -36,4 +36,4 @@ If your output contradicts an existing ADR, surface it explicitly rather than si
 
 ## Passive reader work
 
-Before adding a passive parser or expanding a source from hook/plugin-only to passive/hybrid behavior, read [`passive-parser-onboarding.md`](./passive-parser-onboarding.md) and update [`passive-source-candidates.md`](./passive-source-candidates.md). If real samples or token semantics are missing, stop at descriptor/candidate documentation and do not write parser code.
+Before adding a passive parser or expanding a source from hook/plugin-only to passive/hybrid behavior, read [`passive-parser-onboarding.md`](./passive-parser-onboarding.md) and update [`passive-source-candidates.md`](./passive-source-candidates.md). If real samples or token semantics are missing, stop at descriptor/candidate documentation and do not write parser code, unless the experimental tier in the onboarding gate applies.
