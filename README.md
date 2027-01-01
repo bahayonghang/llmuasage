@@ -6,7 +6,7 @@
 
 Local-first usage analytics for AI coding CLIs. `llmusage` passively reads local Codex, Claude Code, OpenCode, Kimi Code, Pi, Oh My Pi, Grok Build, ZCode, Antigravity CLI, IDE and App, and DeepSeek Harness artifacts into SQLite. Reports, terminal and browser dashboards, the [Windows desktop app](#desktop-app) and offline HTML exports use that database without uploading usage. The `dash` Usage tab and desktop Quota page can query providers with existing CLI credentials.
 
-> Current crate version: `2.2.0`.
+> Current crate version: `2.3.0`.
 
 ![llmusage web dashboard overview](./docs/public/screenshots/web-dashboard-overview.png)
 

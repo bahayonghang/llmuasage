@@ -1,6 +1,6 @@
 # CLI reference
 
-This page describes the CLI for version `2.2.0`. Top-level help uses a compact table; root and nested help and argument diagnostics follow the saved interface language.
+This page describes the CLI for version `2.3.0`. Top-level help uses a compact table; root and nested help and argument diagnostics follow the saved interface language.
 
 ## Top-level help
 

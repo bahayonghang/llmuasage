@@ -6,7 +6,7 @@
 
 本地优先的 AI CLI 用量分析工具。`llmusage` 会被动读取本机 Codex、Claude Code、OpenCode、Kimi Code、Pi、Oh My Pi、Grok Build、ZCode、Antigravity CLI、IDE、App 和 DeepSeek Harness 的本地记录，并写入本地 SQLite。命令行报表、终端和浏览器看板、[Windows 桌面应用](#桌面应用)及离线 HTML 导出共用这份数据库，不上传用量。`dash` 的 Usage 页和桌面额度页可用本机已有的 CLI 凭证查询订阅额度。
 
-> 当前 crate 版本：`2.2.0`。
+> 当前 crate 版本：`2.3.0`。
 
 ![llmusage 本地 Web Dashboard 概览](./docs/public/screenshots/web-dashboard-overview.png)
 
