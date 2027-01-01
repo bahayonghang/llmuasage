@@ -678,19 +678,18 @@ impl MaterialController {
             match Self::resolve_target(req, win11, contrast_state, || ops.advanced_effects()) {
                 Err(reason) => {
                     let mut final_reason = reason;
-                    let applied_now =
-                        if previous_applied.is_some_and(|p| p != AppliedBackdrop::Opaque) {
-                            if ops.apply_backdrop(AppliedBackdrop::Opaque)
-                                == Some(AppliedBackdrop::Opaque.dwm_type())
-                            {
-                                Some(AppliedBackdrop::Opaque)
-                            } else {
-                                final_reason = MaterialReason::DwmFailed;
-                                None
-                            }
-                        } else {
+                    let applied_now = if previous_applied != Some(AppliedBackdrop::Opaque) {
+                        if ops.apply_backdrop(AppliedBackdrop::Opaque)
+                            == Some(AppliedBackdrop::Opaque.dwm_type())
+                        {
                             Some(AppliedBackdrop::Opaque)
-                        };
+                        } else {
+                            final_reason = MaterialReason::DwmFailed;
+                            None
+                        }
+                    } else {
+                        Some(AppliedBackdrop::Opaque)
+                    };
                     if previous_applied == Some(AppliedBackdrop::Acrylic) {
                         ops.restore_default_corners();
                     }
@@ -1109,6 +1108,7 @@ mod tests {
         assert_eq!(hc.effective, EffectiveMaterial::Solid);
         assert_eq!(hc.reason, MaterialReason::HighContrast);
         assert_eq!(hc.preferred, Backdrop::Acrylic);
+        assert_eq!(ops.applied_calls, vec![AppliedBackdrop::Opaque]);
         let colors = hc.contrast.unwrap();
         assert_eq!(colors.background, 0x112233);
         assert_eq!(colors.text, 0xcceeff);

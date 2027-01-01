@@ -54,12 +54,10 @@ def expected_dwm_backdrops(backdrop, *, solid_cleartype=False, reduce_transparen
         return (0, 1)
     if high_contrast:
         return (0, 1)
-    if oled:
-        return (0, 1) if solid_cleartype else (0, 1, 2)
-    if reduce_transparency or backdrop == "solid":
+    if oled or reduce_transparency or not effects_on:
+        return (0, 1)
+    if backdrop == "solid":
         return (0, 1) if solid_cleartype else (2,)
-    if not effects_on:
-        return (0, 1, 2)
     return {
         "auto": (2,),
         "mica": (2,),

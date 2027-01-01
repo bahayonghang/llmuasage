@@ -32,7 +32,8 @@ class MaterialPair(unittest.TestCase):
         self.assertEqual(material.expected_dwm_backdrops("acrylic"), (3,))
         self.assertEqual(material.expected_dwm_backdrops("solid", solid_cleartype=False), (2,))
         self.assertEqual(material.expected_dwm_backdrops("solid", solid_cleartype=True), (0, 1))
-        self.assertEqual(material.expected_dwm_backdrops("acrylic", reduce_transparency=True), (2,))
+        self.assertEqual(material.expected_dwm_backdrops("acrylic", reduce_transparency=True), (0, 1))
+        self.assertEqual(material.expected_dwm_backdrops("mica_alt", oled=True), (0, 1))
         self.assertEqual(material.expected_dwm_backdrops("acrylic", win11_supported=False), (0, 1))
         self.assertEqual(material.expected_dwm_backdrops("acrylic", high_contrast=True), (0, 1))
 

@@ -254,13 +254,13 @@ def main():
                 material.verify_pair(by_label["light-mica-alt"], by_label["light-solid-cleartype"])
                 material.verify_pair(by_label["light-acrylic"], by_label["light-solid-cleartype"])
                 oled = by_label["oled-pure-black"]
-                require(oled["dwm_dark"] == 1 and oled["dwm_backdrop"] in (0, 1, 2),
+                require(oled["dwm_dark"] == 1 and oled["dwm_backdrop"] in (0, 1),
                         f"Unexpected OLED DWM state: dark={oled['dwm_dark']} backdrop={oled['dwm_backdrop']}")
                 for name in ("title", "header", "rail"):
                     require({tuple(c) for c in oled["samples"][name]} == {(0, 0, 0)},
                             f"Expected pure black OLED {name}, got {oled['samples'][name][:5]}")
                 rt = by_label["dark-reduce-transparency"]
-                require(rt["dwm_dark"] == 1 and rt["dwm_backdrop"] == 2,
+                require(rt["dwm_dark"] == 1 and rt["dwm_backdrop"] in (0, 1),
                         f"Unexpected reduce-transparency DWM state: dark={rt['dwm_dark']} backdrop={rt['dwm_backdrop']}")
                 for name in ("title", "header", "rail"):
                     require({tuple(c) for c in rt["samples"][name]} == {(0x20, 0x20, 0x20)},
