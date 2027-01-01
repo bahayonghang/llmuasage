@@ -91,7 +91,7 @@ fn nonempty(value: &str) -> Option<&str> {
     (!value.is_empty()).then_some(value)
 }
 
-fn date(value: &str, error: InvalidFilter) -> Result<Option<NaiveDate>, InvalidFilter> {
+pub(crate) fn date(value: &str, error: InvalidFilter) -> Result<Option<NaiveDate>, InvalidFilter> {
     nonempty(value)
         .map(|text| NaiveDate::parse_from_str(text, "%Y-%m-%d").map_err(|_| error))
         .transpose()
@@ -139,6 +139,35 @@ impl Scope {
             until,
             trend_window,
         })
+    }
+
+    /// 报表时区里的今天，与“今天”预设取同一个日历日。
+    pub(crate) fn today(&self, now: DateTime<Utc>) -> NaiveDate {
+        let today = Self {
+            preset: "today".into(),
+            timezone: self.timezone.clone(),
+            ..Self::default()
+        };
+        today
+            .resolve(now)
+            .ok()
+            .and_then(|selected| selected.filter.since)
+            .unwrap_or_else(|| now.date_naive())
+    }
+
+    /// 只把时间范围换成给定的起止日期，其余筛选不变。空白的一端不限。
+    pub(crate) fn with_dates(&self, since: &str, until: &str) -> Result<Self, InvalidFilter> {
+        let mut scope = Self {
+            preset: "custom".into(),
+            since: since.into(),
+            until: until.into(),
+            ..self.clone()
+        };
+        let checked = scope.validate()?;
+        let written = |date: Option<NaiveDate>| date.map_or_else(String::new, |d| d.to_string());
+        scope.since = written(checked.since);
+        scope.until = written(checked.until);
+        Ok(scope)
     }
 
     pub fn resolve(&self, cutoff: DateTime<Utc>) -> anyhow::Result<Resolved> {
@@ -287,6 +316,77 @@ mod tests {
         scope.preset = "yesterday".into();
         check(&scope, InvalidFilter::Preset);
         Ok(())
+    }
+
+    #[test]
+    fn today_follows_the_report_timezone_through_midnight_and_dst() -> Result<()> {
+        for (now, zone, expected) in [
+            ("2026-03-09T03:30:00Z", "America/New_York", "2026-03-08"),
+            ("2026-03-09T03:30:00Z", "UTC", "2026-03-09"),
+            // 纽约当天 23:30，时钟已从 UTC-4 拨回 UTC-5。
+            ("2026-11-02T04:30:00Z", "America/New_York", "2026-11-01"),
+            ("2026-12-31T16:00:00Z", "Asia/Shanghai", "2027-01-01"),
+            ("2024-02-28T23:59:59Z", "UTC", "2024-02-28"),
+            ("2024-02-28T15:00:00Z", "Asia/Tokyo", "2024-02-29"),
+        ] {
+            let scope = Scope {
+                timezone: zone.into(),
+                ..Scope::default()
+            };
+            let today = scope.today(now.parse()?);
+            assert_eq!(today, expected.parse()?, "{zone} at {now}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn custom_dates_keep_the_other_filters_and_allow_one_end() -> Result<()> {
+        let scope = Scope {
+            preset: "7d".into(),
+            source: "codex".into(),
+            timezone: "UTC".into(),
+            ..Scope::default()
+        };
+        let cutoff = "2026-04-12T05:00:00Z".parse()?;
+        for (since, until) in [
+            ("2026-03-01", "2026-03-31"),
+            ("2026-03-01", ""),
+            ("", "2026-03-31"),
+        ] {
+            let next = scope.with_dates(since, until)?;
+            assert_eq!(
+                next,
+                Scope {
+                    preset: "custom".into(),
+                    since: since.into(),
+                    until: until.into(),
+                    ..scope.clone()
+                }
+            );
+            let filter = next.resolve(cutoff)?.filter;
+            let text =
+                |date: Option<chrono::NaiveDate>| date.map_or(String::new(), |d| d.to_string());
+            assert_eq!(
+                (text(filter.since), text(filter.until)),
+                (since.into(), until.into())
+            );
+        }
+        let typed = scope.with_dates(" 2026-3-1 ", "2026-03-02")?;
+        assert_eq!(typed.since, "2026-03-01");
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_custom_dates_name_the_field_to_correct() {
+        let scope = Scope::default();
+        for (since, until, reason) in [
+            ("2026-02-29", "2026-11-31", InvalidFilter::Since),
+            ("2026-03-01", "2026-11-31", InvalidFilter::Until),
+            ("2026-03-02", "2026-03-01", InvalidFilter::DateOrder),
+            ("yesterday", "", InvalidFilter::Since),
+        ] {
+            assert_eq!(scope.with_dates(since, until).unwrap_err(), reason);
+        }
     }
 
     #[test]

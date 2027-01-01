@@ -200,7 +200,7 @@ Sky roles with the browser, not its stylesheet. Use one Rust palette in
 `desktop/native/src/theme.rs`. The window field, opaque content sheet and
 flat inset wells separate depth; do not frame each row. Keep one emphasis per
 page: on Overview it is the normal-weight Token total. Show the applied scope
-and priced fraction beside the readings. Label both series, not just their
+and priced fraction beside the readings. Label every series, not just their
 colours. Use the following opaque light / dark pairs:
 
 | Role | Light ink on surface | Dark ink on surface |
@@ -209,6 +209,11 @@ colours. Use the following opaque light / dark pairs:
 | Secondary | `#52616B` on `#FFFFFF` (darkened from `#5C6B76` for native glass-wash contrast) | `#A3AFBD` on `#242424` |
 | Input / focus | `#1F6CB0` on `#EBF5FF` | `#82C0FF` on `#233242` |
 | Output | `#317A45` on `#EBF8EC` | `#7CD18F` on `#233527` |
+| Cache and other, chart fills only | `#768A9D` on `#FFFFFF` and `#F3F3F3` | `#71859A` on `#242424` and `#202020` |
+
+OLED uses the dark chart fills on `#000000`. Keep every chart fill at 3:1 or
+more, unrounded, on both the sheet and the rail colour behind a selected
+period.
 
 Use Segoe UI with Microsoft YaHei UI and symbol fallbacks, and tabular
 readings. Body is 14 px on 24 px. Section and page headings are 16 and 24 px
@@ -381,6 +386,37 @@ closes it. Switching to another window leaves it open.
 Expose the setting name, the current value and the expanded state on the
 trigger, and the setting name on the popover.
 
+### Choosing a custom time range
+
+**Custom** in the time range bar opens the shared popover on every page that has
+the bar, which is every page except Quota. The report stays visible behind it.
+The popover holds the start and end fields, a month calendar, **Cancel** and
+**Apply**. Start from the applied custom dates, otherwise from empty fields and
+the current month. Mark today by the report time zone, and begin the week on
+Monday. Keep six calendar rows so that turning months cannot move the controls.
+
+The first day chosen is the start and the second is the end, whichever comes
+first. With both ends present, the next day starts again. A day also completes a
+range that has one end typed. Both ends are included, and a blank end is open.
+Fill the ends, tint the days between and mark today with a short bar. Under high
+contrast outline the days between instead of tinting them.
+
+Only **Apply** changes the scope, saves it and reads the report, once. Choosing
+days, turning months and pressing Enter in a field never do. Enter in a field
+checks that date alone and shows its month. Cancel, Escape and a press outside
+drop the draft and keep the applied range. An invalid or reversed range stays
+open with the message under the fields and focus on the field to correct. After
+Apply, focus returns to **Custom**, which carries the applied range as its value.
+
+The calendar is one Tab stop between the month buttons and Cancel. Arrow keys
+move by day and week, Page Up and Page Down by month, Home and End to Monday and
+Sunday. Enter or Space chooses the day. An active composition keeps Enter and
+Escape. Days are at least 44 × 44 logical px. When the window is too small for
+the calendar, scroll inside the popover and reveal whatever has focus.
+
+The complete filter form keeps its own date fields and draft. Opening it closes
+the calendar.
+
 ### Reading preferences
 
 Keep the default 14/24 type rhythm, 100% app scale and standard density.
@@ -487,6 +523,39 @@ Changing granularity reads the chart only. Keep the summary, range, filters,
 scroll position and keyboard focus. Discard a result that arrives after a
 newer choice. Keep the control in place while the chart loads or fails. With
 no matching records show the page's empty state without the control.
+
+### Reading the trend's composition
+
+Draw each period as one stacked bar. From the baseline up it shows cache and
+other, non-cached input, and output. Cache and other is the total less the
+two other parts. The height is the period's total. Offer **Input and output
+only** beside the granularity choices: it removes the first part and rescales
+the axis, legend and reading together. Never use a second axis. Changing this
+choice reads nothing and lasts until the app closes. Do not write it to
+preferences.
+
+When a period's input and output exceed its recorded total, set cache and
+other to zero and draw their sum. Say so beside the chart, and keep the
+recorded total and the excess in the reading. Judge this by the period's sums
+only. The per-record diagnostics in the summary can differ and stay visible.
+
+Use plain colours, without patterns or an ink bar for the total. Separate the
+parts with a one-pixel gap and list them in the legend from the bottom up, so
+input and output never depend on colour alone. High contrast draws the parts
+solid, striped and checked in the system text colour, each with a solid top
+edge. Bars stay apart at 180 periods, where the patterns may be too narrow to
+tell, so the legend and the reading must still name every part.
+
+Lay bars out in whole device pixels, whatever the size of the plot. A nonzero
+bar is at least one pixel. So is each nonzero part, and the largest part gives
+up the pixels so that the bar keeps its height. When they do not fit, remove
+the gaps first, then keep the largest parts that fit. Mark a measured zero
+with a short line on the baseline and a period without records with a dash
+halfway up. Explain either mark in the legend when it appears.
+
+Give the period, the total and all three amounts as text under the chart, and
+the same text as the chart's accessible value. Include parts too small to
+draw.
 
 ### Exploring usage and exporting CSV
 

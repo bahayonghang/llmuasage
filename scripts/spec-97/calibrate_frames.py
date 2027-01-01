@@ -54,13 +54,14 @@ def overview_ready(names, totals, channels):
     return expected <= set(pairwise(names)) and {"全部时间", "时区 · UTC"} <= set(names)
 
 
-def trend_ready(names, db, hourly=False):
+def trend_ready(names, db, current=False):
     """All-time UTC fixtures with the first period selected.
 
-    Sealed releases read every month. Since #127, a range of at most two days is hourly."""
+    Sealed releases read every month and compare three bars. `current` expects the
+    hourly periods of #127 and the stacked parts of #128."""
     if "Token 趋势" not in names:
         return False
-    start, step = ("'%Y-%m-%d %H:00'", "'+1 hour'") if hourly else ("'%Y-%m-01 00:00'", "'+1 month'")
+    start, step = ("'%Y-%m-%d %H:00'", "'+1 hour'") if current else ("'%Y-%m-01 00:00'", "'+1 month'")
     periods = db.execute(f"""
         SELECT strftime({start}, event_at), strftime('%Y-%m-%d %H:%M', strftime({start}, event_at), {step}),
                SUM(total_tokens), SUM(input_tokens), SUM(output_tokens)
@@ -68,14 +69,24 @@ def trend_ready(names, db, hourly=False):
     # Adjacent periods without records share one gap.
     bands = len(periods) + sum(left[1] != right[0] for left, right in pairwise(periods))
     start, end, tokens, inputs, outputs = periods[0]
-    peak = max(max(row[2:]) for row in periods)
     reading = f"Token · {tokens:,}   非缓存输入 · {inputs:,}   输出 · {outputs:,}"
+    key, note = ["总量"], []
+    peak = max(max(row[2:]) for row in periods)
+    if current:
+        key = ["自下而上", "缓存及其他"]
+        peak = max(max(row[2], row[3] + row[4]) for row in periods)
+        reading = reading.replace("   ", f"   缓存及其他 · {max(0, tokens - inputs - outputs):,}   ", 1)
+        if inputs + outputs > tokens:
+            reading += f"   分量超出总量 · {inputs + outputs - tokens:,}"
+        if above := sum(row[3] + row[4] > row[2] for row in periods):
+            note = [f"{above} 个时段的输入与输出之和超出记录总量，柱高按两项之和绘制。"]
     chart = [
         "Token 趋势",
-        "总量",
+        *key,
         "非缓存输入",
         "输出",
         *(["短横线：无记录"] if bands > len(periods) else []),
+        *note,
         f"{peak:,} Token",
         f"1 / {bands}",
         *(f"{time} +00:00" for time in (start, periods[-1][1], start, end)),

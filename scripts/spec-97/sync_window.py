@@ -238,6 +238,8 @@ def run(args, env, receipt, prefs):
         win.see("back to reports", "Today", "Refresh")
         verify("save", 0)
         for period in ("All", "Last 24 h", "Custom"):
+            if period == "Custom":
+                win.click("Filters")
             win.click(period)
             if period == "Custom":
                 for field, value in (("From", "2026-01-01"), ("Through", "2026-01-02"),
@@ -380,6 +382,8 @@ def run(args, env, receipt, prefs):
         verify("legacy", 2)
         save(policy, old)
         for index, period in enumerate(("All", "Last 24 h", "Custom"), 1):
+            if period == "Custom":
+                win.click("Filters")
             win.click(period)
             if period == "Custom":
                 for field, value in (("From", "2026-01-01"), ("Through", "2026-01-02")):
