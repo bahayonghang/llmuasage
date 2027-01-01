@@ -54,11 +54,12 @@ def overview_ready(names, totals, channels):
     return expected <= set(pairwise(names)) and {"全部时间", "时区 · UTC"} <= set(names)
 
 
-def trend_ready(names, db, current=False):
+def trend_ready(names, db, current=False, narrow=False):
     """All-time UTC fixtures with the first period selected.
 
     Sealed releases read every month and compare three bars. `current` expects the
-    hourly periods of #127 and the stacked parts of #128."""
+    hourly periods of #127, the stacked parts of #128 and the order of #129, where a wide
+    chart reads the selected period between the two ends of its axis."""
     if "Token 趋势" not in names:
         return False
     start, step = ("'%Y-%m-%d %H:00'", "'+1 hour'") if current else ("'%Y-%m-01 00:00'", "'+1 month'")
@@ -80,6 +81,15 @@ def trend_ready(names, db, current=False):
             reading += f"   分量超出总量 · {inputs + outputs - tokens:,}"
         if above := sum(row[3] + row[4] > row[2] for row in periods):
             note = [f"{above} 个时段的输入与输出之和超出记录总量，柱高按两项之和绘制。"]
+    axis, selected = [start, periods[-1][1]], [start, end]
+    axis, selected = ([f"{time} +00:00" for time in times] for times in (axis, selected))
+    count = f"1 / {bands}"
+    if not current:
+        times = [count, *axis, *selected]
+    elif narrow:
+        times = [*axis, count, *selected]
+    else:
+        times = [axis[0], count, *selected, axis[1]]
     chart = [
         "Token 趋势",
         *key,
@@ -88,8 +98,7 @@ def trend_ready(names, db, current=False):
         *(["短横线：无记录"] if bands > len(periods) else []),
         *note,
         f"{peak:,} Token",
-        f"1 / {bands}",
-        *(f"{time} +00:00" for time in (start, periods[-1][1], start, end)),
+        *times,
         reading,
     ]
     ranks = []

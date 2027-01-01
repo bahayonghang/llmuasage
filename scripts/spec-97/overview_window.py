@@ -8,13 +8,13 @@ import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter, sleep
 
-from PIL import Image
+from PIL import Image, ImageChops
+import win32api
 import win32con as wc
 import win32gui as gui
 
 from calibrate_frames import overview_ready, trend_ready
 from reading_window import ReadingWindow, visible
-from insights_window import reveal
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
                           private_desktop, require, save, until)
 from workload import check_folders, isolate
@@ -43,10 +43,22 @@ def granularities(nodes):
 
 
 def choose(win, name):
-    # Above the chart: return to the top before looking for the control.
-    win.scroll(30)
-    sleep(.3)
     win.click(name, reveal(win, name))
+
+
+def reveal(win, name):
+    """Scroll until the named control can be clicked, up or down. A ranking ends at the page's edge."""
+    for _ in range(40):
+        nodes = win.snapshot()
+        page, = [n for n in nodes if n["id"] == "overview-viewport"]
+        item = next((n for n in nodes if n["name"] == name), None)
+        require(item, f"Missing {name}")
+        offset = item["y"] - page["y"]
+        if abs(offset) + min(item["height"] / 2, 20) < page["height"] / 2:
+            return nodes
+        win.scroll(-1 if offset > 0 else 1)
+        sleep(.1)
+    raise RuntimeError(f"Cannot bring {name} into view")
 
 
 def centre(win, key):
@@ -82,7 +94,7 @@ def labels(nodes):
     return [node["name"] for node in nodes if not node["offscreen"]]
 
 
-def verify(nodes, expected, db):
+def verify(nodes, expected, db, narrow):
     names = labels(nodes)
     ids = [n["id"] for n in nodes if n["id"]]
     require(len(ids) == len(set(ids)), "Duplicate UIA controls")
@@ -92,14 +104,14 @@ def verify(nodes, expected, db):
             "Totals or coverage disagree with #98")
     with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
         # The edge fixture covers two UTC dates.
-        require(trend_ready(names, conn, current=True), "Trend or ranks disagree with SQLite")
+        require(trend_ready(names, conn, current=True, narrow=narrow), "Trend or ranks disagree with SQLite")
 
 
-def check_targets(win, nodes, scale=100):
+def check_targets(win, nodes, scale=100, ranks=9):
     sheet, = [node for node in nodes if node["id"] == "reading-sheet"]
     targets = [node for node in nodes if node["id"].startswith("overview-")
                and node["role"] == "ControlType.Button"]
-    require(len(targets) == 10, "Expected plot, four sources and five models")
+    require(len(targets) == 1 + ranks, "Expected the plot and every named rank")
     for node in targets:
         minimum = 44 * max(1, scale / 100) * win.dpi / 96
         require(min(node["height"], node["width"]) + 1 >= minimum, "Small trend or rank")
@@ -112,6 +124,48 @@ def check_targets(win, nodes, scale=100):
         require(min(node["height"], node["width"]) + 1 >= 44 * win.dpi / 96, "Small trend choice")
         require(sheet["left"] <= node["left"] and node["right"] <= sheet["right"],
                 "Trend choice exceeds width")
+
+
+def span(node):
+    return node["y"] - node["height"] / 2, node["y"] + node["height"] / 2
+
+
+def check_flow(win, nodes, stacked):
+    """The chart spans the page above the rankings, and no text covers another."""
+    ids = {n["id"]: n for n in nodes if n["id"]}
+    page, plot = ids["overview-viewport"], ids["overview-trend"]
+    require(abs(plot["left"] - page["left"]) <= 2 and abs(plot["right"] - page["right"]) <= 2,
+            "The chart does not span the page")
+    source, model = ids["overview-source-0"], ids["overview-model-0"]
+    require(span(source)[0] >= span(plot)[1], "The rankings do not follow the chart")
+    require(model["y"] > source["y"] if stacked else
+            abs(model["y"] - source["y"]) <= 2 and model["left"] >= source["right"], "Wrong ranking columns")
+    # UIA reports unclipped bounds, so text scrolled out of the page would meet the title bar.
+    texts = [n for n in nodes if n["role"] == "ControlType.Text" and n["name"] and not n["offscreen"]
+             and n["left"] >= page["left"] and span(n)[0] >= span(page)[0] and span(n)[1] <= span(page)[1]]
+    for one in texts:
+        require(one["right"] <= page["right"] + 1, f"{one['name']} runs out of the page")
+    for index, one in enumerate(texts):
+        for two in texts[index + 1:]:
+            wide = min(one["right"], two["right"]) - max(one["left"], two["left"])
+            high = min(span(one)[1], span(two)[1]) - max(span(one)[0], span(two)[0])
+            require(wide <= 2 or high <= 2, f"{one['name']} covers {two['name']}")
+
+
+def check_first_screen(win, nodes, theme, frame=True):
+    """Without scrolling, everything from the total to the reading is on screen.
+
+    Measures the plot in the last capture and returns its height in logical pixels.
+    Without `frame` the edge of the chart below its last line may be out of view."""
+    ids = {n["id"]: n for n in nodes if n["id"]}
+    page = span(ids["overview-viewport"])
+    total, = [n for n in nodes if n["name"] in ("Token 总量", "Total tokens") and n["role"] == "ControlType.Text"]
+    require(span(total)[0] >= page[0] - 1, "The page is scrolled")
+    for key in ("trend-granularity", "trend-basis", "overview-reading", *(["overview-trend"] if frame else [])):
+        require(span(ids[key])[1] <= page[1] + 1, f"{key} ends {span(ids[key])[1] - page[1]} px below the page")
+    height = plot_height(win, nodes, theme)
+    require(179 <= height <= 361, f"The plot is {height} high")
+    return height
 
 
 def check_trend(nodes):
@@ -149,13 +203,15 @@ def matrix(args, work, receipt):
                 nodes = win.see(f"{lang} overview {width}", title, "3,028", "3 / 96",
                                 "2,945", "34", rank, contains=["$0.375", "UTC"])
                 if zh:
-                    verify(nodes, expected, db)
+                    verify(nodes, expected, db, width == 720)
+                # Eight decimals stay in the accessible name behind two on screen.
+                require(any(n["id"] == "" and n["name"].startswith("$0.375 · ") for n in nodes),
+                        "The exact cost is out of reach")
                 win.capture(width, theme, "overview")
-                plot, = [n for n in nodes if n["id"] == "overview-trend"]
-                entry, = [n for n in nodes if n["id"] == "overview-source-0"]
                 check_targets(win, nodes)
-                require((entry["left"] >= plot["right"]) if width == 1280 else
-                        entry["y"] >= plot["y"] + plot["height"] / 2, "Trend and list overlap")
+                check_flow(win, nodes, stacked=width == 720)
+                if width == 1280:
+                    check_first_screen(win, nodes, theme)
             win.click(title, reveal(win, title))
             home_y = home_trend(win, "keyboard trend", title, 720, theme)
             # The wheel must move the chart between these two requests.
@@ -266,13 +322,11 @@ CHART_COLOURS = {
 }
 
 
-def drawn_bars(win, nodes, theme, count):
-    """Read each equal-width column of the last capture from the baseline up.
-
-    The axis is the widest line in the axis colour, so the plot may have any size."""
+def baseline_of(win, nodes, theme):
+    """The axis is the widest line in its colour, so the plot may have any size."""
     with Image.open(win.out / win.receipt["images"][-1]["file"]) as raw:
         image = raw.convert("RGB")
-    *marks, axis, ink = CHART_COLOURS[theme]
+    axis = CHART_COLOURS[theme][3]
     plot, = [n for n in nodes if n["id"] == "overview-trend"]
     (left, top), (right, bottom) = (gui.ScreenToClient(win.hwnd, (round(x), round(plot["y"] + dy)))
                                     for x, dy in ((plot["left"], -plot["height"] / 2),
@@ -284,6 +338,26 @@ def drawn_bars(win, nodes, theme, count):
     length, baseline, line = max(rows.values())
     baseline = -baseline
     require(length > .9 * (right - left) and line[-1] - line[0] == length - 1, "Chart axis not found")
+    return image, top, baseline, line
+
+
+def plot_height(win, nodes, theme):
+    """Follow the edge of the first, selected period up to the end of its marker."""
+    image, top, baseline, line = baseline_of(win, nodes, theme)
+    edge = [image.getpixel((line[0], y)) for y in range(baseline - 1, top, -1)]
+    # The marker takes the input colour, which a bar keeps clear of this edge.
+    marker = [index for index, pixel in enumerate(edge) if pixel == CHART_COLOURS[theme][1]]
+    require(marker and len(set(edge[:marker[0]])) == 1, "The first period is not selected")
+    height = (marker[-1] + 2) * 96 / win.dpi
+    win.receipt.setdefault("plots", []).append(dict(image=win.receipt["images"][-1]["file"], height=height))
+    return height
+
+
+def drawn_bars(win, nodes, theme, count):
+    """Read each equal-width column of the last capture from the baseline up."""
+    image, top, baseline, line = baseline_of(win, nodes, theme)
+    *marks, _, ink = CHART_COLOURS[theme]
+    length = len(line)
     bars = []
     for index in range(count):
         x = line[0] + int((index + .5) * length / count)
@@ -410,9 +484,9 @@ def composition(args, work, receipt):
             win.capture(1280, base, theme + "-input-output")
             parts = drawn_bars(win, nodes, theme, 10)
             names = [[name for name, _ in bar] for bar in parts]
-            # The ninth bar is one pixel tall, so only its larger part shows.
+            # The ninth bar is two pixels tall, one for each part. The tenth has only cache.
             require(names == [["input", "output"], ["input", "output"], [], ["zero"], ["input"], ["output"],
-                              ["input", "output"], ["output"], ["input"], ["zero"]],
+                              ["input", "output"], ["output"], ["input", "output"], ["zero"]],
                     f"Wrong parts without cache: {names}")
             tall = sum(size for _, size in parts[6])
             require(tall + 2 >= full - 1 and abs(sum(size for _, size in parts[0]) - tall / 3) <= 2,
@@ -446,6 +520,145 @@ def composition(args, work, receipt):
             bars = drawn_bars(win, nodes, "light", 180)
             require(all([name for name, _ in bar] == ["other", "input", "output"] for bar in bars[:179]),
                     "A period lost a part")
+
+
+def heavy(db):
+    """Three months of heavy use, with every note the page can add: a gap, a measured zero,
+    parts above the total, unclassified and separate reasoning tokens, and earlier accounting."""
+    days = [(day, 41_234_567 + 1_111 * day, 2_345_678 + 777 * day, 187_654) for day in range(90)]
+    days[30] = (30, 1_000_000, 900_000, 400_000)
+    days[40] = (40, 0, 0, 0)
+    del days[50]
+    composed(db, days)
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("""UPDATE usage_event SET cache_read_tokens=max(0, total_tokens-input_tokens-output_tokens-5000),
+                     reasoning_output_tokens=output_tokens/3, session_id='s' || (rowid % 37),
+                     model='claude-opus-4-' || (rowid % 7) || '-20260101',
+                     pricing_status=CASE WHEN rowid % 3 THEN 'static' ELSE 'unpriced' END,
+                     cost_with_cache_usd=CASE WHEN rowid % 3 THEN 41.23456789 ELSE 0 END""")
+
+
+@contextmanager
+def sized(win, width, height):
+    """Let captures expect this client size, not the usual 800 high one."""
+    win.layout(width, height)
+    win.pixels = lambda _: tuple(round(side * win.dpi / 96) for side in (width, height))
+    yield
+    del win.pixels
+
+
+def first_screen(args, work, receipt):
+    env, db = fixture(args.db, work)
+    heavy(db)
+    left, top, right, bottom = gui.GetWindowRect(gui.GetDesktopWindow())
+    prefs = db.parent / "desktop.json"
+    for lang, theme in (("zh", "dark"), ("en", "light")):
+        trend, total, cost = (("Token 趋势", "3,592,723,564", "$2,474.0740734 · 部分计价") if lang == "zh" else
+                              ("Token trend", "3,592,723,564", "$2,474.0740734 · Partial"))
+        save(prefs, dict(theme=theme, locale=lang, filter={"timezone": "America/New_York"}))
+        with opened(args, env, receipt, theme) as win:
+            limit = [int(side * 96 / win.dpi) - 40 for side in (right - left, bottom - top)]
+            heights = []
+            for width, height in ((1280, 800), (1280, 880), (1280, 960), (1280, 1100), (1280, 1300),
+                                  (1920, 800), (1920, 1040)):
+                if width > limit[0] or height > limit[1]:
+                    receipt.setdefault("skipped", []).append(f"{width}x{height} exceeds the display")
+                    continue
+                with sized(win, width, height):
+                    nodes = win.see(f"{lang} {width}x{height}", trend, total)
+                    win.capture(width, theme, f"first-screen-{height}")
+                    plot = check_first_screen(win, nodes, theme)
+                    check_flow(win, nodes, stacked=False)
+                    ids = {n["id"]: n for n in nodes if n["id"]}
+                    below = span(ids["overview-viewport"])[1] - span(ids["overview-trend"])[1]
+                    # The rankings move up only once the plot has all the height it may use.
+                    require(below <= 2 or plot >= 359, f"{below} px left below a plot of {plot}")
+                    if width == 1280:
+                        heights.append(plot)
+            receipt.setdefault("heights", []).append(heights)
+            require(heights == sorted(heights) and heights[0] < heights[-1] and len(heights) > 2,
+                    "The plot does not follow the window")
+            # A pointer gets the whole amount that the two decimals leave out.
+            win.layout(1280)
+            nodes = win.see("whole cost in reach", cost)
+            win.capture(1280, theme, "before-hint")
+            amount, = [n for n in nodes if n["name"] == cost]
+            x, y = gui.ScreenToClient(win.hwnd, (round(amount["left"]) + 20, round(amount["y"])))
+            gui.PostMessage(win.hwnd, wc.WM_MOUSEMOVE, 0, win32api.MAKELONG(x, y))
+            sleep(1)
+            win.capture(1280, theme, "hint")
+            before, after = (Image.open(win.out / shot["file"]).convert("RGB") for shot in receipt["images"][-2:])
+            changed = ImageChops.difference(before, after).getbbox()
+            require(changed and changed[0] >= x and changed[1] >= y and changed[2] - changed[0] > 150,
+                    f"No hint beside the pointer: {changed}")
+            gui.PostMessage(win.hwnd, wc.WM_MOUSEMOVE, 0, win32api.MAKELONG(x, y + 400))
+            last_row(win, lang, theme, "narrow", 720)
+
+    # A rolling day adds its cutoff to both the scope and the chart, and a failed
+    # refresh adds a notice. Neither may push the reading off the first screen.
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("""UPDATE usage_event SET event_at=strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-' || (rowid % 20 + 1) || ' hours'),
+                     hour_start=strftime('%Y-%m-%dT%H:00:00Z', 'now', '-' || (rowid % 20 + 1) || ' hours')""")
+    for lang, theme in (("zh", "dark"), ("en", "light")):
+        save(prefs, dict(theme=theme, locale=lang, range_preset="rolling24h", filter={"timezone": "America/New_York"}))
+        since = "截止 " if lang == "zh" else "Through "
+        with opened(args, env, receipt, theme) as win:
+            nodes = win.see(f"{lang} rolling day", "3,592,723,564", contains=[since])
+            win.capture(1280, theme, "rolling")
+            check_first_screen(win, nodes, theme)
+            check_flow(win, nodes, stacked=False)
+            with closing(sqlite3.connect(db)) as conn, conn:
+                conn.execute("UPDATE usage_event SET total_tokens=-9000000000 WHERE event_key='part-0'")
+            win.ctrl("R")
+            nodes = win.see(f"{lang} stale", "3,592,723,564",
+                            contains=["显示上次结果" if lang == "zh" else "Showing stale results"])
+            win.capture(1280, theme, "stale")
+            notice, = [n for n in nodes if n["name"].startswith(("显示上次结果", "Showing stale results"))]
+            sheet, = [n for n in nodes if n["id"] == "reading-sheet"]
+            require(notice["right"] < sheet["right"], "The notice runs out of the page")
+            check_first_screen(win, nodes, theme, frame=False)
+            check_flow(win, nodes, stacked=False)
+            with closing(sqlite3.connect(db)) as conn, conn:
+                conn.execute("UPDATE usage_event SET total_tokens=41234567 WHERE event_key='part-0'")
+
+    # The largest type on the largest scale: nothing fits, everything stays in reach.
+    for lang, theme in (("zh", "light"), ("en", "dark")):
+        save(prefs, dict(theme=theme, locale=lang, text_size=20, ui_scale=150,
+                         filter={"timezone": "America/New_York"}))
+        with opened(args, env, receipt, theme) as win:
+            for width in (1280, 720):
+                last_row(win, lang, theme, "enlarged", width)
+
+
+def last_row(win, lang, theme, name, width):
+    win.layout(width)
+    win.scroll(60)
+    nodes = win.see(f"{lang} {name} {width} top", "3,592,723,564")
+    check_targets(win, nodes, 150 if name == "enlarged" else 100, ranks=6)
+    check_flow(win, nodes, stacked=True)
+    win.capture(width, theme, name + "-top")
+    check_flow(win, centre(win, "overview-trend"), stacked=True)
+    win.capture(width, theme, name + "-trend")
+    # Every line on the way passes through the page once.
+    win.scroll(60)
+    seen, last = set(), None
+    for _ in range(90):
+        sleep(.1)
+        nodes = win.snapshot()
+        check_flow(win, nodes, stacked=True)
+        page, plot = (next(n for n in nodes if n["id"] == key) for key in ("overview-viewport", "overview-trend"))
+        seen |= {n["name"] for n in nodes if span(n)[0] >= span(page)[0] and span(n)[1] <= span(page)[1]}
+        if plot["y"] == last:
+            break
+        last = plot["y"]
+        win.scroll(-1)
+    require(any(text.startswith(("包含旧口径", "Includes history")) for text in seen), "A diagnostic is out of reach")
+    nodes = win.see(f"{lang} {name} {width} end", "其余模型" if lang == "zh" else "Other models")
+    check_flow(win, nodes, stacked=True)
+    win.capture(width, theme, name + "-end")
+    rest, = [n for n in nodes if n["name"] in ("其余模型", "Other models")]
+    page, = [n for n in nodes if n["id"] == "overview-viewport"]
+    require(span(page)[0] <= span(rest)[0] and span(rest)[1] <= span(page)[1] + 1, "The last row is out of reach")
 
 
 def zoom(args, work, receipt):
@@ -741,7 +954,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
-    cases = {"matrix": matrix, "granularity": granularity, "composition": composition, "startup": startup, "retry": retry, "refresh": refresh, "zoom": zoom,
+    cases = {"matrix": matrix, "granularity": granularity, "composition": composition, "first-screen": first_screen, "startup": startup, "retry": retry, "refresh": refresh, "zoom": zoom,
              "stale-custom": stale_range, "stale-rolling": stale_range,
              "rank-history": long_rank, "rank-model": long_rank}
     parser.add_argument("--case", choices=cases, required=True)
