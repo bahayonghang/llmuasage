@@ -28,7 +28,7 @@ from reading_window import visible
 from shell_window import (USER, assert_private, check_exe, digest, fixture, private_desktop,
                           require, save, until)
 from ssh_cli import calls, invoke, prepare
-from ssh_window import click_control, exclusive_policy, opened as launched
+from ssh_window import click_control, exclusive_policy, opened as launched, slow_release
 
 FORMS = ("source-", "ssh-", "sync-", "schedule")
 ACTIONS = ("ControlType.Button", "ControlType.Edit", "ControlType.RadioButton", "ControlType.CheckBox")
@@ -578,23 +578,12 @@ def receipts(args, env, receipt, db):
             win.choose_id("ssh-0-remove")
             win.focus("confirmation", "ssh-keep")
             if moved:
-                # Widen the interval between the removal and its reply, as ssh_window does.
-                with closing(sqlite3.connect(db, isolation_level=None)) as con:
-                    con.execute("""
-                        CREATE TRIGGER slow_release BEFORE DELETE ON worker_lock BEGIN
-                            SELECT sum(n) FROM (
-                                WITH RECURSIVE ticks(n) AS (
-                                    VALUES(0) UNION ALL SELECT n+1 FROM ticks WHERE n<12000000
-                                ) SELECT n FROM ticks
-                            );
-                        END
-                    """)
+                with slow_release(db):
                     win.choose_id("ssh-confirm")
                     click_control(win, "data")
                     nodes = win.focus("moved away during removal", "data")
                     require("ssh-0-remove" in {n["id"] for n in nodes}, "The reply came too early")
                     win.see("removal reply", contains=["emoved"], timeout=20)
-                    con.execute("DROP TRIGGER slow_release")
                 expected = "data"
             else:
                 win.choose_id("ssh-confirm")
