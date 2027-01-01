@@ -213,7 +213,7 @@ def run(args, env, receipt, db):
                     CREATE TRIGGER slow_release BEFORE DELETE ON worker_lock BEGIN
                         SELECT sum(n) FROM (
                             WITH RECURSIVE ticks(n) AS (
-                                VALUES(0) UNION ALL SELECT n+1 FROM ticks WHERE n<800000
+                                VALUES(0) UNION ALL SELECT n+1 FROM ticks WHERE n<12000000
                             ) SELECT n FROM ticks
                         );
                     END
