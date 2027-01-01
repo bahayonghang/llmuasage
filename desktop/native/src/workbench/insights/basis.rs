@@ -1,12 +1,9 @@
 //! Choosing what a bar's height stands for, and the words that go with it.
 //! Both answers come from the result on screen, so a choice never reads again.
-use gpui::{Context, Role, div, prelude::*, px, rgb};
+use gpui::{Context, prelude::*};
 
-use super::{Insights, Preferences, Sky, Workbench, granularity::ORDER, grouped};
-use crate::{
-    model::insights::{Basis, Reading},
-    workbench::controls::Reveal,
-};
+use super::{Insights, Preferences, Sky, Workbench, choices::Choice, grouped};
+use crate::model::insights::{Basis, Reading};
 
 fn identity(choice: Basis, p: Preferences) -> (&'static str, &'static str) {
     match choice {
@@ -85,47 +82,25 @@ pub(super) fn excess_note(data: &Insights, basis: Basis, p: Preferences) -> Opti
 impl Workbench {
     pub(super) fn basis_control(&self, sky: Sky, cx: &Context<Self>) -> impl IntoElement {
         let p = self.prefs;
-        let state = &self.insights;
-        let mut focused = None;
-        let mut row = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(4.))
-            .p(px(4.))
-            .rounded(px(8.))
-            .bg(rgb(sky.rail));
-        for (index, choice) in [Basis::Composition, Basis::InputOutput]
-            .into_iter()
-            .enumerate()
-        {
-            let (id, name) = identity(choice, p);
-            let focus = self.actions.focus(id, ORDER, cx);
-            if self.reveal.targets(&focus) {
-                focused = Some(index);
-            }
-            row = row.child(
-                sky.selection(
+        self.choice_rail(
+            ("trend-basis", p.tr("柱高口径", "Bar height")),
+            self.insights.view.basis,
+            [Basis::Composition, Basis::InputOutput].map(|value| {
+                let (id, name) = identity(value, p);
+                Choice {
+                    value,
                     id,
                     name,
-                    Role::RadioButton,
-                    choice == state.view.basis,
-                    false,
-                )
-                .track_focus(&focus)
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.insights.view.basis = choice;
-                    cx.notify();
-                })),
-            );
-        }
-        div()
-            .id("trend-basis")
-            .accessibility_id("trend-basis")
-            .role(Role::RadioGroup)
-            .aria_label(p.tr("柱高口径", "Bar height"))
-            .max_w_full()
-            .child(Reveal::child(row, focused, &state.scroll))
+                    blocked: None,
+                }
+            }),
+            |view, basis, cx| {
+                view.insights.view.basis = basis;
+                cx.notify();
+            },
+            sky,
+            cx,
+        )
     }
 }
 

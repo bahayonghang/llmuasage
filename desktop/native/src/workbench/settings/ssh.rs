@@ -1,7 +1,7 @@
 //! Local registration snapshot and explicit, cancellable SSH operations.
 use std::sync::Arc;
 
-use super::{Field, Pane, Preferences, Row, Sky, Workbench, live_status};
+use super::{Field, Form, Pane, Preferences, Row, Sky, Workbench, live_status};
 use crate::workbench::controls::{Reveal, Unavailable};
 use gpui::{
     AppContext, Context, Div, Entity, FocusHandle, FontWeight, SharedString, Subscription, Window,
@@ -347,7 +347,7 @@ impl Workbench {
         let labels = action_labels(p);
         let fields = [&state.label, &state.target].map(|field| &field.read(cx).focus);
         for focus in fields {
-            pane.stops.draw(Row::Ssh, focus.clone());
+            pane.stops.draw(Form::Ssh, focus.clone());
         }
         let scroll = &pane.scroll[Row::Ssh.category() as usize];
         let mut deciding = false;
@@ -355,7 +355,7 @@ impl Workbench {
         let mut button =
             |row: usize, id: String, host: &str, label: &str, action: Action, disabled: bool| {
                 let key = SharedString::from(id);
-                let handle = pane.form_stop(Row::Ssh, key.clone(), 0, cx);
+                let handle = pane.form_stop(Form::Ssh, key.clone(), 0, cx);
                 if self.reveal.targets(&handle) {
                     focused = Some(row);
                 }

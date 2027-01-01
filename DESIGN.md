@@ -360,10 +360,11 @@ cards below it.
 Search covers every choice, source names, the bilingual `Reading` / `阅读`
 aliases across all typography rows and the former category names in both
 languages. An exact former category name lists its form first. A source name
-lists the source form before the quota provider of the same name. Opening a
-result scrolls to the setting and highlights it briefly. Aliases for hidden or
-OS-unsupported material controls route to the visible material parent row and
-explain why they are unavailable.
+lists the source form before the quota provider of the same name. Tab, Shift+Tab
+and assistive technology follow the order shown, including results whose form
+was already visited. Opening a result scrolls to the setting and highlights it
+briefly. Aliases for hidden or OS-unsupported material controls route to the
+visible material parent row and explain why they are unavailable.
 
 Esc and Alt+Left close one layer at a time, in this order: input method
 composition, popover, search results, an SSH removal confirmation or a running
@@ -618,7 +619,7 @@ overrides) while keeping chart plots, menus, tooltips, and dialogs opaque
 (`alpha == 1.0`). Label
 the metric and grouping separately. Match series numbers to rank numbers.
 Show local offsets on hourly marks and test for gaps between actual instants.
-Keep empty intervals distinct from zero readings. Mark the current keyboard
+Keep empty periods distinct from zero readings. Mark the current keyboard
 point with text and an outline. Wrap the calendar before targets shrink.
 
 Keep the global applied scope visible above temporary drill-downs. Undo

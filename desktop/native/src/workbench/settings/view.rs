@@ -4,9 +4,11 @@ use gpui::{
 };
 
 use super::{
-    Category, Field, Pane, Preferences, Row, Save, Sky, Workbench,
+    Category, Field, Form, Pane, Preferences, Row, Save, Sky, Workbench,
     catalog::{self, DetailSlot},
-    controls::{FocusScroll, SegmentedSpec, segmented_control, setting_card},
+    controls::{
+        FocusScroll, SegmentedSpec, row_heading, row_text, segmented_control, setting_card,
+    },
     flow::{Aim, Flow, Follow, INSET},
     live_status,
     reading::FontKind,
@@ -258,6 +260,14 @@ impl Workbench {
         }
         // 卡片内的控件按卡片自己的宽度决定是否换到标题下方。
         let stacked = flow.card(sky.metrics) + sky.metrics.gap(INSET) * 2. < sky.metrics.text(540.);
+        // 搜索结果和分类页共用各行的焦点，GPUI 又只为每个焦点保存一份次序，因此逐帧重设。
+        for row in Row::ALL {
+            let (order, stops) = row.stop(searching);
+            let _ = pane.rows[row as usize]
+                .clone()
+                .tab_index(order)
+                .tab_stop(stops);
+        }
         let query = &pane.search.read(cx).value;
         let title = if searching {
             p.tr("搜索结果", "Search results")
@@ -286,10 +296,8 @@ impl Workbench {
             self.category_entries(pane.category, appearance, chrome, flow.columns, stacked, cx)
         };
         // 控件随回执或冲突消失时，只接替仍停在它上面的焦点。
-        if let Some(row) = pane.stops.lost(window.focused(cx).as_ref())
-            && let Some(fallback) = self.form_fallback(pane, row, cx)
-        {
-            window.focus(&fallback, cx);
+        if let Some(form) = pane.stops.lost(window.focused(cx).as_ref()) {
+            window.focus(&self.form_fallback(pane, form, cx), cx);
             // 绘制途中改焦点不会自动补一帧，定位要等下一帧。
             window.on_next_frame(|window, _| window.refresh());
         }
@@ -468,10 +476,9 @@ impl Workbench {
         }
         category.groups().map(|rows| {
             let rows = rows.iter().map(|&row| {
-                let card = if row.form() {
-                    self.form_card(row, chrome, stack, cx)
-                } else {
-                    self.setting_row(row, chrome, stack, cx)
+                let card = match row.form() {
+                    Some(form) => self.form_card(row, form, chrome, stack, cx),
+                    None => self.setting_row(row, chrome, stack, cx),
                 };
                 (DetailSlot::Row(row), card.into_any_element())
             });
@@ -596,44 +603,28 @@ impl Workbench {
                 .rounded(px(6.))
                 .border_2()
                 .border_color(gpui::transparent_black())
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        // 堆叠时主轴是竖直的，宽度要另行限定，长说明才会换行。
-                        .when(stack_inline, |el| el.w_full().flex_none())
-                        .flex()
-                        .items_center()
-                        .gap(px(12.))
-                        .child(icon.sized(sky.metrics.px(18.)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .gap(px(12.))
-                                        .flex_wrap()
-                                        .items_center()
-                                        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                                        .when_some(row.shortcut(), |el, (key, _)| el.child(key)),
-                                )
-                                .child(div().text_color(rgb(sky.secondary)).child(description))
-                                .when_some(
-                                    font.and_then(|kind| self.font_notice(kind)),
-                                    |el, message| el.child(text!(message)),
-                                ),
-                        ),
-                )
+                .child(row_heading(
+                    icon,
+                    row_text(title, row.shortcut().map(|(key, _)| key), description, sky).children(
+                        font.and_then(|kind| self.font_notice(kind))
+                            .map(|notice| text!(notice)),
+                    ),
+                    stack_inline,
+                    sky,
+                ))
                 .child(picker),
         )
     }
 
     /// 业务表单直接显示。表单自成一个 Tab 分组，主机和目录再多也不会与其他表单交错。
-    fn form_card(&self, row: Row, chrome: Chrome, stack: bool, cx: &Context<Self>) -> Div {
+    fn form_card(
+        &self,
+        row: Row,
+        form: Form,
+        chrome: Chrome,
+        stack: bool,
+        cx: &Context<Self>,
+    ) -> Div {
         let sky = chrome.sky;
         let pane = self.settings.as_ref().unwrap();
         let p = self.prefs;
@@ -641,14 +632,12 @@ impl Workbench {
         let (id, icon) = row.identity();
         let title = row.title(p);
         let summary = self.setting_summary(row);
-        // 标题只接收搜索跳转的焦点，不占 Tab 位置。
-        let landing = pane.rows[row as usize].clone().tab_index(0).tab_stop(false);
         let header = div()
             .id(id)
             .accessibility_id(id)
             .role(Role::Group)
             .aria_label(format!("{title} · {summary}"))
-            .track_focus(&landing)
+            .track_focus(&pane.rows[row as usize])
             .flex()
             .items_center()
             .gap(px(12.))
@@ -658,27 +647,13 @@ impl Workbench {
             .border_color(gpui::transparent_black())
             .focus(move |s| sky.focus_outline(s))
             .child(icon.sized(sky.metrics.px(18.)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                    .child(
-                        div()
-                            .text_color(rgb(sky.secondary))
-                            .child(row.description(p)),
-                    )
-                    .child(text!(summary)),
-            );
-        let body = match row {
-            Row::Sources => self.source_list(pane, sky, stack, cx),
-            Row::Ssh => self.ssh_list(pane, sky, stack, cx),
-            Row::Sync => self.sync_form(pane, sky, cx),
-            Row::Schedule => self.schedule_form(pane, sky, cx),
-            Row::Quota => self.quota_settings(pane, sky, cx),
-            _ => div(),
+            .child(row_text(title, None, row.description(p), sky).child(text!(summary)));
+        let body = match form {
+            Form::Sources => self.source_list(pane, sky, stack, cx),
+            Form::Ssh => self.ssh_list(pane, sky, stack, cx),
+            Form::Sync => self.sync_form(pane, sky, cx),
+            Form::Schedule => self.schedule_form(pane, sky, cx),
+            Form::Quota => self.quota_settings(pane, sky, cx),
         };
         setting_card(chrome, highlighted)
             .tab_index(row.order())
@@ -712,7 +687,7 @@ impl Workbench {
         let description = row.description(p);
         let summary = self.setting_summary(row);
         let value = row.category().label(p);
-        let below = stack || row.form() || FontKind::of(row).is_some();
+        let below = stack || row.form().is_some() || FontKind::of(row).is_some();
         let header = div()
             .id(id)
             .accessibility_id(id)
@@ -743,21 +718,7 @@ impl Workbench {
             .on_click(cx.listener(move |view, _, window, cx| view.jump_to_setting(row, window, cx)))
             .child(icon.sized(sky.metrics.px(18.)))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(12.))
-                            .flex_wrap()
-                            .items_center()
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                            .when_some(row.shortcut(), |el, (key, _)| el.child(key)),
-                    )
-                    .child(div().text_color(rgb(sky.secondary)).child(description))
+                row_text(title, row.shortcut().map(|(key, _)| key), description, sky)
                     .when(below, |el| el.child(div().child(value)))
                     .when_some(
                         FontKind::of(row).and_then(|kind| self.font_notice(kind)),

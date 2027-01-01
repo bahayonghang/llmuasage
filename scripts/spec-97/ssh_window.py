@@ -1,7 +1,7 @@
 """Replay SSH settings with a real GPUI window on a non-input desktop."""
 import argparse
 from hashlib import sha256
-from time import sleep, monotonic
+from time import monotonic, perf_counter, sleep
 import win32api
 from contextlib import closing, contextmanager
 import json
@@ -157,6 +157,28 @@ def exclusive_policy(home):
             msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
 
 
+@contextmanager
+def slow_release(db, seconds=1.5):
+    """Widen the interval between COMMIT and the worker's reply, in this disposable copy only.
+
+    A trigger cannot wait for a signal: it runs inside the worker's transaction and does not
+    see later commits. It counts instead, and the count is timed here first, so the delay
+    stays about the same on any machine.
+    """
+    count = """SELECT sum(n) FROM (
+        WITH RECURSIVE ticks(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM ticks WHERE n<%d)
+        SELECT n FROM ticks
+    )"""
+    with closing(sqlite3.connect(db, isolation_level=None)) as con:
+        sample = 1_000_000
+        start = perf_counter()
+        con.execute(count % sample).fetchone()
+        ticks = round(sample * seconds / (perf_counter() - start))
+        con.execute(f"CREATE TRIGGER slow_release BEFORE DELETE ON worker_lock BEGIN {count % ticks}; END")
+        yield con
+        con.execute("DROP TRIGGER slow_release")
+
+
 def run(args, env, receipt, db):
     mode = Path(env["SSH_FIXTURE"]) / "mode"
     policy = db.parent / "sync-policy.json"
@@ -206,18 +228,7 @@ def run(args, env, receipt, db):
         require(calls(env) == ["llmusage --version", "llmusage remote handshake"], "Extra commands")
         tested = win.shot("ssh-tested", 1280, "light")
         if args.reload_busy:
-            # Widen the interval after COMMIT and before the worker returns
-            # to Settings. Only this disposable copy contains the delay.
-            with closing(sqlite3.connect(db, isolation_level=None)) as con:
-                con.execute("""
-                    CREATE TRIGGER slow_release BEFORE DELETE ON worker_lock BEGIN
-                        SELECT sum(n) FROM (
-                            WITH RECURSIVE ticks(n) AS (
-                                VALUES(0) UNION ALL SELECT n+1 FROM ticks WHERE n<12000000
-                            ) SELECT n FROM ticks
-                        );
-                    END
-                """)
+            with slow_release(db) as con:
                 win.choose_id("ssh-save")
                 until("Registration did not commit", lambda: con.execute(
                     "SELECT 1 FROM host WHERE host_id='deskprobe'").fetchone())
@@ -229,7 +240,6 @@ def run(args, env, receipt, db):
                     require(not any(n["id"] == "ssh-0-toggle"
                                     or "Enabled for sync" in (n["name"] or "")
                                     for n in win.snapshot()), "Stale host list still visible")
-                con.execute("DROP TRIGGER slow_release")
             click_control(win, "ssh-reload")
             visible(win, "refresh recovered", "deskprobe · Enabled")
             win.shot("ssh-saved", 1280, "light", "deskprobe · Enabled")

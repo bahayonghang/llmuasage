@@ -1,5 +1,5 @@
 //! Only policy reads happen here. Visiting settings never starts a quota check.
-use super::{Pane, Preferences, Row, Sky, Workbench, live_status, sync::SettingsFailure};
+use super::{Form, Pane, Preferences, Row, Sky, Workbench, live_status, sync::SettingsFailure};
 use crate::workbench::{
     controls::{Reveal, Unavailable},
     filters::action,
@@ -126,7 +126,7 @@ impl Workbench {
         let mut focused = None;
         let mut button = |index: usize, label: String, command: Command| {
             let id = SharedString::from(command.id());
-            let focus = pane.form_stop(Row::Quota, id.clone(), 0, cx);
+            let focus = pane.form_stop(Form::Quota, id.clone(), 0, cx);
             if self.reveal.targets(&focus) {
                 focused = Some(index);
             }

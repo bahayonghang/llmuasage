@@ -16,9 +16,8 @@ import win32con as wc
 import win32gui as gui
 
 from popover_window import PANEL, PopoverWindow, box, by_id
-from reading_window import visible
 from settings_window import clipped
-from settings_forms_window import alt_left, focused, prepare_many
+from settings_forms_window import alt_left, focused, prepare_many, shown
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
                           private_desktop, require, save, until)
 from ssh_cli import calls, invoke, prepare
@@ -135,16 +134,6 @@ def opened(args, env, receipt, theme, width=1280, height=800):
             win.resize_to(width, height)
             yield win
             win.close()
-
-
-def shown(win, target):
-    def inside():
-        try:
-            visible(win.snapshot(), target, "settings-list")
-            return True
-        except RuntimeError:
-            return False
-    until(f"{target} stayed outside the visible page", inside, timeout=2)
 
 
 def widths(args, env, receipt, db):

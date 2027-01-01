@@ -57,9 +57,6 @@ pub(super) enum AppearanceSection {
 }
 
 impl AppearanceSection {
-    #[cfg(test)]
-    pub const ALL: [Self; 3] = [Self::Theme, Self::Material, Self::Typography];
-
     pub fn identity(self) -> &'static str {
         match self {
             Self::Theme => "section-theme",
@@ -135,6 +132,29 @@ pub(super) enum Row {
     Schedule,
 }
 
+/// 由多个控件组成的业务表单，直接显示在卡片里。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Form {
+    Sources,
+    Ssh,
+    Sync,
+    Schedule,
+    Quota,
+}
+
+impl Form {
+    /// 合并前单独成类的名称，照旧可以用来搜索。
+    fn former_category(self) -> [&'static str; 2] {
+        match self {
+            Self::Sources => ["数据来源", "Data sources"],
+            Self::Ssh => ["SSH", "SSH"],
+            Self::Sync => ["同步", "Sync"],
+            Self::Schedule => ["定时同步", "Schedule"],
+            Self::Quota => ["额度", "Quota"],
+        }
+    }
+}
+
 pub(super) const SIZES: [u8; 9] = [12, 13, 14, 15, 16, 17, 18, 19, 20];
 pub(super) const SCALES: [u8; 9] = [80, 90, 100, 110, 120, 125, 130, 140, 150];
 
@@ -157,58 +177,40 @@ impl Row {
     ];
 
     pub fn category(self) -> Category {
+        Category::ALL
+            .into_iter()
+            .find(|category| category.groups().concat().contains(&self))
+            .expect("every setting belongs to a category")
+    }
+
+    /// 需要整张表单的设置。其余各行只有一个控件，放在标题旁边。
+    pub fn form(self) -> Option<Form> {
         match self {
-            Self::Language | Self::Refresh | Self::Quota => Category::General,
-            Self::Sources | Self::Ssh | Self::Sync | Self::Schedule => Category::Data,
-            Self::Theme
+            Self::Sources => Some(Form::Sources),
+            Self::Ssh => Some(Form::Ssh),
+            Self::Sync => Some(Form::Sync),
+            Self::Schedule => Some(Form::Schedule),
+            Self::Quota => Some(Form::Quota),
+            Self::Language
+            | Self::Refresh
+            | Self::Theme
             | Self::Material
             | Self::Family
             | Self::NumberFont
             | Self::Size
             | Self::Scale
-            | Self::Density => Category::Appearance,
+            | Self::Density => None,
         }
-    }
-
-    #[cfg(test)]
-    pub fn section(self) -> Option<AppearanceSection> {
-        match self {
-            Self::Theme => Some(AppearanceSection::Theme),
-            Self::Material => Some(AppearanceSection::Material),
-            Self::Family | Self::NumberFont | Self::Size | Self::Scale | Self::Density => {
-                Some(AppearanceSection::Typography)
-            }
-            _ => None,
-        }
-    }
-
-    /// 由多个控件组成的业务表单。其余各行只有一个控件，放在标题旁边。
-    pub fn form(self) -> bool {
-        matches!(
-            self,
-            Self::Sources | Self::Ssh | Self::Sync | Self::Schedule | Self::Quota
-        )
-    }
-
-    /// 合并前单独成类的名称，照旧可以用来搜索。
-    fn former_category(self) -> Option<[&'static str; 2]> {
-        Some(match self {
-            Self::Sources => ["数据来源", "Data sources"],
-            Self::Ssh => ["SSH", "SSH"],
-            Self::Sync => ["同步", "Sync"],
-            Self::Schedule => ["定时同步", "Schedule"],
-            Self::Quota => ["额度", "Quota"],
-            _ => return None,
-        })
     }
 
     /// 搜索结果的先后。旧分类名先列出原来的分类，来源名先列来源再列同名的额度服务商。
     pub fn rank(self, query: &str) -> u8 {
         let needle = query.trim().to_lowercase();
-        if self
-            .former_category()
-            .is_some_and(|names| names.iter().any(|name| name.to_lowercase() == needle))
-        {
+        if self.form().is_some_and(|form| {
+            form.former_category()
+                .iter()
+                .any(|name| name.to_lowercase() == needle)
+        }) {
             0
         } else if self == Self::Quota && super::sources::matches_source(&needle) {
             2
@@ -219,6 +221,19 @@ impl Row {
 
     pub fn order(self) -> isize {
         100 + (self as isize) * 64
+    }
+
+    /// 本行标题的 Tab 次序，以及 Tab 是否停在上面。
+    pub fn stop(self, searching: bool) -> (isize, bool) {
+        if searching {
+            // 各结果次序相同，Tab 便按排列先后走。
+            (Self::ALL[0].order(), true)
+        } else if self.form().is_some() {
+            // 表单标题只接收搜索跳转的焦点，排在表单内的控件之前。
+            (0, false)
+        } else {
+            (self.order(), true)
+        }
     }
 
     pub fn identity(self) -> (&'static str, Icon) {
@@ -443,9 +458,11 @@ impl Row {
         let needle = query.trim().to_lowercase();
         (self == Self::Sources && super::sources::matches_source(&needle))
             || aliases.contains(&needle)
-            || self
-                .former_category()
-                .is_some_and(|names| names.iter().any(|n| n.to_lowercase().contains(&needle)))
+            || self.form().is_some_and(|form| {
+                form.former_category()
+                    .iter()
+                    .any(|name| name.to_lowercase().contains(&needle))
+            })
             || [false, true].into_iter().any(|english| {
                 let p = Preferences {
                     english,
@@ -478,7 +495,9 @@ pub(super) fn search(query: &str, matches: impl Fn(Row) -> bool) -> Vec<Row> {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppearanceSection, Category, Preferences, REFRESH_INTERVALS_MS, Row};
+    use super::{
+        AppearanceSection, Category, MaterialCard, Preferences, REFRESH_INTERVALS_MS, Row,
+    };
 
     fn hits(query: &str) -> Vec<Row> {
         super::search(query, |row| row.matches(query))
@@ -552,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn three_categories_keep_every_setting_in_two_ordered_groups() {
+    fn three_categories_show_every_setting_once() {
         let name = |category: Category, english| {
             category.label(Preferences {
                 english,
@@ -567,45 +586,77 @@ mod tests {
                 ["数据与同步", "Data & Sync"],
             ]
         );
-        assert_eq!(
-            Category::General.groups(),
-            [&[Row::Language, Row::Refresh][..], &[Row::Quota]]
-        );
-        assert_eq!(
-            Category::Data.groups(),
-            [&[Row::Sources, Row::Ssh][..], &[Row::Sync, Row::Schedule]]
-        );
-        // 分组先后就是 Tab 先后，各行既不重复也不遗漏。
-        let grouped: Vec<_> = Category::ALL
+        let shown: Vec<_> = Category::ALL
             .into_iter()
             .flat_map(|c| c.groups().concat())
             .collect();
-        assert_eq!(grouped, Row::ALL);
+        for row in Row::ALL {
+            let count = shown.iter().filter(|other| **other == row).count();
+            assert_eq!(count, 1, "{row:?}");
+        }
+    }
+
+    #[test]
+    fn tab_visits_the_left_group_then_the_right_one_with_resets_in_their_section() {
         for category in Category::ALL {
-            for row in category.groups().concat() {
-                assert_eq!(row.category(), category, "{row:?}");
+            let groups = category.groups().concat();
+            let mut stops: Vec<_> = groups
+                .iter()
+                .flat_map(|row| {
+                    // 一行内的控件依次占用随后的次序，末尾一个不能越到下一行。
+                    let last = row.order() + row.choices(Preferences::default()).len() as isize;
+                    [(row.order(), row.identity().0), (last, row.identity().0)]
+                })
+                .collect();
+            let mut expected: Vec<_> = groups.iter().map(|row| row.identity().0).collect();
+            if category == Category::Appearance {
+                stops.extend([
+                    (
+                        AppearanceSection::Material.reset_order(),
+                        "appearance-reset",
+                    ),
+                    (
+                        AppearanceSection::Typography.reset_order(),
+                        "typography-reset",
+                    ),
+                ]);
+                stops.extend(
+                    [
+                        MaterialCard::SurfaceWash,
+                        MaterialCard::ReduceTransparency,
+                        MaterialCard::SolidClearType,
+                    ]
+                    .map(|card| (card.order(), card.control())),
+                );
+                expected = vec![
+                    "theme",
+                    "appearance-reset",
+                    "backdrop",
+                    "surface-wash-slider",
+                    "reduce-transparency-switch",
+                    "solid-cleartype-switch",
+                    "typography-reset",
+                    "font-family",
+                    "number-font",
+                    "text-size",
+                    "ui-scale",
+                    "density",
+                ];
             }
+            assert!(
+                stops
+                    .iter()
+                    .all(|(order, _)| *order > super::super::RECOVER_ORDER)
+            );
+            stops.sort();
+            let mut visited: Vec<_> = stops.into_iter().map(|(_, name)| name).collect();
+            visited.dedup();
+            assert_eq!(visited, expected);
         }
     }
 
     #[test]
-    fn reset_buttons_take_their_tab_turn_inside_their_own_column() {
-        let [left, right] = Category::Appearance.groups();
-        let material = AppearanceSection::Material.reset_order();
-        let typography = AppearanceSection::Typography.reset_order();
-        assert!(Row::Theme.order() + 32 < material && material < Row::Material.order());
-        for row in left {
-            // 一行内的控件依次占用随后的次序。
-            assert!(row.order() + 32 < typography, "{row:?}");
-        }
-        for row in right {
-            assert!(typography < row.order(), "{row:?}");
-        }
-    }
-
-    #[test]
-    fn appearance_keeps_three_sections_and_the_former_reading_aliases() {
-        assert_eq!(AppearanceSection::ALL.len(), 3);
+    fn former_reading_aliases_list_the_typography_settings() {
         let typography = [
             Row::Family,
             Row::NumberFont,
@@ -613,12 +664,6 @@ mod tests {
             Row::Scale,
             Row::Density,
         ];
-        for row in typography {
-            assert_eq!(row.category(), Category::Appearance);
-            assert_eq!(row.section(), Some(AppearanceSection::Typography));
-        }
-        assert_eq!(Row::Theme.section(), Some(AppearanceSection::Theme));
-        assert_eq!(Row::Material.section(), Some(AppearanceSection::Material));
         assert_eq!(hits("阅读"), typography);
         // Quota's description mentions "saved readings", so verify all five
         // former Reading rows match English "Reading" without matching Theme/Material.
@@ -666,14 +711,6 @@ mod tests {
             assert_eq!(hits.first(), Some(&Row::Sources), "{name}");
         }
         assert_eq!(hits("OpenCode"), [Row::Sources]);
-    }
-
-    #[test]
-    fn row_order_stride_prevents_focus_collisions_across_settings() {
-        for pair in Row::ALL.windows(2) {
-            assert!(pair[1].order() - pair[0].order() >= 64);
-        }
-        assert!(Row::ALL[0].order() > super::super::RECOVER_ORDER);
     }
 
     #[test]

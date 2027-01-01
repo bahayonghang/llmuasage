@@ -7,7 +7,7 @@ use llmusage::{
     sync::{MAX_RECENT_DAYS, MAX_SYNC_PARALLELISM},
 };
 
-use super::{Field, Pane, Preferences, Row, Sky, Workbench, live_status};
+use super::{Field, Form, Pane, Preferences, Row, Sky, Workbench, live_status};
 use crate::workbench::{
     controls::{Reveal, Unavailable},
     filters::action,
@@ -233,7 +233,7 @@ impl Workbench {
         if let Some(fields) = &state.fields {
             for (i, field) in fields.iter().enumerate() {
                 let focus = &field.read(cx).focus;
-                pane.stops.draw(Row::Sync, focus.clone());
+                pane.stops.draw(Form::Sync, focus.clone());
                 if self.reveal.targets(focus) {
                     focused = Some(i);
                 }
@@ -286,7 +286,7 @@ impl Workbench {
         let mut buttons = div().flex().flex_wrap().gap(px(8.));
         for (id, label) in actions(p) {
             let save = id == "sync-save";
-            let focus = pane.form_stop(Row::Sync, id, 0, cx);
+            let focus = pane.form_stop(Form::Sync, id, 0, cx);
             if self.reveal.targets(&focus) {
                 focused = Some(if state.fields.is_some() { 2 } else { 0 });
             }

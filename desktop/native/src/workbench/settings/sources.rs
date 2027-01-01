@@ -11,7 +11,7 @@ use llmusage::{
     },
 };
 
-use super::{Pane, Preferences, Row, Sky, Workbench, live_status};
+use super::{Form, Pane, Preferences, Row, Sky, Workbench, live_status};
 use crate::workbench::controls::{Reveal, Unavailable};
 
 #[derive(Default)]
@@ -340,7 +340,7 @@ impl Workbench {
                           selected: bool,
                           command: Command| {
             let key = SharedString::from(id);
-            let focus = pane.form_stop(Row::Sources, key.clone(), 0, cx);
+            let focus = pane.form_stop(Form::Sources, key.clone(), 0, cx);
             if matches!(command, Command::Browse(_, false)) {
                 folder_focus = Some(focus.clone());
             }

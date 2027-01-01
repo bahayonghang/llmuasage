@@ -1,4 +1,5 @@
 mod basis;
+mod choices;
 mod granularity;
 mod stack;
 mod trend;
@@ -374,12 +375,14 @@ impl Workbench {
                     let anchor = self.summary.as_ref()
                         .and_then(|s| overview::rolling_anchor(s.as_ref().ok()?, p));
                     let plot = trend::chart(
-                        data,
-                        self.insights.cursor,
-                        self.insights.view.basis,
-                        anchor,
-                        stack,
-                        &targets[0],
+                        trend::Chart {
+                            data,
+                            index: self.insights.cursor,
+                            basis: self.insights.view.basis,
+                            cutoff: anchor,
+                            narrow: stack,
+                            target: &targets[0],
+                        },
                         p,
                         sky,
                         cx,

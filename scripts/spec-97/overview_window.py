@@ -17,6 +17,7 @@ from calibrate_frames import overview_ready, trend_ready
 from reading_window import ReadingWindow, visible
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
                           private_desktop, require, save, until)
+from uia_properties import texts
 from workload import check_folders, isolate
 
 
@@ -80,6 +81,13 @@ def check_choice(nodes, selected, unavailable=()):
             "Wrong selected granularity")
     require([key for key, n in choices.items() if not n["enabled"]]
             == ["granularity-" + key for key in unavailable], "Wrong unavailable granularities")
+
+
+def explained(win, key, name, reason):
+    """A screen reader gets the reason from the blocked choice itself."""
+    found = texts(win.hwnd, key)
+    win.receipt.setdefault("reasons", []).append(dict(control=key, **found))
+    require((found["name"], found["description"]) == (name, reason), f"{key} reads {found}")
 
 
 BASES = ("basis-composition", "basis-input-output")
@@ -265,6 +273,8 @@ def granularity(args, work, receipt):
             win.tab_to("granularity-hour", "overview-viewport")
         win.key(wc.VK_RETURN)
         check_choice(win.focus("hour stays blocked", "granularity-hour", "按日显示 · " + limit), "auto", ["hour"])
+        explained(win, "granularity-hour", "小时", "最多 7 天")
+        explained(win, "granularity-week", "周", "")
         win.tab_to("granularity-week", "overview-viewport")
         win.key(wc.VK_RETURN)
         weekly = win.focus("weekly keeps focus and totals", "granularity-week",
@@ -295,6 +305,8 @@ def granularity(args, work, receipt):
         win.click("筛选模型 · burst", reveal(win, "筛选模型 · burst"))
         fallback = "“月”不可用（至少需要 8 天），已切回自动 · 按日显示 · 周、月：至少需要 8 天"
         check_choice(win.see("fallback explains itself", "清除模型 · burst", fallback), "auto", ["week", "month"])
+        for key, name in (("week", "周"), ("month", "月")):
+            explained(win, "granularity-" + key, name, "至少需要 8 天")
         win.capture(1280, "dark", "fallback")
         win.click("清除模型 · burst", reveal(win, "清除模型 · burst"))
         win.see("explanation ends with the range", "3,028", "按日显示 · " + limit)

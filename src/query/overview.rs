@@ -347,16 +347,17 @@ pub(super) fn hour_key_expr(filter: &QueryFilter, column: &str) -> String {
     }
 }
 
-/// Months through 10 calendar years, years through 120, then equal groups of years.
+/// Groups a range by its [`TrendUnit::calendar`] unit. Groups of years are equally long.
 pub(super) fn calendar_key_expr(filter: &QueryFilter, column: &str, years: i32) -> String {
-    if years <= 10 {
+    let unit = TrendUnit::calendar(years);
+    if unit == TrendUnit::Month {
         return filter.local_month_expr(column);
     }
     let year = format!(
         "CAST(substr({},1,4) AS INTEGER)",
         filter.local_date_expr(column)
     );
-    if years <= 120 {
+    if unit == TrendUnit::Year {
         return format!("printf('%04d',{year})");
     }
     let stride = (years + 118) / 119;
