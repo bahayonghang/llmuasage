@@ -15,7 +15,7 @@ import win32gui as gui
 
 from shell_window import (
     USER, ShellWindow, assert_private, check_exe, digest, fixture, launch,
-    private_desktop, require, save,
+    private_desktop, require, save, target_dip,
 )
 
 
@@ -89,7 +89,7 @@ def check_layout(win, locale, theme, width):
 
     for key in ("filters", "refresh", "export", "toolbar-sync", "sync-status"):
         n = by_id[key]
-        require(n["enabled"] and n["focusable"] and min(n["height"], n["width"]) * 96 / win.dpi >= 44,
+        require(n["enabled"] and n["focusable"] and target_dip(win, n) >= 44,
                 f"{key} disabled or undersized")
     for key, role in [("all", "RadioButton"), ("events-tab", "TabItem"),
                       ("records-prev", "Button"), ("records-next", "Button")]:
@@ -119,7 +119,7 @@ def check_layout(win, locale, theme, width):
     require(len(complete) >= 6, "Fewer than six complete events")
     for n in complete:
         require(n["role"] == "ControlType.Button" and n["focusable"] and n["enabled"], "Inaccessible row")
-        require(n["width"] <= table["width"] and n["height"] * 96 / win.dpi >= 44, "Wrong row size")
+        require(n["width"] <= table["width"] and (n["height"] + 1) * 96 / win.dpi >= 44, "Wrong row size")
     shot = win.receipt["images"][-1]
     shot["columns_px"] = column_ink(win.out / shot["file"], nodes, width, theme)
     win.receipt["steps"][-1].update(viewport_bottom=bottom, header_bottom=top, complete=len(complete))

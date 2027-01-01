@@ -24,7 +24,7 @@ import win32gui as gui
 from popover_window import PopoverWindow, box, by_id, check_placement, rest_at, shown_part, whole
 from reading_window import saved_document
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
-                          private_desktop, require, save, until)
+                          private_desktop, require, save, target_dip, until)
 from first_window import change_one_token
 
 PANEL = "range-calendar"
@@ -58,11 +58,10 @@ class CalendarWindow(PopoverWindow):
         focused = [n["id"] for n in nodes if n["focused"]]
         require(len(focused) == 1 and focused[0].startswith("range-"), f"{step}: focus on {focused}")
         for key in CONTROLS:
-            require(min(ids[key]["width"], ids[key]["height"]) * 96 / self.dpi >= 44, f"Small target {key}")
+            require(target_dip(self, ids[key]) >= 44, f"Small target {key}")
         cells = self.days(ids)
         require(28 <= len(cells) <= 31, f"{step}: {len(cells)} days")
-        # UIA truncates both edges to whole pixels, so a 44 DIP cell on a seam may read one short.
-        small = [n["id"] for n in cells if (min(n["width"], n["height"]) + 1) * 96 / self.dpi < 44]
+        small = [n["id"] for n in cells if target_dip(self, n) < 44]
         require(not small, f"{step}: small days {small}")
         self.receipt.setdefault("placements", []).append(
             dict(step=step, side=side, panel=box(ids[PANEL]), trigger=box(ids[TRIGGER]), client=self.client()))
