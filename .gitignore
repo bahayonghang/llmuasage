@@ -43,3 +43,5 @@ progress.md
 .reasonix/
 
 output/
+reports/
+.scratch/
