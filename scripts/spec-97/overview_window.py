@@ -743,6 +743,8 @@ def first_screen(args, work, receipt):
             gui.PostMessage(win.hwnd, wc.WM_MOUSEMOVE, 0, win32api.MAKELONG(x, y + 400))
             last_row(win, lang, theme, "narrow", 720)
 
+    first_screen_fallback(args, env, db, receipt)
+
     # A rolling day adds its cutoff to both the scope and the chart, and a failed
     # refresh adds a notice. Neither may push the reading off the first screen.
     with closing(sqlite3.connect(db)) as conn, conn:
@@ -777,6 +779,58 @@ def first_screen(args, work, receipt):
         with opened(args, env, receipt, theme) as win:
             for width in (1280, 720):
                 last_row(win, lang, theme, "enlarged", width)
+
+
+def first_screen_fallback(args, env, db, receipt):
+    """Returning to Auto explains itself in the longest note, and the reading stays on the first screen.
+
+    So it does when a refresh fails as well, which may push out the edge below it."""
+    with closing(sqlite3.connect(db)) as conn, conn:
+        # The last of the ninety days is today, so a week can be read by the hour and all of it cannot.
+        last, = conn.execute("SELECT julianday('now', 'start of day') - julianday(max(date(event_at))) FROM usage_event").fetchone()
+        conn.execute("""UPDATE usage_event SET event_at=date(event_at, ?) || 'T00:30:00Z',
+                     hour_start=date(hour_start, ?) || 'T00:30:00Z'""", (f"{last:+.0f} days",) * 2)
+    for lang, theme in (("zh", "dark"), ("en", "light")):
+        week, whole, hour, by_hour, note = (
+            ("7 天", "全部", "小时", "按小时显示", "“小时”不可用（最多 7 天），已切回自动 · 按日显示 · 小时：最多 7 天") if lang == "zh" else
+            ("7 days", "All", "Hour", "Shown by hour", "Hour unavailable (up to 7 days), back to Auto · Shown by day · Hour: up to 7 days"))
+        save(db.parent / "desktop.json", dict(theme=theme, locale=lang, filter={"timezone": "UTC"}))
+        with opened(args, env, receipt, theme) as win:
+
+            def measure(step, nodes):
+                """Record where everything ended before judging it."""
+                ids = {n["id"]: n for n in nodes if n["id"]}
+                unit, page = win.dpi / 96, span(ids["overview-viewport"])
+                receipt.setdefault("fallback", []).append(dict(
+                    step=step, plot=plot_height(win, nodes, theme),
+                    note=ids["granularity-note"]["height"] / unit,
+                    controls=ids["trend-granularity"]["height"] / unit,
+                    room={key: (page[1] - span(ids[key])[1]) / unit for key in ("overview-reading", "overview-trend")}))
+
+            win.see(f"{lang} all time", "3,592,723,564", whole)
+            win.click(week)
+            win.see(f"{lang} week", hour, absent=["3,592,723,564"], contains=["1 / "])
+            win.click(hour)
+            win.see(f"{lang} week by hour", contains=[by_hour])
+            win.click(whole)
+            nodes = win.see(f"{lang} back to automatic", "3,592,723,564", note)
+            check_choice(nodes, "auto", ["hour"])
+            explained(win, "granularity-hour", hour, "最多 7 天" if lang == "zh" else "up to 7 days")
+            win.capture(1280, theme, "fallback")
+            measure(f"{lang} fallback", nodes)
+            with closing(sqlite3.connect(db)) as conn, conn:
+                conn.execute("UPDATE usage_event SET total_tokens=-9000000000 WHERE event_key='part-0'")
+            win.ctrl("R")
+            stale = win.see(f"{lang} fallback, then a failed refresh", "3,592,723,564", note,
+                            contains=["显示上次结果" if lang == "zh" else "Showing stale results"])
+            win.capture(1280, theme, "fallback-stale")
+            measure(f"{lang} fallback and failed refresh", stale)
+            with closing(sqlite3.connect(db)) as conn, conn:
+                conn.execute("UPDATE usage_event SET total_tokens=41234567 WHERE event_key='part-0'")
+            # Both are judged here, so that a failure still leaves both measurements.
+            for shown, frame in ((nodes, True), (stale, False)):
+                check_flow(win, shown, stacked=False)
+                check_first_screen(win, shown, theme, frame)
 
 
 def last_row(win, lang, theme, name, width):

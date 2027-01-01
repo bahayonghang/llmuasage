@@ -398,8 +398,11 @@ Flip it above when the space below is too small and the space above is larger,
 and never cover the caption buttons. Decide the side from the preferred size,
 not from the current content, so filtering cannot make it jump. When neither
 side can hold two thirds of the content, let it cover the trigger. Follow the
-trigger when the window is resized. Opening, filtering and closing must not
-change the page height or its scroll position.
+trigger when the window is resized. Opening, filtering, choosing and closing
+must not change the page height or its scroll position, even when the trigger
+touches the edge of the page or is partly cut off by it. Scroll after closing
+only when the layout changed meanwhile and left the trigger cut off. Moving the
+focus to the trigger with Tab still brings all of it into view.
 
 While it is open, a press anywhere outside only closes it, including a press
 on the caption buttons or on the trigger. Nothing below reacts, and the page
@@ -569,8 +572,10 @@ in use beside the control, and never draw more than 180 periods.
 
 Show why a choice is unavailable as text in the same row. Keep the choice
 focusable and give assistive technology the same reason. When a new range
-rules out the current choice, return to Auto and say so. Keep a choice until
-the app closes, across ranges, pages and empty results. Do not write it to
+rules out the current choice, return to Auto and say so. Wrap a long text
+beside the controls, where two lines are no taller than they are. Move it
+below them only when too little width is left. Keep a choice until the app
+closes, across ranges, pages and empty results. Do not write it to
 preferences.
 
 Changing granularity reads the chart only. Keep the summary, range, filters,

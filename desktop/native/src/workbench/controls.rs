@@ -27,6 +27,7 @@ pub(super) fn scroll_identifier(scroll: &gpui::ScrollHandle, key: &str) -> bool 
 #[derive(Default)]
 pub(super) struct Reveal {
     last: Option<(FocusHandle, gpui::Size<Pixels>, crate::theme::Metrics)>,
+    kept: Option<FocusHandle>,
     changed: bool,
 }
 
@@ -35,8 +36,14 @@ impl Reveal {
         let focus = window
             .focused(cx)
             .map(|f| (f, window.viewport_size(), metrics));
-        self.changed = self.last != focus;
+        let kept = self.kept.take().is_some_and(|f| f.is_focused(window));
+        self.changed = self.last != focus && !kept;
         self.last = focus;
+    }
+
+    /// `focus` is about to take the focus without moving the page.
+    pub(super) fn keep(&mut self, focus: &FocusHandle) {
+        self.kept = Some(focus.clone());
     }
 
     /// 布局改变了滚动位置，下一帧重新核对焦点是否可见。

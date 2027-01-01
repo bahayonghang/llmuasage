@@ -156,7 +156,11 @@ impl Workbench {
                 .child(
                     live_status("granularity-note", note)
                         .accessibility_id("granularity-note")
-                        .min_w_0()
+                        // Two lines are no taller than the controls, so a long
+                        // note beside them costs the chart no height.
+                        .flex_1()
+                        .min_w(sky.metrics.text(240.))
+                        .max_w_full()
                         .text_color(rgb(sky.secondary)),
                 ),
         )
