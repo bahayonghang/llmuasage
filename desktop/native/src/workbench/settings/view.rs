@@ -258,6 +258,14 @@ impl Workbench {
         }
         // 卡片内的控件按卡片自己的宽度决定是否换到标题下方。
         let stacked = flow.card(sky.metrics) + sky.metrics.gap(INSET) * 2. < sky.metrics.text(540.);
+        // 搜索结果和分类页共用各行的焦点，GPUI 又只为每个焦点保存一份次序，因此逐帧重设。
+        for row in Row::ALL {
+            let (order, stops) = row.stop(searching);
+            let _ = pane.rows[row as usize]
+                .clone()
+                .tab_index(order)
+                .tab_stop(stops);
+        }
         let query = &pane.search.read(cx).value;
         let title = if searching {
             p.tr("搜索结果", "Search results")
@@ -641,14 +649,12 @@ impl Workbench {
         let (id, icon) = row.identity();
         let title = row.title(p);
         let summary = self.setting_summary(row);
-        // 标题只接收搜索跳转的焦点，不占 Tab 位置。
-        let landing = pane.rows[row as usize].clone().tab_index(0).tab_stop(false);
         let header = div()
             .id(id)
             .accessibility_id(id)
             .role(Role::Group)
             .aria_label(format!("{title} · {summary}"))
-            .track_focus(&landing)
+            .track_focus(&pane.rows[row as usize])
             .flex()
             .items_center()
             .gap(px(12.))

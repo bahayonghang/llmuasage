@@ -221,6 +221,19 @@ impl Row {
         100 + (self as isize) * 64
     }
 
+    /// 本行标题的 Tab 次序，以及 Tab 是否停在上面。
+    pub fn stop(self, searching: bool) -> (isize, bool) {
+        if searching {
+            // 各结果次序相同，Tab 便按排列先后走。
+            (Self::ALL[0].order(), true)
+        } else if self.form() {
+            // 表单标题只接收搜索跳转的焦点，排在表单内的控件之前。
+            (0, false)
+        } else {
+            (self.order(), true)
+        }
+    }
+
     pub fn identity(self) -> (&'static str, Icon) {
         match self {
             Self::Language => ("language", Icon::Language),

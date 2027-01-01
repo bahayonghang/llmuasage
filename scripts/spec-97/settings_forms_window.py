@@ -268,6 +268,60 @@ def aliases(args, env, receipt, db):
                 win.key(wc.VK_ESCAPE)
 
 
+def tabbed(win):
+    """Press Tab once and wait for the focus to move."""
+    before = focused(win.snapshot())
+    win.key(wc.VK_TAB)
+    until("Tab did not move the focus", lambda: focused(win.snapshot()) not in ([], before), timeout=2)
+    return focused(win.snapshot())[0]
+
+
+def ranking(args, env, receipt, db):
+    """Tab and the document follow the order in which the results are shown.
+
+    The same rows also belong to the categories, so visit those before and after."""
+    def general(win):
+        click_control(win, "general")
+        win.focus("general", "general")
+        stops = [tabbed(win)]
+        while not stops[-1].startswith("caption-"):
+            stops.append(tabbed(win))
+        return stops
+
+    for language, heading, queries in [("zh", "搜索结果", ("同步", "codex", "授权")),
+                                       ("en", "Search results", ("Sync", "claude", "Enabled"))]:
+        save(db.parent / "desktop.json", dict(locale=language, theme="light"))
+        with opened(args, env, receipt) as win:
+            settings(win)
+            for category in ("data", "appearance"):
+                click_control(win, category)
+                win.focus("visit " + category, category)
+            stops = general(win)
+            require(stops[2:5] == ["language", "language-0", "language-1"] and "statistics-refresh" in stops
+                    and "quota-providers" not in stops, f"General visits {stops}")
+            for query in queries:
+                win.ctrl("F")
+                win.ctrl("A")
+                win.enter(query)
+                nodes = win.see("rank " + query, heading)
+                tree = results(nodes)
+                seen = sorted((n for n in nodes if n["id"] in tree), key=lambda n: n["y"])
+                seen = [n["id"] for n in seen]
+                require(len(seen) > 1, f"{query} needs several results")
+                walked = [tabbed(win)]
+                while walked[0] not in seen:
+                    walked = [tabbed(win)]
+                walked += [tabbed(win) for _ in seen[1:]]
+                require(walked == seen, f"{query} shows {seen}, Tab visits {walked}")
+                shown(win, walked[-1])
+                with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+                    back = walked[-1:] + [tabbed(win) for _ in seen[1:]]
+                receipt.setdefault("ranking", []).append(
+                    dict(query=query, shown=seen, tree=tree, tab=walked, back=back))
+                require(seen == tree == back[::-1], f"{query} shows {seen}, not {tree} or {back}")
+            require(general(win) == stops, "Searching changed the order of General")
+
+
 def prepare_many(env, db):
     """20 registered hosts and several extra folders, all through the CLI or the policy file."""
     home = Path(env["USERPROFILE"])
@@ -631,7 +685,7 @@ def composition(args, env, receipt, db):
             win.see(name + ": then Settings", "Overview", absent=["Data & Sync"])
 
 
-CASES = dict(offline=offline, aliases=aliases, order=order, keyboard=keyboard, ssh=ssh, receipts=receipts,
+CASES = dict(offline=offline, aliases=aliases, ranking=ranking, order=order, keyboard=keyboard, ssh=ssh, receipts=receipts,
              layers=layers, composition=composition)
 
 
