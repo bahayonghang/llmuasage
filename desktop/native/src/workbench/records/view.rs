@@ -432,7 +432,7 @@ impl State {
             };
             if enabled && !self.navigating() {
                 bar = bar.child(
-                    sky.chrome(false)
+                    sky.chrome(crate::platform::EffectiveMaterial::Solid, 50)
                         .button(id, name, icon, compact)
                         .track_focus(focus.handle(order, cx))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -865,7 +865,7 @@ impl Detail {
         if matches!(self.archive, Some(Err(_))) {
             detail = detail.child(
                 div().flex().child(
-                    sky.chrome(false)
+                    sky.chrome(crate::platform::EffectiveMaterial::Solid, 50)
                         .button(
                             "record-retry",
                             p.tr("重试原文", "Retry archive"),

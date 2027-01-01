@@ -1,8 +1,8 @@
 //! Common Windows shell primitives. Panels consume semantic roles, never
 //! platform backdrop flags, hex colours or global destination offsets.
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Pixels, Role, SharedString, Stateful, Window, div,
-    prelude::*, px, rgb,
+    AnyElement, Context, Div, FontWeight, Pixels, Role, SharedString, Stateful, Window, canvas,
+    div, fill, prelude::*, px, rgb,
 };
 
 use super::{Chrome, Control, Page, Slot, Workbench, icon::Icon};
@@ -30,25 +30,21 @@ impl Chrome {
                 style.border_color(rgb(self.sky.focus))
             };
         }
-        let (ink, wash) = self.highlighted();
-        let (pressed_ink, pressed) = self.pressed();
-        // A selected tab already uses the highlight. GPUI accepts one hover style per element.
-        let (hover_ink, hover) = if selected {
-            (pressed_ink, pressed)
+        // Selected and unselected chrome items stay harmonious with the continuous wash.
+        if selected {
+            style.bg(self.press_wash).text_color(rgb(self.sky.ink))
         } else {
-            (ink, wash)
-        };
-        style.bg(rgb(hover)).text_color(rgb(hover_ink))
+            style.bg(self.hover_wash).text_color(rgb(self.sky.ink))
+        }
     }
 
     fn active_style(self, style: gpui::StyleRefinement) -> gpui::StyleRefinement {
         if self.sky.high_contrast {
             return style.rounded(px(2.));
         }
-        let (pressed_ink, pressed) = self.pressed();
         style
-            .bg(rgb(pressed))
-            .text_color(rgb(pressed_ink))
+            .bg(self.press_wash)
+            .text_color(rgb(self.sky.ink))
             .border_color(rgb(self.sky.focus))
     }
 
@@ -60,11 +56,12 @@ impl Chrome {
         compact: bool,
         selected: bool,
     ) -> Stateful<Div> {
-        let (ink, wash) = self.highlighted();
+        let (ink, _) = self.highlighted();
+        let selected_wash = self.selected_wash;
         self.button_frame(id, name, icon, compact)
             .when(selected, |el| {
                 el.font_weight(FontWeight::SEMIBOLD)
-                    .bg(rgb(wash))
+                    .bg(selected_wash)
                     .text_color(rgb(ink))
             })
             .hover(move |s| self.hover_style(selected, s))
@@ -94,13 +91,37 @@ impl Chrome {
             .items_center()
             .justify_center()
             .px(sky.metrics.px(8.))
-            .rounded(px(4.))
-            .bg(self.label)
+            .rounded(px(6.))
             .border_2()
             .border_color(gpui::transparent_black())
             .focus(move |s| sky.focus_outline(s))
             .child(icon.sized(sky.metrics.px(18.)))
             .when(!compact, |el| el.child(name))
+    }
+
+    pub(super) fn active_marker_top(target: Pixels) -> Pixels {
+        // `button_frame` has a 2px border on top and bottom; `top` is measured
+        // from the padding box, so subtract 4px before centering the 20px bar.
+        (target - px(24.)) / 2.
+    }
+
+    pub(super) fn active_marker(self, selected: bool) -> impl IntoElement {
+        let top = Self::active_marker_top(self.sky.metrics.target());
+        // Inherit the button's resolved ink so High Contrast inversion stays accurate.
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                if selected {
+                    window
+                        .paint_quad(fill(bounds, window.text_style().color).corner_radii(px(1.5)));
+                }
+            },
+        )
+        .absolute()
+        .left(px(0.))
+        .top(top)
+        .w(px(3.))
+        .h(px(20.))
     }
 
     pub(super) fn heading(self, title: &'static str) -> Stateful<Div> {
@@ -113,10 +134,8 @@ impl Chrome {
             .text_size(crate::theme::type_size(24.))
             .line_height(crate::theme::type_size(32.))
             .font_weight(FontWeight::SEMIBOLD)
-            .flex_shrink_0()
-            .whitespace_nowrap()
-            .bg(self.label)
-            .rounded(px(4.))
+            .min_w_0()
+            .rounded(px(6.))
             .px(px(8.))
             .child(title)
     }
@@ -181,7 +200,9 @@ impl Workbench {
             .flex_shrink_0()
             .items_center()
             .justify_between()
+            .bg(chrome.strip)
             .pt(chrome.sky.metrics.px(4.))
+            .pb(chrome.sky.metrics.px(8.))
             .px(chrome.sky.metrics.gap(8.))
             .gap(px(8.))
             .when(
@@ -264,6 +285,7 @@ mod tests {
     fn hc_chrome(background: u32, text: u32) -> Chrome {
         Sky::new(
             false,
+            false,
             Some(Contrast {
                 background,
                 text,
@@ -271,7 +293,7 @@ mod tests {
                 selected_text: background,
             }),
         )
-        .chrome(false)
+        .chrome(crate::platform::EffectiveMaterial::Solid, 50)
     }
 
     #[test]
@@ -317,19 +339,33 @@ mod tests {
     #[test]
     fn standard_themes_keep_paired_hover_and_active_colours() {
         for light in [false, true] {
-            let chrome = Sky::new(light, None).chrome(false);
-            let (ink, wash) = chrome.highlighted();
-            let (pressed_ink, pressed) = chrome.pressed();
-            let unselected = chrome.hover_style(false, gpui::StyleRefinement::default());
-            assert_eq!(unselected.background, Some(rgb(wash).into()));
-            assert_eq!(unselected.text.color, Some(rgb(ink).into()));
-            let selected = chrome.hover_style(true, gpui::StyleRefinement::default());
-            assert_eq!(selected.background, Some(rgb(pressed).into()));
-            assert_eq!(selected.text.color, Some(rgb(pressed_ink).into()));
-            let active = chrome.active_style(gpui::StyleRefinement::default());
-            assert_eq!(active.background, Some(rgb(pressed).into()));
-            assert_eq!(active.text.color, Some(rgb(pressed_ink).into()));
-            assert_eq!(active.border_color, Some(rgb(chrome.sky.focus).into()));
+            for material in [
+                crate::platform::EffectiveMaterial::Mica,
+                crate::platform::EffectiveMaterial::Acrylic,
+                crate::platform::EffectiveMaterial::Solid,
+            ] {
+                let chrome = Sky::new(light, false, None).chrome(material, 50);
+                let unselected = chrome.hover_style(false, gpui::StyleRefinement::default());
+                assert_eq!(unselected.background, Some(chrome.hover_wash.into()));
+                assert_eq!(unselected.text.color, Some(rgb(chrome.sky.ink).into()));
+                let selected = chrome.hover_style(true, gpui::StyleRefinement::default());
+                assert_eq!(selected.background, Some(chrome.press_wash.into()));
+                assert_eq!(selected.text.color, Some(rgb(chrome.sky.ink).into()));
+                let active = chrome.active_style(gpui::StyleRefinement::default());
+                assert_eq!(active.background, Some(chrome.press_wash.into()));
+                assert_eq!(active.text.color, Some(rgb(chrome.sky.ink).into()));
+                assert_eq!(active.border_color, Some(rgb(chrome.sky.focus).into()));
+            }
+        }
+    }
+
+    #[test]
+    fn active_marker_centers_inside_two_pixel_button_border() {
+        for target in [44., 52., 66.] {
+            let top = Chrome::active_marker_top(px(target));
+            let outer_top = top + px(2.);
+            let outer_bottom = outer_top + px(20.);
+            assert_eq!(outer_top, px(target) - outer_bottom);
         }
     }
 }

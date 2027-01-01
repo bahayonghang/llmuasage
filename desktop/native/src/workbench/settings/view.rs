@@ -1,46 +1,16 @@
 use gpui::{
-    Context, Div, FontWeight, KeyDownEvent, Role, Stateful, Toggled, Window, div, prelude::*, px,
-    rgb, text,
+    AnyElement, Context, Div, FontWeight, KeyDownEvent, Role, Stateful, Toggled, Window, div,
+    prelude::*, px, rgb, text,
 };
 
 use super::{
-    Category, Field, Pane, Preferences, Row, Save, Sky, Workbench, live_status, search_label,
+    Category, Field, Pane, Preferences, Row, Save, Sky, Workbench,
+    catalog::DetailSlot,
+    controls::{FocusScroll, SegmentedSpec, segmented_control, setting_card},
+    live_status, search_label,
 };
 use crate::workbench::controls::Reveal;
-use crate::{
-    platform::{Appearance, Fallback},
-    theme::Chrome,
-    workbench::icon::Icon,
-};
-
-fn material_status(p: Preferences, actual: Appearance) -> &'static str {
-    if actual.mica {
-        return p.tr("当前使用 Mica", "Mica is active");
-    }
-    if p.damaged {
-        return p.tr("实色 · 偏好只读", "Solid · Preferences are read-only");
-    }
-    match actual.fallback {
-        Fallback::HighContrast => p.tr("实色 · 已开启高对比度", "Solid · High contrast is on"),
-        Fallback::Disabled => p.tr(
-            "实色 · Windows 透明效果已关闭",
-            "Solid · Windows transparency is off",
-        ),
-        Fallback::Unsupported => p.tr(
-            "实色 · 此系统不支持 Mica",
-            "Solid · Mica is not supported on this system",
-        ),
-        Fallback::Solid => p.tr("当前使用实色", "Solid is selected"),
-        Fallback::Dwm => p.tr(
-            "实色 · Windows 未能应用 Mica",
-            "Solid · Windows could not apply Mica",
-        ),
-        Fallback::Unavailable => p.tr(
-            "实色 · 无法确认系统材质支持",
-            "Solid · System support could not be verified",
-        ),
-    }
-}
+use crate::{platform::Appearance, theme::Chrome, workbench::icon::Icon};
 
 fn hint(button: Stateful<Div>, label: &'static str, cx: &Context<Workbench>) -> Stateful<Div> {
     button.on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
@@ -53,6 +23,14 @@ fn hint(button: Stateful<Div>, label: &'static str, cx: &Context<Workbench>) -> 
             cx.notify();
         }
     }))
+}
+
+fn setting_row_hover_style(chrome: Chrome, style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    if chrome.sky.high_contrast {
+        return style.rounded(px(12.)).border_color(rgb(chrome.sky.focus));
+    }
+    // Keep foreground ink intact to avoid GPUI 0.3 layout-vs-paint hover desync.
+    style.bg(chrome.hover_wash)
 }
 
 impl Pane {
@@ -111,8 +89,7 @@ impl Pane {
             .px(chrome.sky.metrics.px(if narrow { 4. } else { 8. }))
             .pt(px(4.))
             .gap(px(8.))
-            .border_r_1()
-            .border_color(rgb(chrome.sky.divider))
+            .bg(chrome.strip)
             .child(
                 div()
                     .flex()
@@ -133,7 +110,6 @@ impl Pane {
                     .when(!narrow, |header| {
                         header.child(
                             div()
-                                .bg(chrome.label)
                                 .rounded(px(4.))
                                 .px(px(8.))
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -170,18 +146,7 @@ impl Pane {
                 .aria_selected(selected)
                 .track_focus(&self.categories[category as usize])
                 .when(!narrow, |el| el.justify_start().px(px(12.)))
-                .when(selected, |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .top(px(8.))
-                            .left(px(0.))
-                            .h(px(24.))
-                            .w(px(3.))
-                            .rounded(px(2.))
-                            .bg(rgb(chrome.sky.input)),
-                    )
-                })
+                .child(chrome.active_marker(selected))
                 .on_click(cx.listener(move |view, _, window, cx| {
                     view.select_category(category, window, cx)
                 }))
@@ -205,7 +170,7 @@ impl Workbench {
     fn preference_warning(&self, sky: Sky, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.prefs;
         let pane = self.settings.as_ref().unwrap();
-        let order = super::RESET_ORDER + 1;
+        let order = super::RECOVER_ORDER;
         let recover = pane.actions.focus("recover-preferences", order, cx);
         // 保存回执和到期核对都可能移除计划控件，只接替仍在这些控件上的焦点。
         if self.schedule_conflict
@@ -250,6 +215,8 @@ impl Workbench {
             )
         };
         div()
+            .w_full()
+            .max_w(sky.metrics.px(980.))
             .flex()
             .items_center()
             .flex_shrink_0()
@@ -309,27 +276,47 @@ impl Workbench {
         {
             pane.category_scroll.scroll_to_item(index);
         }
-        let rows = Row::ALL
-            .into_iter()
-            .filter(|r| {
-                if searching {
-                    self.matches_setting(*r, query)
+        let entries: Vec<(DetailSlot, AnyElement)> =
+            if !searching && pane.category == Category::Appearance {
+                let mut combined = self.appearance_entries(chrome, appearance, stack, cx);
+                combined.extend(self.typography_entries(chrome, appearance, stack, cx));
+                combined
+            } else {
+                Row::ALL
+                    .into_iter()
+                    .filter(|r| {
+                        if searching {
+                            self.matches_setting(*r, query)
+                        } else {
+                            r.category() == pane.category
+                        }
+                    })
+                    .map(|row| {
+                        (
+                            DetailSlot::Row(row),
+                            self.setting_row(row, appearance, chrome, stack, cx)
+                                .into_any_element(),
+                        )
+                    })
+                    .collect()
+            };
+        let mut visible = pane.visible.borrow_mut();
+        visible.clear();
+        let mut list_items = Vec::with_capacity(entries.len());
+        for (index, (slot, element)) in entries.into_iter().enumerate() {
+            visible.push(slot);
+            if let DetailSlot::Row(row) = slot
+                && self.reveal.targets(&pane.rows[row as usize])
+            {
+                if !searching && (pane.expanded == Some(row) || pane.jump == Some(row)) {
+                    scroll.scroll_to_top_of_item(index);
                 } else {
-                    r.category() == pane.category
+                    scroll.scroll_to_item(index);
                 }
-            })
-            .enumerate()
-            .map(|(index, row)| {
-                if self.reveal.targets(&pane.rows[row as usize]) {
-                    if !searching && pane.expanded == Some(row) {
-                        scroll.scroll_to_top_of_item(index);
-                    } else {
-                        scroll.scroll_to_item(index);
-                    }
-                }
-                self.setting_row(row, appearance, sky, stack, cx)
-            })
-            .collect::<Vec<_>>();
+            }
+            list_items.push(element);
+        }
+        drop(visible);
         let list = div()
             .id("settings-list")
             .accessibility_id("settings-list")
@@ -339,7 +326,9 @@ impl Workbench {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(scroll)
-            .when(rows.is_empty(), |el| {
+            .px(sky.metrics.gap(20.))
+            .py(sky.metrics.gap(16.))
+            .when(list_items.is_empty(), |el| {
                 el.child(live_status(
                     "no-preferences",
                     p.tr(
@@ -348,21 +337,23 @@ impl Workbench {
                     ),
                 ))
             })
-            .children(rows);
+            .children(list_items);
         let detail = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_w_0()
-            .max_w(sky.metrics.px(980.))
-            .gap(px(12.))
+            .min_h_0()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .flex_shrink_0()
                     .min_h(sky.metrics.target().max(px(48.)))
-                    .gap(px(12.))
+                    .px(sky.metrics.gap(20.))
+                    .pb(sky.metrics.gap(8.))
+                    .bg(chrome.strip)
+                    .gap(sky.metrics.gap(8.))
                     .justify_between()
                     .when(
                         stack
@@ -373,26 +364,6 @@ impl Workbench {
                         |el| el.flex_col().items_start(),
                     )
                     .child(chrome.heading(title))
-                    .when(
-                        !searching
-                            && pane.category == Category::Reading
-                            && !(narrow && pane.show_search),
-                        |el| {
-                            el.child(
-                                chrome
-                                    .button(
-                                        "reading-reset",
-                                        p.tr("恢复阅读默认值", "Reset reading"),
-                                        Icon::Refresh,
-                                        false,
-                                    )
-                                    .track_focus(&pane.reset)
-                                    .on_click(cx.listener(|view, _, window, cx| {
-                                        view.reset_reading(window, cx)
-                                    })),
-                            )
-                        },
-                    )
                     .when(
                         narrow
                             && (pane.show_search
@@ -411,13 +382,19 @@ impl Workbench {
             )
             .child(
                 div()
+                    .id("settings-sheet")
+                    .accessibility_id("settings-sheet")
+                    .role(Role::Group)
+                    .aria_label(p.tr("设置内容", "Settings content"))
                     .flex()
                     .flex_col()
                     .min_h_0()
                     .flex_1()
-                    .bg(rgb(sky.sheet))
-                    .rounded(px(12.))
-                    .p(px(16.))
+                    .bg(chrome.content)
+                    .border_t_1()
+                    .border_l_1()
+                    .border_color(rgb(sky.divider))
+                    .rounded_tl(px(8.))
                     .when(
                         p.damaged || self.schedule_conflict || self.save_failed,
                         |el| el.child(self.preference_warning(sky, window, cx)),
@@ -428,38 +405,176 @@ impl Workbench {
             .flex()
             .flex_1()
             .min_h_0()
-            .pb(px(12.))
-            .pr(px(12.))
-            .gap(px(12.))
             .child(pane.rail(chrome, p, narrow, cx))
             .child(detail)
     }
 
-    fn setting_row(
+    pub(super) fn setting_row(
         &self,
         row: Row,
         actual: Appearance,
-        sky: Sky,
+        chrome: Chrome,
         stack: bool,
         cx: &Context<Self>,
     ) -> Div {
+        let sky = chrome.sky;
         let pane = self.settings.as_ref().unwrap();
         let p = self.prefs;
         let searching = pane.searching(cx);
-        let expanded = !searching && pane.expanded == Some(row);
+        let inline_row = !searching
+            && matches!(
+                row,
+                Row::Language | Row::Refresh | Row::Size | Row::Scale | Row::Density
+            );
         let highlighted = pane.jump == Some(row) && pane.highlight.is_some();
-        let (choices, pages) = if !expanded {
-            (Vec::new(), 0)
-        } else if row == Row::Family {
-            self.font_options(pane, cx)
-        } else {
-            (row.choices(p), 0)
-        };
         let (id, icon) = row.identity();
         let title = row.title(p);
         let description = row.description(p);
+        if inline_row {
+            let stack_inline = stack || row == Row::Scale;
+            let summary = row.summary(
+                p,
+                self.auto_refresh_ms,
+                &self.reading,
+                self.selected_schedule(),
+            );
+            let picker = if row == Row::Size {
+                super::controls::stepper_control(
+                    super::controls::StepperSpec {
+                        id: "text-size-stepper",
+                        dec_label: p.tr("减小字号", "Decrease text size"),
+                        inc_label: p.tr("增大字号", "Increase text size"),
+                        value_number: self.reading.text_size.to_string().into(),
+                        value_unit: "px",
+                        can_dec: self.reading.text_size > super::catalog::SIZES[0],
+                        can_inc: self.reading.text_size
+                            < super::catalog::SIZES[super::catalog::SIZES.len() - 1],
+                        base_order: row.order() + 1,
+                    },
+                    &pane.actions,
+                    FocusScroll {
+                        reveal: &self.reveal,
+                        scroll: &pane.scroll[row.category() as usize],
+                    },
+                    sky,
+                    cx,
+                    |view, delta, window, cx| {
+                        let min = super::catalog::SIZES[0];
+                        let max = super::catalog::SIZES[super::catalog::SIZES.len() - 1];
+                        let next = (i16::from(view.reading.text_size) + i16::from(delta))
+                            .clamp(i16::from(min), i16::from(max))
+                            as u8;
+                        if let Some(index) = super::catalog::SIZES.iter().position(|&s| s == next)
+                            && next != view.reading.text_size
+                        {
+                            view.choose(Row::Size, index, &format!("{next} px"), window, cx);
+                        }
+                    },
+                )
+                .into_any_element()
+            } else {
+                let choices = row.choices(p);
+                let selected = match row {
+                    Row::Language => usize::from(p.english),
+                    Row::Refresh => crate::prefs::REFRESH_INTERVALS_MS
+                        .iter()
+                        .position(|&ms| ms == self.auto_refresh_ms)
+                        .unwrap_or(0),
+                    Row::Scale => super::catalog::SCALES
+                        .iter()
+                        .position(|&s| s == self.reading.ui_scale)
+                        .unwrap_or(2),
+                    Row::Density => self.reading.density as usize,
+                    _ => 0,
+                };
+                segmented_control(
+                    SegmentedSpec {
+                        id,
+                        labels: &choices,
+                        selected,
+                        base_order: row.order() + 1,
+                    },
+                    &pane.actions,
+                    FocusScroll {
+                        reveal: &self.reveal,
+                        scroll: &pane.scroll[row.category() as usize],
+                    },
+                    sky,
+                    cx,
+                    move |view, index, window, cx| {
+                        if let Some(choice) = row.choices(view.prefs).get(index) {
+                            view.choose(row, index, choice, window, cx);
+                        }
+                    },
+                )
+                .into_any_element()
+            };
+            return setting_card(chrome, highlighted).child(
+                div()
+                    .id(id)
+                    .accessibility_id(id)
+                    .role(Role::Group)
+                    .aria_label(match row.shortcut() {
+                        Some((key, _)) => format!("{title} · {key} · {summary}"),
+                        None => format!("{title} · {summary}"),
+                    })
+                    .track_focus(&pane.rows[row as usize])
+                    .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
+                    .flex()
+                    .when(stack_inline, |el| el.flex_col().items_start())
+                    .when(!stack_inline, |el| el.items_center())
+                    .gap(sky.metrics.gap(8.))
+                    .p(sky.metrics.gap(12.))
+                    .min_h(sky.metrics.px(64.).max(px(64.)))
+                    .rounded(px(6.))
+                    .border_2()
+                    .border_color(gpui::transparent_black())
+                    .focus(move |s| sky.focus_outline(s))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
+                            .child(icon.sized(sky.metrics.px(18.)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .gap(px(12.))
+                                            .flex_wrap()
+                                            .items_center()
+                                            .child(
+                                                div()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .child(title),
+                                            )
+                                            .when_some(row.shortcut(), |el, (key, _)| {
+                                                el.child(key)
+                                            }),
+                                    )
+                                    .child(div().text_color(rgb(sky.secondary)).child(description)),
+                            ),
+                    )
+                    .child(picker),
+            );
+        }
+        let expanded = !searching && pane.expanded == Some(row);
+        let choices = if !expanded || matches!(row, Row::Family | Row::NumberFont) {
+            Vec::new()
+        } else {
+            row.choices(p)
+        };
         let summary = if row == Row::Schedule && self.schedule_conflict {
             p.tr("已暂停", "Paused").to_owned()
+        } else if row == Row::NumberFont && self.reading.number_font.is_none() {
+            format!("{} · {}", p.tr("自动", "Auto"), self.numbers)
         } else {
             row.summary(
                 p,
@@ -476,11 +591,20 @@ impl Workbench {
         let below = stack
             || matches!(
                 row,
-                Row::Family | Row::Sources | Row::Ssh | Row::Sync | Row::Quota
+                Row::Family | Row::NumberFont | Row::Sources | Row::Ssh | Row::Sync | Row::Quota
             );
+        let is_inline_target = matches!(
+            row,
+            Row::Language
+                | Row::Refresh
+                | Row::Theme
+                | Row::Material
+                | Row::Size
+                | Row::Scale
+                | Row::Density
+        );
         let header = div()
             .id(id)
-            .group("setting-row")
             .accessibility_id(id)
             .role(Role::Button)
             // The Windows AccessKit adapter may leave AcceleratorKey and
@@ -489,7 +613,7 @@ impl Workbench {
                 Some((key, _)) => format!("{title} · {key} · {summary}"),
                 None => title.to_owned(),
             })
-            .aria_expanded(expanded)
+            .when(!is_inline_target, |el| el.aria_expanded(expanded))
             .aria_value(summary.clone())
             .aria_description(format!(
                 "{description} {summary} {}",
@@ -498,17 +622,17 @@ impl Workbench {
             .track_focus(&pane.rows[row as usize])
             .flex()
             .items_center()
-            .gap(px(12.))
+            .gap(sky.metrics.gap(8.))
             .p(sky.metrics.gap(12.))
             .min_h(sky.metrics.px(64.).max(px(64.)))
             .rounded(px(6.))
             .border_2()
             .border_color(gpui::transparent_black())
-            .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
+            .hover(move |s| setting_row_hover_style(chrome, s))
             .active(move |s| s.border_color(rgb(sky.focus)))
             .focus(move |s| sky.focus_outline(s))
             .on_click(cx.listener(move |view, _, window, cx| view.reveal_setting(row, window, cx)))
-            .child(icon.draw())
+            .child(icon.sized(sky.metrics.px(18.)))
             .child(
                 div()
                     .flex_1()
@@ -524,34 +648,55 @@ impl Workbench {
                             .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                             .when_some(row.shortcut(), |el, (key, _)| el.child(key)),
                     )
-                    .child(
-                        div()
-                            .text_color(rgb(sky.secondary))
-                            .group_hover("setting-row", move |style| {
-                                style.text_color(rgb(sky.input))
-                            })
-                            .child(description),
-                    )
+                    .child(div().text_color(rgb(sky.secondary)).child(description))
                     .when(below, |el| el.child(div().child(text!(value.clone()))))
-                    .when(row == Row::Family && !searching && !expanded, |el| {
+                    .when(row == Row::Family && (searching || !expanded), |el| {
                         el.when_some(self.fallback_notice(), |el, message| {
                             el.child(text!(message))
                         })
                     })
-                    .when(row == Row::Material && !searching, |el| {
-                        el.child(material_status(p, actual))
+                    .when(row == Row::NumberFont && (searching || !expanded), |el| {
+                        el.when_some(self.number_fallback_notice(), |el, message| {
+                            el.child(text!(message))
+                        })
+                    })
+                    .when(row == Row::Material, |el| {
+                        el.child(text!(super::appearance::material_status_summary(p, actual)))
                     }),
             )
             .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
             .when(!below, |el| el.child(text!(value)))
-            .child(if expanded { Icon::Up } else { Icon::Down }.draw());
-        div()
-            .mb(sky.metrics.gap(12.))
-            .when(highlighted, |el| {
-                el.rounded(px(8.)).border_2().border_color(rgb(sky.focus))
-            })
+            .child(
+                if is_inline_target {
+                    Icon::Next
+                } else if expanded {
+                    Icon::Up
+                } else {
+                    Icon::Down
+                }
+                .sized(sky.metrics.px(18.)),
+            );
+        setting_card(chrome, highlighted)
             .child(header)
             .when(expanded, |el| {
+                if row == Row::Family {
+                    return el.child(
+                        div()
+                            .px(px(12.))
+                            .pb(px(12.))
+                            .when(!stack, |el| el.pl(sky.metrics.target()))
+                            .child(self.font_picker_panel(pane, sky, cx)),
+                    );
+                }
+                if row == Row::NumberFont {
+                    return el.child(
+                        div()
+                            .px(px(12.))
+                            .pb(px(12.))
+                            .when(!stack, |el| el.pl(sky.metrics.target()))
+                            .child(self.number_font_picker_panel(pane, sky, cx)),
+                    );
+                }
                 if row == Row::Ssh {
                     return el.child(self.ssh_list(pane, sky, stack, cx));
                 }
@@ -637,21 +782,52 @@ impl Workbench {
                         .px(px(12.))
                         .pb(px(8.))
                         .when(!stack, |el| el.pl(sky.metrics.target()))
-                        .when(row.category() == Category::Reading, |el| {
-                            el.child(self.reading_preview(sky))
-                        })
                         .child(Reveal::child(
                             options,
                             focused,
                             &pane.scroll[row.category() as usize],
                         ))
-                        .when(row == Row::Family, |el| {
-                            el.child(self.font_pager(pages, sky, cx))
-                        })
                         .when(row == Row::Schedule, |el| {
                             el.child(self.schedule_permissions(pane, sky, cx))
                         }),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::{Contrast, EffectiveMaterial};
+
+    #[test]
+    fn setting_row_hover_keeps_text_colour_intact_and_protects_high_contrast() {
+        for light in [false, true] {
+            let chrome = Sky::new(light, false, None).chrome(EffectiveMaterial::Mica, 50);
+            let hovered = setting_row_hover_style(chrome, gpui::StyleRefinement::default());
+            assert_eq!(hovered.background, Some(chrome.hover_wash.into()));
+            assert!(hovered.text.color.is_none());
+        }
+        for (background, text) in [(0, 0xffffff), (0xffffff, 0)] {
+            let chrome = Sky::new(
+                false,
+                false,
+                Some(Contrast {
+                    background,
+                    text,
+                    highlight: text,
+                    selected_text: background,
+                }),
+            )
+            .chrome(EffectiveMaterial::Solid, 50);
+            let hovered = setting_row_hover_style(chrome, gpui::StyleRefinement::default());
+            assert!(hovered.background.is_none());
+            assert!(hovered.text.color.is_none());
+            assert_eq!(hovered.border_color, Some(rgb(chrome.sky.focus).into()));
+            assert_eq!(
+                hovered.corner_radii.top_left,
+                Some(gpui::AbsoluteLength::Pixels(px(12.)))
+            );
+        }
     }
 }

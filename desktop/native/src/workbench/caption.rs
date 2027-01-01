@@ -69,9 +69,14 @@ impl Caption {
             .justify_center()
             .border_2()
             .border_color(gpui::transparent_black())
-            .bg(chrome.label)
-            .hover(move |style| style.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-            .active(move |style| style.bg(rgb(sky.input)).text_color(rgb(sky.input_wash)))
+            .when(sky.high_contrast, |el| {
+                el.hover(|s| s.rounded(px(12.)).border_color(rgb(sky.focus)))
+                    .active(|s| s.rounded(px(2.)))
+            })
+            .when(!sky.high_contrast, |el| {
+                el.hover(move |s| s.bg(chrome.hover_wash).text_color(rgb(sky.ink)))
+                    .active(move |s| s.bg(chrome.press_wash).text_color(rgb(sky.ink)))
+            })
             .focus(move |style| sky.focus_outline(style))
             // GPUI's Windows backend owns WM_NCLBUTTONUP. UIA's default
             // simulated mouse click would lack that message, so handle it here.
@@ -101,6 +106,7 @@ impl Workbench {
             .line_height(px(24.))
             .flex_shrink_0()
             .flex()
+            .bg(chrome.strip)
             .text_color(rgb(if active { sky.ink } else { chrome.secondary }))
             .child(
                 div()
@@ -110,19 +116,16 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .pl(px(12.))
-                    .child(
-                        self.identity(sky)
-                            .bg(chrome.label)
-                            .rounded(px(4.))
-                            .pr(px(8.)),
-                    )
+                    .child(self.identity(sky).pr(px(8.)))
                     .when_some(self.hint_name(window), |row, title| {
                         row.child(
                             div()
                                 .ml(px(12.))
                                 .px(px(8.))
-                                .rounded(px(4.))
+                                .rounded(px(6.))
                                 .bg(rgb(sky.sheet))
+                                .border_1()
+                                .border_color(rgb(sky.divider))
                                 .child(title),
                         )
                     }),

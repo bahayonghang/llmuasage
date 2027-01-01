@@ -1,8 +1,8 @@
 //! The application owns one opening task. A page timeout, automatic timer
 //! or impatient Ctrl+R must never replace a writer that is still running.
-use gpui::{Context, Div, div, prelude::*, px, rgb};
+use gpui::{Context, Div, div, prelude::*, rgb};
 
-use super::{Control, LoadError, Preferences, Sky, Workbench, filters, live_status};
+use super::{Chrome, Control, LoadError, Preferences, Workbench, filters, live_status};
 use crate::model::startup::Progress;
 
 pub(super) enum Startup {
@@ -16,7 +16,8 @@ impl Startup {
         matches!(self, Self::Waiting(_))
     }
 
-    pub(super) fn panel(&self, p: Preferences, sky: Sky) -> Option<Div> {
+    pub(super) fn panel(&self, p: Preferences, chrome: Chrome) -> Option<Div> {
+        let sky = chrome.sky;
         let Self::Waiting(progress) = self else {
             return None;
         };
@@ -47,10 +48,10 @@ impl Startup {
         Some(
             div()
                 .flex_1()
-                .m(px(12.))
                 .p(sky.metrics.gap(20.))
-                .bg(rgb(sky.sheet))
-                .rounded(px(12.))
+                .bg(chrome.content)
+                .border_t_1()
+                .border_color(rgb(sky.divider))
                 .child(live_status("database-startup", status))
                 .child(
                     div()
@@ -68,7 +69,8 @@ impl Startup {
 impl Workbench {
     // A failed setup still owns the window. No ordinary page command may
     // re-enter migration with its shorter read budget and no progress sink.
-    pub(super) fn setup_failure(&self, sky: Sky, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn setup_failure(&self, chrome: Chrome, cx: &Context<Self>) -> Option<Div> {
+        let sky = chrome.sky;
         let Startup::Failed(step, error) = &self.startup else {
             return None;
         };
@@ -112,10 +114,10 @@ impl Workbench {
                 .flex_col()
                 .items_start()
                 .gap(sky.metrics.gap(12.))
-                .m(px(12.))
                 .p(sky.metrics.gap(20.))
-                .bg(rgb(sky.sheet))
-                .rounded(px(12.))
+                .bg(chrome.content)
+                .border_t_1()
+                .border_color(rgb(sky.divider))
                 .child(live_status("database-startup", status))
                 .child(detail("database-startup-reason", error.message(p)))
                 .child(

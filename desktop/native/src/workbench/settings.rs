@@ -1,6 +1,8 @@
 //! A separate settings surface. The workspace stays mounted in the model so
 //! drafts, cutoff, cursor history, scroll handles and detail focus survive.
+mod appearance;
 mod catalog;
+mod controls;
 mod quota;
 mod reading;
 mod schedule;
@@ -9,7 +11,7 @@ mod ssh;
 mod sync;
 mod view;
 
-use std::time::Duration;
+use std::{cell::RefCell, time::Duration};
 
 use gpui::{
     AppContext, Context, Div, Entity, FocusHandle, ScrollHandle, Subscription, Task,
@@ -21,7 +23,9 @@ use super::{
 };
 use catalog::{Category, Row};
 
-const RESET_ORDER: isize = 8 + Category::ALL.len() as isize;
+const RESET_APPEARANCE_ORDER: isize = 8 + Category::ALL.len() as isize;
+const RESET_TYPOGRAPHY_ORDER: isize = RESET_APPEARANCE_ORDER + 1;
+pub(super) const RECOVER_ORDER: isize = RESET_TYPOGRAPHY_ORDER + 1;
 
 pub(super) struct Pane {
     invoker: WeakFocusHandle,
@@ -38,12 +42,15 @@ pub(super) struct Pane {
     results: ScrollHandle,
     rows: [FocusHandle; Row::ALL.len()],
     expanded: Option<Row>,
-    font_page: usize,
+    font_picker: reading::FontPicker,
+    number_picker: reading::FontPicker,
     sources: sources::SourcePane,
     ssh: ssh::SshPane,
     sync: sync::SyncPane,
     quota: quota::QuotaPane,
-    reset: FocusHandle,
+    reset_appearance: FocusHandle,
+    reset_typography: FocusHandle,
+    visible: RefCell<catalog::VisibleIndexMap>,
     actions: super::controls::CommandStops,
     jump: Option<Row>,
     highlight: Option<Task<()>>,
@@ -130,7 +137,8 @@ impl Workbench {
         let back = handle(4);
         let trigger = handle(5);
         let clear_search = handle(7);
-        let reset = handle(RESET_ORDER);
+        let reset_appearance = handle(RESET_APPEARANCE_ORDER);
+        let reset_typography = handle(RESET_TYPOGRAPHY_ORDER);
         let pane = Pane {
             invoker,
             category: Category::General,
@@ -145,12 +153,15 @@ impl Workbench {
             scroll: Default::default(),
             results: ScrollHandle::default(),
             rows,
-            font_page: 0,
+            font_picker: reading::FontPicker::new(reading::FontKind::Body, p, cx),
+            number_picker: reading::FontPicker::new(reading::FontKind::Number, p, cx),
             sources: Default::default(),
             ssh: ssh::SshPane::new(p, cx),
             sync: Default::default(),
             quota: Default::default(),
-            reset,
+            reset_appearance,
+            reset_typography,
+            visible: RefCell::default(),
             actions: Default::default(),
             expanded: None,
             jump: None,
@@ -205,6 +216,16 @@ impl Workbench {
         let Some(pane) = &mut self.settings else {
             return;
         };
+        let inline_row = matches!(
+            row,
+            Row::Language
+                | Row::Refresh
+                | Row::Theme
+                | Row::Material
+                | Row::Size
+                | Row::Scale
+                | Row::Density
+        );
         if pane.searching(cx) {
             pane.jump = Some(row);
             pane.category = row.category();
@@ -219,18 +240,27 @@ impl Workbench {
                     }
                 });
             }));
-            pane.expanded = Some(row);
+            pane.expanded = (!inline_row).then_some(row);
         } else {
             pane.highlight = None;
-            pane.expanded = (pane.expanded != Some(row)).then_some(row);
+            pane.expanded = if inline_row {
+                None
+            } else {
+                (pane.expanded != Some(row)).then_some(row)
+            };
         }
-        pane.font_page = 0;
-        pane.scroll[pane.category as usize].scroll_to_top_of_item(row.position());
+        if let Some(index) = pane.visible.borrow().index_of_row(row) {
+            pane.scroll[pane.category as usize].scroll_to_top_of_item(index);
+        }
         window.focus(&pane.rows[row as usize], cx);
-        if pane.expanded == Some(Row::Ssh) {
+        let expanded = pane.expanded;
+        if expanded == Some(Row::Ssh) {
             self.load_ssh(cx);
         } else {
             pane.ssh.dismiss();
+        }
+        if matches!(expanded, Some(Row::Family | Row::NumberFont)) {
+            self.prepare_font_picker(row, window, cx);
         }
         cx.notify();
     }
@@ -246,7 +276,7 @@ impl Workbench {
         let Some(pane) = &mut self.settings else {
             return;
         };
-        if pane.search.read(cx).composing() {
+        if pane.search.read(cx).composing() || pane.font_filter_composing(cx) {
             cx.propagate();
             return;
         }
@@ -375,6 +405,7 @@ impl Workbench {
                 self.prefs = profile.prefs;
                 self.reading = profile.reading;
                 self.resolve_family(cx);
+                self.resolve_number_family(cx);
                 self.auto_refresh_ms = profile.auto_refresh_ms;
                 self.reschedule_sync(profile.schedule, cx);
                 self.save_failed = false;
@@ -391,6 +422,8 @@ impl Workbench {
         if let Some(pane) = &self.settings {
             pane.ssh.localize(self.prefs, cx);
             pane.sync.translate(self.prefs, cx);
+            pane.font_picker.localize(self.prefs, cx);
+            pane.number_picker.localize(self.prefs, cx);
             pane.search.update(cx, |field, _| {
                 field.set_labels(search_label(self.prefs), search_hint(self.prefs))
             });
@@ -414,6 +447,7 @@ impl Workbench {
         self.save_preferences(vec![Edit::Theme {
             light: self.prefs.light,
             follow: self.prefs.follow_system,
+            oled: self.prefs.oled,
         }]);
         cx.notify();
     }
@@ -434,18 +468,20 @@ impl Workbench {
             }
             Row::Language => return self.change_locale(index == 1, cx),
             Row::Theme => {
-                self.prefs.follow_system = index == 0;
-                self.prefs.light = index == 1;
-                self.prefs.system_changed(matches!(
-                    window.appearance(),
-                    gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
-                ));
-                return self.save_theme(cx);
+                if let Some(&choice) = appearance::ThemeChoice::ALL.get(index) {
+                    return self.select_theme(choice, window, cx);
+                }
+                return;
             }
             Row::Family => {
                 self.reading.family = choice.into();
                 self.resolve_family(cx);
                 Edit::FontFamily(choice.into())
+            }
+            Row::NumberFont => {
+                self.reading.number_font = (index > 0).then(|| choice.into());
+                self.resolve_number_family(cx);
+                Edit::NumberFont(self.reading.number_font.clone())
             }
             Row::Size => {
                 self.reading.text_size = catalog::SIZES[index];
@@ -460,8 +496,10 @@ impl Workbench {
                 Edit::Density(self.reading.density)
             }
             Row::Material => {
-                self.prefs.solid = index == 1;
-                Edit::Backdrop(self.prefs.solid)
+                if let Some(&backdrop) = crate::prefs::Backdrop::ALL.get(index) {
+                    return self.select_backdrop(backdrop, cx);
+                }
+                return;
             }
             Row::Refresh => {
                 self.auto_refresh_ms = crate::prefs::REFRESH_INTERVALS_MS[index];

@@ -26,6 +26,7 @@ ADRs are engineering records, not end-user tutorials. Start with [Architecture](
 - [0018 — Cindy passive source](./0018-cindy-passive-source)
 
 - [0019 — Runtime policy for local clients](./0019-runtime-policy)
+- [0020 — Windows GPUI native glass surface stack and preferences contract](./0020-windows-native-glass)
 
 ## Companion docs
 

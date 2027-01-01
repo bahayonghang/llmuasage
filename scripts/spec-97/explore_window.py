@@ -259,7 +259,7 @@ def export_focus(args, env, db, receipt):
     with opened(args, env, receipt, profile, "3,028") as win:
         missing = []
         for target in ("csv-save", "csv-cancel"):
-            for shortcut, marker in [("F", "Apply"), (",", "Reading")]:
+            for shortcut, marker in [("F", "Apply"), (",", "Appearance & Typography")]:
                 step = target + " Ctrl+" + shortcut
                 win.click("Export CSV")
                 win.see("review " + step, "Save As…")
@@ -383,9 +383,9 @@ def shared_shortcuts(args, env, db, receipt):
             win.key(wc.VK_ESCAPE)
             win.focus("back to " + page, "applied-scope", "Export CSV")
         win.ctrl(",")
-        win.focus("settings", "settings-back", "Reading")
+        win.focus("settings", "settings-back", "Appearance & Typography")
         win.ctrl("R")
-        win.focus("stay in settings", "settings-back", "Reading")
+        win.focus("stay in settings", "settings-back", "Appearance & Typography")
         win.ctrl("L")
         win.focus("localized settings", "settings-back", "常规")
         win.ctrl("L")

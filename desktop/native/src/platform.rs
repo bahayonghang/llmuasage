@@ -22,8 +22,9 @@ use windows::Win32::Foundation::{
     HANDLE, HWND, LPARAM, LRESULT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{
-    DWM_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMWA_SYSTEMBACKDROP_TYPE,
-    DWMWA_USE_IMMERSIVE_DARK_MODE, DwmGetWindowAttribute, DwmSetWindowAttribute,
+    DWM_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TABBEDWINDOW,
+    DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor,
@@ -103,8 +104,7 @@ impl Instance {
             version: os_version(),
             effects: Effects::observe(changed.clone()),
             changed,
-            request: Cell::new(None),
-            appearance: Cell::new(Appearance::default()),
+            controller: RefCell::new(MaterialController::default()),
             csv: Cell::new(None),
             picker: Cell::new(None),
         });
@@ -131,7 +131,7 @@ impl Instance {
                         let Some(state) = window_state(hwnd) else {
                             break;
                         };
-                        state.request.set(None);
+                        state.controller.borrow_mut().invalidate();
                         if cx.update(|window, _| window.refresh()).is_err() {
                             break;
                         }
@@ -312,8 +312,7 @@ struct WindowState {
     version: Option<OSVERSIONINFOEXW>,
     effects: Option<Effects>,
     changed: Sender<()>,
-    request: Cell<Option<(bool, bool)>>,
-    appearance: Cell<Appearance>,
+    controller: RefCell<MaterialController>,
     csv: Cell<Option<csv::Response>>,
     picker: Cell<Option<source_picker::Request>>,
 }
@@ -404,6 +403,11 @@ unsafe extern "system" fn window_proc(
             | WM_DWMCOMPOSITIONCHANGED
     ) && let Some(state) = window_state(hwnd)
     {
+        if message == WM_DWMCOMPOSITIONCHANGED {
+            state.controller.borrow_mut().composition_changed();
+        } else {
+            state.controller.borrow_mut().invalidate();
+        }
         let _ = state.changed.try_send(());
     }
     result
@@ -434,22 +438,77 @@ impl Drop for Effects {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+use crate::prefs::Backdrop;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EffectiveMaterial {
+    Mica,
+    MicaAlt,
+    Acrylic,
+    #[default]
+    Solid,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SolidBacking {
+    #[default]
+    Opaque,
+    InstantMica,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MaterialReason {
+    Active,
+    HighContrast,
+    HighContrastUnknown,
+    PreferencesDamaged,
+    SystemTransparencyOff,
+    #[default]
+    SystemTransparencyUnknown,
+    ReduceTransparency,
+    OledPureBlack,
+    UnsupportedOs,
+    UserSelectedSolid,
+    DwmFailed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MaterialRequest {
+    pub light: bool,
+    pub oled: bool,
+    pub preferred: Backdrop,
+    pub reduce_transparency: bool,
+    pub solid_cleartype: bool,
+    pub damaged: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct Appearance {
-    pub mica: bool,
-    pub fallback: Fallback,
+    pub preferred: Backdrop,
+    pub effective: EffectiveMaterial,
+    pub backing: SolidBacking,
+    pub reason: MaterialReason,
+    pub win11_supported: bool,
     pub contrast: Option<Contrast>,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-pub enum Fallback {
-    #[default]
-    Unavailable,
-    Unsupported,
-    Disabled,
-    HighContrast,
-    Solid,
-    Dwm,
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            preferred: Backdrop::Mica,
+            effective: EffectiveMaterial::Solid,
+            backing: SolidBacking::Opaque,
+            reason: MaterialReason::SystemTransparencyUnknown,
+            win11_supported: false,
+            contrast: None,
+        }
+    }
+}
+
+impl Appearance {
+    pub const fn is_translucent(self) -> bool {
+        !matches!(self.effective, EffectiveMaterial::Solid)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -458,24 +517,6 @@ pub struct Contrast {
     pub text: u32,
     pub highlight: u32,
     pub selected_text: u32,
-}
-
-impl Appearance {
-    fn resolve(
-        high_contrast: Option<bool>,
-        colors: impl FnOnce() -> Contrast,
-        enable_mica: impl FnOnce() -> bool,
-    ) -> Self {
-        Self {
-            mica: high_contrast == Some(false) && enable_mica(),
-            fallback: if high_contrast == Some(true) {
-                Fallback::HighContrast
-            } else {
-                Fallback::Unavailable
-            },
-            contrast: (high_contrast == Some(true)).then(colors),
-        }
-    }
 }
 
 impl Contrast {
@@ -491,18 +532,227 @@ impl Contrast {
     }
 }
 
-fn try_mica(
-    os: Option<&OSVERSIONINFOEXW>,
-    effects: impl FnOnce() -> Option<bool>,
-    apply: impl FnOnce() -> Option<DWM_SYSTEMBACKDROP_TYPE>,
-) -> bool {
+pub(crate) fn is_win11_22621(os: Option<&OSVERSIONINFOEXW>) -> bool {
     os.is_some_and(|v| {
         v.dwMajorVersion == 10
             && v.dwMinorVersion == 0
             && u32::from(v.wProductType) == VER_NT_WORKSTATION
             && v.dwBuildNumber >= 22621
-    }) && effects() == Some(true)
-        && apply() == Some(DWMSBT_MAINWINDOW)
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AppliedBackdrop {
+    Opaque,
+    Mica,
+    MicaAlt,
+    Acrylic,
+}
+
+impl AppliedBackdrop {
+    fn dwm_type(self) -> DWM_SYSTEMBACKDROP_TYPE {
+        match self {
+            Self::Opaque => DWMSBT_NONE,
+            Self::Mica => DWMSBT_MAINWINDOW,
+            Self::MicaAlt => DWMSBT_TABBEDWINDOW,
+            Self::Acrylic => DWMSBT_TRANSIENTWINDOW,
+        }
+    }
+}
+
+trait DwmOps {
+    fn high_contrast(&mut self) -> Option<bool>;
+    fn system_colors(&mut self) -> Contrast;
+    fn advanced_effects(&mut self) -> Option<bool>;
+    fn set_dark_mode(&mut self, dark: bool) -> bool;
+    fn apply_backdrop(&mut self, target: AppliedBackdrop) -> Option<DWM_SYSTEMBACKDROP_TYPE>;
+    fn restore_default_corners(&mut self);
+}
+
+#[derive(Default)]
+struct MaterialController {
+    cached_request: Option<MaterialRequest>,
+    cached_appearance: Appearance,
+    applied: Option<AppliedBackdrop>,
+}
+
+impl MaterialController {
+    fn invalidate(&mut self) {
+        self.cached_request = None;
+    }
+
+    fn composition_changed(&mut self) {
+        self.cached_request = None;
+        self.applied = None;
+    }
+
+    fn resolve_target(
+        req: MaterialRequest,
+        win11: bool,
+        high_contrast: Option<bool>,
+        effects: impl FnOnce() -> Option<bool>,
+    ) -> Result<
+        (
+            AppliedBackdrop,
+            EffectiveMaterial,
+            SolidBacking,
+            MaterialReason,
+        ),
+        MaterialReason,
+    > {
+        // Strict fail-closed R1 precedence order.
+        match high_contrast {
+            Some(true) => return Err(MaterialReason::HighContrast),
+            None => return Err(MaterialReason::HighContrastUnknown),
+            Some(false) => {}
+        }
+        if req.damaged {
+            return Err(MaterialReason::PreferencesDamaged);
+        }
+        match effects() {
+            Some(false) => return Err(MaterialReason::SystemTransparencyOff),
+            None => return Err(MaterialReason::SystemTransparencyUnknown),
+            Some(true) => {}
+        }
+        if req.reduce_transparency {
+            return Err(MaterialReason::ReduceTransparency);
+        }
+        if req.oled {
+            return Err(MaterialReason::OledPureBlack);
+        }
+        if !win11 {
+            return Err(MaterialReason::UnsupportedOs);
+        }
+        Ok(match req.preferred {
+            Backdrop::Mica => (
+                AppliedBackdrop::Mica,
+                EffectiveMaterial::Mica,
+                SolidBacking::Opaque,
+                MaterialReason::Active,
+            ),
+            Backdrop::MicaAlt => (
+                AppliedBackdrop::MicaAlt,
+                EffectiveMaterial::MicaAlt,
+                SolidBacking::Opaque,
+                MaterialReason::Active,
+            ),
+            Backdrop::Acrylic => (
+                AppliedBackdrop::Acrylic,
+                EffectiveMaterial::Acrylic,
+                SolidBacking::Opaque,
+                MaterialReason::Active,
+            ),
+            Backdrop::Solid if req.solid_cleartype => (
+                AppliedBackdrop::Opaque,
+                EffectiveMaterial::Solid,
+                SolidBacking::Opaque,
+                MaterialReason::UserSelectedSolid,
+            ),
+            Backdrop::Solid => (
+                AppliedBackdrop::Mica,
+                EffectiveMaterial::Solid,
+                SolidBacking::InstantMica,
+                MaterialReason::UserSelectedSolid,
+            ),
+        })
+    }
+
+    fn apply(
+        &mut self,
+        os: Option<&OSVERSIONINFOEXW>,
+        req: MaterialRequest,
+        ops: &mut impl DwmOps,
+    ) -> Appearance {
+        if self.cached_request == Some(req) {
+            return self.cached_appearance;
+        }
+        let win11 = is_win11_22621(os);
+        let contrast_state = ops.high_contrast();
+        let contrast = (contrast_state == Some(true)).then(|| ops.system_colors());
+        let dark = (!req.light || req.oled) && contrast_state == Some(false);
+        let dark_ok = ops.set_dark_mode(dark);
+        let previous_applied = self.applied;
+
+        let mut next_applied = AppliedBackdrop::Opaque;
+        let resolved =
+            match Self::resolve_target(req, win11, contrast_state, || ops.advanced_effects()) {
+                Err(reason) => {
+                    let mut final_reason = reason;
+                    let applied_now = if previous_applied != Some(AppliedBackdrop::Opaque) {
+                        if ops.apply_backdrop(AppliedBackdrop::Opaque)
+                            == Some(AppliedBackdrop::Opaque.dwm_type())
+                        {
+                            Some(AppliedBackdrop::Opaque)
+                        } else {
+                            final_reason = MaterialReason::DwmFailed;
+                            None
+                        }
+                    } else {
+                        Some(AppliedBackdrop::Opaque)
+                    };
+                    if previous_applied == Some(AppliedBackdrop::Acrylic) {
+                        ops.restore_default_corners();
+                    }
+                    self.applied = applied_now;
+                    Appearance {
+                        preferred: req.preferred,
+                        effective: EffectiveMaterial::Solid,
+                        backing: SolidBacking::Opaque,
+                        reason: final_reason,
+                        win11_supported: win11,
+                        contrast,
+                    }
+                }
+                Ok((target, effective, backing, reason)) => {
+                    let mut ok = dark_ok;
+                    if ok {
+                        let expected = target.dwm_type();
+                        if self.applied != Some(target) {
+                            next_applied = target;
+                            ok = ops.apply_backdrop(target) == Some(expected);
+                        } else {
+                            next_applied = target;
+                        }
+                    }
+                    if ok {
+                        if previous_applied == Some(AppliedBackdrop::Acrylic)
+                            && target != AppliedBackdrop::Acrylic
+                        {
+                            ops.restore_default_corners();
+                        }
+                        self.applied = Some(next_applied);
+                        Appearance {
+                            preferred: req.preferred,
+                            effective,
+                            backing,
+                            reason,
+                            win11_supported: win11,
+                            contrast: None,
+                        }
+                    } else {
+                        let rollback_ok = ops.apply_backdrop(AppliedBackdrop::Opaque)
+                            == Some(AppliedBackdrop::Opaque.dwm_type());
+                        if previous_applied == Some(AppliedBackdrop::Acrylic)
+                            || next_applied == AppliedBackdrop::Acrylic
+                        {
+                            ops.restore_default_corners();
+                        }
+                        self.applied = rollback_ok.then_some(AppliedBackdrop::Opaque);
+                        Appearance {
+                            preferred: req.preferred,
+                            effective: EffectiveMaterial::Solid,
+                            backing: SolidBacking::Opaque,
+                            reason: MaterialReason::DwmFailed,
+                            win11_supported: win11,
+                            contrast: None,
+                        }
+                    }
+                }
+            };
+        self.cached_request = Some(req);
+        self.cached_appearance = resolved;
+        resolved
+    }
 }
 
 fn os_version() -> Option<OSVERSIONINFOEXW> {
@@ -558,78 +808,137 @@ fn backdrop(hwnd: HWND) -> Option<DWM_SYSTEMBACKDROP_TYPE> {
     Some(value)
 }
 
-pub fn appearance(window: &mut Window, light: bool, solid: bool) -> Appearance {
-    let Some((hwnd, state)) = native_handle(window).and_then(|h| window_state(h).map(|s| (h, s)))
-    else {
-        return Appearance::resolve(high_contrast(), system_colors, || false);
-    };
-    let previous = state.appearance.get();
-    if state.request.get() == Some((light, solid)) {
-        return previous;
-    }
-
-    let contrast = high_contrast();
-    let dark = BOOL::from(!light && contrast == Some(false));
-    let caption = unsafe {
+fn set_dwm_backdrop(hwnd: HWND, value: DWM_SYSTEMBACKDROP_TYPE) -> bool {
+    unsafe {
         DwmSetWindowAttribute(
             hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-            (&raw const dark).cast(),
-            size_of_val(&dark) as u32,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            (&raw const value).cast(),
+            size_of_val(&value) as u32,
         )
-    };
-    let mut requested = previous.mica;
-    let mut fallback = if solid {
-        Fallback::Solid
-    } else if caption.is_err() {
-        Fallback::Dwm
-    } else {
-        Fallback::Unsupported
-    };
-    let mut resolved = Appearance::resolve(contrast, system_colors, || {
-        !solid
-            && caption.is_ok()
-            && try_mica(
-                state.version.as_ref(),
-                || {
-                    let enabled = state
-                        .effects
-                        .as_ref()
-                        .and_then(|e| e.settings.AdvancedEffectsEnabled().ok());
-                    fallback = match enabled {
-                        Some(true) => Fallback::Dwm,
-                        Some(false) => Fallback::Disabled,
-                        None => Fallback::Unavailable,
-                    };
-                    enabled
-                },
-                || {
-                    if !previous.mica {
-                        requested = true;
-                        window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
-                    }
-                    backdrop(hwnd)
-                },
-            )
-    });
-    if contrast == Some(false) {
-        resolved.fallback = fallback;
     }
-    if requested && !resolved.mica {
-        // GPUI's Opaque resets the accent policy, not the DWM backdrop.
-        window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+    .is_ok()
+}
+
+struct LiveDwm<'a> {
+    hwnd: HWND,
+    window: &'a mut Window,
+    effects: Option<&'a Effects>,
+}
+
+impl DwmOps for LiveDwm<'_> {
+    fn high_contrast(&mut self) -> Option<bool> {
+        high_contrast()
+    }
+
+    fn system_colors(&mut self) -> Contrast {
+        system_colors()
+    }
+
+    fn advanced_effects(&mut self) -> Option<bool> {
+        self.effects
+            .and_then(|e| e.settings.AdvancedEffectsEnabled().ok())
+    }
+
+    fn set_dark_mode(&mut self, dark: bool) -> bool {
+        let dark = BOOL::from(dark);
+        unsafe {
+            DwmSetWindowAttribute(
+                self.hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                (&raw const dark).cast(),
+                size_of_val(&dark) as u32,
+            )
+        }
+        .is_ok()
+    }
+
+    fn apply_backdrop(&mut self, target: AppliedBackdrop) -> Option<DWM_SYSTEMBACKDROP_TYPE> {
+        match target {
+            AppliedBackdrop::Opaque => {
+                // GPUI's Opaque resets the accent policy, not the DWM backdrop.
+                self.window
+                    .set_background_appearance(WindowBackgroundAppearance::Opaque);
+                if !set_dwm_backdrop(self.hwnd, DWMSBT_NONE) {
+                    return None;
+                }
+            }
+            AppliedBackdrop::Mica => {
+                self.window
+                    .set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+                if !set_dwm_backdrop(self.hwnd, DWMSBT_MAINWINDOW) {
+                    return None;
+                }
+            }
+            AppliedBackdrop::MicaAlt => {
+                self.window
+                    .set_background_appearance(WindowBackgroundAppearance::MicaAltBackdrop);
+                if !set_dwm_backdrop(self.hwnd, DWMSBT_TABBEDWINDOW) {
+                    return None;
+                }
+            }
+            AppliedBackdrop::Acrylic => {
+                // Never use WindowBackgroundAppearance::Blurred: upstream GPUI 0.3.0
+                // maps Blurred to legacy undocumented SetWindowCompositionAttribute
+                // instead of documented Win11 DWMSBT_TRANSIENTWINDOW.
+                self.window
+                    .set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+                if !set_dwm_backdrop(self.hwnd, DWMSBT_TRANSIENTWINDOW) {
+                    return None;
+                }
+            }
+        }
+        backdrop(self.hwnd)
+    }
+
+    fn restore_default_corners(&mut self) {
+        let corner = DWMWCP_DEFAULT;
         let _ = unsafe {
             DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_SYSTEMBACKDROP_TYPE,
-                std::ptr::from_ref(&DWMSBT_NONE).cast(),
-                size_of_val(&DWMSBT_NONE) as u32,
+                self.hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&raw const corner).cast(),
+                size_of_val(&corner) as u32,
             )
         };
     }
-    state.request.set(Some((light, solid)));
-    state.appearance.set(resolved);
-    resolved
+}
+
+pub fn invalidate_appearance(window: &Window) {
+    if let Some(state) = native_handle(window).and_then(window_state) {
+        state.controller.borrow_mut().invalidate();
+    }
+}
+
+pub fn appearance(window: &mut Window, req: MaterialRequest) -> Appearance {
+    let Some((hwnd, state)) = native_handle(window).and_then(|h| window_state(h).map(|s| (h, s)))
+    else {
+        let contrast_state = high_contrast();
+        let contrast = (contrast_state == Some(true)).then(system_colors);
+        return Appearance {
+            preferred: req.preferred,
+            effective: EffectiveMaterial::Solid,
+            backing: SolidBacking::Opaque,
+            reason: if contrast_state == Some(true) {
+                MaterialReason::HighContrast
+            } else if contrast_state.is_none() {
+                MaterialReason::HighContrastUnknown
+            } else {
+                MaterialReason::UnsupportedOs
+            },
+            win11_supported: false,
+            contrast,
+        };
+    };
+    let mut ops = LiveDwm {
+        hwnd,
+        window,
+        effects: state.effects.as_ref(),
+    };
+    state
+        .controller
+        .borrow_mut()
+        .apply(state.version.as_ref(), req, &mut ops)
 }
 
 #[cfg(test)]
@@ -704,84 +1013,269 @@ mod tests {
         Ok(())
     }
 
+    #[derive(Default)]
+    struct FakeDwm {
+        contrast: Option<bool>,
+        effects: Option<bool>,
+        dark_ok: bool,
+        readback_override: Option<Option<DWM_SYSTEMBACKDROP_TYPE>>,
+        dark_writes: Vec<bool>,
+        applied_calls: Vec<AppliedBackdrop>,
+        corner_restores: usize,
+    }
+
+    impl FakeDwm {
+        fn healthy() -> Self {
+            Self {
+                contrast: Some(false),
+                effects: Some(true),
+                dark_ok: true,
+                ..Default::default()
+            }
+        }
+    }
+
+    impl DwmOps for FakeDwm {
+        fn high_contrast(&mut self) -> Option<bool> {
+            self.contrast
+        }
+
+        fn system_colors(&mut self) -> Contrast {
+            Contrast::from_colorrefs(0x332211, 0xffeecc, 0x4080ff, 0x110000)
+        }
+
+        fn advanced_effects(&mut self) -> Option<bool> {
+            self.effects
+        }
+
+        fn set_dark_mode(&mut self, dark: bool) -> bool {
+            self.dark_writes.push(dark);
+            self.dark_ok
+        }
+
+        fn apply_backdrop(&mut self, target: AppliedBackdrop) -> Option<DWM_SYSTEMBACKDROP_TYPE> {
+            self.applied_calls.push(target);
+            self.readback_override
+                .unwrap_or_else(|| Some(target.dwm_type()))
+        }
+
+        fn restore_default_corners(&mut self) {
+            self.corner_restores += 1;
+        }
+    }
+
+    fn win11() -> OSVERSIONINFOEXW {
+        OSVERSIONINFOEXW {
+            dwMajorVersion: 10,
+            dwBuildNumber: 22621,
+            wProductType: VER_NT_WORKSTATION as u8,
+            ..Default::default()
+        }
+    }
+
+    fn req(preferred: Backdrop) -> MaterialRequest {
+        MaterialRequest {
+            light: false,
+            oled: false,
+            preferred,
+            reduce_transparency: false,
+            solid_cleartype: false,
+            damaged: false,
+        }
+    }
+
     #[test]
-    fn high_contrast_keeps_system_selection_and_text_on_a_solid_window() {
-        let appearance = Appearance::resolve(
-            Some(true),
-            || Contrast::from_colorrefs(0x332211, 0xffeecc, 0x4080ff, 0x110000),
-            || panic!("high contrast must not enable a backdrop"),
+    fn r1_precedence_enforces_all_ten_fail_closed_tiers_and_keeps_saved_preference() {
+        let os = win11();
+        let mut ctrl = MaterialController::default();
+
+        // 1. High contrast beats everything (even OLED and damaged).
+        let mut ops = FakeDwm {
+            contrast: Some(true),
+            effects: Some(false),
+            dark_ok: true,
+            ..Default::default()
+        };
+        let hc = ctrl.apply(
+            Some(&os),
+            MaterialRequest {
+                oled: true,
+                damaged: true,
+                ..req(Backdrop::Acrylic)
+            },
+            &mut ops,
         );
-        assert!(!appearance.mica);
-        let colors = appearance.contrast.unwrap();
+        assert_eq!(hc.effective, EffectiveMaterial::Solid);
+        assert_eq!(hc.reason, MaterialReason::HighContrast);
+        assert_eq!(hc.preferred, Backdrop::Acrylic);
+        assert_eq!(ops.applied_calls, vec![AppliedBackdrop::Opaque]);
+        let colors = hc.contrast.unwrap();
         assert_eq!(colors.background, 0x112233);
         assert_eq!(colors.text, 0xcceeff);
-        assert_eq!(colors.highlight, 0xff8040);
-        assert_eq!(colors.selected_text, 0x000011);
-    }
 
-    #[test]
-    fn unknown_contrast_never_exposes_a_transparent_root() {
-        let appearance = Appearance::resolve(None, || unreachable!(), || true);
-        assert!(!appearance.mica);
-    }
+        // 2. Unknown high contrast fails closed.
+        ops.contrast = None;
+        ctrl.invalidate();
+        let r = ctrl.apply(Some(&os), req(Backdrop::Mica), &mut ops);
+        assert_eq!(r.reason, MaterialReason::HighContrastUnknown);
+        assert_eq!(r.effective, EffectiveMaterial::Solid);
 
-    #[test]
-    fn material_resolves_again_after_effects_contrast_and_readback_changes() {
-        let os = OSVERSIONINFOEXW {
-            dwMajorVersion: 10,
-            dwBuildNumber: 22621,
-            wProductType: VER_NT_WORKSTATION as u8,
-            ..Default::default()
-        };
-        let mica = Some(DWMSBT_MAINWINDOW);
-        let allowed = Some(false);
-        let on = Some(true);
-        for (contrast, effects, readback, expected) in [
-            (allowed, on, mica, true),
-            (allowed, Some(false), mica, false),
-            (allowed, None, mica, false),
-            (allowed, on, mica, true),
-            (Some(true), on, mica, false),
-            (None, on, mica, false),
-            (allowed, on, Some(DWMSBT_NONE), false),
-            (allowed, on, mica, true),
+        // 3. Damaged prefs reported distinctly from user Solid.
+        ops.contrast = Some(false);
+        ops.effects = Some(false);
+        let r = ctrl.apply(
+            Some(&os),
+            MaterialRequest {
+                damaged: true,
+                ..req(Backdrop::MicaAlt)
+            },
+            &mut ops,
+        );
+        assert_eq!(r.reason, MaterialReason::PreferencesDamaged);
+        assert_eq!(r.preferred, Backdrop::MicaAlt);
+
+        // 4. System transparency off.
+        let r = ctrl.apply(Some(&os), req(Backdrop::Mica), &mut ops);
+        assert_eq!(r.reason, MaterialReason::SystemTransparencyOff);
+
+        // 5. System transparency unknown.
+        ops.effects = None;
+        ctrl.invalidate();
+        let r = ctrl.apply(Some(&os), req(Backdrop::Mica), &mut ops);
+        assert_eq!(r.reason, MaterialReason::SystemTransparencyUnknown);
+
+        // 6. App reduce transparency.
+        ops.effects = Some(true);
+        let r = ctrl.apply(
+            Some(&os),
+            MaterialRequest {
+                reduce_transparency: true,
+                ..req(Backdrop::Acrylic)
+            },
+            &mut ops,
+        );
+        assert_eq!(r.reason, MaterialReason::ReduceTransparency);
+        assert_eq!(r.preferred, Backdrop::Acrylic);
+
+        // 7. OLED Pure Black forces solid while keeping preferred backdrop.
+        let r = ctrl.apply(
+            Some(&os),
+            MaterialRequest {
+                oled: true,
+                light: true,
+                ..req(Backdrop::MicaAlt)
+            },
+            &mut ops,
+        );
+        assert_eq!(r.reason, MaterialReason::OledPureBlack);
+        assert_eq!(r.preferred, Backdrop::MicaAlt);
+        assert_eq!(ops.dark_writes.last().copied(), Some(true));
+
+        // 8. Win10 / unknown / server OS forces Solid.
+        for bad in [
+            None,
+            Some(OSVERSIONINFOEXW {
+                dwMajorVersion: 10,
+                dwBuildNumber: 19045,
+                wProductType: VER_NT_WORKSTATION as u8,
+                ..Default::default()
+            }),
+            Some(OSVERSIONINFOEXW {
+                dwMajorVersion: 10,
+                dwBuildNumber: 22621,
+                wProductType: 3,
+                ..Default::default()
+            }),
         ] {
-            let appearance = Appearance::resolve(
-                contrast,
-                || Contrast::from_colorrefs(0, 0xffffff, 0xffffff, 0),
-                || try_mica(Some(&os), || effects, || readback),
-            );
-            assert_eq!(appearance.mica, expected);
-            let chrome = crate::theme::Sky::new(false, appearance.contrast).chrome(appearance.mica);
-            assert_eq!(chrome.root.a, if expected { 0. } else { 1. });
-            assert_eq!(chrome.label.a, if expected { 0.82 } else { 1. });
+            ctrl.invalidate();
+            let r = ctrl.apply(bad.as_ref(), req(Backdrop::Mica), &mut ops);
+            assert_eq!(r.reason, MaterialReason::UnsupportedOs);
+            assert!(!r.win11_supported);
         }
+
+        // 9. Clearing overrides restores saved preference on Win11.
+        let r = ctrl.apply(Some(&os), req(Backdrop::MicaAlt), &mut ops);
+        assert_eq!(r.effective, EffectiveMaterial::MicaAlt);
+        assert_eq!(r.reason, MaterialReason::Active);
+        assert!(r.win11_supported);
+
+        // 10. DWM readback mismatch falls back to Opaque Solid and recovers later.
+        ops.readback_override = Some(Some(DWMSBT_NONE));
+        let r = ctrl.apply(Some(&os), req(Backdrop::Acrylic), &mut ops);
+        assert_eq!(r.effective, EffectiveMaterial::Solid);
+        assert_eq!(r.backing, SolidBacking::Opaque);
+        assert_eq!(r.reason, MaterialReason::DwmFailed);
+        ops.readback_override = None;
+        ctrl.invalidate();
+        let r = ctrl.apply(Some(&os), req(Backdrop::Acrylic), &mut ops);
+        assert_eq!(r.effective, EffectiveMaterial::Acrylic);
+        assert_eq!(r.reason, MaterialReason::Active);
     }
 
     #[test]
-    fn mica_requires_a_supported_desktop_effects_and_matching_dwm_readback() {
-        let mut version = OSVERSIONINFOEXW {
-            dwMajorVersion: 10,
-            dwBuildNumber: 22621,
-            wProductType: VER_NT_WORKSTATION as u8,
-            ..Default::default()
-        };
-        let supported = |os: Option<&OSVERSIONINFOEXW>, effects, backdrop| {
-            try_mica(os, || effects, || backdrop)
-        };
-        let mica = Some(DWMSBT_MAINWINDOW);
-        assert!(supported(Some(&version), Some(true), mica));
-        assert!(!supported(None, Some(true), mica));
-        assert!(!supported(Some(&version), None, mica));
-        assert!(!supported(Some(&version), Some(false), mica));
-        assert!(!supported(Some(&version), Some(true), None));
-        assert!(!supported(Some(&version), Some(true), Some(DWMSBT_NONE)));
-        version.wProductType = 3; // Server, not a Windows 11 client.
-        assert!(!supported(Some(&version), Some(true), mica));
-        version.wProductType = VER_NT_WORKSTATION as u8;
-        for build in [19045, 22000, 22620] {
-            version.dwBuildNumber = build;
-            assert!(!supported(Some(&version), Some(true), mica));
-        }
+    fn consecutive_same_window_switches_restore_corners_and_respect_cache_invalidation() {
+        let os = win11();
+        let mut ctrl = MaterialController::default();
+        let mut ops = FakeDwm::healthy();
+
+        let mica = ctrl.apply(Some(&os), req(Backdrop::Mica), &mut ops);
+        assert_eq!(mica.effective, EffectiveMaterial::Mica);
+        assert_eq!(ops.applied_calls, [AppliedBackdrop::Mica]);
+        let chrome = crate::theme::Sky::new(false, false, mica.contrast).chrome(mica.effective, 50);
+        assert_eq!(chrome.root.a, 0.);
+        assert!(chrome.strip.a > 0. && chrome.strip.a < 1.);
+        assert!(chrome.content.a > chrome.strip.a && chrome.content.a < 1.);
+
+        // Identical request hits cache without re-invoking DWM.
+        ctrl.apply(Some(&os), req(Backdrop::Mica), &mut ops);
+        assert_eq!(ops.dark_writes.len(), 1);
+
+        // Invalidation forces dark-mode resync even with identical request.
+        ctrl.invalidate();
+        ctrl.apply(Some(&os), req(Backdrop::Mica), &mut ops);
+        assert_eq!(ops.dark_writes.len(), 2);
+
+        // Same-theme transitions apply immediately (not swallowed by old (light, solid) cache).
+        let alt = ctrl.apply(Some(&os), req(Backdrop::MicaAlt), &mut ops);
+        assert_eq!(alt.effective, EffectiveMaterial::MicaAlt);
+        assert_eq!(
+            ops.applied_calls.last().copied(),
+            Some(AppliedBackdrop::MicaAlt)
+        );
+
+        let acrylic = ctrl.apply(Some(&os), req(Backdrop::Acrylic), &mut ops);
+        assert_eq!(acrylic.effective, EffectiveMaterial::Acrylic);
+        assert_eq!(
+            ops.applied_calls.last().copied(),
+            Some(AppliedBackdrop::Acrylic)
+        );
+        assert_eq!(ops.corner_restores, 0);
+
+        // Leaving Acrylic must restore DWMWCP_DEFAULT corners.
+        let instant = ctrl.apply(Some(&os), req(Backdrop::Solid), &mut ops);
+        assert_eq!(instant.effective, EffectiveMaterial::Solid);
+        assert_eq!(instant.backing, SolidBacking::InstantMica);
+        assert_eq!(instant.reason, MaterialReason::UserSelectedSolid);
+        assert_eq!(ops.corner_restores, 1);
+
+        let cleartype = ctrl.apply(
+            Some(&os),
+            MaterialRequest {
+                solid_cleartype: true,
+                ..req(Backdrop::Solid)
+            },
+            &mut ops,
+        );
+        assert_eq!(cleartype.effective, EffectiveMaterial::Solid);
+        assert_eq!(cleartype.backing, SolidBacking::Opaque);
+        assert_eq!(
+            ops.applied_calls.last().copied(),
+            Some(AppliedBackdrop::Opaque)
+        );
+        let solid_chrome = crate::theme::Sky::new(false, false, cleartype.contrast)
+            .chrome(cleartype.effective, 50);
+        assert_eq!(solid_chrome.root.a, 1.);
+        assert_eq!(solid_chrome.strip.a, 1.);
+        assert_eq!(solid_chrome.content.a, 1.);
     }
 }

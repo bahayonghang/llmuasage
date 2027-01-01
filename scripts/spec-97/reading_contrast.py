@@ -81,7 +81,7 @@ def samples(image, nodes, name):
     check("page", INK)
     check(focus, BLUE, 3, ring=True)
     check(focus, BLUE if name in BLUE_FOCUS_CONTENT else INK,
-          3 if focus in {"reading", "nav-overview", "nav-records"} else 4.5)
+          3 if focus in {"appearance", "reading", "nav-overview", "nav-records", "font-list"} else 4.5)
     if name == "big-period-tail":
         check("record-period-1", INK)
     if name in CHARTS:

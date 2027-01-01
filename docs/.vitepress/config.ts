@@ -15,6 +15,7 @@ const adrItems = [
   { text: "0011 — Passive-only synchronization", link: "/adr/0011-passive-only-synchronization" },
   { text: "0017 — Antigravity native accounting", link: "/adr/0017-antigravity-native-accounting" },
   { text: "0019 — Runtime policy", link: "/adr/0019-runtime-policy" },
+  { text: "0020 — Windows native glass", link: "/adr/0020-windows-native-glass" },
 ];
 
 const enSidebar = [

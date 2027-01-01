@@ -1,4 +1,4 @@
-use gpui::{Context, Div, Role, Window, canvas, div, fill, prelude::*, px, rgb, text};
+use gpui::{Context, Div, Role, Window, div, prelude::*, px, rgb, text};
 
 use super::{Chrome, Control, Preferences, Sky, Slot, Workbench, icon::Icon};
 
@@ -72,25 +72,7 @@ impl Page {
             .w_full()
             .relative()
             .when(!folded, |row| row.justify_start().px(px(12.)))
-            // Inherit the icon's ink on every state. The system may invert
-            // the highlighted pair, even to black on white vs white on black.
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        if selected {
-                            window.paint_quad(
-                                fill(bounds, window.text_style().color).corner_radii(px(2.)),
-                            );
-                        }
-                    },
-                )
-                .absolute()
-                .left(px(0.))
-                .top((chrome.sky.metrics.target() - px(24.)) / 2.)
-                .w(px(3.))
-                .h(px(20.)),
-            )
+            .child(chrome.active_marker(selected))
     }
 }
 
@@ -217,7 +199,6 @@ impl Workbench {
                         .when(!folded, |el| {
                             el.child(
                                 div()
-                                    .bg(chrome.label)
                                     .rounded(px(4.))
                                     .px(px(8.))
                                     .ml(px(4.))
@@ -237,11 +218,11 @@ impl Workbench {
             .flex_shrink_0()
             .h_full()
             .w(sky.metrics.rail(folded))
+            .bg(chrome.strip)
             .px(sky.metrics.px(if folded { 4. } else { 8. }))
             .pt(px(4.))
+            .pb(px(8.))
             .gap(px(8.))
-            .border_r_1()
-            .border_color(rgb(sky.divider))
             .child(
                 div()
                     .flex()
@@ -358,7 +339,8 @@ mod tests {
     #[test]
     fn navigation_tabs_keep_their_identity_when_selected_or_unselected() {
         let prefs = Preferences::default();
-        let chrome = Sky::new(prefs.light, None).chrome(true);
+        let chrome = Sky::new(prefs.light, prefs.oled, None)
+            .chrome(crate::platform::EffectiveMaterial::Mica, prefs.surface_wash);
         for folded in [false, true] {
             for current in [Page::Overview, Page::Records] {
                 for (page, id) in [

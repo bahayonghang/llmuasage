@@ -506,6 +506,11 @@ impl Workbench {
                     .track_scroll(&editor.scroll)
                     .flex_1()
                     .min_h_0()
+                    .bg(rgb(sky.sheet))
+                    .border_1()
+                    .border_color(rgb(sky.divider))
+                    .rounded(px(8.))
+                    .p(sky.metrics.gap(12.))
                     .overflow_y_scroll()
                     .child(
                         div()

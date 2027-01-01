@@ -8,7 +8,6 @@ use crate::{
 pub(super) enum Category {
     General,
     Appearance,
-    Reading,
     Sources,
     Ssh,
     Sync,
@@ -17,10 +16,9 @@ pub(super) enum Category {
 }
 
 impl Category {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::General,
         Self::Appearance,
-        Self::Reading,
         Self::Sources,
         Self::Ssh,
         Self::Sync,
@@ -31,8 +29,7 @@ impl Category {
     pub fn label(self, p: Preferences) -> &'static str {
         match self {
             Self::General => p.tr("常规", "General"),
-            Self::Appearance => p.tr("外观", "Appearance"),
-            Self::Reading => p.tr("阅读", "Reading"),
+            Self::Appearance => p.tr("外观与排版", "Appearance & Typography"),
             Self::Quota => p.tr("额度", "Quota"),
             Self::Sources => p.tr("数据来源", "Data sources"),
             Self::Ssh => "SSH",
@@ -45,7 +42,6 @@ impl Category {
         match self {
             Self::General => ("general", Icon::Settings),
             Self::Appearance => ("appearance", Icon::Theme),
-            Self::Reading => ("reading", Icon::Reading),
             Self::Sources => ("sources", Icon::Sources),
             Self::Ssh => ("ssh", Icon::Host),
             Self::Sync => ("sync", Icon::Sync),
@@ -56,12 +52,85 @@ impl Category {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum AppearanceSection {
+    Theme,
+    Material,
+    Typography,
+}
+
+impl AppearanceSection {
+    #[cfg(test)]
+    pub const ALL: [Self; 3] = [Self::Theme, Self::Material, Self::Typography];
+
+    pub fn identity(self) -> &'static str {
+        match self {
+            Self::Theme => "section-theme",
+            Self::Material => "section-material",
+            Self::Typography => "section-typography",
+        }
+    }
+
+    pub fn title(self, p: Preferences) -> &'static str {
+        match self {
+            Self::Theme => p.tr("主题与配色", "Theme & colors"),
+            Self::Material => p.tr("毛玻璃与窗口材质", "Glass & window material"),
+            Self::Typography => p.tr("字体与排版", "Typography"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum DetailSlot {
+    Section(AppearanceSection),
+    Row(Row),
+    Auxiliary(&'static str),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct VisibleIndexMap {
+    slots: Vec<DetailSlot>,
+}
+
+impl VisibleIndexMap {
+    pub fn clear(&mut self) {
+        self.slots.clear();
+    }
+
+    pub fn push(&mut self, slot: DetailSlot) -> usize {
+        let index = self.slots.len();
+        self.slots.push(slot);
+        index
+    }
+
+    pub fn index_of_row(&self, row: Row) -> Option<usize> {
+        self.slots
+            .iter()
+            .position(|slot| *slot == DetailSlot::Row(row))
+    }
+
+    #[cfg(test)]
+    pub fn index_of_section(&self, section: AppearanceSection) -> Option<usize> {
+        self.slots
+            .iter()
+            .position(|slot| *slot == DetailSlot::Section(section))
+    }
+
+    #[cfg(test)]
+    pub fn index_of_aux(&self, key: &'static str) -> Option<usize> {
+        self.slots
+            .iter()
+            .position(|slot| *slot == DetailSlot::Auxiliary(key))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Row {
     Language,
     Refresh,
     Theme,
     Material,
     Family,
+    NumberFont,
     Size,
     Scale,
     Density,
@@ -72,16 +141,17 @@ pub(super) enum Row {
     Quota,
 }
 
-pub(super) const SIZES: [u8; 7] = [12, 13, 14, 15, 16, 17, 18];
+pub(super) const SIZES: [u8; 9] = [12, 13, 14, 15, 16, 17, 18, 19, 20];
 pub(super) const SCALES: [u8; 9] = [80, 90, 100, 110, 120, 125, 130, 140, 150];
 
 impl Row {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Language,
         Self::Refresh,
         Self::Theme,
         Self::Material,
         Self::Family,
+        Self::NumberFont,
         Self::Size,
         Self::Scale,
         Self::Density,
@@ -100,21 +170,30 @@ impl Row {
             Self::Ssh => Category::Ssh,
             Self::Sync => Category::Sync,
             Self::Schedule => Category::Schedule,
-            Self::Theme | Self::Material => Category::Appearance,
-            Self::Family | Self::Size | Self::Scale | Self::Density => Category::Reading,
+            Self::Theme
+            | Self::Material
+            | Self::Family
+            | Self::NumberFont
+            | Self::Size
+            | Self::Scale
+            | Self::Density => Category::Appearance,
         }
     }
 
-    pub fn position(self) -> usize {
-        Self::ALL
-            .into_iter()
-            .filter(|r| r.category() == self.category())
-            .position(|r| r == self)
-            .unwrap()
+    #[cfg(test)]
+    pub fn section(self) -> Option<AppearanceSection> {
+        match self {
+            Self::Theme => Some(AppearanceSection::Theme),
+            Self::Material => Some(AppearanceSection::Material),
+            Self::Family | Self::NumberFont | Self::Size | Self::Scale | Self::Density => {
+                Some(AppearanceSection::Typography)
+            }
+            _ => None,
+        }
     }
 
     pub fn order(self) -> isize {
-        20 + (self as isize) * 16
+        100 + (self as isize) * 64
     }
 
     pub fn identity(self) -> (&'static str, Icon) {
@@ -124,6 +203,7 @@ impl Row {
             Self::Theme => ("theme", Icon::Theme),
             Self::Material => ("backdrop", Icon::Material),
             Self::Family => ("font-family", Icon::Family),
+            Self::NumberFont => ("number-font", Icon::Family),
             Self::Size => ("text-size", Icon::Size),
             Self::Scale => ("ui-scale", Icon::Scale),
             Self::Density => ("density", Icon::Density),
@@ -150,6 +230,7 @@ impl Row {
             Self::Theme => p.tr("主题", "Theme"),
             Self::Material => p.tr("窗口材质", "Window material"),
             Self::Family => p.tr("字体", "Font family"),
+            Self::NumberFont => p.tr("等宽数字字体", "Number font"),
             Self::Size => p.tr("字号", "Text size"),
             Self::Scale => p.tr("应用缩放", "App scale"),
             Self::Density => p.tr("密度", "Density"),
@@ -192,16 +273,20 @@ impl Row {
                 "Reread local reports without running sync.",
             ),
             Self::Theme => p.tr(
-                "跟随 Windows，或指定浅色或深色。",
-                "Match Windows or choose light or dark.",
+                "跟随 Windows，或选择浅色、深色或 OLED 纯黑。",
+                "Match Windows, or choose light, dark, or OLED Pure Black.",
             ),
             Self::Material => p.tr(
                 "设置标题栏、侧栏和页头的背景。",
                 "Set the background of the title bar, sidebar and header.",
             ),
             Self::Family => p.tr(
-                "按名称搜索本机字体。",
-                "Search settings by local font name.",
+                "搜索并选择本机正文字体。",
+                "Search and choose a local body font.",
+            ),
+            Self::NumberFont => p.tr(
+                "用于表格、图表与统计列的等宽数字。",
+                "Monospace digits for tables, charts and metrics.",
             ),
             Self::Size => p.tr(
                 "调整正文、行距和标题。",
@@ -227,8 +312,9 @@ impl Row {
                 p.tr("跟随系统", "System"),
                 p.tr("浅色", "Light"),
                 p.tr("深色", "Dark"),
+                p.tr("OLED 纯黑", "OLED Pure Black"),
             ],
-            Self::Material => vec![p.tr("自动 Mica", "Auto Mica"), p.tr("实色", "Solid")],
+            Self::Material => vec!["Mica", "Mica Alt", "Acrylic", p.tr("实色", "Solid")],
             Self::Size => return SIZES.map(|s| format!("{s} px")).into(),
             Self::Scale => return SCALES.map(|s| format!("{s}%")).into(),
             Self::Density => vec![
@@ -245,7 +331,7 @@ impl Row {
                     .map(|minutes| super::schedule::interval(p, minutes))
                     .into();
             }
-            Self::Family => vec![],
+            Self::Family | Self::NumberFont => vec![],
         }
         .into_iter()
         .map(str::to_owned)
@@ -271,6 +357,12 @@ impl Row {
             }
             Self::Schedule => return super::schedule::interval(p, schedule.minutes),
             Self::Family => return reading.family.clone(),
+            Self::NumberFont => {
+                return reading
+                    .number_font
+                    .clone()
+                    .unwrap_or_else(|| p.tr("自动", "Auto").to_owned());
+            }
             Self::Size => return format!("{} px", reading.text_size),
             Self::Scale => return format!("{}%", reading.ui_scale),
             Self::Density => reading.density as usize,
@@ -279,15 +371,11 @@ impl Row {
                 .iter()
                 .position(|&ms| ms == interval)
                 .expect("validated refresh interval"),
-            Self::Theme if p.follow_system => 0,
-            Self::Theme => {
-                if p.light {
-                    1
-                } else {
-                    2
-                }
-            }
-            Self::Material => usize::from(p.solid),
+            Self::Theme => super::appearance::theme_index(p),
+            Self::Material => crate::prefs::Backdrop::ALL
+                .iter()
+                .position(|&b| b == p.backdrop)
+                .unwrap_or(0),
         };
         self.choices(p).swap_remove(index)
     }
@@ -296,12 +384,21 @@ impl Row {
         let aliases = match self {
             Self::Language => "locale chinese english 简体中文 语言 ctrl+l",
             Self::Refresh => "auto_refresh_ms timer auto-refresh 30s 60s 自动刷新 间隔 计时",
-            Self::Theme => "follow_system_theme light dark system mode 明亮 夜间 配色 ctrl+t",
-            Self::Material => "backdrop mica glass transparency 透明 玻璃 云母",
-            Self::Family => "font_family typeface segoe ui 字体 字型 恢复阅读默认值 reset reading",
-            Self::Size => "text_size font size 正文 文字大小",
-            Self::Scale => "ui_scale zoom 界面缩放 放大 缩小",
-            Self::Density => "density spacing 行高 间距",
+            Self::Theme => {
+                "follow_system_theme light dark system mode oled pure black 纯黑 明亮 夜间 配色 跟随系统 ctrl+t"
+            }
+            Self::Material => {
+                "backdrop mica mica alt mica_alt acrylic 亚克力 云母 glass 毛玻璃 transparency 透明 玻璃 surface_wash 柔雾 雾度 通透度 reduce_transparency 降低透明度 cleartype solid_cleartype 清晰文本 实色 窗口材质"
+            }
+            Self::Family => {
+                "font_family typeface segoe ui 字体 字型 阅读 reading 恢复排版默认 reset typography"
+            }
+            Self::NumberFont => {
+                "number_font tabular monospace mono digits numeric consolas cascadia courier 等宽 数字 字体 字型 阅读 reading 恢复排版默认 reset typography"
+            }
+            Self::Size => "text_size font size 字号 正文 文字大小 阅读 reading",
+            Self::Scale => "ui_scale zoom 界面缩放 放大 缩小 阅读 reading",
+            Self::Density => "density spacing 行高 间距 阅读 reading",
             Self::Quota => {
                 "quota providers ttl_seconds cache 授权 启用 停用 缓存有效期 已启用 已停用 enabled disabled"
             }
@@ -421,6 +518,88 @@ mod tests {
     }
 
     #[test]
+    fn reading_category_is_merged_into_seven_categories_with_three_sections_and_aliases() {
+        use super::{AppearanceSection, Category, DetailSlot, VisibleIndexMap};
+        assert_eq!(Category::ALL.len(), 7);
+        assert_eq!(
+            Category::Appearance.label(Preferences::default()),
+            "外观与排版"
+        );
+        assert_eq!(
+            Category::Appearance.label(Preferences {
+                english: true,
+                ..Default::default()
+            }),
+            "Appearance & Typography"
+        );
+        assert_eq!(AppearanceSection::ALL.len(), 3);
+        for row in [
+            Row::Family,
+            Row::NumberFont,
+            Row::Size,
+            Row::Scale,
+            Row::Density,
+        ] {
+            assert_eq!(row.category(), Category::Appearance);
+            assert_eq!(row.section(), Some(AppearanceSection::Typography));
+        }
+        assert_eq!(Row::Theme.section(), Some(AppearanceSection::Theme));
+        assert_eq!(Row::Material.section(), Some(AppearanceSection::Material));
+
+        let zh_hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches("阅读")).collect();
+        assert_eq!(
+            zh_hits,
+            [
+                Row::Family,
+                Row::NumberFont,
+                Row::Size,
+                Row::Scale,
+                Row::Density,
+            ]
+        );
+        // Quota's description mentions "saved readings", so verify all five
+        // former Reading rows match English "Reading" without matching Theme/Material.
+        for query in ["Reading", "reading"] {
+            let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
+            for row in [
+                Row::Family,
+                Row::NumberFont,
+                Row::Size,
+                Row::Scale,
+                Row::Density,
+            ] {
+                assert!(hits.contains(&row), "{query} missing {row:?}");
+            }
+            assert!(!hits.contains(&Row::Theme) && !hits.contains(&Row::Material));
+        }
+
+        // Scroll index mapping accounts for section headers and auxiliary cards.
+        let mut map = VisibleIndexMap::default();
+        map.push(DetailSlot::Section(AppearanceSection::Theme));
+        map.push(DetailSlot::Row(Row::Theme));
+        map.push(DetailSlot::Section(AppearanceSection::Material));
+        map.push(DetailSlot::Row(Row::Material));
+        map.push(DetailSlot::Auxiliary("material-diagnostics"));
+        map.push(DetailSlot::Section(AppearanceSection::Typography));
+        map.push(DetailSlot::Row(Row::Family));
+        map.push(DetailSlot::Auxiliary("typography-preview"));
+        assert_eq!(map.index_of_section(AppearanceSection::Material), Some(2));
+        assert_eq!(map.index_of_row(Row::Material), Some(3));
+        assert_eq!(map.index_of_aux("material-diagnostics"), Some(4));
+        assert_eq!(map.index_of_row(Row::Family), Some(6));
+        assert_eq!(map.index_of_aux("typography-preview"), Some(7));
+        assert_eq!(map.index_of_row(Row::Sources), None);
+    }
+
+    #[test]
+    fn row_order_stride_prevents_focus_collisions_across_settings() {
+        for pair in Row::ALL.windows(2) {
+            assert!(pair[1].order() - pair[0].order() >= 64);
+        }
+        assert!(Row::ALL[0].order() > super::super::RECOVER_ORDER);
+    }
+
+    #[test]
     fn finds_hidden_choices_across_languages_categories_and_aliases() {
         for (query, expected) in [
             (" 深色 ", Row::Theme),
@@ -431,10 +610,17 @@ mod tests {
             ("Ctrl+L", Row::Language),
             ("60 s", Row::Refresh),
             ("18 px", Row::Size),
+            ("19 px", Row::Size),
+            ("20 px", Row::Size),
             ("字号", Row::Size),
+            ("text_size", Row::Size),
             ("ui_scale", Row::Scale),
             ("150%", Row::Scale),
-            ("字体", Row::Family),
+            ("等宽", Row::NumberFont),
+            ("number_font", Row::NumberFont),
+            ("tabular", Row::NumberFont),
+            ("monospace", Row::NumberFont),
+            ("consolas", Row::NumberFont),
             ("compact", Row::Density),
             ("宽松", Row::Density),
             ("自动刷新", Row::Refresh),
@@ -445,6 +631,83 @@ mod tests {
             let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
             assert_eq!(hits, [expected], "{query}");
         }
+        let font_hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches("字体")).collect();
+        assert_eq!(font_hits, [Row::Family, Row::NumberFont]);
         assert!(!Row::ALL.into_iter().any(|r| r.matches("no-such-option")));
+    }
+
+    #[test]
+    fn theme_and_material_aliases_route_hidden_targets_cleanly() {
+        for query in [
+            "oled",
+            "pure black",
+            "OLED Pure Black",
+            "纯黑",
+            "follow_system_theme",
+            "跟随系统",
+            "明亮",
+            "夜间",
+            "配色",
+            "ctrl+t",
+        ] {
+            let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
+            assert_eq!(hits, [Row::Theme], "{query}");
+        }
+        for query in [
+            "backdrop",
+            "mica",
+            "mica alt",
+            "mica_alt",
+            "acrylic",
+            "亚克力",
+            "云母",
+            "glass",
+            "毛玻璃",
+            "transparency",
+            "透明",
+            "surface_wash",
+            "柔雾",
+            "雾度",
+            "通透度",
+            "reduce_transparency",
+            "降低透明度",
+            "cleartype",
+            "solid_cleartype",
+            "清晰文本",
+            "实色",
+            "窗口材质",
+        ] {
+            let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
+            assert_eq!(hits, [Row::Material], "{query}");
+        }
+        for english in [false, true] {
+            let base = Preferences {
+                english,
+                ..Preferences::default()
+            };
+            assert_eq!(Row::Theme.choices(base).len(), 4);
+            assert_eq!(Row::Material.choices(base).len(), 4);
+            assert_eq!(
+                Row::Theme.summary(
+                    Preferences { oled: true, ..base },
+                    0,
+                    &Default::default(),
+                    Default::default(),
+                ),
+                base.tr("OLED 纯黑", "OLED Pure Black")
+            );
+            assert_eq!(
+                Row::Material.summary(
+                    Preferences {
+                        backdrop: crate::prefs::Backdrop::Acrylic,
+                        ..base
+                    },
+                    0,
+                    &Default::default(),
+                    Default::default(),
+                ),
+                "Acrylic"
+            );
+        }
     }
 }

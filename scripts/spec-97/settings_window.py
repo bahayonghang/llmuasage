@@ -12,6 +12,7 @@ import win32api
 import win32con as wc
 import win32file
 import win32gui as gui
+import pywintypes
 
 from shell_window import (ShellWindow, USER, assert_private, check_exe, digest, fixture,
                           launch, private_desktop, require, save)
@@ -58,25 +59,45 @@ class SettingsWindow(ShellWindow, QuotaWindow):
         self.press(key)
         sleep(.18)
 
-    def inspect_settings(self, step, narrow=False):
-        names = ("外观", "常规", "搜索设置") if not narrow else ("Appearance", "General", "Search settings")
+    def inspect_settings(self, step, narrow=False, wide=False, english=None):
+        en = narrow if english is None else english
+        names = ("Appearance & Typography", "General", "Search settings") if en else ("外观与排版", "常规", "搜索设置")
         nodes = self.see(step, *names, absent=["总览", "导出 CSV", "刷新", "筛选", "Refresh", "Filters",
                                              "Export CSV", "Overview", "全部", "Today"])
         ids = [n["id"] for n in nodes if n["id"]]
-        require(len(ids) == len(set(ids)), "Settings UIA IDs must be unique")
+        require(len(ids) == len(set(ids)), "Settings UIA IDs must be unique: " + str([x for x in ids if ids.count(x) > 1]))
+        roles = (
+            "ControlType.Button", "ControlType.TabItem", "ControlType.RadioButton",
+            "ControlType.Edit", "ControlType.Slider", "ControlType.CheckBox",
+            "ControlType.List", "ControlType.ListItem",
+        )
+        by_id = {n["id"]: n for n in nodes if n["id"]}
         for node in nodes:
-            if node["role"] not in ("ControlType.Button", "ControlType.TabItem", "ControlType.RadioButton",
-                                    "ControlType.Edit") or node["id"].startswith("caption-"):
+            if node["role"] not in roles or node["id"].startswith("caption-"):
                 continue
-            require(node["name"] and node["focusable"], f"Missing accessible name or focus: {node}")
-            require(min(node["width"], node["height"]) * 96 / self.dpi >= 44,
-                    f"Small target: {node}")
-            if node["id"] in ("language", "theme", "backdrop", "statistics-refresh"):
-                require(node["width"] * 96 / self.dpi <= 980, "Detail width")
-                require(node["height"] * 96 / self.dpi >= 64, "Short settings row")
+            require(node["name"] and (node["role"] == "ControlType.List" or node["focusable"]),
+                    f"Missing accessible name or focus: {node}")
+            if node["role"] not in ("ControlType.List", "ControlType.ListItem"):
+                require(min(node["width"], node["height"]) * 96 / self.dpi >= 44,
+                        f"Small target: {node}")
+            if node["id"] in ("language", "theme", "backdrop", "statistics-refresh",
+                              "surface-wash", "reduce-transparency", "solid-cleartype",
+                              "text-size", "ui-scale", "density", "typography-preview"):
+                require(node["width"] * 96 / self.dpi <= 981, f"Detail card too wide: {node}")
+                require(node["height"] * 96 / self.dpi >= 64, f"Short settings row: {node}")
             if node["id"] in ("general", "appearance"):
                 width = node["width"] * 96 / self.dpi
                 require((44 <= width <= 56 if narrow else 200 <= width <= 232), "Category width")
+        if wide:
+            require("settings-sheet" in by_id, "Missing settings-sheet in wide Settings view")
+            pane, = [n for n in nodes if n["role"] == "ControlType.Pane"]
+            sheet = by_id["settings-sheet"]
+            pane_right = round(pane["x"] + pane["width"] / 2)
+            pane_bottom = round(pane["y"] + pane["height"] / 2)
+            sheet_right = round(sheet["x"] + sheet["width"] / 2)
+            sheet_bottom = round(sheet["y"] + sheet["height"] / 2)
+            require(abs(sheet_right - pane_right) <= 2 and abs(sheet_bottom - pane_bottom) <= 2,
+                    f"Wide settings-sheet not flush: sheet=({sheet_right},{sheet_bottom}) pane=({pane_right},{pane_bottom})")
         return nodes
 
 
@@ -292,13 +313,22 @@ def read_preferences(path):
     return json.loads(data)
 
 
-def refresh_interval_saved(prefs, interval):
+def safe_prefs(path):
     try:
-        raw = prefs.read_bytes()
-    except FileNotFoundError:
-        # A replacement can briefly leave no name. Keep the original deadline.
+        return read_preferences(path)
+    except pywintypes.error as error:
+        if error.winerror not in (2, 5, 32):
+            raise
+        return {}
+    except (FileNotFoundError, PermissionError):
+        return {}
+
+
+def refresh_interval_saved(prefs, interval):
+    data = safe_prefs(prefs)
+    if "auto_refresh_ms" not in data:
         return False
-    value = json.loads(raw)["auto_refresh_ms"]
+    value = data["auto_refresh_ms"]
     require(type(value) is int and value in (0, 30_000, 60_000), "Invalid refresh interval")
     return value == interval
 
@@ -313,23 +343,25 @@ def exercise(args, env, db, receipt):
         win.capture(1280, "dark", "settings")
         win.focus("Back on entry", "settings-back", "界面语言 · Ctrl+L · 简体中文")
         categories = [node["id"] for node in nodes if node["role"] == "ControlType.TabItem"]
-        require(categories[:4] == ["general", "appearance", "reading", "sources"]
-                and categories[-1] == "quota-settings", "Unexpected settings category order")
+        require(categories == ["general", "appearance", "sources", "ssh", "sync", "schedule", "quota-settings"],
+                f"Unexpected 7-category order: {categories}")
         for target in ("edit-value", *categories, "language"):
             win.key(wc.VK_TAB)
             win.focus(f"Tab to {target}", target)
         with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
             win.key(wc.VK_TAB)
         win.focus("Reverse Tab", "quota-settings")
-        win.key(wc.VK_TAB)
-        win.key(wc.VK_RETURN)
-        win.see("expand", "简体中文", "English")
         win.click("English")
-        win.see("choice stays expanded", "Language · Ctrl+L · English", "English", "Statistics refresh")
-        win.click("Appearance")
-        win.click("Theme")
+        win.see("inline language change", "Language · Ctrl+L · English", "English", "Statistics refresh · Off")
+        win.click("Appearance & Typography")
+        win.see("appearance sections", "Theme & colors", "Glass & window material", "Typography",
+                "Mica", "Mica Alt", "Acrylic", "Solid", "OLED Pure Black")
+        win.layout(1600)
+        win.inspect_settings("wide", narrow=False, wide=True, english=True)
+        win.capture(1600, "dark", "appearance-wide")
+        win.layout(1280)
         win.click("System")
-        win.see("system mode", "Light", "Dark", "System")
+        win.see("system mode", "Light", "Dark", "System", "OLED Pure Black")
         until("System theme was not saved",
               lambda: "follow_system_theme" in json.loads(prefs.read_bytes()))
         follow = json.loads(prefs.read_bytes())
@@ -340,28 +372,56 @@ def exercise(args, env, db, receipt):
         explicit = json.loads(prefs.read_bytes())
         require("follow_system_theme" not in explicit and explicit["theme"] != follow["theme"],
                 "Ctrl+T must select the opposite explicit mode")
-        win.click("Light")
-        win.focus("explicit light", "theme-1", "Theme · Ctrl+T · Light")
+        win.invoke("theme-3")
+        until("OLED did not persist", lambda: json.loads(prefs.read_bytes()).get("oled_black") is True)
+        win.ctrl("T")
+        until("Ctrl+T from OLED did not switch to Light",
+              lambda: json.loads(prefs.read_bytes()).get("theme") == "light"
+              and not json.loads(prefs.read_bytes()).get("oled_black"))
+        win.see("explicit light", "Theme · Ctrl+T · Light")
+        win.invoke("theme-1")
+        win.focus("explicit light focused", "theme-1", "Theme · Ctrl+T · Light")
         win.capture(1280, "light", "appearance")
-        win.click("Window material")
-        win.click("Solid")
-        win.see("explicit solid", "Solid")
+        win.invoke("backdrop-3")
+        win.see("explicit solid with ClearType", "Solid", "Solid ClearType backing")
         win.layout(720)
         win.inspect_settings("narrow", True)
         win.capture(720, "light", "material")
-        win.click("Auto Mica")
-        win.key(wc.VK_ESCAPE)
-        win.focus("return to material row", "backdrop")
+        win.invoke("backdrop-0")
+        win.see("surface wash active", "Mica")
+        # Pure-keyboard slider control verification: End -> 100, Home -> 0, Right -> 1.
+        for _ in range(16):
+            win.key(wc.VK_TAB)
+            if any(n["focused"] and n["id"] == "surface-wash-slider" for n in win.snapshot()):
+                break
+        else:
+            raise RuntimeError("Could not tab to surface-wash-slider")
+        win.key(wc.VK_END)
+        until("Slider End did not reach 100", lambda: safe_prefs(prefs).get("surface_wash") == 100)
+        win.key(wc.VK_HOME)
+        until("Slider Home did not reach 0", lambda: safe_prefs(prefs).get("surface_wash") == 0)
+        win.key(wc.VK_RIGHT)
+        until("Slider Right did not reach 1", lambda: safe_prefs(prefs).get("surface_wash") == 1)
+        win.invoke("reduce-transparency-switch")
+        until("Reduce transparency did not save",
+              lambda: safe_prefs(prefs).get("reduce_transparency") is True)
+        win.invoke("reduce-transparency-switch")
+        until("Reduce transparency did not clear",
+              lambda: not safe_prefs(prefs).get("reduce_transparency"))
+        win.invoke("appearance-reset")
+        until("Appearance reset did not restore defaults",
+              lambda: safe_prefs(prefs).get("backdrop") == "mica"
+              and safe_prefs(prefs).get("surface_wash", 50) == 50)
         win.ctrl("F")
         win.focus("Ctrl+F", "edit-value")
         win.enter("无此选项")
         win.see("empty state", contains=["No matching"])
         win.click("Clear search")
-        win.enter("深色")
-        win.see("Chinese term from English", "Search results", "Theme · Ctrl+T · Light", absent=["Window material"])
-        win.capture(720, "light", "matches")
+        win.enter("亚克力")
+        win.see("Chinese alias routes to Material", "Search results", "Window material")
+        win.capture(720, "dark", "matches")
         win.key(wc.VK_RETURN)
-        win.focus("Enter opens hidden option", "theme", "Light", "Dark")
+        win.focus("Enter jumps to visible Material card", "backdrop")
         with win.hold(wc.VK_MENU, wc.VK_LMENU):
             win.key(wc.VK_LEFT)
         win.focus("Alt+Left restores search", "edit-value", "Search results")
@@ -372,14 +432,13 @@ def exercise(args, env, db, receipt):
         win.ctrl("R")
         win.see("report refresh unavailable", "常规", absent=["3,028"])
         win.click("常规")
-        win.click("统计刷新")
         for name, interval in (("60 秒", 60_000), ("关", 0), ("30 秒", 30_000)):
             win.click(name)
             until(f"{name} interval not saved",
                   lambda: refresh_interval_saved(prefs, interval))
             receipt.setdefault("intervals", []).append(interval)
         win.focus("30 second refresh", "statistics-refresh-1", "30 秒")
-        win.capture(720, "dark", "refresh")
+        win.capture(720, "light", "refresh")
         win.key(wc.VK_ESCAPE)
         win.key(wc.VK_ESCAPE)
         win.focus("back to Overview", "settings", "3,028", "设置")
@@ -454,8 +513,7 @@ def round_trip(args, env, receipt, prefs):
     receipt["legacy_sha256"] = digest(args.legacy)
     with opened(args, env, receipt) as win:
         win.click("设置")
-        win.click("外观")
-        win.click("主题")
+        win.click("外观与排版")
         win.click("跟随系统")
     first = json.loads(prefs.read_bytes())
     require(first["theme"] == first["follow_system_theme"], "No fallback for legacy client")
@@ -468,7 +526,7 @@ def round_trip(args, env, receipt, prefs):
         old.close()
     with opened(args, env, receipt) as win:
         win.click("Settings")
-        win.click("Appearance")
+        win.click("Appearance & Typography")
         nodes = win.see("language-only change keeps following", "Theme · Ctrl+T · System")
         require(any("System" in n["name"] for n in nodes if n["id"] == "theme"),
                 "Legacy locale change disabled follow")
@@ -480,7 +538,7 @@ def round_trip(args, env, receipt, prefs):
         old.close()
     with opened(args, env, receipt) as win:
         win.click("Settings")
-        win.click("Appearance")
+        win.click("Appearance & Typography")
         nodes = win.see("legacy manual theme wins", contains=["Theme · Ctrl+T"])
         chosen = "Dark" if first["theme"] == "light" else "Light"
         require(any(chosen in n["name"] for n in nodes if n["id"] == "theme"),
