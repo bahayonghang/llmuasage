@@ -371,6 +371,8 @@ def exercise(args, env, db, receipt):
                 "Mica", "Mica Alt", "Acrylic", "Solid", "OLED Pure Black")
         win.layout(1600)
         win.inspect_settings("wide", narrow=False, wide=True, english=True)
+        cards = {n["id"]: n for n in win.snapshot() if n["id"]}
+        require(cards["theme"]["right"] < cards["typography-preview"]["left"], "No second column at 1600 px")
         win.capture(1600, "dark", "appearance-wide")
         win.layout(1280)
         win.click("System")

@@ -315,8 +315,8 @@ and Typography) and Data & Sync (Local sync sources, SSH hosts, Sync window
 and concurrency, Scheduled sync). This replaces the 7-category decision of
 Spec #117. The material, typography and card contracts of #117 still apply.
 The detail surface fills the right pane
-flush `0 px` to the right and bottom edges with zero exposed wide-screen gap,
-while constraining its inner card stream to at most 980 px wide. At 760 px and
+flush `0 px` to the right and bottom edges with zero exposed wide-screen gap.
+Its card stream follows the column rules below. At 760 px and
 below keep a 56 px rail with a search trigger. All 3 categories use standard
 64 px min-height, 8 px radius, bordered setting cards. Language, Statistics
 refresh and Appearance & Typography use inline direct controls
@@ -329,9 +329,33 @@ card. They have no disclosure header. Opening Settings or changing category
 reads local configuration only. It never contacts an SSH host, reads quota
 credentials, requests quota or starts a sync. Saving, validation, conflict
 recovery and network consent work as before. Each form is one Tab group, so
-the number of hosts or folders cannot interleave two forms. Each category also
-lists its settings in a left and a right group, which is the order of the
-single column and of Tab.
+the number of hosts or folders cannot interleave two forms.
+
+Each category lists its settings in a left and a right group:
+
+| Category | Left | Right |
+| --- | --- | --- |
+| General | Language, Statistics refresh | Quota providers and cache |
+| Appearance & Typography | Theme & colors, Glass & window material | Typography and its preview |
+| Data & Sync | Local sync sources, SSH hosts | Sync window and concurrency, Scheduled sync |
+
+Show the groups side by side when the available width is at least 1120 px. The
+available width is the window width minus the rail and the left and right page
+padding. With default reading settings the change happens between a 1360 px and
+a 1440 px window. Two columns take at most 1440 px in total, including their
+gap. Below the threshold show one column of at most 980 px. Convert the
+threshold by app scale and by text size, and use the larger result. The two
+maximum widths follow app scale only. Align both columns at the top and keep
+each card at the height of its content. Search results always use one column.
+
+Visual, Tab and accessibility order all go through the left group first and
+then the right group. Each Reset button belongs to its own section, so
+Reset typography follows the last control of the left group. Scroll the focused
+control into view. When a resize changes the number of columns, keep the
+category, drafts and focus. Keep the setting the reader was looking at in
+place, and return to the same position when the width changes back. An open
+font list stays with its button. The preferences warning lines up with the
+cards below it.
 
 Search covers every choice, source names, the bilingual `Reading` / `阅读`
 aliases across all typography rows and the former category names in both

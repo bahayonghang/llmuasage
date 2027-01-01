@@ -2,10 +2,10 @@ use gpui::{AnyElement, Context, Div, FontWeight, Role, Window, div, prelude::*, 
 
 use super::{
     Workbench,
-    catalog::{AppearanceSection, DetailSlot, Row},
+    catalog::{AppearanceSection, DetailSlot, MaterialCard, Row},
     controls::{
-        FocusScroll, SegmentedSpec, SliderSpec, SwitchSpec, section_header, segmented_control,
-        setting_card, slider_control, toggle_switch,
+        FocusScroll, SegmentedSpec, SliderSpec, SwitchSpec, reset_height, section_header,
+        section_header_height, segmented_control, setting_card, slider_control, toggle_switch,
     },
 };
 use crate::{
@@ -220,11 +220,14 @@ fn row_heading(
     shortcut: Option<&'static str>,
     description: &'static str,
     note: Option<String>,
+    stack: bool,
     sky: Sky,
 ) -> Div {
     div()
         .flex_1()
         .min_w_0()
+        // 堆叠时主轴是竖直的，宽度要另行限定，长说明才会换行。
+        .when(stack, |el| el.w_full().flex_none())
         .flex()
         .items_center()
         .gap(px(12.))
@@ -384,6 +387,7 @@ impl Workbench {
                     Some("Ctrl+T"),
                     description,
                     None,
+                    stack,
                     sky,
                 ))
                 .child(picker),
@@ -457,7 +461,15 @@ impl Workbench {
                 .border_2()
                 .border_color(gpui::transparent_black())
                 .focus(move |s| sky.focus_outline(s))
-                .child(row_heading(icon, title, None, description, os_note, sky))
+                .child(row_heading(
+                    icon,
+                    title,
+                    None,
+                    description,
+                    os_note,
+                    stack,
+                    sky,
+                ))
                 .child(picker),
         )
     }
@@ -480,12 +492,10 @@ impl Workbench {
         );
         let note = surface_wash_disabled_reason(p, appearance)
             .map(|reason| format!("{} {reason}", p.tr("当前已禁用：", "Disabled:")));
-        let focus = pane
-            .actions
-            .focus("surface-wash-slider", Row::Material.order() + 5, cx);
+        let focus = pane.material_stop(MaterialCard::SurfaceWash, cx);
         let slider = slider_control(
             SliderSpec {
-                id: "surface-wash-slider",
+                id: MaterialCard::SurfaceWash.control(),
                 label: title,
                 value: p.surface_wash,
                 min: 0,
@@ -518,6 +528,7 @@ impl Workbench {
                     None,
                     description,
                     note,
+                    stack,
                     sky,
                 ))
                 .child(slider),
@@ -538,12 +549,10 @@ impl Workbench {
         } else {
             p.tr("关", "Off")
         };
-        let focus = pane
-            .actions
-            .focus("reduce-transparency-switch", Row::Material.order() + 6, cx);
+        let focus = pane.material_stop(MaterialCard::ReduceTransparency, cx);
         let switch = toggle_switch(
             SwitchSpec {
-                id: "reduce-transparency-switch",
+                id: MaterialCard::ReduceTransparency.control(),
                 label: title,
                 checked: p.reduce_transparency,
                 enabled: true,
@@ -574,6 +583,7 @@ impl Workbench {
                     None,
                     description,
                     None,
+                    stack,
                     sky,
                 ))
                 .child(
@@ -602,12 +612,10 @@ impl Workbench {
         } else {
             p.tr("关", "Off")
         };
-        let focus = pane
-            .actions
-            .focus("solid-cleartype-switch", Row::Material.order() + 7, cx);
+        let focus = pane.material_stop(MaterialCard::SolidClearType, cx);
         let switch = toggle_switch(
             SwitchSpec {
-                id: "solid-cleartype-switch",
+                id: MaterialCard::SolidClearType.control(),
                 label: title,
                 checked: p.solid_cleartype,
                 enabled: true,
@@ -638,6 +646,7 @@ impl Workbench {
                     None,
                     description,
                     None,
+                    stack,
                     sky,
                 ))
                 .child(
@@ -704,6 +713,7 @@ impl Workbench {
         &self,
         chrome: Chrome,
         appearance: Appearance,
+        columns: bool,
         stack: bool,
         cx: &Context<Self>,
     ) -> Vec<(DetailSlot, AnyElement)> {
@@ -718,7 +728,7 @@ impl Workbench {
                 false,
             )
             .accessibility_id("appearance-reset")
-            .h(sky.metrics.target().max(px(45.)))
+            .h(reset_height(sky))
             .track_focus(&pane.reset_appearance)
             .on_click(cx.listener(|view, _, window, cx| view.reset_appearance(window, cx)))
             .into_any_element();
@@ -731,6 +741,8 @@ impl Workbench {
                     None,
                     sky,
                 )
+                // 右列的标题带重置按钮。两列等高，标题和第一张卡片才会对齐。
+                .when(columns, |el| el.min_h(section_header_height(sky)))
                 .into_any_element(),
             ),
             (
@@ -753,19 +765,19 @@ impl Workbench {
                     .into_any_element(),
             ),
             (
-                DetailSlot::Auxiliary("surface-wash"),
+                DetailSlot::Material(MaterialCard::SurfaceWash),
                 self.surface_wash_card(chrome, appearance, stack, cx)
                     .into_any_element(),
             ),
             (
-                DetailSlot::Auxiliary("reduce-transparency"),
+                DetailSlot::Material(MaterialCard::ReduceTransparency),
                 self.reduce_transparency_card(chrome, stack, cx)
                     .into_any_element(),
             ),
         ];
         if solid_cleartype_visible(appearance.win11_supported, p.backdrop) {
             entries.push((
-                DetailSlot::Auxiliary("solid-cleartype"),
+                DetailSlot::Material(MaterialCard::SolidClearType),
                 self.solid_cleartype_card(chrome, stack, cx)
                     .into_any_element(),
             ));

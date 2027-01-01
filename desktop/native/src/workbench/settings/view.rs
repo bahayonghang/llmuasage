@@ -7,6 +7,7 @@ use super::{
     Category, Field, Pane, Preferences, Row, Save, Sky, Workbench,
     catalog::{self, DetailSlot},
     controls::{FocusScroll, SegmentedSpec, segmented_control, setting_card},
+    flow::{Aim, Flow, Follow, INSET},
     live_status,
     reading::FontKind,
     search_label,
@@ -166,7 +167,7 @@ impl Pane {
 }
 
 impl Workbench {
-    fn preference_warning(&self, sky: Sky, cx: &Context<Self>) -> Div {
+    fn preference_warning(&self, sky: Sky, flow: Flow, cx: &Context<Self>) -> Div {
         let p = self.prefs;
         let pane = self.settings.as_ref().unwrap();
         let order = super::RECOVER_ORDER;
@@ -208,12 +209,13 @@ impl Workbench {
         };
         div()
             .w_full()
-            .max_w(sky.metrics.px(980.))
+            .max_w(flow.width + sky.metrics.gap(INSET) * 2.)
             .flex()
             .items_center()
             .flex_shrink_0()
             .gap(px(12.))
-            .p(px(12.))
+            .px(sky.metrics.gap(INSET))
+            .py(px(12.))
             .child(Icon::Warning.draw())
             .child(div().flex_1().min_w_0().child(
                 live_status("preference-warning", message).accessibility_id("preference-warning"),
@@ -250,6 +252,12 @@ impl Workbench {
         let narrow = sky.metrics.narrow(width);
         let stack = width - sky.metrics.rail(narrow) < sky.metrics.text(540.);
         let searching = pane.searching(cx);
+        let mut flow = Flow::in_window(width, sky.metrics);
+        if searching {
+            flow = flow.single(sky.metrics);
+        }
+        // 卡片内的控件按卡片自己的宽度决定是否换到标题下方。
+        let stacked = flow.card(sky.metrics) + sky.metrics.gap(INSET) * 2. < sky.metrics.text(540.);
         let query = &pane.search.read(cx).value;
         let title = if searching {
             p.tr("搜索结果", "Search results")
@@ -270,12 +278,12 @@ impl Workbench {
         }
         let groups = if searching {
             let results = self.search_hits(query).into_iter().map(|row| {
-                let result = self.search_result(row, appearance, chrome, stack, cx);
+                let result = self.search_result(row, appearance, chrome, stacked, cx);
                 (DetailSlot::Row(row), result.into_any_element())
             });
             [results.collect(), Vec::new()]
         } else {
-            self.category_entries(pane.category, appearance, chrome, stack, cx)
+            self.category_entries(pane.category, appearance, chrome, flow.columns, stacked, cx)
         };
         // 控件随回执或冲突消失时，只接替仍停在它上面的焦点。
         if let Some(row) = pane.stops.lost(window.focused(cx).as_ref())
@@ -286,22 +294,48 @@ impl Workbench {
             window.on_next_frame(|window, _| window.refresh());
         }
         pane.stops.finish();
-        let entries: Vec<_> = groups.into_iter().flatten().collect();
-        let mut list_items = Vec::with_capacity(entries.len());
-        for (index, (slot, element)) in entries.into_iter().enumerate() {
-            if let DetailSlot::Row(row) = slot {
-                let target = &pane.rows[row as usize];
-                if !searching && pane.jump == Some(row) && pane.landing.get() {
-                    scroll.scroll_to_top_of_item(index);
-                    pane.landing
-                        .set(pane.loading() && target.is_focused(window));
-                } else if self.reveal.targets(target) && (searching || FontKind::of(row).is_none())
-                {
-                    scroll.scroll_to_item(index);
-                }
+        let empty = groups.iter().all(Vec::is_empty);
+        let (mut aim, mut pivot) = (Aim::None, None);
+        for (index, (slot, _)) in groups.iter().flatten().enumerate() {
+            let Some(target) = pane.slot_focus(*slot, cx) else {
+                continue;
+            };
+            let row = match *slot {
+                DetailSlot::Row(row) => Some(row),
+                _ => None,
+            };
+            // 字体行由字体选择器自己滚动到可见处。
+            let picker = row.is_some_and(|row| FontKind::of(row).is_some());
+            if !searching && row.is_some() && pane.jump == row && pane.landing.get() {
+                aim = Aim::Top(index);
+                pane.landing
+                    .set(pane.loading() && target.is_focused(window));
+            } else if self.reveal.targets(&target) && (searching || !picker) {
+                aim = Aim::Visible(index);
             }
-            list_items.push(element);
+            if row.is_some_and(|row| self.font_picker_open(row)) {
+                pivot = Some(index);
+            }
         }
+        let follow = Follow {
+            scroll: scroll.clone(),
+            // 搜索结果不换列，也不必记住位置。
+            place: if searching {
+                Default::default()
+            } else {
+                pane.places[pane.category as usize].clone()
+            },
+            aim,
+            pivot,
+        };
+        let view = cx.weak_entity();
+        let groups = groups.map(|group| group.into_iter().map(|(_, element)| element).collect());
+        let cards = flow.arrange(groups, follow, sky.metrics, move |_, cx| {
+            let _ = view.update(cx, |view, cx| {
+                view.reveal.again();
+                cx.notify();
+            });
+        });
         let list = div()
             .id("settings-list")
             .accessibility_id("settings-list")
@@ -311,9 +345,11 @@ impl Workbench {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(scroll)
-            .px(sky.metrics.gap(20.))
+            // 左侧分隔线占去的一像素从内边距里扣，卡片与标题左对齐。
+            .pl(sky.metrics.gap(INSET) - px(1.))
+            .pr(sky.metrics.gap(INSET))
             .py(sky.metrics.gap(16.))
-            .when(list_items.is_empty(), |el| {
+            .when(empty, |el| {
                 el.child(live_status(
                     "no-preferences",
                     p.tr(
@@ -322,7 +358,7 @@ impl Workbench {
                     ),
                 ))
             })
-            .children(list_items);
+            .when(!empty, |el| el.child(cards));
         let detail = div()
             .flex()
             .flex_col()
@@ -382,7 +418,7 @@ impl Workbench {
                     .rounded_tl(px(8.))
                     .when(
                         p.damaged || self.schedule_conflict || self.save_failed,
-                        |el| el.child(self.preference_warning(sky, cx)),
+                        |el| el.child(self.preference_warning(sky, flow, cx)),
                     )
                     .child(list),
             );
@@ -420,12 +456,13 @@ impl Workbench {
         category: Category,
         appearance: Appearance,
         chrome: Chrome,
+        columns: bool,
         stack: bool,
         cx: &Context<Self>,
     ) -> [Vec<(DetailSlot, AnyElement)>; 2] {
         if category == Category::Appearance {
             return [
-                self.appearance_entries(chrome, appearance, stack, cx),
+                self.appearance_entries(chrome, appearance, columns, stack, cx),
                 self.typography_entries(chrome, stack, cx),
             ];
         }

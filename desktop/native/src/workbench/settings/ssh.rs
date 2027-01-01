@@ -349,6 +349,8 @@ impl Workbench {
         for focus in fields {
             pane.stops.draw(Row::Ssh, focus.clone());
         }
+        let scroll = &pane.scroll[Row::Ssh.category() as usize];
+        let mut deciding = false;
         let mut focused = fields.iter().position(|focus| self.reveal.targets(focus));
         let mut button =
             |row: usize, id: String, host: &str, label: &str, action: Action, disabled: bool| {
@@ -595,30 +597,40 @@ impl Workbench {
                     } else {
                         format!("移除 {name}？同步将不再联系该主机，已导入的历史仍会保留。")
                     };
-                    item = item.child(live_status("ssh-impact", warning)).child(
-                        actions()
-                            .child(button(
-                                row,
-                                "ssh-keep".into(),
-                                "",
-                                labels[4],
-                                Action::Cancel,
-                                false,
-                            ))
-                            .child(button(
-                                row,
-                                "ssh-confirm".into(),
-                                "",
-                                p.tr("确认移除", "Confirm removal"),
-                                Action::Remove(index),
-                                false,
-                            )),
-                    );
+                    let decision = div()
+                        .flex()
+                        .flex_col()
+                        .gap(gap)
+                        .child(live_status("ssh-impact", warning))
+                        .child(
+                            actions()
+                                .child(button(
+                                    row,
+                                    "ssh-keep".into(),
+                                    "",
+                                    labels[4],
+                                    Action::Cancel,
+                                    false,
+                                ))
+                                .child(button(
+                                    row,
+                                    "ssh-confirm".into(),
+                                    "",
+                                    p.tr("确认移除", "Confirm removal"),
+                                    Action::Remove(index),
+                                    false,
+                                )),
+                        );
+                    // 名称很长时整行可能比页面还高。确认区单独滚动到可见处。
+                    deciding = ["ssh-keep", "ssh-confirm"]
+                        .iter()
+                        .any(|id| self.reveal.targets(&pane.actions.focus(*id, 0, cx)));
+                    item = Reveal::child(item.child(decision), deciding.then_some(1), scroll);
                 }
                 list = list.child(item);
             }
         }
-        Reveal::child(list, focused, &pane.scroll[Row::Ssh.category() as usize])
+        Reveal::child(list, focused.filter(|_| !deciding), scroll)
     }
 }
 
