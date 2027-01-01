@@ -25,10 +25,10 @@ from shell_window import (USER, assert_private, check_exe, digest, fixture, laun
 
 
 def outline_edges(win, image, node):
-    """Sample the top and bottom strokes at the center of the UIA target."""
+    """Sample the 2 px strokes at the center of the UIA target. A fractional height may add a row."""
     height = node["height"]
     x, y = gui.ScreenToClient(win.hwnd, (round(node["x"]), round(node["y"] - height / 2)))
-    return [image.getpixel((x, y + dy))[:3] for dy in (1, round(height) - 2)]
+    return [image.getpixel((x, y + dy))[:3] for dy in (1, round(height) - 1)]
 
 
 def visible(nodes, key, viewport):

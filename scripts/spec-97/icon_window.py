@@ -120,7 +120,8 @@ def exercise(args, env, db, receipt):
             win.see(f"{theme} overview", "3,028", "最大化")
             if "icons" not in receipt:
                 receipt["icons"] = window_icons(win)
-            win.capture(1280, theme)
+            # A labelled capture does not look for the tinted chart colours the bars no longer use.
+            win.capture(1280, theme, "icon")
             shot = receipt["images"][-1]
             with Image.open(args.out / shot["file"]) as image:
                 region, shot["title_mark"] = title_mark(image, theme, win.dpi)

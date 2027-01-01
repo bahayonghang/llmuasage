@@ -321,6 +321,8 @@ def waiting(args, env, db, receipt):
         win.click("运行状态")
         win.see("Local lease", "当前任务", contains=["工作锁已占用"])
         win.click("同步")
+        win.see("Sync scope", "开始同步")
+        win.click("开始同步")
         win.see("Waiting", "取消", "等待同步", contains=["工作锁已占用，正在等待"])
         win.shot("waiting", 1280, "dark")
         win.click("费用明细")
