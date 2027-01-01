@@ -1,4 +1,6 @@
+mod calendar;
 mod picker;
+pub(super) use calendar::Calendar;
 use picker::{Catalog, Picker};
 use std::sync::Arc;
 
@@ -91,6 +93,28 @@ impl Scope {
                 .iter()
                 .find(|p| p.0 == self.preset)
                 .map_or_else(|| self.preset.clone(), |p| prefs.tr(p.1, p.2).into()),
+        }
+    }
+}
+
+impl InvalidFilter {
+    /// 完整筛选表单与日历浮层共用的更正提示。
+    fn advice(self, p: Preferences) -> &'static str {
+        match self {
+            Self::Since | Self::Until => p.tr(
+                "请使用有效日期 YYYY-MM-DD。",
+                "Use a valid date in YYYY-MM-DD format.",
+            ),
+            Self::DateOrder => p.tr(
+                "结束日期不能早于开始日期。",
+                "The end date must not precede the start date.",
+            ),
+            Self::Source => p.tr("请选择有效来源。", "Choose a valid source."),
+            Self::Timezone => p.tr(
+                "请输入 IANA 时区、UTC 或 local。",
+                "Enter an IANA time zone, UTC or local.",
+            ),
+            _ => p.tr("时间范围无效。", "Invalid time range."),
         }
     }
 }
@@ -274,13 +298,11 @@ pub(super) fn action_with_availability(
 
 impl Workbench {
     pub(super) fn open_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // 表单会换掉时间范围栏，先收起日历并让焦点回到“自定义”。
+        self.close_popover(window, cx);
         let filters = &self.focus[Control::Filters as usize];
         let invoker = self.panel_invoker(window, filters, cx);
         window.focus(filters, cx);
-        self.start_editor(invoker, cx);
-    }
-
-    fn start_editor(&mut self, invoker: WeakFocusHandle, cx: &mut Context<Self>) {
         self.export.clear();
         self.editor = Some(Editor {
             scroll: gpui::ScrollHandle::default(),
@@ -373,30 +395,36 @@ impl Workbench {
                 .rounded(px(8.))
                 .p(px(4.))
                 .children(PERIODS.into_iter().enumerate().map(|(idx, (id, zh, en))| {
-                    sky.selection(
-                        id,
-                        p.tr(zh, en),
-                        Role::RadioButton,
-                        id == selected.preset,
-                        false,
-                    )
-                    .track_focus(&self.range_focus.0[idx])
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        if id == "custom" && view.editor.is_none() {
-                            let trigger = &view.range_focus.0[idx];
-                            window.focus(trigger, cx);
-                            view.start_editor(trigger.downgrade(), cx);
-                        }
-                        if let Some(editor) = &mut view.editor {
-                            editor.draft.select(id);
-                            editor.invalid = None;
-                            cx.notify();
-                        } else if view.scope.preset != id {
-                            let mut scope = view.scope.clone();
-                            scope.select(id);
-                            view.apply(scope, cx);
-                        }
-                    }))
+                    let button = sky
+                        .selection(
+                            id,
+                            p.tr(zh, en),
+                            Role::RadioButton,
+                            id == selected.preset,
+                            false,
+                        )
+                        .track_focus(&self.range_focus.0[idx]);
+                    // 表单里的“自定义”只改草稿，报表上的才就地打开日历。
+                    if id == "custom" && self.editor.is_none() {
+                        let trigger = button.on_click(cx.listener(move |view, _, window, cx| {
+                            let trigger = view.range_focus.0[idx].clone();
+                            view.open_calendar(&trigger, window, cx);
+                        }));
+                        return self.calendar_trigger(trigger, sky, cx);
+                    }
+                    button
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if let Some(editor) = &mut view.editor {
+                                editor.draft.select(id);
+                                editor.invalid = None;
+                                cx.notify();
+                            } else if view.scope.preset != id {
+                                let mut scope = view.scope.clone();
+                                scope.select(id);
+                                view.apply(scope, cx);
+                            }
+                        }))
+                        .into_any_element()
                 })),
         )
     }
@@ -478,22 +506,7 @@ impl Workbench {
             Some(Err(error)) => Some(error.message(p)),
             Some(Ok(_)) => None,
         };
-        let invalid = editor.invalid.as_ref().map(|error| match error {
-            InvalidFilter::Since | InvalidFilter::Until => p.tr(
-                "请使用有效日期 YYYY-MM-DD。",
-                "Use a valid date in YYYY-MM-DD format.",
-            ),
-            InvalidFilter::DateOrder => p.tr(
-                "结束日期不能早于开始日期。",
-                "The end date must not precede the start date.",
-            ),
-            InvalidFilter::Source => p.tr("请选择有效来源。", "Choose a valid source."),
-            InvalidFilter::Timezone => p.tr(
-                "请输入 IANA 时区、UTC 或 local。",
-                "Enter an IANA time zone, UTC or local.",
-            ),
-            _ => p.tr("时间范围无效。", "Invalid time range."),
-        });
+        let invalid = editor.invalid.map(|error| error.advice(p));
         div()
             .flex()
             .flex_col()
