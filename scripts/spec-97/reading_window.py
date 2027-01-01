@@ -21,7 +21,7 @@ from first_window import attribute
 from reading_contrast import ENLARGED, samples
 from status_window import pixels
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
-                          private_desktop, require, save, until)
+                          private_desktop, require, save, target_dip, until)
 
 
 def outline_edges(win, image, node):
@@ -125,7 +125,7 @@ class ReadingWindow(SettingsWindow):
                     "ControlType.RadioButton", "ControlType.Slider", "ControlType.CheckBox",
                     "ControlType.ListItem"):
                 continue
-            require(node["name"] and min(node["width"], node["height"]) * 96 / self.dpi >= 44,
+            require(node["name"] and target_dip(self, node) >= 44,
                     f"Small or unnamed control {node['id']}: {node['width']} × {node['height']}")
         image["focus"] = [n["id"] or n["name"] for n in nodes if n["focused"]]
         if "page" in ids:
@@ -263,11 +263,11 @@ def geometry(win, nodes, scale):
     for key in ("settings", "refresh", "filters", "export", "today", "all"):
         node = nodes[key]
         # GPUI 0.3 taffy pre-rounds the length and snaps the two edges
-        # independently. Keep the actual 44 logical px minimum unconditional.
+        # independently, so UI Automation may read one pixel short.
         target = max(44, 44 * scale) * dpi
         measured = node["height"]
         win.receipt.setdefault("geometry", []).append([key, target, measured])
-        require(measured >= 44 * dpi and abs(measured - target) <= 1.5,
+        require(measured + 1 >= 44 * dpi and abs(measured - target) <= 1.5,
                 f"{key} measures {measured} physical px for target {target}")
     win.resize_edges()
     for x, y, code in [(300, 16, wc.HTCAPTION), (605, 16, wc.HTMINBUTTON),

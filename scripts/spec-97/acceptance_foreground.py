@@ -43,7 +43,7 @@ EDGES = {"calendar": ("range-calendar", "range-since", "range-until"),
          "settings-appearance": ("font-family", "number-font"),
          "settings-data": ("ssh-label", "ssh-target", "sync-days")}
 TEXT_ROLES = tuple("ControlType." + role for role in ("Text", "Button", "RadioButton", "TabItem", "ListItem",
-                                                      "DataItem", "Edit", "CheckBox"))
+                                                      "DataItem", "Edit", "CheckBox", "StatusBar"))
 DAYS = [(d, 900_000 + 23_000 * (d * 7 % 13), 260_000 + 9_000 * (d % 5), 130_000 + 7_000 * (d % 7)) for d in range(30)]
 DAYS[11] = (11, 0, 0, 0)
 del DAYS[17]

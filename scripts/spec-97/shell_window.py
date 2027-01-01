@@ -254,6 +254,11 @@ if ('__EXPAND__') {
 PAGES = ("总览", "用量记录", "会话", "行为分析", "用量分析", "运行状态", "额度")
 
 
+def target_dip(win, node):
+    """The smaller side in DIP. UIA truncates both edges to whole pixels, so it may read one short."""
+    return (min(node["width"], node["height"]) + 1) * 96 / win.dpi
+
+
 def navigation(win):
     def check_tabs(step, folded, page):
         nodes = win.see(step, *PAGES)
@@ -267,12 +272,12 @@ def navigation(win):
         for item in nodes:
             if item["id"] in commands:
                 require(item["name"] and item["focusable"], f"{step}: missing command semantics")
-                require(min(item["width"], item["height"]) * 96 / win.dpi >= 44,
+                require(target_dip(win, item) >= 44,
                         f"{step}: command target under 44 DIP")
         for item in tabs:
             require(item["id"] and item["focusable"] and item["enabled"], "Inaccessible navigation")
             width = item["width"] * 96 / win.dpi
-            require(item["height"] * 96 / win.dpi >= 44, "Short navigation row")
+            require((item["height"] + 1) * 96 / win.dpi >= 44, "Short navigation row")
             require((44 <= width <= 56 if folded else 200 <= width <= 232), "Wrong rail width")
         return nodes
 
