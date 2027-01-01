@@ -124,7 +124,7 @@ The browser and Windows app open **Overview / 总览** on a fresh launch. Keep t
 | Sessions · 会话 | Compact session, Token, known-cost and cache-read totals above activity. The browser shows daily activity and distributions before the Top 10 and weekly activity. On Windows, pair the Top 10 with a daily or weekly chart on wide screens. Each chart is a single target at least 44 × 44 logical px. Click to advance and use arrow keys to browse. Project and model distributions share a two-column row on wide screens. Stack them on narrow screens and allow keyboard scrolling through enlarged rows. `#sessions`, `#top-sessions` and `#hour-of-week` enter here. Choosing a ranked session opens its filtered records. Recent activity (Recent sessions on Windows) includes every session in the selection. Returning from its records restores the page and focused row. |
 | Analysis and operations | Behavior analysis, multidimensional Usage analysis and the sync center with diagnostics have separate links. CSV export stays in the toolbar and reads its missing sections when selected. Windows Quota opens its cache and providers only on demand. |
 
-Three layout properties come from [Magpie Usage at 93c365b](https://github.com/yetone/magpie/tree/93c365b828eb5e866c633c6f5703dd54d2093e64/internal/gui/assets/plugins/usage). Group the primary measurements in a compact row. Pair a chart with its ranking on a wide surface and stack them on a narrow one. Let a reader follow a peak or a session into the underlying records. Keep text, labels, query scope and color tokens specific to llmusage.
+Three layout properties come from [Magpie Usage at 93c365b](https://github.com/yetone/magpie/tree/93c365b828eb5e866c633c6f5703dd54d2093e64/internal/gui/assets/plugins/usage). Group the primary measurements in a compact row. Pair a chart with its ranking on a wide surface and stack them on a narrow one. The Windows Overview instead gives its trend the full width, as described under [Reading the Windows overview](#reading-the-windows-overview). Let a reader follow a peak or a session into the underlying records. Keep text, labels, query scope and color tokens specific to llmusage.
 
 ## Colourway
 
@@ -450,6 +450,35 @@ and original identifiers in the detail. Escape closes it and leaves focus
 on the same row. Count only rows entirely between the header and the bottom
 of the scroll viewport. Six must fit at 1280 × 800 with an expanded rail
 and a full 20-event page at default settings in either language.
+
+### Reading the Windows overview
+
+Set the readings in three rows, on the sheet itself and without tinted blocks.
+The first holds the Token total, the known cost with its priced fraction, the
+cache read share, and the record and session counts. The second holds
+non-cached input, output, cache reads and cache writes as equals. The third
+holds the diagnostics, followed by the note about earlier accounting when it
+applies. Line up the columns of the first two rows. Use two columns when the
+page is narrow and one when the text is enlarged, and wrap a long diagnostic
+instead of clipping it.
+
+Show the known cost with separators and two decimal places. A priced zero
+reads `$0.00`, a smaller positive amount reads `<$0.01`, and a selection
+without prices reads Unpriced. Keep Partial beside the amount when some
+records have no price. Give the whole amount in a tooltip and in the
+accessible name. Other pages keep their exact amounts.
+
+Give the trend the full width of the page. Its plot is 180 to 360 logical px
+high, multiplied by the app scale. As the window grows, let the plot reach its
+limit before the rankings come into view. Put the rankings below the chart,
+side by side on a wide window and stacked on a narrow one.
+
+At 1280 × 800 with default settings, show the three rows, the legend, the
+plot, its time axis and the current reading without scrolling, in either
+language. To make room on a wide window, put the applied scope and any refresh
+notice beside the date ranges, and the selected period between the two ends of
+the time axis. A narrow window or enlarged text may scroll, but must not
+overlap or lose a reading. Keep every target at least 44 × 44 logical px.
 
 ### Choosing the trend's granularity
 
