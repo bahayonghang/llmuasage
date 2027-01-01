@@ -184,8 +184,8 @@ def run(args, env, receipt, prefs):
 
     with opened(args, env, receipt, "light") as win:
         win.ctrl(",")
-        win.see("entry", "Data sources")
-        win.click("Data sources")
+        win.see("entry", "Data & Sync")
+        win.click("Data & Sync")
         ids = win.shot("source-list", 1280, "light", "Disable all", "Check paths")
         controls = [v for k, v in ids.items() if k.endswith("-toggle") and k.startswith("source-")]
         require(len(controls) >= 12 and all(n["role"] == "ControlType.CheckBox"
@@ -217,17 +217,17 @@ def run(args, env, receipt, prefs):
     save(prefs, dict(locale="zh", theme="dark", filter={"timezone": "America/New_York"}))
     with opened(args, env, receipt, "dark") as win:
         win.ctrl(",")
-        win.see("reopened", "数据来源")
-        win.click("数据来源")
+        win.see("reopened", "数据与同步")
+        win.click("数据与同步")
         win.shot("source-restored", 1280, "dark", "Codex · 已启用")
         save(file, dict(version=1, sources=dict(enabled=[])))
         win.click("全部启用")
         win.see("conflict", contains=["未保存"])
         enabled()
-        win.click("重新加载")
+        win.choose_id("source-reload")
         win.see("external", "Codex · 已停用")
         file.write_bytes(b"{")
-        win.click("重新加载")
+        win.choose_id("source-reload")
         win.shot("source-recovery", 1280, "dark")
         win.see("corrupt original", absent=["全部启用"], contains=["无法读取 sync-policy.json"])
         require(file.read_bytes() == b"{", "Replaced a damaged policy")
@@ -235,14 +235,14 @@ def run(args, env, receipt, prefs):
         target.mkdir()
         save(file, dict(version=1, sources=dict(enabled=["codex"],
                   paths=dict(claude=dict(folders=[str(target)])))))
-        win.click("重新加载")
+        win.choose_id("source-reload")
         win.see("repaired", "Codex · 已启用")
         win.ctrl("F")
         win.focus("search box", "edit-value")
         win.enter("Claude")
         win.see("find Claude", "本地同步来源", "搜索结果")
         win.key(wc.VK_RETURN)
-        win.focus("reveal local-sources", "local-sources", "本地同步来源")
+        win.focus("reveal local-sources", "local-sources", contains=["本地同步来源 · "])
         win.see("repaired custom folder", "Claude · 已停用", contains=["自定义目录"])
         win.click("检测路径")
         nodes = win.see("custom folder found", contains=["已发现"])
@@ -287,8 +287,8 @@ def run(args, env, receipt, prefs):
     save(prefs, dict(locale="en", theme="light", filter={"timezone": "America/New_York"}))
     with opened(args, env, receipt, "light") as win:
         win.ctrl(",")
-        win.see("picker entry", "Data sources")
-        win.click("Data sources")
+        win.see("picker entry", "Data & Sync")
+        win.click("Data & Sync")
         win.click("Disable all")
         enabled()
         if args.preconfigured:
@@ -296,7 +296,7 @@ def run(args, env, receipt, prefs):
             # Exercise the actual writer and readers without claiming that dialog.
             save(file, dict(version=1, sources=dict(enabled=[], paths=dict(
                 pi=dict(folders=[str(folder)]), opencode=dict(file=str(sqlite))))))
-            win.click("Reload")
+            win.choose_id("source-reload")
             win.see("fixture reloaded", "Codex · Disabled", contains=["Reads usage files only"])
         else:
             for source, target in [("pi", folder), ("opencode", sqlite)]:
@@ -338,17 +338,15 @@ def run(args, env, receipt, prefs):
         check("CLI", 1)
         seed(2)
         win.key(wc.VK_ESCAPE)
-        win.see("collapse source settings", "Back", absent=["Disable all"])
-        win.click("Back")
-        win.see("back to reports", "Sync")
+        win.see("back to reports", "Sync", absent=["Disable all"])
         win.click("Sync")
         win.see("GPUI sync scope", "Start sync", contains=["pi (path 1)", "All time"])
         win.click("Start sync")
         win.see("GPUI sync completed", "Sync again", timeout=25)
         check("GPUI", 2)
         win.ctrl(",")
-        win.see("automatic discovery", "Data sources")
-        win.click("Data sources")
+        win.see("automatic discovery", "Data & Sync")
+        win.click("Data & Sync")
         for source in ("pi", "opencode"):
             win.choose_id(f"source-{source}-auto")
             until("Did not restore automatic discovery",
