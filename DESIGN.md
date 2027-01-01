@@ -228,6 +228,18 @@ localized accessible name and keyboard activation. Distinguish inactive
 chrome and restore/maximize. Keep business commands in the page header
 below. Start at 1280 × 800, clamping initial and minimum sizes to the work area.
 
+Use `desktop/native/packaging/icon.ico` as the only source of the application
+icon. `desktop/native/build.rs` embeds all six sizes (16, 24, 32, 48, 64 and
+256 px) as icon group 1, the resource GPUI loads for the window, in both
+development and release builds. Packaging writes version information only and
+must reject an executable whose icon group is missing, renumbered, duplicated
+or drawn from another file. The installer uses the same file. Show the same
+icon at 24 logical px before the product name in the title bar, choosing the
+embedded size that covers the display scale. It keeps its own opaque plate and
+colours in every theme, including high contrast, so do not tint it or add a
+backing patch. The icon is decorative: the adjacent product name carries the
+meaning, and the icon stays part of the drag area.
+
 On Windows 11 desktop build 22621 or later, adopt the `style:native-glass`
 layered surface stack using upstream `gpui = "=0.3.0"` without forking the
 engine or attempting same-HWND external **HyperGlass** (`gpui_renderer_d3d11`

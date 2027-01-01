@@ -1,4 +1,5 @@
 mod behavior;
+mod brand;
 mod caption;
 mod controls;
 mod export;
@@ -608,28 +609,13 @@ impl Workbench {
             .child(self.caption(chrome, window))
     }
 
-    fn identity(&self, sky: Sky) -> Div {
+    fn identity(&self) -> Div {
         div()
             .flex()
             .items_center()
             .gap(px(8.))
             .h(px(44.))
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap(px(4.))
-                    .rounded(px(6.))
-                    .p(px(4.))
-                    .child(
-                        div()
-                            .w(px(6.))
-                            .h(px(20.))
-                            .bg(rgb(sky.focus))
-                            .rounded(px(2.)),
-                    )
-                    .child(div().w(px(6.)).h(px(12.)).bg(rgb(sky.ink)).rounded(px(2.))),
-            )
+            .child(brand::mark())
             .child(
                 div()
                     .text_size(px(16.))
