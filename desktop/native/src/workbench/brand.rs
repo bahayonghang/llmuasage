@@ -43,7 +43,9 @@ fn frame(device: f32, decoder: SvgRenderer) -> Arc<RenderImage> {
 
 fn source(width: u8) -> &'static [u8] {
     let entry = ICON[6..]
-        .chunks_exact(16)
+        .as_chunks::<16>()
+        .0
+        .iter()
         .find(|entry| entry[0] == width)
         .expect("packaging/icon.ico has every title bar size");
     let field = |at: usize| u32::from_le_bytes(entry[at..at + 4].try_into().unwrap()) as usize;
@@ -156,7 +158,9 @@ mod tests {
             let pixels: Vec<(Color, f64)> = image
                 .as_bytes(0)
                 .unwrap()
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|bgra| {
                     let [b, g, r, a] = [0, 1, 2, 3].map(|i| f64::from(bgra[i]) / 255.);
                     ([r, g, b], a)

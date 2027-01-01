@@ -79,8 +79,10 @@ fn executable_has_one_icon_group_with_every_source_image() {
     let group = resource(*module, RT_GROUP_ICON, 1);
     let mut sizes = Vec::new();
     for (entry, source) in group[6..]
-        .chunks_exact(14)
-        .zip(SOURCE[6..].chunks_exact(16))
+        .as_chunks::<14>()
+        .0
+        .iter()
+        .zip(SOURCE[6..].as_chunks::<16>().0)
     {
         // A zero width is how the format writes 256.
         sizes.push(if entry[0] == 0 { 256 } else { entry[0].into() });

@@ -26,7 +26,7 @@ fn compile(icon: &[u8]) -> Vec<u8> {
     let mut output = Vec::new();
     // An empty entry marks a 32-bit resource file.
     append(&mut output, 0, 0, &[]);
-    for (index, entry) in (1..=count).zip(icon[6..].chunks_exact(16)) {
+    for (index, entry) in (1..=count).zip(icon[6..].as_chunks::<16>().0) {
         let field = |at: usize| u32::from_le_bytes(entry[at..at + 4].try_into().unwrap()) as usize;
         let (length, offset) = (field(8), field(12));
         append(&mut output, RT_ICON, index, &icon[offset..offset + length]);
