@@ -591,6 +591,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_filled_control_keeps_its_focus_ring_apart_from_the_fill() {
+        for light in [true, false] {
+            let sky = Sky::new(light, false, None);
+            let style = sky.filled_focus_outline(gpui::StyleRefinement::default());
+            let backing = style.box_shadow.expect("focus separation");
+            assert!(backing.iter().any(|s| s.inset && s.spread_radius >= px(4.)));
+            assert_eq!(style.border_color, Some(rgb(sky.focus).into()));
+            let plain = sky.focus_outline(gpui::StyleRefinement::default());
+            assert!(plain.box_shadow.is_none());
+        }
+        let contrast = crate::platform::Contrast {
+            background: 0,
+            text: 0xffffff,
+            highlight: 0xffffff,
+            selected_text: 0,
+        };
+        let style = Sky::new(false, false, Some(contrast))
+            .filled_focus_outline(gpui::StyleRefinement::default());
+        assert_eq!(style.border_style, Some(gpui::BorderStyle::Dashed));
+        assert_eq!(style.box_shadow.unwrap().len(), 1);
+    }
+
+    #[test]
     fn pager_mark_uses_slash_only_for_high_contrast_icon_only_buttons() {
         assert_eq!(Unavailable::pager_mark(true, false), None);
         assert_eq!(Unavailable::pager_mark(false, false), None);
