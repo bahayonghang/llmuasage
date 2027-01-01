@@ -7,7 +7,7 @@ use llmusage::{
     sync::{MAX_RECENT_DAYS, MAX_SYNC_PARALLELISM},
 };
 
-use super::{Category, Field, Pane, Preferences, Row, Sky, Workbench, live_status};
+use super::{Field, Pane, Preferences, Row, Sky, Workbench, live_status};
 use crate::workbench::{
     controls::{Reveal, Unavailable},
     filters::action,
@@ -112,6 +112,15 @@ fn parse(value: &str, limit: u32) -> Result<Option<u32>, ()> {
 }
 
 impl SyncPane {
+    pub(super) fn loading(&self) -> bool {
+        self.operation.is_some()
+    }
+
+    pub(super) fn composing(&self, cx: &Context<Workbench>) -> bool {
+        let mut fields = self.fields.iter().flatten();
+        fields.any(|field| field.read(cx).composing())
+    }
+
     pub(super) fn translate(&self, p: Preferences, cx: &mut Context<Workbench>) {
         if let Some(fields) = &self.fields {
             for (field, (title, hint)) in fields.iter().zip(inputs(p)) {
@@ -189,23 +198,22 @@ impl Workbench {
                 state.saved = save && result.is_ok();
                 let titles = inputs(view.prefs);
                 if let Ok(policy) = result {
-                    state.fields = Some({
-                        let values = [policy.recent_days(), policy.parallelism().map(|n| n as u32)];
-                        std::array::from_fn(|i| {
-                            cx.new(|cx| {
-                                let value = values[i].map(|n| n.to_string()).unwrap_or_default();
-                                let (title, hint) = titles[i];
-                                Field::new(
-                                    value,
-                                    title,
-                                    hint,
-                                    Row::Sync.order() + 1 + i as isize,
-                                    cx,
-                                )
-                                .named(["sync-days", "sync-workers"][i], false)
-                            })
+                    let values = [policy.recent_days(), policy.parallelism().map(|n| n as u32)];
+                    let previous = state.fields.take();
+                    state.fields = Some(std::array::from_fn(|i| {
+                        // 换上读到的值时沿用原焦点，正停在输入框里的焦点不会丢失。
+                        let focus = previous.as_ref().map(|f| f[i].read(cx).focus.clone());
+                        cx.new(|cx| {
+                            let value = values[i].map(|n| n.to_string()).unwrap_or_default();
+                            let (title, hint) = titles[i];
+                            let mut field = Field::new(value, title, hint, 0, cx)
+                                .named(["sync-days", "sync-workers"][i], false);
+                            if let Some(focus) = focus {
+                                field.focus = focus;
+                            }
+                            field
                         })
-                    });
+                    }));
                     state.policy = Some(Arc::new(policy));
                 }
                 cx.notify();
@@ -224,7 +232,9 @@ impl Workbench {
         let mut form = div().flex().flex_col().gap(sky.metrics.gap(12.)).py(px(8.));
         if let Some(fields) = &state.fields {
             for (i, field) in fields.iter().enumerate() {
-                if self.reveal.targets(&field.read(cx).focus) {
+                let focus = &field.read(cx).focus;
+                pane.stops.draw(Row::Sync, focus.clone());
+                if self.reveal.targets(focus) {
                     focused = Some(i);
                 }
                 let hint = if i == 0 {
@@ -274,10 +284,9 @@ impl Workbench {
             )
         };
         let mut buttons = div().flex().flex_wrap().gap(px(8.));
-        for (index, (id, label)) in actions(p).into_iter().enumerate() {
+        for (id, label) in actions(p) {
             let save = id == "sync-save";
-            let order = Row::Sync.order() + 3 + index as isize;
-            let focus = pane.actions.focus(id, order, cx);
+            let focus = pane.form_stop(Row::Sync, id, 0, cx);
             if self.reveal.targets(&focus) {
                 focused = Some(if state.fields.is_some() { 2 } else { 0 });
             }
@@ -307,7 +316,7 @@ impl Workbench {
             } else if save {
                 sky.primary(id, label, &focus)
             } else {
-                action(id, label, order, false, sky)
+                action(id, label, 0, false, sky)
                     .track_focus(&focus)
                     .accessibility_id(id)
                     .when(!sky.high_contrast, |el| {
@@ -337,7 +346,7 @@ impl Workbench {
                 .child(buttons)
                 .child(live_status("sync-feedback", message)),
         );
-        Reveal::child(form, focused, &pane.scroll[Category::Sync as usize])
+        Reveal::child(form, focused, &pane.scroll[Row::Sync.category() as usize])
     }
 }
 

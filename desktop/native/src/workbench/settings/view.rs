@@ -1,17 +1,16 @@
 use gpui::{
-    AnyElement, Context, Div, FontWeight, KeyDownEvent, Role, Stateful, Toggled, Window, div,
-    prelude::*, px, rgb, text,
+    AnyElement, Context, Div, FontWeight, KeyDownEvent, Role, Stateful, Window, div, prelude::*,
+    px, rgb, text,
 };
 
 use super::{
     Category, Field, Pane, Preferences, Row, Save, Sky, Workbench,
-    catalog::DetailSlot,
+    catalog::{self, DetailSlot},
     controls::{FocusScroll, SegmentedSpec, segmented_control, setting_card},
     live_status,
     reading::FontKind,
     search_label,
 };
-use crate::workbench::controls::Reveal;
 use crate::{platform::Appearance, theme::Chrome, workbench::icon::Icon};
 
 fn hint(button: Stateful<Div>, label: &'static str, cx: &Context<Workbench>) -> Stateful<Div> {
@@ -52,11 +51,9 @@ impl Pane {
                         if event.keystroke.key == "enter"
                             && !field.composing()
                             && pane.searching(cx)
-                            && let Some(row) = Row::ALL
-                                .into_iter()
-                                .find(|row| view.matches_setting(*row, &field.value))
+                            && let Some(&row) = view.search_hits(&field.value).first()
                         {
-                            view.reveal_setting(row, window, cx);
+                            view.jump_to_setting(row, window, cx);
                             cx.stop_propagation();
                         }
                     }))
@@ -169,18 +166,11 @@ impl Pane {
 }
 
 impl Workbench {
-    fn preference_warning(&self, sky: Sky, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn preference_warning(&self, sky: Sky, cx: &Context<Self>) -> Div {
         let p = self.prefs;
         let pane = self.settings.as_ref().unwrap();
         let order = super::RECOVER_ORDER;
         let recover = pane.actions.focus("recover-preferences", order, cx);
-        // 保存回执和到期核对都可能移除计划控件，只接替仍在这些控件上的焦点。
-        if self.schedule_conflict
-            && pane.expanded == Some(Row::Schedule)
-            && pane.schedule_has_focus(p, window, cx)
-        {
-            window.focus(&recover, cx);
-        }
         let (message, label) = if p.damaged {
             (p.tr("偏好只读。请修复 desktop.json 后重新读取。更改仅本次生效。",
                   "Read-only. Repair desktop.json and read it again. Changes apply to this session only."),
@@ -278,47 +268,40 @@ impl Workbench {
         {
             pane.category_scroll.scroll_to_item(index);
         }
-        let entries: Vec<(DetailSlot, AnyElement)> =
-            if !searching && pane.category == Category::Appearance {
-                let mut combined = self.appearance_entries(chrome, appearance, stack, cx);
-                combined.extend(self.typography_entries(chrome, appearance, stack, cx));
-                combined
-            } else {
-                Row::ALL
-                    .into_iter()
-                    .filter(|r| {
-                        if searching {
-                            self.matches_setting(*r, query)
-                        } else {
-                            r.category() == pane.category
-                        }
-                    })
-                    .map(|row| {
-                        (
-                            DetailSlot::Row(row),
-                            self.setting_row(row, appearance, chrome, stack, cx)
-                                .into_any_element(),
-                        )
-                    })
-                    .collect()
-            };
-        let mut visible = pane.visible.borrow_mut();
-        visible.clear();
+        let groups = if searching {
+            let results = self.search_hits(query).into_iter().map(|row| {
+                let result = self.search_result(row, appearance, chrome, stack, cx);
+                (DetailSlot::Row(row), result.into_any_element())
+            });
+            [results.collect(), Vec::new()]
+        } else {
+            self.category_entries(pane.category, appearance, chrome, stack, cx)
+        };
+        // 控件随回执或冲突消失时，只接替仍停在它上面的焦点。
+        if let Some(row) = pane.stops.lost(window.focused(cx).as_ref())
+            && let Some(fallback) = self.form_fallback(pane, row, cx)
+        {
+            window.focus(&fallback, cx);
+            // 绘制途中改焦点不会自动补一帧，定位要等下一帧。
+            window.on_next_frame(|window, _| window.refresh());
+        }
+        pane.stops.finish();
+        let entries: Vec<_> = groups.into_iter().flatten().collect();
         let mut list_items = Vec::with_capacity(entries.len());
         for (index, (slot, element)) in entries.into_iter().enumerate() {
-            visible.push(slot);
-            if let DetailSlot::Row(row) = slot
-                && self.reveal.targets(&pane.rows[row as usize])
-            {
-                if !searching && (pane.expanded == Some(row) || pane.landing.take()) {
+            if let DetailSlot::Row(row) = slot {
+                let target = &pane.rows[row as usize];
+                if !searching && pane.jump == Some(row) && pane.landing.get() {
                     scroll.scroll_to_top_of_item(index);
-                } else if searching || FontKind::of(row).is_none() {
+                    pane.landing
+                        .set(pane.loading() && target.is_focused(window));
+                } else if self.reveal.targets(target) && (searching || FontKind::of(row).is_none())
+                {
                     scroll.scroll_to_item(index);
                 }
             }
             list_items.push(element);
         }
-        drop(visible);
         let list = div()
             .id("settings-list")
             .accessibility_id("settings-list")
@@ -399,7 +382,7 @@ impl Workbench {
                     .rounded_tl(px(8.))
                     .when(
                         p.damaged || self.schedule_conflict || self.save_failed,
-                        |el| el.child(self.preference_warning(sky, window, cx)),
+                        |el| el.child(self.preference_warning(sky, cx)),
                     )
                     .child(list),
             );
@@ -427,7 +410,256 @@ impl Workbench {
         )
     }
 
+    fn search_hits(&self, query: &str) -> Vec<Row> {
+        catalog::search(query, |row| self.matches_setting(row, query))
+    }
+
+    /// 当前分类的左右两组内容，先后就是 Tab 先后。
+    fn category_entries(
+        &self,
+        category: Category,
+        appearance: Appearance,
+        chrome: Chrome,
+        stack: bool,
+        cx: &Context<Self>,
+    ) -> [Vec<(DetailSlot, AnyElement)>; 2] {
+        if category == Category::Appearance {
+            return [
+                self.appearance_entries(chrome, appearance, stack, cx),
+                self.typography_entries(chrome, stack, cx),
+            ];
+        }
+        category.groups().map(|rows| {
+            let rows = rows.iter().map(|&row| {
+                let card = if row.form() {
+                    self.form_card(row, chrome, stack, cx)
+                } else {
+                    self.setting_row(row, chrome, stack, cx)
+                };
+                (DetailSlot::Row(row), card.into_any_element())
+            });
+            rows.collect()
+        })
+    }
+
     pub(super) fn setting_row(
+        &self,
+        row: Row,
+        chrome: Chrome,
+        stack: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let sky = chrome.sky;
+        let pane = self.settings.as_ref().unwrap();
+        let p = self.prefs;
+        let highlighted = pane.jump == Some(row) && pane.highlight.is_some();
+        let (id, icon) = row.identity();
+        let title = row.title(p);
+        let description = row.description(p);
+        let stack_inline = stack || row == Row::Scale;
+        let summary = self.setting_summary(row);
+        let font = FontKind::of(row);
+        let picker = if let Some(kind) = font {
+            self.font_button(kind, sky, cx).into_any_element()
+        } else if row == Row::Size {
+            super::controls::stepper_control(
+                super::controls::StepperSpec {
+                    id: "text-size-stepper",
+                    dec_label: p.tr("减小字号", "Decrease text size"),
+                    inc_label: p.tr("增大字号", "Increase text size"),
+                    value_number: self.reading.text_size.to_string().into(),
+                    value_unit: "px",
+                    can_dec: self.reading.text_size > super::catalog::SIZES[0],
+                    can_inc: self.reading.text_size
+                        < super::catalog::SIZES[super::catalog::SIZES.len() - 1],
+                    base_order: row.order() + 1,
+                },
+                &pane.actions,
+                FocusScroll {
+                    reveal: &self.reveal,
+                    scroll: &pane.scroll[row.category() as usize],
+                },
+                sky,
+                cx,
+                |view, delta, window, cx| {
+                    let min = super::catalog::SIZES[0];
+                    let max = super::catalog::SIZES[super::catalog::SIZES.len() - 1];
+                    let next = (i16::from(view.reading.text_size) + i16::from(delta))
+                        .clamp(i16::from(min), i16::from(max)) as u8;
+                    if let Some(index) = super::catalog::SIZES.iter().position(|&s| s == next)
+                        && next != view.reading.text_size
+                    {
+                        view.choose(Row::Size, index, &format!("{next} px"), window, cx);
+                    }
+                },
+            )
+            .into_any_element()
+        } else {
+            let choices = row.choices(p);
+            let selected = match row {
+                Row::Language => usize::from(p.english),
+                Row::Refresh => crate::prefs::REFRESH_INTERVALS_MS
+                    .iter()
+                    .position(|&ms| ms == self.auto_refresh_ms)
+                    .unwrap_or(0),
+                Row::Scale => super::catalog::SCALES
+                    .iter()
+                    .position(|&s| s == self.reading.ui_scale)
+                    .unwrap_or(2),
+                Row::Density => self.reading.density as usize,
+                _ => 0,
+            };
+            segmented_control(
+                SegmentedSpec {
+                    id,
+                    labels: &choices,
+                    selected,
+                    base_order: row.order() + 1,
+                },
+                &pane.actions,
+                FocusScroll {
+                    reveal: &self.reveal,
+                    scroll: &pane.scroll[row.category() as usize],
+                },
+                sky,
+                cx,
+                move |view, index, window, cx| {
+                    if let Some(choice) = row.choices(view.prefs).get(index) {
+                        view.choose(row, index, choice, window, cx);
+                    }
+                },
+            )
+            .into_any_element()
+        };
+        setting_card(chrome, highlighted).child(
+            div()
+                .id((id, 0usize))
+                .accessibility_id(if font.is_some() {
+                    format!("{id}-row")
+                } else {
+                    id.to_owned()
+                })
+                .role(Role::Group)
+                .aria_label(match row.shortcut() {
+                    Some((key, _)) => format!("{title} · {key} · {summary}"),
+                    None => format!("{title} · {summary}"),
+                })
+                // 字体行只有按钮一个焦点，搜索跳转和关闭浮层都落在它上面。
+                .when(font.is_none(), |el| {
+                    el.track_focus(&pane.rows[row as usize])
+                        .focus(move |s| sky.focus_outline(s))
+                })
+                .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
+                .flex()
+                .when(stack_inline, |el| el.flex_col().items_start())
+                .when(!stack_inline, |el| el.items_center())
+                .gap(sky.metrics.gap(8.))
+                .p(sky.metrics.gap(12.))
+                .min_h(sky.metrics.px(64.).max(px(64.)))
+                .rounded(px(6.))
+                .border_2()
+                .border_color(gpui::transparent_black())
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        // 堆叠时主轴是竖直的，宽度要另行限定，长说明才会换行。
+                        .when(stack_inline, |el| el.w_full().flex_none())
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .child(icon.sized(sky.metrics.px(18.)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .gap(px(12.))
+                                        .flex_wrap()
+                                        .items_center()
+                                        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                                        .when_some(row.shortcut(), |el, (key, _)| el.child(key)),
+                                )
+                                .child(div().text_color(rgb(sky.secondary)).child(description))
+                                .when_some(
+                                    font.and_then(|kind| self.font_notice(kind)),
+                                    |el, message| el.child(text!(message)),
+                                ),
+                        ),
+                )
+                .child(picker),
+        )
+    }
+
+    /// 业务表单直接显示。表单自成一个 Tab 分组，主机和目录再多也不会与其他表单交错。
+    fn form_card(&self, row: Row, chrome: Chrome, stack: bool, cx: &Context<Self>) -> Div {
+        let sky = chrome.sky;
+        let pane = self.settings.as_ref().unwrap();
+        let p = self.prefs;
+        let highlighted = pane.jump == Some(row) && pane.highlight.is_some();
+        let (id, icon) = row.identity();
+        let title = row.title(p);
+        let summary = self.setting_summary(row);
+        // 标题只接收搜索跳转的焦点，不占 Tab 位置。
+        let landing = pane.rows[row as usize].clone().tab_index(0).tab_stop(false);
+        let header = div()
+            .id(id)
+            .accessibility_id(id)
+            .role(Role::Group)
+            .aria_label(format!("{title} · {summary}"))
+            .track_focus(&landing)
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .p(sky.metrics.gap(12.))
+            .rounded(px(6.))
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .focus(move |s| sky.focus_outline(s))
+            .child(icon.sized(sky.metrics.px(18.)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                    .child(
+                        div()
+                            .text_color(rgb(sky.secondary))
+                            .child(row.description(p)),
+                    )
+                    .child(text!(summary)),
+            );
+        let body = match row {
+            Row::Sources => self.source_list(pane, sky, stack, cx),
+            Row::Ssh => self.ssh_list(pane, sky, stack, cx),
+            Row::Sync => self.sync_form(pane, sky, cx),
+            Row::Schedule => self.schedule_form(pane, sky, cx),
+            Row::Quota => self.quota_settings(pane, sky, cx),
+            _ => div(),
+        };
+        setting_card(chrome, highlighted)
+            .tab_index(row.order())
+            .tab_group()
+            .child(header)
+            .child(
+                div()
+                    .mx(sky.metrics.gap(12.))
+                    .pt(sky.metrics.gap(12.))
+                    .pb(sky.metrics.gap(12.))
+                    .border_t_1()
+                    .border_color(rgb(sky.divider))
+                    .child(body),
+            )
+    }
+
+    /// 搜索结果只列出设置和所在分类，点击后跳到对应位置。
+    fn search_result(
         &self,
         row: Row,
         actual: Appearance,
@@ -438,181 +670,12 @@ impl Workbench {
         let sky = chrome.sky;
         let pane = self.settings.as_ref().unwrap();
         let p = self.prefs;
-        let searching = pane.searching(cx);
-        let inline_row = !searching
-            && matches!(
-                row,
-                Row::Language
-                    | Row::Refresh
-                    | Row::Family
-                    | Row::NumberFont
-                    | Row::Size
-                    | Row::Scale
-                    | Row::Density
-            );
-        let highlighted = pane.jump == Some(row) && pane.highlight.is_some();
         let (id, icon) = row.identity();
         let title = row.title(p);
         let description = row.description(p);
-        if inline_row {
-            let stack_inline = stack || row == Row::Scale;
-            let summary = self.setting_summary(row);
-            let font = FontKind::of(row);
-            let picker = if let Some(kind) = font {
-                self.font_button(kind, sky, cx).into_any_element()
-            } else if row == Row::Size {
-                super::controls::stepper_control(
-                    super::controls::StepperSpec {
-                        id: "text-size-stepper",
-                        dec_label: p.tr("减小字号", "Decrease text size"),
-                        inc_label: p.tr("增大字号", "Increase text size"),
-                        value_number: self.reading.text_size.to_string().into(),
-                        value_unit: "px",
-                        can_dec: self.reading.text_size > super::catalog::SIZES[0],
-                        can_inc: self.reading.text_size
-                            < super::catalog::SIZES[super::catalog::SIZES.len() - 1],
-                        base_order: row.order() + 1,
-                    },
-                    &pane.actions,
-                    FocusScroll {
-                        reveal: &self.reveal,
-                        scroll: &pane.scroll[row.category() as usize],
-                    },
-                    sky,
-                    cx,
-                    |view, delta, window, cx| {
-                        let min = super::catalog::SIZES[0];
-                        let max = super::catalog::SIZES[super::catalog::SIZES.len() - 1];
-                        let next = (i16::from(view.reading.text_size) + i16::from(delta))
-                            .clamp(i16::from(min), i16::from(max))
-                            as u8;
-                        if let Some(index) = super::catalog::SIZES.iter().position(|&s| s == next)
-                            && next != view.reading.text_size
-                        {
-                            view.choose(Row::Size, index, &format!("{next} px"), window, cx);
-                        }
-                    },
-                )
-                .into_any_element()
-            } else {
-                let choices = row.choices(p);
-                let selected = match row {
-                    Row::Language => usize::from(p.english),
-                    Row::Refresh => crate::prefs::REFRESH_INTERVALS_MS
-                        .iter()
-                        .position(|&ms| ms == self.auto_refresh_ms)
-                        .unwrap_or(0),
-                    Row::Scale => super::catalog::SCALES
-                        .iter()
-                        .position(|&s| s == self.reading.ui_scale)
-                        .unwrap_or(2),
-                    Row::Density => self.reading.density as usize,
-                    _ => 0,
-                };
-                segmented_control(
-                    SegmentedSpec {
-                        id,
-                        labels: &choices,
-                        selected,
-                        base_order: row.order() + 1,
-                    },
-                    &pane.actions,
-                    FocusScroll {
-                        reveal: &self.reveal,
-                        scroll: &pane.scroll[row.category() as usize],
-                    },
-                    sky,
-                    cx,
-                    move |view, index, window, cx| {
-                        if let Some(choice) = row.choices(view.prefs).get(index) {
-                            view.choose(row, index, choice, window, cx);
-                        }
-                    },
-                )
-                .into_any_element()
-            };
-            return setting_card(chrome, highlighted).child(
-                div()
-                    .id((id, 0usize))
-                    .accessibility_id(if font.is_some() {
-                        format!("{id}-row")
-                    } else {
-                        id.to_owned()
-                    })
-                    .role(Role::Group)
-                    .aria_label(match row.shortcut() {
-                        Some((key, _)) => format!("{title} · {key} · {summary}"),
-                        None => format!("{title} · {summary}"),
-                    })
-                    // 字体行只有按钮一个焦点，搜索跳转和关闭浮层都落在它上面。
-                    .when(font.is_none(), |el| {
-                        el.track_focus(&pane.rows[row as usize])
-                            .focus(move |s| sky.focus_outline(s))
-                    })
-                    .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
-                    .flex()
-                    .when(stack_inline, |el| el.flex_col().items_start())
-                    .when(!stack_inline, |el| el.items_center())
-                    .gap(sky.metrics.gap(8.))
-                    .p(sky.metrics.gap(12.))
-                    .min_h(sky.metrics.px(64.).max(px(64.)))
-                    .rounded(px(6.))
-                    .border_2()
-                    .border_color(gpui::transparent_black())
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            // 堆叠时主轴是竖直的，宽度要另行限定，长说明才会换行。
-                            .when(stack_inline, |el| el.w_full().flex_none())
-                            .flex()
-                            .items_center()
-                            .gap(px(12.))
-                            .child(icon.sized(sky.metrics.px(18.)))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .gap(px(12.))
-                                            .flex_wrap()
-                                            .items_center()
-                                            .child(
-                                                div()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .child(title),
-                                            )
-                                            .when_some(row.shortcut(), |el, (key, _)| {
-                                                el.child(key)
-                                            }),
-                                    )
-                                    .child(div().text_color(rgb(sky.secondary)).child(description))
-                                    .when_some(
-                                        font.and_then(|kind| self.font_notice(kind)),
-                                        |el, message| el.child(text!(message)),
-                                    ),
-                            ),
-                    )
-                    .child(picker),
-            );
-        }
-        let expanded = !searching && pane.expanded == Some(row);
-        let choices = if expanded { row.choices(p) } else { Vec::new() };
         let summary = self.setting_summary(row);
-        let value = if searching {
-            row.category().label(p).to_owned()
-        } else {
-            summary.clone()
-        };
-        let below = stack
-            || matches!(
-                row,
-                Row::Family | Row::NumberFont | Row::Sources | Row::Ssh | Row::Sync | Row::Quota
-            );
+        let value = row.category().label(p);
+        let below = stack || row.form() || FontKind::of(row).is_some();
         let header = div()
             .id(id)
             .accessibility_id(id)
@@ -623,7 +686,6 @@ impl Workbench {
                 Some((key, _)) => format!("{title} · {key} · {summary}"),
                 None => title.to_owned(),
             })
-            .when(row.disclosed(), |el| el.aria_expanded(expanded))
             .aria_value(summary.clone())
             .aria_description(format!(
                 "{description} {summary} {}",
@@ -641,7 +703,7 @@ impl Workbench {
             .hover(move |s| setting_row_hover_style(chrome, s))
             .active(move |s| s.border_color(rgb(sky.focus)))
             .focus(move |s| sky.focus_outline(s))
-            .on_click(cx.listener(move |view, _, window, cx| view.reveal_setting(row, window, cx)))
+            .on_click(cx.listener(move |view, _, window, cx| view.jump_to_setting(row, window, cx)))
             .child(icon.sized(sky.metrics.px(18.)))
             .child(
                 div()
@@ -659,7 +721,7 @@ impl Workbench {
                             .when_some(row.shortcut(), |el, (key, _)| el.child(key)),
                     )
                     .child(div().text_color(rgb(sky.secondary)).child(description))
-                    .when(below, |el| el.child(div().child(text!(value.clone()))))
+                    .when(below, |el| el.child(div().child(value)))
                     .when_some(
                         FontKind::of(row).and_then(|kind| self.font_notice(kind)),
                         |el, message| el.child(text!(message)),
@@ -669,115 +731,9 @@ impl Workbench {
                     }),
             )
             .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
-            .when(!below, |el| el.child(text!(value)))
-            .child(
-                if !row.disclosed() {
-                    Icon::Next
-                } else if expanded {
-                    Icon::Up
-                } else {
-                    Icon::Down
-                }
-                .sized(sky.metrics.px(18.)),
-            );
-        setting_card(chrome, highlighted)
-            .child(header)
-            .when(expanded, |el| {
-                if row == Row::Ssh {
-                    return el.child(self.ssh_list(pane, sky, stack, cx));
-                }
-                if row == Row::Sync {
-                    return el.child(self.sync_form(pane, sky, cx));
-                }
-                if row == Row::Quota {
-                    return el.child(self.quota_settings(pane, sky, cx));
-                }
-                if row == Row::Sources {
-                    return el.child(self.source_list(pane, sky, stack, cx));
-                }
-                if row == Row::Schedule && (p.damaged || self.schedule_conflict) {
-                    return el.child(self.schedule_status());
-                }
-                let handles = (0..choices.len())
-                    .map(|i| {
-                        pane.actions
-                            .focus((id, i), row.order() + i as isize + 1, cx)
-                    })
-                    .collect::<Vec<_>>();
-                let focused = handles
-                    .iter()
-                    .position(|handle| self.reveal.targets(handle));
-                let choices = choices.into_iter().zip(handles).enumerate();
-                let options = div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(sky.metrics.gap(8.))
-                    .py(px(8.))
-                    .border_t_1()
-                    .border_color(rgb(sky.divider))
-                    .children(choices.map(|(i, (choice, focus))| {
-                        let selected = choice == summary;
-                        let name = format!("{id}-{i}");
-                        div()
-                            .id((id, i))
-                            .accessibility_id(name)
-                            .role(Role::RadioButton)
-                            .aria_label(choice.clone())
-                            .aria_toggled(if selected {
-                                Toggled::True
-                            } else {
-                                Toggled::False
-                            })
-                            .track_focus(&focus)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .flex_shrink_0()
-                            .max_w_full()
-                            .min_h(sky.metrics.target())
-                            .min_w(sky.metrics.target().max(px(64.)))
-                            .when(row == Row::Schedule, |el| {
-                                el.min_h(sky.metrics.target().max(px(45.)))
-                                    .whitespace_nowrap()
-                            })
-                            .px(px(12.))
-                            .rounded(px(6.))
-                            .border_2()
-                            .border_color(gpui::transparent_black())
-                            .when(selected, |el| {
-                                el.bg(rgb(sky.input_wash))
-                                    .text_color(rgb(sky.input))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(Icon::Done.sized(sky.metrics.px(18.)))
-                                    .gap(px(4.))
-                            })
-                            .hover(move |s| s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input)))
-                            .active(move |s| s.border_color(rgb(sky.focus)))
-                            .focus(move |s| sky.focus_outline(s))
-                            .child(choice.clone())
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                if row == Row::Schedule {
-                                    window.focus(&focus, cx);
-                                }
-                                view.choose(row, i, &choice, window, cx)
-                            }))
-                    }));
-                el.child(
-                    div()
-                        .px(px(12.))
-                        .pb(px(8.))
-                        .when(!stack, |el| el.pl(sky.metrics.target()))
-                        .child(Reveal::child(
-                            options,
-                            focused,
-                            &pane.scroll[row.category() as usize],
-                        ))
-                        .when(row == Row::Schedule, |el| {
-                            el.child(self.schedule_permissions(pane, sky, cx))
-                        }),
-                )
-            })
+            .when(!below, |el| el.child(value))
+            .child(Icon::Next.sized(sky.metrics.px(18.)));
+        setting_card(chrome, false).child(header)
     }
 }
 

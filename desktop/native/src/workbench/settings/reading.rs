@@ -12,7 +12,6 @@ use super::{
     controls::{section_header, setting_card, value_button, value_hover_style},
 };
 use crate::{
-    platform::Appearance,
     prefs::Reading,
     theme,
     theme::{Chrome, Metrics},
@@ -335,7 +334,6 @@ impl Workbench {
     pub(super) fn typography_entries(
         &self,
         chrome: Chrome,
-        appearance: Appearance,
         stack: bool,
         cx: &Context<Self>,
     ) -> Vec<(DetailSlot, AnyElement)> {
@@ -373,8 +371,7 @@ impl Workbench {
         ] {
             entries.push((
                 DetailSlot::Row(row),
-                self.setting_row(row, appearance, chrome, stack, cx)
-                    .into_any_element(),
+                self.setting_row(row, chrome, stack, cx).into_any_element(),
             ));
         }
         entries.push((

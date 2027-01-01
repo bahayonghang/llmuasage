@@ -8,33 +8,35 @@ use crate::{
 pub(super) enum Category {
     General,
     Appearance,
-    Sources,
-    Ssh,
-    Sync,
-    Schedule,
-    Quota,
+    Data,
 }
 
 impl Category {
-    pub const ALL: [Self; 7] = [
-        Self::General,
-        Self::Appearance,
-        Self::Sources,
-        Self::Ssh,
-        Self::Sync,
-        Self::Schedule,
-        Self::Quota,
-    ];
+    pub const ALL: [Self; 3] = [Self::General, Self::Appearance, Self::Data];
+
+    /// 每类设置的左右两组。Tab 先走完前一组，再进入后一组。
+    pub fn groups(self) -> [&'static [Row]; 2] {
+        match self {
+            Self::General => [&[Row::Language, Row::Refresh], &[Row::Quota]],
+            Self::Appearance => [
+                &[Row::Theme, Row::Material],
+                &[
+                    Row::Family,
+                    Row::NumberFont,
+                    Row::Size,
+                    Row::Scale,
+                    Row::Density,
+                ],
+            ],
+            Self::Data => [&[Row::Sources, Row::Ssh], &[Row::Sync, Row::Schedule]],
+        }
+    }
 
     pub fn label(self, p: Preferences) -> &'static str {
         match self {
             Self::General => p.tr("常规", "General"),
             Self::Appearance => p.tr("外观与排版", "Appearance & Typography"),
-            Self::Quota => p.tr("额度", "Quota"),
-            Self::Sources => p.tr("数据来源", "Data sources"),
-            Self::Ssh => "SSH",
-            Self::Sync => p.tr("同步", "Sync"),
-            Self::Schedule => p.tr("定时同步", "Schedule"),
+            Self::Data => p.tr("数据与同步", "Data & Sync"),
         }
     }
 
@@ -42,11 +44,7 @@ impl Category {
         match self {
             Self::General => ("general", Icon::Settings),
             Self::Appearance => ("appearance", Icon::Theme),
-            Self::Sources => ("sources", Icon::Sources),
-            Self::Ssh => ("ssh", Icon::Host),
-            Self::Sync => ("sync", Icon::Sync),
-            Self::Schedule => ("schedule", Icon::Idle),
-            Self::Quota => ("quota-settings", Icon::Quota),
+            Self::Data => ("data", Icon::Sources),
         }
     }
 }
@@ -86,47 +84,11 @@ pub(super) enum DetailSlot {
     Auxiliary(&'static str),
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct VisibleIndexMap {
-    slots: Vec<DetailSlot>,
-}
-
-impl VisibleIndexMap {
-    pub fn clear(&mut self) {
-        self.slots.clear();
-    }
-
-    pub fn push(&mut self, slot: DetailSlot) -> usize {
-        let index = self.slots.len();
-        self.slots.push(slot);
-        index
-    }
-
-    pub fn index_of_row(&self, row: Row) -> Option<usize> {
-        self.slots
-            .iter()
-            .position(|slot| *slot == DetailSlot::Row(row))
-    }
-
-    #[cfg(test)]
-    pub fn index_of_section(&self, section: AppearanceSection) -> Option<usize> {
-        self.slots
-            .iter()
-            .position(|slot| *slot == DetailSlot::Section(section))
-    }
-
-    #[cfg(test)]
-    pub fn index_of_aux(&self, key: &'static str) -> Option<usize> {
-        self.slots
-            .iter()
-            .position(|slot| *slot == DetailSlot::Auxiliary(key))
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Row {
     Language,
     Refresh,
+    Quota,
     Theme,
     Material,
     Family,
@@ -138,7 +100,6 @@ pub(super) enum Row {
     Ssh,
     Sync,
     Schedule,
-    Quota,
 }
 
 pub(super) const SIZES: [u8; 9] = [12, 13, 14, 15, 16, 17, 18, 19, 20];
@@ -148,6 +109,7 @@ impl Row {
     pub const ALL: [Self; 14] = [
         Self::Language,
         Self::Refresh,
+        Self::Quota,
         Self::Theme,
         Self::Material,
         Self::Family,
@@ -159,17 +121,12 @@ impl Row {
         Self::Ssh,
         Self::Sync,
         Self::Schedule,
-        Self::Quota,
     ];
 
     pub fn category(self) -> Category {
         match self {
-            Self::Language | Self::Refresh => Category::General,
-            Self::Quota => Category::Quota,
-            Self::Sources => Category::Sources,
-            Self::Ssh => Category::Ssh,
-            Self::Sync => Category::Sync,
-            Self::Schedule => Category::Schedule,
+            Self::Language | Self::Refresh | Self::Quota => Category::General,
+            Self::Sources | Self::Ssh | Self::Sync | Self::Schedule => Category::Data,
             Self::Theme
             | Self::Material
             | Self::Family
@@ -192,12 +149,39 @@ impl Row {
         }
     }
 
-    /// 点开后在原位展开下级内容的行。其余各行的控件直接放在卡片里。
-    pub fn disclosed(self) -> bool {
+    /// 由多个控件组成的业务表单。其余各行只有一个控件，放在标题旁边。
+    pub fn form(self) -> bool {
         matches!(
             self,
             Self::Sources | Self::Ssh | Self::Sync | Self::Schedule | Self::Quota
         )
+    }
+
+    /// 合并前单独成类的名称，照旧可以用来搜索。
+    fn former_category(self) -> Option<[&'static str; 2]> {
+        Some(match self {
+            Self::Sources => ["数据来源", "Data sources"],
+            Self::Ssh => ["SSH", "SSH"],
+            Self::Sync => ["同步", "Sync"],
+            Self::Schedule => ["定时同步", "Schedule"],
+            Self::Quota => ["额度", "Quota"],
+            _ => return None,
+        })
+    }
+
+    /// 搜索结果的先后。旧分类名先列出原来的分类，来源名先列来源再列同名的额度服务商。
+    pub fn rank(self, query: &str) -> u8 {
+        let needle = query.trim().to_lowercase();
+        if self
+            .former_category()
+            .is_some_and(|names| names.iter().any(|name| name.to_lowercase() == needle))
+        {
+            0
+        } else if self == Self::Quota && super::sources::matches_source(&needle) {
+            2
+        } else {
+            1
+        }
     }
 
     pub fn order(self) -> isize {
@@ -426,6 +410,9 @@ impl Row {
         let needle = query.trim().to_lowercase();
         (self == Self::Sources && super::sources::matches_source(&needle))
             || aliases.contains(&needle)
+            || self
+                .former_category()
+                .is_some_and(|names| names.iter().any(|n| n.to_lowercase().contains(&needle)))
             || [false, true].into_iter().any(|english| {
                 let p = Preferences {
                     english,
@@ -449,12 +436,23 @@ impl Row {
     }
 }
 
+/// 结果列表和搜索框的 Enter 共用同一顺序。
+pub(super) fn search(query: &str, matches: impl Fn(Row) -> bool) -> Vec<Row> {
+    let mut hits: Vec<_> = Row::ALL.into_iter().filter(|row| matches(*row)).collect();
+    hits.sort_by_key(|row| row.rank(query));
+    hits
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Preferences, REFRESH_INTERVALS_MS, Row};
+    use super::{AppearanceSection, Category, Preferences, REFRESH_INTERVALS_MS, Row};
+
+    fn hits(query: &str) -> Vec<Row> {
+        super::search(query, |row| row.matches(query))
+    }
 
     #[test]
-    fn source_search_finds_collapsed_registry_rows_and_monitor_only_tools() {
+    fn source_search_finds_registry_rows_and_monitor_only_tools() {
         for name in [
             "codex",
             "Antigravity IDE",
@@ -495,12 +493,7 @@ mod tests {
             "允许在线更新价格",
             "Reset schedule",
         ] {
-            let hits: Vec<_> = Row::ALL
-                .into_iter()
-                .filter(|row| row.matches(query))
-                .map(|row| row.identity().0)
-                .collect();
-            assert_eq!(hits, ["scheduled-sync"], "{query}");
+            assert_eq!(hits(query), [Row::Schedule], "{query}");
         }
     }
 
@@ -526,77 +519,105 @@ mod tests {
     }
 
     #[test]
-    fn reading_category_is_merged_into_seven_categories_with_three_sections_and_aliases() {
-        use super::{AppearanceSection, Category, DetailSlot, VisibleIndexMap};
-        assert_eq!(Category::ALL.len(), 7);
-        assert_eq!(
-            Category::Appearance.label(Preferences::default()),
-            "外观与排版"
-        );
-        assert_eq!(
-            Category::Appearance.label(Preferences {
-                english: true,
+    fn three_categories_keep_every_setting_in_two_ordered_groups() {
+        let name = |category: Category, english| {
+            category.label(Preferences {
+                english,
                 ..Default::default()
-            }),
-            "Appearance & Typography"
+            })
+        };
+        assert_eq!(
+            Category::ALL.map(|c| [name(c, false), name(c, true)]),
+            [
+                ["常规", "General"],
+                ["外观与排版", "Appearance & Typography"],
+                ["数据与同步", "Data & Sync"],
+            ]
         );
+        assert_eq!(
+            Category::General.groups(),
+            [&[Row::Language, Row::Refresh][..], &[Row::Quota]]
+        );
+        assert_eq!(
+            Category::Data.groups(),
+            [&[Row::Sources, Row::Ssh][..], &[Row::Sync, Row::Schedule]]
+        );
+        // 分组先后就是 Tab 先后，各行既不重复也不遗漏。
+        let grouped: Vec<_> = Category::ALL
+            .into_iter()
+            .flat_map(|c| c.groups().concat())
+            .collect();
+        assert_eq!(grouped, Row::ALL);
+        for category in Category::ALL {
+            for row in category.groups().concat() {
+                assert_eq!(row.category(), category, "{row:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn appearance_keeps_three_sections_and_the_former_reading_aliases() {
         assert_eq!(AppearanceSection::ALL.len(), 3);
-        for row in [
+        let typography = [
             Row::Family,
             Row::NumberFont,
             Row::Size,
             Row::Scale,
             Row::Density,
-        ] {
+        ];
+        for row in typography {
             assert_eq!(row.category(), Category::Appearance);
             assert_eq!(row.section(), Some(AppearanceSection::Typography));
         }
         assert_eq!(Row::Theme.section(), Some(AppearanceSection::Theme));
         assert_eq!(Row::Material.section(), Some(AppearanceSection::Material));
-
-        let zh_hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches("阅读")).collect();
-        assert_eq!(
-            zh_hits,
-            [
-                Row::Family,
-                Row::NumberFont,
-                Row::Size,
-                Row::Scale,
-                Row::Density,
-            ]
-        );
+        assert_eq!(hits("阅读"), typography);
         // Quota's description mentions "saved readings", so verify all five
         // former Reading rows match English "Reading" without matching Theme/Material.
         for query in ["Reading", "reading"] {
-            let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
-            for row in [
-                Row::Family,
-                Row::NumberFont,
-                Row::Size,
-                Row::Scale,
-                Row::Density,
-            ] {
+            let hits = hits(query);
+            for row in typography {
                 assert!(hits.contains(&row), "{query} missing {row:?}");
             }
             assert!(!hits.contains(&Row::Theme) && !hits.contains(&Row::Material));
         }
+    }
 
-        // Scroll index mapping accounts for section headers and auxiliary cards.
-        let mut map = VisibleIndexMap::default();
-        map.push(DetailSlot::Section(AppearanceSection::Theme));
-        map.push(DetailSlot::Row(Row::Theme));
-        map.push(DetailSlot::Section(AppearanceSection::Material));
-        map.push(DetailSlot::Row(Row::Material));
-        map.push(DetailSlot::Auxiliary("material-diagnostics"));
-        map.push(DetailSlot::Section(AppearanceSection::Typography));
-        map.push(DetailSlot::Row(Row::Family));
-        map.push(DetailSlot::Auxiliary("typography-preview"));
-        assert_eq!(map.index_of_section(AppearanceSection::Material), Some(2));
-        assert_eq!(map.index_of_row(Row::Material), Some(3));
-        assert_eq!(map.index_of_aux("material-diagnostics"), Some(4));
-        assert_eq!(map.index_of_row(Row::Family), Some(6));
-        assert_eq!(map.index_of_aux("typography-preview"), Some(7));
-        assert_eq!(map.index_of_row(Row::Sources), None);
+    #[test]
+    fn former_category_names_in_both_languages_open_the_matching_form_first() {
+        for (names, row) in [
+            (["数据来源", "Data sources"], Row::Sources),
+            (["SSH", "ssh"], Row::Ssh),
+            (["同步", "Sync"], Row::Sync),
+            (["定时同步", "Schedule"], Row::Schedule),
+            (["额度", "Quota"], Row::Quota),
+        ] {
+            for name in names {
+                assert_eq!(hits(name).first(), Some(&row), "{name}");
+            }
+        }
+        for category in Category::ALL {
+            for english in [false, true] {
+                let p = Preferences {
+                    english,
+                    ..Default::default()
+                };
+                let hits = hits(category.label(p));
+                for row in category.groups().concat() {
+                    assert!(hits.contains(&row), "{row:?} in {category:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn source_names_list_sources_before_the_provider_of_the_same_name() {
+        for name in ["Claude", "codex", "grok"] {
+            let hits = hits(name);
+            assert!(hits.contains(&Row::Quota), "{name}");
+            assert_eq!(hits.first(), Some(&Row::Sources), "{name}");
+        }
+        assert_eq!(hits("OpenCode"), [Row::Sources]);
     }
 
     #[test]
@@ -636,12 +657,10 @@ mod tests {
             ("10 min", Row::Quota),
             ("缓存有效期", Row::Quota),
         ] {
-            let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
-            assert_eq!(hits, [expected], "{query}");
+            assert_eq!(hits(query), [expected], "{query}");
         }
-        let font_hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches("字体")).collect();
-        assert_eq!(font_hits, [Row::Family, Row::NumberFont]);
-        assert!(!Row::ALL.into_iter().any(|r| r.matches("no-such-option")));
+        assert_eq!(hits("字体"), [Row::Family, Row::NumberFont]);
+        assert!(hits("no-such-option").is_empty());
     }
 
     #[test]
@@ -658,8 +677,7 @@ mod tests {
             "配色",
             "ctrl+t",
         ] {
-            let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
-            assert_eq!(hits, [Row::Theme], "{query}");
+            assert_eq!(hits(query), [Row::Theme], "{query}");
         }
         for query in [
             "backdrop",
@@ -685,8 +703,7 @@ mod tests {
             "实色",
             "窗口材质",
         ] {
-            let hits: Vec<_> = Row::ALL.into_iter().filter(|r| r.matches(query)).collect();
-            assert_eq!(hits, [Row::Material], "{query}");
+            assert_eq!(hits(query), [Row::Material], "{query}");
         }
         for english in [false, true] {
             let base = Preferences {
