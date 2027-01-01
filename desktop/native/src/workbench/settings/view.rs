@@ -6,7 +6,9 @@ use gpui::{
 use super::{
     Category, Field, Form, Pane, Preferences, Row, Save, Sky, Workbench,
     catalog::{self, DetailSlot},
-    controls::{FocusScroll, SegmentedSpec, segmented_control, setting_card},
+    controls::{
+        FocusScroll, SegmentedSpec, row_heading, row_text, segmented_control, setting_card,
+    },
     flow::{Aim, Flow, Follow, INSET},
     live_status,
     reading::FontKind,
@@ -601,38 +603,15 @@ impl Workbench {
                 .rounded(px(6.))
                 .border_2()
                 .border_color(gpui::transparent_black())
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        // 堆叠时主轴是竖直的，宽度要另行限定，长说明才会换行。
-                        .when(stack_inline, |el| el.w_full().flex_none())
-                        .flex()
-                        .items_center()
-                        .gap(px(12.))
-                        .child(icon.sized(sky.metrics.px(18.)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .gap(px(12.))
-                                        .flex_wrap()
-                                        .items_center()
-                                        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                                        .when_some(row.shortcut(), |el, (key, _)| el.child(key)),
-                                )
-                                .child(div().text_color(rgb(sky.secondary)).child(description))
-                                .when_some(
-                                    font.and_then(|kind| self.font_notice(kind)),
-                                    |el, message| el.child(text!(message)),
-                                ),
-                        ),
-                )
+                .child(row_heading(
+                    icon,
+                    row_text(title, row.shortcut().map(|(key, _)| key), description, sky).children(
+                        font.and_then(|kind| self.font_notice(kind))
+                            .map(|notice| text!(notice)),
+                    ),
+                    stack_inline,
+                    sky,
+                ))
                 .child(picker),
         )
     }
@@ -668,20 +647,7 @@ impl Workbench {
             .border_color(gpui::transparent_black())
             .focus(move |s| sky.focus_outline(s))
             .child(icon.sized(sky.metrics.px(18.)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                    .child(
-                        div()
-                            .text_color(rgb(sky.secondary))
-                            .child(row.description(p)),
-                    )
-                    .child(text!(summary)),
-            );
+            .child(row_text(title, None, row.description(p), sky).child(text!(summary)));
         let body = match form {
             Form::Sources => self.source_list(pane, sky, stack, cx),
             Form::Ssh => self.ssh_list(pane, sky, stack, cx),
@@ -752,21 +718,7 @@ impl Workbench {
             .on_click(cx.listener(move |view, _, window, cx| view.jump_to_setting(row, window, cx)))
             .child(icon.sized(sky.metrics.px(18.)))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(12.))
-                            .flex_wrap()
-                            .items_center()
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                            .when_some(row.shortcut(), |el, (key, _)| el.child(key)),
-                    )
-                    .child(div().text_color(rgb(sky.secondary)).child(description))
+                row_text(title, row.shortcut().map(|(key, _)| key), description, sky)
                     .when(below, |el| el.child(div().child(value)))
                     .when_some(
                         FontKind::of(row).and_then(|kind| self.font_notice(kind)),

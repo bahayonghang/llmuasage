@@ -68,6 +68,44 @@ pub(super) fn setting_card(chrome: Chrome, highlighted: bool) -> Div {
         .border_color(rgb(if highlighted { sky.focus } else { sky.divider }))
 }
 
+/// 设置行的文字：标题与快捷键、说明。其余各行由调用处接在后面。
+pub(super) fn row_text(
+    title: &'static str,
+    shortcut: Option<&'static str>,
+    description: &'static str,
+    sky: Sky,
+) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .gap(px(12.))
+                .flex_wrap()
+                .items_center()
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                .children(shortcut),
+        )
+        .child(div().text_color(rgb(sky.secondary)).child(description))
+}
+
+/// 设置行里控件之前的部分。
+pub(super) fn row_heading(icon: Icon, text: Div, stack: bool, sky: Sky) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        // 堆叠时主轴是竖直的，宽度要另行限定，长说明才会换行。
+        .when(stack, |el| el.w_full().flex_none())
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(icon.sized(sky.metrics.px(18.)))
+        .child(text)
+}
+
 pub(super) struct FocusScroll<'a> {
     pub reveal: &'a crate::workbench::controls::Reveal,
     pub scroll: &'a gpui::ScrollHandle,
