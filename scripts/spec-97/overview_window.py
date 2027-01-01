@@ -17,6 +17,7 @@ from calibrate_frames import overview_ready, trend_ready
 from reading_window import ReadingWindow, visible
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
                           private_desktop, require, save, until)
+from status_window import pixels
 from uia_properties import texts
 from workload import check_folders, isolate
 
@@ -534,6 +535,142 @@ def composition(args, work, receipt):
                     "A period lost a part")
 
 
+def keyboard(args, work, receipt):
+    """Granularity, bar height and dates without a pointer. Only the dates outlive the run."""
+    env, db = fixture(args.db, work)
+    composed(db, [(day, 100_000, 30_000, 20_000) for day in range(30)])
+    prefs = db.parent / "desktop.json"
+    save(prefs, dict(locale="zh", filter={"timezone": "UTC"}))
+
+    def tab_until(win, key, back=False):
+        for _ in range(60):
+            if back:
+                with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+                    win.key(wc.VK_TAB)
+            else:
+                win.key(wc.VK_TAB)
+            if [n["id"] for n in win.snapshot() if n["focused"]] == [key]:
+                return
+        raise RuntimeError("Could not tab to " + key)
+
+    def chosen(nodes, unit, basis):
+        check_choice(nodes, unit, ["hour"])
+        check_basis(nodes, basis)
+
+    with opened(args, env, receipt) as win:
+        chosen(win.see("starts automatic", "3,000,000", "Token 趋势", contains=["按日显示", "1 / 30"]),
+               "auto", "basis-composition")
+        tab_until(win, "granularity-week")
+        win.key(wc.VK_RETURN)
+        win.focus("weeks from the keyboard", "granularity-week", "3,000,000", contains=["按周显示", "1 / 5"])
+        tab_until(win, "basis-input-output")
+        win.key(wc.VK_SPACE)
+        chosen(win.focus("input and output from the keyboard", "basis-input-output", "350,000 Token"),
+               "week", "basis-input-output")
+        tab_until(win, "overview-trend")
+        win.key(wc.VK_END)
+        win.focus("last week", "overview-trend", contains=["5 / 5", "输入＋输出 · "])
+        win.capture(1280, "dark", "keyboard-week")
+        tab_until(win, "custom", back=True)
+        win.key(wc.VK_RETURN)
+        win.focus("calendar", "range-since")
+        win.enter("2026-05-10")
+        win.key(wc.VK_TAB)
+        win.enter("2026-05-19")
+        win.key(wc.VK_RETURN)
+        win.focus("a draft reads nothing", "range-until", "3,000,000")
+        tab_until(win, "range-apply")
+        win.key(wc.VK_RETURN)
+        # The selections stay, the totals follow the ten days.
+        chosen(win.focus("dates from the keyboard", "custom", "1,000,000", "2026-05-10 → 2026-05-19",
+                         contains=["按周显示", "/ 3"]), "week", "basis-input-output")
+        win.capture(1280, "dark", "keyboard-dates")
+    after = json.loads(prefs.read_bytes())
+    receipt["saved"] = after
+    require(after["range_preset"] == "custom" and (after["filter"]["since"], after["filter"]["until"])
+            == ("2026-05-10", "2026-05-19"), "The dates were not saved")
+    # "window" follows the chosen dates and existed before the granularity did.
+    require(set(after) <= {"auto_refresh_ms", "filter", "locale", "range_preset", "theme", "window"}
+            and set(after["filter"]) <= {"since", "until", "timezone"}, f"A view choice was saved: {after}")
+    # The same preferences start a new run with the defaults.
+    with opened(args, env, receipt) as win:
+        chosen(win.see("a new run", "1,000,000", "2026-05-10 → 2026-05-19", contains=["按日显示", "1 / 10"]),
+               "auto", "basis-composition")
+
+
+def profile_of(image, box, background):
+    """Share of ink in each row of one bar, from the baseline up."""
+    left, top, right, bottom = box
+    return [sum(abs(image.getpixel((x, y)) - background) > 127 for x in range(left, right)) / (right - left)
+            for y in range(bottom - 1, top - 1, -1)]
+
+
+def contrast(args, work, receipt):
+    """Diagnostic build only. Two system colours keep the parts apart, in the key and in every bar."""
+    env, db = fixture(args.db, work)
+    env = dict(env, CALENDAR_TWO_COLOURS="1")
+    receipt["simulated_contrast"] = True
+    # Palette checks of the startup frame belong to the real themes.
+    ReadingWindow.capture_overview = lambda self, *_, **__: None
+    for theme, count in (("dark", 180), ("light", 180), ("dark", 12)):
+        background = 0 if theme == "dark" else 255
+        composed(db, [(day, 100_000, 35_000, 25_000) for day in range(count)])
+        save(db.parent / "desktop.json", dict(locale="zh", theme=theme, filter={"timezone": "UTC"}))
+        with opened(args, env, receipt, theme) as win:
+            for width in (1280, 720):
+                win.layout(width)
+                win.click("Token 趋势", reveal(win, "Token 趋势"))
+                win.key(wc.VK_END)
+                nodes = win.focus(f"{theme} {count} at {width}", "overview-trend", f"{count} / {count}", "缓存及其他",
+                                  "非缓存输入", "输出", "Token · 100,000   缓存及其他 · 40,000   非缓存输入 · 35,000   输出 · 25,000")
+                sleep(.5)
+                with pixels(win) as read:
+                    image = Image.frombytes("RGB", win.size(), read().tobytes(), "raw", "BGRX")
+                name = f"contrast-{theme}-{count}-{width}.png"
+                image.save(win.out / name)
+                receipt["images"].append(dict(file=name, sha256=digest(win.out / name), client_px=win.size()))
+                grey = image.convert("L")
+                plot, = [n for n in nodes if n["id"] == "overview-trend"]
+                x0, y0 = gui.ScreenToClient(win.hwnd, (round(plot["left"]), round(plot["y"] - plot["height"] / 2)))
+                x1, y1 = x0 + round(plot["width"]), y0 + round(plot["height"])
+                ink = lambda x, y: abs(grey.getpixel((x, y)) - background) > 127
+                # The axis is the lowest full line above the dates.
+                lines = [y for y in range(y0 + 4, y1 - 4) if sum(ink(x, y) for x in range(x0 + 20, x1 - 20, 5))
+                         > .97 * len(range(x0 + 20, x1 - 20, 5))]
+                require(lines, "No axis")
+                axis = min(y for y in lines if y > (y0 + y1) / 2)
+                row = [ink(x, axis - 4) for x in range(x0, x1)]
+                edges = [x0 + i for i in range(1, len(row)) if row[i] != row[i - 1]]
+                bars = [(a, b) for a, b in zip(edges, edges[1:]) if ink(a, axis - 4)]
+                bars = [bar for bar in bars if bar[1] - bar[0] >= 2]
+                require(len(bars) >= count - 1, f"{len(bars)} separate bars of {count}")
+                seen = []
+                for a, b in bars[1:count - 1]:
+                    shares = profile_of(grey, (a, y0 + 30, b, axis), background)
+                    solid = next(i for i, share in enumerate(shares) if share < 1)
+                    top = next(i for i in range(solid + 8, len(shares)) if not any(shares[i:i + 6]))
+                    middle = solid + round((top - solid) * 35 / 60)
+                    parts = [shares[2:solid - 2], shares[solid + 4:middle - 4], shares[middle + 4:top - 4]]
+                    seen.append([round(sum(part) / len(part), 3) for part in parts] + [round(solid / top, 3)])
+                lows, highs = [min(s[i] for s in seen) for i in range(4)], [max(s[i] for s in seen) for i in range(4)]
+                receipt.setdefault("textures", []).append(dict(theme=theme, periods=count, width=width, bars=len(bars),
+                    bar_px=[min(b - a for a, b in bars), max(b - a for a, b in bars)], low=lows, high=highs))
+                require(lows[0] == 1 and abs(lows[3] - .4) < .03 and abs(highs[3] - .4) < .03, f"Wrong solid part {seen[:3]}")
+                require(.15 < min(lows[1:3]) and max(highs[1:3]) < .85, f"A patterned part is blank or solid: {lows} {highs}")
+                # The key shows each pattern at a readable size, whatever the width of the bars.
+                swatches = []
+                for label in ("缓存及其他", "非缓存输入", "输出"):
+                    node = min((n for n in nodes if n["name"] == label and n["role"] == "ControlType.Text"
+                                and y0 <= gui.ScreenToClient(win.hwnd, (0, round(n["y"])))[1] <= y1), key=lambda n: n["y"])
+                    right, mid = gui.ScreenToClient(win.hwnd, (round(node["left"]), round(node["y"])))
+                    size, gap = round(12 * win.dpi / 96), round(4 * win.dpi / 96)
+                    swatches.append(grey.crop((right - gap - size + 1, mid - size // 2 + 1, right - gap - 1, mid + size // 2 - 1)))
+                shares = [sum(abs(v - background) > 127 for v in s.getdata()) / (s.width * s.height) for s in swatches]
+                receipt["textures"][-1]["key"] = [round(v, 3) for v in shares]
+                require(shares[0] > .97 and all(.2 < v < .8 for v in shares[1:])
+                        and swatches[1].tobytes() != swatches[2].tobytes(), f"The key does not tell the parts apart: {shares}")
+
+
 def heavy(db):
     """Three months of heavy use, with every note the page can add: a gap, a measured zero,
     parts above the total, unclassified and separate reasoning tokens, and earlier accounting."""
@@ -966,7 +1103,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("exe", "db", "out"):
         parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
-    cases = {"matrix": matrix, "granularity": granularity, "composition": composition, "first-screen": first_screen, "startup": startup, "retry": retry, "refresh": refresh, "zoom": zoom,
+    cases = {"matrix": matrix, "granularity": granularity, "composition": composition, "keyboard": keyboard,
+             "contrast": contrast, "first-screen": first_screen, "startup": startup, "retry": retry, "refresh": refresh, "zoom": zoom,
              "stale-custom": stale_range, "stale-rolling": stale_range,
              "rank-history": long_rank, "rank-model": long_rank}
     parser.add_argument("--case", choices=cases, required=True)

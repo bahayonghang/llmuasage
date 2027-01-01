@@ -441,6 +441,52 @@ def keyboard(args, env, receipt, db):
         stored(prefs, lambda p: not p.get("schedule_minutes"))
 
 
+def busy_page(win, policy, days, interval):
+    """Use every other form in the same category, then search inside it."""
+    win.choose_id("source-claude-toggle")
+    win.choose_id("sync-days")
+    win.ctrl("A")
+    win.enter(str(days))
+    win.choose_id("sync-save")
+    until("Sync defaults were not saved",
+          lambda: json.loads(policy.read_bytes()).get("sync", {}).get("recent_days") == days)
+    win.choose_id(f"scheduled-sync-{interval}")
+    click_control(win, "data")
+    win.ctrl("F")
+    win.enter("SSH")
+    win.see("search while SSH is open", "Search results")
+    win.key(wc.VK_RETURN)
+    win.focus("jump in the same category", "remote-hosts")
+
+
+def register(args, env, receipt, db):
+    """A passed test still registers its host after the other forms were saved in between."""
+    policy, prefs = db.parent / "sync-policy.json", db.parent / "desktop.json"
+    save(policy, dict(version=1, sources=dict(enabled=["codex"])))
+    save(prefs, dict(locale="en", theme="light"))
+    with opened(args, env, receipt) as win:
+        settings(win, "data")
+        for field, value in (("ssh-label", "latelab"), ("ssh-target", "latelab.invalid")):
+            win.choose_id(field)
+            win.enter(value)
+        win.choose_id("ssh-test")
+        win.see("passed", contains=["Test passed"])
+        tested = calls(env)
+        busy_page(win, policy, 4, 1)
+        require(calls(env) == tested, "Another form contacted SSH")
+        nodes = win.see("draft kept", contains=["Test passed"])
+        values = {n["id"]: n["value"] for n in nodes if n["id"] in ("ssh-label", "ssh-target")}
+        # UI Automation only gets the length of the target.
+        require(values == {"ssh-label": "latelab", "ssh-target": "*" * len("latelab.invalid")}, f"Lost the draft: {values}")
+        win.choose_id("ssh-save")
+        win.see("registered", contains=["Registered and enabled"])
+        win.shot("registered-late", 1280, "light")
+    require("latelab" in invoke(env, "remote", "list"), "Host was not registered")
+    document = json.loads(policy.read_bytes())
+    require(sorted(document["sources"]["enabled"]) == ["claude", "codex"] and document["sync"]["recent_days"] == 4
+            and json.loads(prefs.read_bytes())["schedule_minutes"] == 15, "Registration undid another form")
+
+
 def ssh(args, env, receipt, db):
     root = Path(env["SSH_FIXTURE"])
     policy = db.parent / "sync-policy.json"
@@ -462,23 +508,6 @@ def ssh(args, env, receipt, db):
         (root / "mode").write_text("ok")
         return child()
 
-    def busy_page(days, interval):
-        """Use every other form in the same category, then search inside it."""
-        win.choose_id("source-claude-toggle")
-        win.choose_id("sync-days")
-        win.ctrl("A")
-        win.enter(str(days))
-        win.choose_id("sync-save")
-        until("Sync defaults were not saved",
-              lambda: json.loads(policy.read_bytes()).get("sync", {}).get("recent_days") == days)
-        win.choose_id(f"scheduled-sync-{interval}")
-        click_control(win, "data")
-        win.ctrl("F")
-        win.enter("SSH")
-        win.see("search while SSH is open", "Search results")
-        win.key(wc.VK_RETURN)
-        win.focus("jump in the same category", "remote-hosts")
-
     with opened(args, env, receipt) as win:
         settings(win, "data")
         for field, value in (("ssh-label", "longlab"), ("ssh-target", "longlab.invalid")):
@@ -486,13 +515,13 @@ def ssh(args, env, receipt, db):
             win.enter(value)
         win.choose_id("ssh-test")
         win.see("passed", contains=["Test passed"])
-        busy_page(4, 1)
+        busy_page(win, policy, 4, 1)
         nodes = win.see("result kept", contains=["Test passed"])
         require(next(n for n in nodes if n["id"] == "ssh-save")["enabled"], "The passed test was dropped")
         win.shot("result-kept", 1280, "light")
 
         process = start("ssh-test", "Testing connection")
-        busy_page(5, 2)
+        busy_page(win, policy, 5, 2)
         win.see("test still running", contains=["Testing connection"])
         require(process.is_running(), "An action in the same category stopped the test")
         click_control(win, "general")
@@ -674,8 +703,8 @@ def composition(args, env, receipt, db):
             win.see(name + ": then Settings", "Overview", absent=["Data & Sync"])
 
 
-CASES = dict(offline=offline, aliases=aliases, ranking=ranking, order=order, keyboard=keyboard, ssh=ssh, receipts=receipts,
-             layers=layers, composition=composition)
+CASES = dict(offline=offline, aliases=aliases, ranking=ranking, order=order, keyboard=keyboard, ssh=ssh,
+             register=register, receipts=receipts, layers=layers, composition=composition)
 
 
 def main():

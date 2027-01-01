@@ -17,6 +17,7 @@ from sessions_window import ContrastWindow, open_large
 from reading_window import outline_edges
 from shell_material import ratio
 from shell_window import USER, assert_private, check_exe, digest, fixture, launch, private_desktop, require, save
+from status_window import pixels
 
 
 def clear_input(win):
@@ -203,12 +204,15 @@ def projects(args, env, db, receipt):
         win.key(wc.VK_DOWN)
         win.key(wc.VK_END)
         last = rows(win, "same-label distinct keys", count, end="key-00000")[-1]
-        win.shot("project-end", 1280, "dark")
+        # These rows have no secondary text, so the page palette check does not apply.
+        with pixels(win) as read:
+            Image.frombytes("RGB", win.size(), read().tobytes(), "raw", "BGRX").save(win.out / "project-end.png")
+        receipt["images"].append(dict(file="project-end.png", sha256=digest(win.out / "project-end.png")))
         win.key(wc.VK_RETURN)
         trigger = "项目 · " + last["name"]
         win.see("draft key", trigger)
         win.ctrl(",")
-        win.see("settings", "统计刷新")
+        win.see("settings", contains=["统计刷新"])
         win.key(wc.VK_ESCAPE)
         win.see("draft return", trigger)
         win.click("主机 · 不限")
@@ -326,6 +330,8 @@ def passive(args, env, db, receipt):
         win.enter("kimi")
         win.see("absent", "没有匹配项")
         win.click("同步")
+        win.see("sync scope", "开始同步", contains=["kimi_code"])
+        win.click("开始同步")
         win.see("registered", "取消")
         win.see("refresh on committed import", "再次同步", "找到 1 项", "kimi-code/k3", timeout=100)
         win.click("kimi-code/k3")

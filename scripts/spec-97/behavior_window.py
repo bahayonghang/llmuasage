@@ -251,7 +251,7 @@ def check_contrast(win, theme):
         pair = ((255, 255, 255), (0, 0, 0))
         ink, paper = pair if theme == "dark" else pair[::-1]
     elif theme == "dark":
-        ink, paper = (231, 237, 243), (24, 33, 43)
+        ink, paper = (231, 237, 243), (36, 36, 36)
     else:
         ink, paper = (36, 48, 58), (255, 255, 255)
     require(colors.get(ink, 0) >= 5 and colors.get(paper, 0) >= 100,
@@ -269,7 +269,7 @@ def check_contrast(win, theme):
 
 
 def exercise(args, env, db, receipt):
-    save(db.parent / "desktop.json", dict(range_preset="all", auto_refresh_ms=0,
+    save(db.parent / "desktop.json", dict(range_preset="all", auto_refresh_ms=0, backdrop="solid",
                                           filter={"timezone": "UTC"}))
     evidence(db)
     receipt["fixture_sha256"] = digest(db)
