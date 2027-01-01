@@ -1,15 +1,9 @@
 //! Choosing the trend's period length. The shared query decides what a range allows.
-use gpui::{AnyElement, Context, Div, Role, div, prelude::*, px, rgb};
+use gpui::{Context, Div, div, prelude::*, rgb};
 use llmusage::query::{TrendGranularity, TrendLimit, TrendOption, TrendUnit};
 
-use super::{Insights, Preferences, Sky, View, Workbench};
-use crate::workbench::{
-    controls::{Reveal, Unavailable},
-    live_status,
-};
-
-// After the range controls and before the chart.
-pub(super) const ORDER: isize = 39;
+use super::{Insights, Preferences, Sky, View, Workbench, choices::Choice};
+use crate::workbench::live_status;
 
 fn identity(choice: TrendGranularity, p: Preferences) -> (&'static str, &'static str) {
     match choice {
@@ -124,49 +118,26 @@ impl Workbench {
         let p = self.prefs;
         let state = &self.insights;
         let options = state.options.as_ref()?;
-        let mut focused = None;
-        let mut row = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(4.))
-            .p(px(4.))
-            .rounded(px(8.))
-            .bg(rgb(sky.rail));
         let automatic = TrendOption {
             granularity: TrendGranularity::Auto,
             limit: None,
         };
-        for (index, option) in std::iter::once(&automatic).chain(options).enumerate() {
-            let choice = option.granularity;
-            let (id, name) = identity(choice, p);
-            let focus = self.actions.focus(id, ORDER, cx);
-            if self.reveal.targets(&focus) {
-                focused = Some(index);
-            }
-            let control = sky
-                .selection(
+        let choices = self.choice_rail(
+            ("trend-granularity", p.tr("趋势粒度", "Trend granularity")),
+            state.view.granularity,
+            std::iter::once(&automatic).chain(options).map(|option| {
+                let (id, name) = identity(option.granularity, p);
+                Choice {
+                    value: option.granularity,
                     id,
                     name,
-                    Role::RadioButton,
-                    choice == state.view.granularity,
-                    option.limit.is_some(),
-                )
-                .track_focus(&focus);
-            let control: AnyElement = match option.limit {
-                // Keep it focusable: the reason belongs to the control itself.
-                Some(limit) => {
-                    Unavailable::inline_control(control.aria_description(reason(limit, p)), sky)
-                        .into_any_element()
+                    blocked: option.limit.map(|limit| reason(limit, p)),
                 }
-                None => control
-                    .on_click(
-                        cx.listener(move |view, _, _, cx| view.select_granularity(choice, cx)),
-                    )
-                    .into_any_element(),
-            };
-            row = row.child(control);
-        }
+            }),
+            Self::select_granularity,
+            sky,
+            cx,
+        );
         let note = if state.pending() && state.data.is_some() {
             p.tr("正在更新趋势…", "Updating trend…").to_owned()
         } else {
@@ -180,15 +151,7 @@ impl Workbench {
                 .flex_wrap()
                 .items_center()
                 .gap(sky.metrics.gap(12.))
-                .child(
-                    div()
-                        .id("trend-granularity")
-                        .accessibility_id("trend-granularity")
-                        .role(Role::RadioGroup)
-                        .aria_label(p.tr("趋势粒度", "Trend granularity"))
-                        .max_w_full()
-                        .child(Reveal::child(row, focused, &state.scroll)),
-                )
+                .child(choices)
                 .child(self.basis_control(sky, cx))
                 .child(
                     live_status("granularity-note", note)
