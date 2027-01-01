@@ -116,7 +116,7 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .pl(px(12.))
-                    .child(self.identity(sky).pr(px(8.)))
+                    .child(self.identity().pr(px(8.)))
                     .when_some(self.hint_name(window), |row, title| {
                         row.child(
                             div()

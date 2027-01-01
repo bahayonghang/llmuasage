@@ -3,13 +3,13 @@ import argparse
 import hashlib
 import json
 import os
-import struct
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from package import check_icon, icon_groups, icon_images
 from workload import ROOT, digest, require
 
 
@@ -40,7 +40,6 @@ def inspect(setup, source, expected):
                     'expected unsigned GUI executable')
             require(b'ProductName: llmusage' in info and
                     ('ProductVersion: ' + expected['version']).encode() in info, 'product metadata')
-            require(b'ICON' in info, 'missing icon')
             require(b'CompanyName: bahayonghang' in info, 'unexpected publisher')
             if image == setup:
                 require(b'FileDescription: llmusage native x64' in info.splitlines(), 'incorrect installer description')
@@ -50,12 +49,10 @@ def inspect(setup, source, expected):
         icon = (ROOT / 'desktop/native/packaging/icon.ico').read_bytes()
         require(hashlib.sha256(icon).hexdigest() == '5bc676ffc271317b14fcc092964753cdde70645b52b2125a57ebdb6ea4df5738',
                 'Icon differs from the original product')
-        count, = struct.unpack_from('<H', icon, 4)
-        require(count > 0, 'empty product icon')
-        for i in range(count):
-            size, offset = struct.unpack_from('<II', icon, 6 + i * 16 + 8)
-            actual = archive('x', '-so', '-tPE', app, rf'.rsrc\ICON\{i + 1}')
-            require(actual == icon[offset:offset + size], 'installed icon differs from old product')
+        check_icon(app, icon)
+        # NSIS chooses its own group ID. Its images must still come from the same file.
+        images, = icon_groups(setup).values()
+        require(sorted(images) == sorted(icon_images(icon)), 'installer icon differs from the product icon')
     return names
 
 
