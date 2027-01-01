@@ -313,9 +313,9 @@ while constraining its inner card stream to at most 980 px wide. At 760 px and
 below keep a 56 px rail with a search trigger. All 7 categories use standard
 64 px min-height, 8 px radius, bordered setting cards. General (Language and
 Statistics refresh) and Appearance & Typography use inline direct controls
-(segmented selectors, switches, sliders, steppers, and searchable scrollable
-font lists), with independent Reset actions for Glass/Appearance and
-Typography. Data sources, SSH, Sync, Schedule and Quota keep their existing
+(segmented selectors, switches, sliders and steppers). The two font rows show
+the current face on a button that opens the shared popover. Glass/Appearance
+and Typography keep independent Reset actions. Data sources, SSH, Sync, Schedule and Quota keep their existing
 expandable business forms inside the unified card frame. Search includes
 collapsed choices and bilingual `Reading` / `阅读` aliases across all
 typography rows; aliases for hidden or OS-unsupported material controls route
@@ -333,12 +333,42 @@ records were kept. Refresh the report and reopen the scope review. During
 settings or editing, preserve the current task and show the warning on
 **Retry sync**. Only a fresh confirmation can start another import.
 
+### Shared popover
+
+Use one popover component for choices that do not fit in a setting row. Draw
+it with GPUI's deferred drawing and anchoring, on the opaque sheet colour with
+a 1 px control-edge border, an 8 px radius and no outer shadow. Show at most
+one at a time.
+
+Open it 4 px below its trigger and keep it at least 8 px inside the window.
+Flip it above when the space below is too small and the space above is larger,
+and never cover the caption buttons. Decide the side from the preferred size,
+not from the current content, so filtering cannot make it jump. When neither
+side can hold two thirds of the content, let it cover the trigger. Follow the
+trigger when the window is resized. Opening, filtering and closing must not
+change the page height or its scroll position.
+
+While it is open, a press anywhere outside only closes it, including a press
+on the caption buttons or on the trigger. Nothing below reacts, and the page
+does not scroll. Escape and Alt+Left close this layer first and return focus to
+the trigger. An active input method composition keeps Escape until it ends.
+Tab order continues from the trigger into the popover, and tabbing out of it
+closes it. Switching to another window leaves it open.
+
+Expose the setting name, the current value and the expanded state on the
+trigger, and the setting name on the popover.
+
 ### Reading preferences
 
 Keep the default 14/24 type rhythm, 100% app scale and standard density.
-Offer local text families through a searchable scrollable list (single Tab
-stop with arrow-key roaming, no 4-per-page pagination) with a Segoe UI
-fallback, including CJK and symbols on custom faces. Add an optional
+Offer local text and number families in the shared popover, each with a search
+box, a count and a virtual list of fixed height (single Tab stop with arrow-key
+roaming). Arrow keys only move the highlight. A click or Enter applies the
+family at once and keeps the popover open, and closing it does not undo the
+choice. Start at the current family. Say in place when fonts are still loading,
+when nothing matches, when the saved family is missing and when the choice
+could not be saved. Keep a Segoe UI fallback, including CJK and symbols on
+custom faces. Add an optional
 DirectWrite-verified monospace `number_font` (default Auto) wired dynamically
 to numeric columns and live preview across all report pages. Keep numeric
 columns on a tabular face even when the chosen text family has proportional

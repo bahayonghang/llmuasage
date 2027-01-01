@@ -11,7 +11,10 @@ mod ssh;
 mod sync;
 mod view;
 
-use std::{cell::RefCell, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    time::Duration,
+};
 
 use gpui::{
     AppContext, Context, Div, Entity, FocusHandle, ScrollHandle, Subscription, Task,
@@ -53,6 +56,8 @@ pub(super) struct Pane {
     visible: RefCell<catalog::VisibleIndexMap>,
     actions: super::controls::CommandStops,
     jump: Option<Row>,
+    /// 搜索跳转后的首帧把目标行顶到列表上沿，此后不再挪动滚动位置。
+    landing: Cell<bool>,
     highlight: Option<Task<()>>,
     hint: Option<&'static str>,
 }
@@ -111,6 +116,8 @@ impl Workbench {
         if self.settings.is_some() {
             return;
         }
+        // 从浮层里进入设置时，返回后焦点应落在浮层的触发按钮上。
+        self.close_popover(window, cx);
         let invoker = self.panel_invoker(window, &self.focus[Control::Settings as usize], cx);
         self.export.clear();
         self.timer = None;
@@ -165,6 +172,7 @@ impl Workbench {
             actions: Default::default(),
             expanded: None,
             jump: None,
+            landing: Cell::default(),
             highlight: None,
             hint: None,
         };
@@ -216,18 +224,9 @@ impl Workbench {
         let Some(pane) = &mut self.settings else {
             return;
         };
-        let inline_row = matches!(
-            row,
-            Row::Language
-                | Row::Refresh
-                | Row::Theme
-                | Row::Material
-                | Row::Size
-                | Row::Scale
-                | Row::Density
-        );
         if pane.searching(cx) {
             pane.jump = Some(row);
+            pane.landing.set(true);
             pane.category = row.category();
             pane.show_search = false;
             let delay = cx.background_executor().timer(Duration::from_millis(1800));
@@ -240,14 +239,10 @@ impl Workbench {
                     }
                 });
             }));
-            pane.expanded = (!inline_row).then_some(row);
+            pane.expanded = row.disclosed().then_some(row);
         } else {
             pane.highlight = None;
-            pane.expanded = if inline_row {
-                None
-            } else {
-                (pane.expanded != Some(row)).then_some(row)
-            };
+            pane.expanded = (row.disclosed() && pane.expanded != Some(row)).then_some(row);
         }
         if let Some(index) = pane.visible.borrow().index_of_row(row) {
             pane.scroll[pane.category as usize].scroll_to_top_of_item(index);
@@ -258,9 +253,6 @@ impl Workbench {
             self.load_ssh(cx);
         } else {
             pane.ssh.dismiss();
-        }
-        if matches!(expanded, Some(Row::Family | Row::NumberFont)) {
-            self.prepare_font_picker(row, window, cx);
         }
         cx.notify();
     }
@@ -276,7 +268,7 @@ impl Workbench {
         let Some(pane) = &mut self.settings else {
             return;
         };
-        if pane.search.read(cx).composing() || pane.font_filter_composing(cx) {
+        if pane.search.read(cx).composing() {
             cx.propagate();
             return;
         }
