@@ -1,3 +1,4 @@
+mod granularity;
 mod trend;
 mod update;
 pub(super) use update::Update;
@@ -8,7 +9,10 @@ use gpui::{
     AnyElement, Context, Div, FocusHandle, Role, ScrollAnchor, ScrollHandle, Subscription, Window,
     div, prelude::*, px, rgb, text,
 };
-use llmusage::{SourceKind, query::StatisticsRank};
+use llmusage::{
+    SourceKind,
+    query::{StatisticsRank, TrendGranularity, TrendOption, TrendUnit},
+};
 
 use super::{Control, Workbench};
 use crate::{
@@ -20,11 +24,24 @@ use crate::{
     theme::Sky,
 };
 
+/// How this run displays the trend. These choices outlive a range or page
+/// change, and are never written to preferences.
+#[derive(Default)]
+struct View {
+    granularity: TrendGranularity,
+    /// A choice that the range could not honour, until the next choice or range.
+    rejected: Option<TrendOption>,
+}
+
 #[derive(Default)]
 pub(super) struct State {
     pending: Option<Arc<Cancel>>,
     data: Option<Result<Insights, LoadError>>,
     resume: bool,
+    view: View,
+    // The selection and unit of the last accepted result, and what its range allows.
+    shown: Option<(TrendGranularity, Option<TrendUnit>)>,
+    options: Option<[TrendOption; 4]>,
     cursor: usize,
     scroll: ScrollHandle,
     controls: Option<Box<[Target; 11]>>,
@@ -48,8 +65,57 @@ impl State {
         self.pending.is_some()
     }
 
+    /// The chart on screen already answers the current selection.
     pub(super) fn complete(&self) -> bool {
         matches!(self.data, Some(Ok(_)))
+            && self
+                .shown
+                .is_some_and(|(granularity, _)| granularity == self.view.granularity)
+    }
+
+    /// The chart on screen still answers an earlier selection.
+    pub(super) fn outdated(&self) -> bool {
+        matches!(self.data, Some(Ok(_))) && !self.complete()
+    }
+
+    fn begin(&mut self) -> Arc<Cancel> {
+        self.stop();
+        let ticket = Arc::new(Cancel::default());
+        self.pending = Some(ticket.clone());
+        ticket
+    }
+
+    /// Accepts the newest read only. A range that cannot honour the selection
+    /// returns it to automatic, so the next refresh does not ask again.
+    fn finish(&mut self, ticket: &Arc<Cancel>, result: Result<Insights, LoadError>) -> bool {
+        if !self
+            .pending
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, ticket))
+        {
+            return false;
+        }
+        self.pending = None;
+        if let Ok(data) = &result {
+            self.view.settle(data);
+            if self.shown.is_none_or(|(_, unit)| unit != data.unit) {
+                self.cursor = 0;
+            }
+            self.cursor = self.cursor.min(data.bands.len().saturating_sub(1));
+            self.shown = Some((self.view.granularity, data.unit));
+            self.options = Some(data.options);
+        }
+        self.data = Some(result);
+        true
+    }
+
+    /// Drops everything that belongs to one range, and keeps the display choices.
+    fn clear(&mut self) {
+        self.restore = None;
+        self.resume = false;
+        self.options = None;
+        self.view.rejected = None;
+        self.reset_distribution();
     }
 
     pub(super) fn reset_distribution(&mut self) {
@@ -124,9 +190,7 @@ impl Dimension {
 
 impl Workbench {
     pub(super) fn leave_insights(&mut self) {
-        self.insights.restore = None;
-        self.insights.resume = false;
-        self.insights.reset_distribution();
+        self.insights.clear();
     }
 
     pub(super) fn suspend_overview(&mut self) {
@@ -145,8 +209,8 @@ impl Workbench {
             if self.pending.is_some() || self.stale.is_some() {
                 return;
             }
-            self.timer = None;
-            self.leave_insights();
+            self.insights.restore = None;
+            self.insights.reset_distribution();
         }
         let Some(Ok(summary)) = &self.summary else {
             return;
@@ -158,33 +222,24 @@ impl Workbench {
         let paths = self.paths.clone();
         let scope = self.scope.clone();
         let cutoff = self.cutoff;
-        let cancel = Arc::new(Cancel::default());
-        self.insights.pending = Some(cancel.clone());
-        let task = cancel.clone();
         let summary = summary.clone();
-        let read =
-            cx.background_spawn(
-                async move { reader.insights(&paths, scope, cutoff, summary, &task) },
-            );
+        self.timer = None;
+        let ticket = self.insights.begin();
+        let task = ticket.clone();
+        let granularity = self.insights.view.granularity;
+        let read = cx.background_spawn(async move {
+            reader.insights(&paths, scope, cutoff, granularity, summary, &task)
+        });
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |view, cx| {
-                let state = &mut view.insights;
-                if !state
-                    .pending
-                    .as_ref()
-                    .is_some_and(|current| Arc::ptr_eq(current, &cancel))
-                {
+                let changed = matches!(result, Err(LoadError::Changed));
+                if !view.insights.finish(&ticket, result) {
                     return;
                 }
-                state.pending = None;
-                if let Ok(data) = &result {
-                    state.cursor = state.cursor.min(data.bands.len() - 1);
-                }
-                if matches!(result, Err(LoadError::Changed)) {
+                if changed {
                     view.stale = Some(LoadError::Changed);
                 }
-                state.data = Some(result);
                 view.schedule(cx);
                 cx.notify();
             });
@@ -220,7 +275,11 @@ impl Workbench {
             .mt(sky.metrics.gap(20.))
             .pt(sky.metrics.gap(16.))
             .border_t_1()
-            .border_color(rgb(sky.divider));
+            .border_color(rgb(sky.divider))
+            .flex()
+            .flex_col()
+            .gap(sky.metrics.gap(12.))
+            .children(self.granularity_bar(sky, cx));
         let section =
             match &self.insights.data {
                 None if self.insights.pending.is_some() => {
@@ -276,12 +335,14 @@ impl Workbench {
                         .when(!stack, |col| col.w(gpui::relative(0.4)))
                         .child(self.ranking(Dimension::Source, &data.sources, sky, window, cx))
                         .child(self.ranking(Dimension::Model, &data.models, sky, window, cx));
-                    content
-                        .flex()
-                        .gap(sky.metrics.gap(24.))
-                        .when(stack, |row| row.flex_col())
-                        .child(div().min_w_0().when(!stack, |col| col.flex_1()).child(plot))
-                        .child(rankings)
+                    content.child(
+                        div()
+                            .flex()
+                            .gap(sky.metrics.gap(24.))
+                            .when(stack, |row| row.flex_col())
+                            .child(div().min_w_0().when(!stack, |col| col.flex_1()).child(plot))
+                            .child(rankings),
+                    )
                 }
             };
         summary.child(section).into_any_element()
@@ -314,19 +375,21 @@ impl Workbench {
                     view.load_insights(true, cx);
                 }
             }));
-        content
-            .flex()
-            .flex_wrap()
-            .gap(sky.metrics.gap(12.))
-            .items_center()
-            .child(
-                div()
-                    .id("trend-error")
-                    .role(Role::Status)
-                    .aria_label(reason.clone())
-                    .child(text!(reason)),
-            )
-            .child(button)
+        content.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(sky.metrics.gap(12.))
+                .items_center()
+                .child(
+                    div()
+                        .id("trend-error")
+                        .role(Role::Status)
+                        .aria_label(reason.clone())
+                        .child(text!(reason)),
+                )
+                .child(button),
+        )
     }
 
     fn ranking(

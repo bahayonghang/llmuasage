@@ -164,3 +164,11 @@ class ReadbackTests(unittest.TestCase):
                 incorrect[index] = "wrong"
                 with self.subTest(label=labels[index]):
                     self.assertFalse(trend_ready(incorrect, db))
+            # Two days of records are hourly, with one band for the gap between them.
+            db.execute("INSERT INTO usage_event VALUES('2026-11-15T06:30:00Z', 'codex', 'alpha', 7, 7, 0)")
+            hours = ["2026-11-14 00:00 +00:00", "2026-11-15 07:00 +00:00",
+                     "2026-11-14 00:00 +00:00", "2026-11-14 01:00 +00:00"]
+            hourly = [*labels[:4], "短横线：无记录", labels[4], "1 / 3", *hours, *labels[10:]]
+            hourly[15] = hourly[19] = "40"
+            self.assertTrue(trend_ready(hourly, db, hourly=True))
+            self.assertFalse(trend_ready(hourly, db))

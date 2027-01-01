@@ -305,7 +305,9 @@ pub enum StatisticsSplit {
     Source,
 }
 
-fn calendar_bounds(label: &str) -> Option<(&'static str, chrono::NaiveDate, chrono::NaiveDate)> {
+pub(super) type CalendarBounds = (&'static str, chrono::NaiveDate, chrono::NaiveDate);
+
+pub(super) fn calendar_bounds(label: &str) -> Option<CalendarBounds> {
     use chrono::NaiveDate;
     if let Ok(day) = label.parse::<NaiveDate>() {
         return Some(("day", day, day));
@@ -498,11 +500,26 @@ impl Dashboard {
         split: Option<StatisticsSplit>,
         drill: &super::RecordScope,
     ) -> Result<StatisticsDistribution> {
+        self.with_read_snapshot(|| {
+            let key = self.statistics_bucket_expr(filter, "all", "event_at")?;
+            self.read_distribution(filter, metric, split, drill, &key, calendar_bounds)
+        })
+    }
+
+    /// Groups matching events by `key`. `bounds` maps a non-hour label to its unit and dates.
+    pub(super) fn read_distribution(
+        &self,
+        filter: &QueryFilter,
+        metric: StatisticsMetric,
+        split: Option<StatisticsSplit>,
+        drill: &super::RecordScope,
+        key: &str,
+        bounds: fn(&str) -> Option<CalendarBounds>,
+    ) -> Result<StatisticsDistribution> {
         let window = self.window.bind(filter);
         let scope = drill.event_filter(&window, None);
         let where_sql = scope.where_sql();
         self.with_read_snapshot(|| {
-            let key = self.statistics_bucket_expr(filter, "all", "event_at")?;
             let sql = format!(
                 "SELECT {key} AS label, model, source, input_tokens, output_tokens, total_tokens,
                 CASE WHEN {PRICED} THEN cost_with_cache_usd END
@@ -543,7 +560,7 @@ impl Dashboard {
             };
             let mut periods = Vec::with_capacity(buckets.len());
             for (label, bucket) in &buckets {
-                periods.push(self.record_period(filter, drill, label, bucket)?);
+                periods.push(self.record_period(filter, drill, label, bucket, bounds)?);
             }
             periods.sort_by_key(|period| period.start_at);
             let indices: HashMap<_, _> = periods
@@ -584,6 +601,7 @@ impl Dashboard {
         drill: &super::RecordScope,
         label: &str,
         totals: &PeriodTotals,
+        bounds: fn(&str) -> Option<CalendarBounds>,
     ) -> Result<StatisticsPeriod> {
         use chrono::{DateTime, Duration};
         let zone = filter.timezone.resolved();
@@ -592,8 +610,7 @@ impl Dashboard {
             let (start, end) = zone.hour_bounds(hour);
             ("hour", start, end)
         } else {
-            let (unit, since, until) =
-                calendar_bounds(label).ok_or(rusqlite::Error::InvalidQuery)?;
+            let (unit, since, until) = bounds(label).ok_or(rusqlite::Error::InvalidQuery)?;
             let end = until.succ_opt().ok_or(rusqlite::Error::InvalidQuery)?;
             (
                 unit,

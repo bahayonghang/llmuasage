@@ -54,25 +54,31 @@ def overview_ready(names, totals, channels):
     return expected <= set(pairwise(names)) and {"全部时间", "时区 · UTC"} <= set(names)
 
 
-def trend_ready(names, db):
-    """All-time UTC fixtures have contiguous months, with the first month selected."""
+def trend_ready(names, db, hourly=False):
+    """All-time UTC fixtures with the first period selected.
+
+    Sealed releases read every month. Since #127, a range of at most two days is hourly."""
     if "Token 趋势" not in names:
         return False
-    months = db.execute("""
-        SELECT date(event_at, 'start of month'), date(event_at, 'start of month', '+1 month'),
+    start, step = ("'%Y-%m-%d %H:00'", "'+1 hour'") if hourly else ("'%Y-%m-01 00:00'", "'+1 month'")
+    periods = db.execute(f"""
+        SELECT strftime({start}, event_at), strftime('%Y-%m-%d %H:%M', strftime({start}, event_at), {step}),
                SUM(total_tokens), SUM(input_tokens), SUM(output_tokens)
         FROM usage_event GROUP BY 1 ORDER BY 1""").fetchall()
-    start, end, tokens, inputs, outputs = months[0]
-    peak = max(max(row[2:]) for row in months)
+    # Adjacent periods without records share one gap.
+    bands = len(periods) + sum(left[1] != right[0] for left, right in pairwise(periods))
+    start, end, tokens, inputs, outputs = periods[0]
+    peak = max(max(row[2:]) for row in periods)
     reading = f"Token · {tokens:,}   非缓存输入 · {inputs:,}   输出 · {outputs:,}"
     chart = [
         "Token 趋势",
         "总量",
         "非缓存输入",
         "输出",
+        *(["短横线：无记录"] if bands > len(periods) else []),
         f"{peak:,} Token",
-        f"1 / {len(months)}",
-        *(f"{day} 00:00 +00:00" for day in (start, months[-1][1], start, end)),
+        f"1 / {bands}",
+        *(f"{time} +00:00" for time in (start, periods[-1][1], start, end)),
         reading,
     ]
     ranks = []

@@ -322,6 +322,48 @@ pub struct DailyModelPoint {
     pub total_tokens: i64,
 }
 
+/// Hour keys carry the actual offset so both occurrences of a repeated hour survive.
+pub(super) fn hour_key_expr(filter: &QueryFilter, column: &str) -> String {
+    match filter.timezone.resolved() {
+        timezone::ResolvedZone::Iana(zone) => {
+            format!("llmusage_hour_with_offset({column}, '{}')", zone.name())
+        }
+        timezone::ResolvedZone::Fixed(offset) if offset.local_minus_utc() == 0 => {
+            timezone::utc_calendar_expr(
+                column,
+                format!("substr({column},1,10) || 'T' || substr({column},12,2) || ':00:00+00:00'"),
+                format!(
+                    "strftime('%Y-%m-%dT%H:00:00+00:00', {})",
+                    super::filter::utc_second_sql(column)
+                ),
+            )
+        }
+        timezone::ResolvedZone::Fixed(offset) => format!(
+            "strftime('%Y-%m-%dT%H:00:00', {}, '{} seconds') || '{}'",
+            super::filter::utc_second_sql(column),
+            offset.local_minus_utc(),
+            offset
+        ),
+    }
+}
+
+/// Months through 10 calendar years, years through 120, then equal groups of years.
+pub(super) fn calendar_key_expr(filter: &QueryFilter, column: &str, years: i32) -> String {
+    if years <= 10 {
+        return filter.local_month_expr(column);
+    }
+    let year = format!(
+        "CAST(substr({},1,4) AS INTEGER)",
+        filter.local_date_expr(column)
+    );
+    if years <= 120 {
+        return format!("printf('%04d',{year})");
+    }
+    let stride = (years + 118) / 119;
+    let first = format!("(({year}) / {stride} * {stride})");
+    format!("printf('%04d–%04d',{first},{first}+{stride}-1)")
+}
+
 impl Dashboard {
     /// Loads top-level lifetime/24h overview metrics plus recent sync/export timestamps.
     pub fn overview(&self, filter: &QueryFilter) -> Result<OverviewPayload> {
@@ -365,7 +407,6 @@ impl Dashboard {
     }
 
     /// Builds a reporting-period key from a trusted SQL timestamp expression.
-    /// Hour keys carry the actual offset so both occurrences of a repeated hour survive.
     pub(crate) fn statistics_bucket_expr(
         &self,
         filter: &QueryFilter,
@@ -383,73 +424,46 @@ impl Dashboard {
             window
         };
         Ok(match window {
-            "day" | "hourly" => match filter.timezone.resolved() {
-                timezone::ResolvedZone::Iana(zone) => {
-                    format!("llmusage_hour_with_offset({column}, '{}')", zone.name())
-                }
-                timezone::ResolvedZone::Fixed(offset) if offset.local_minus_utc() == 0 => {
-                    timezone::utc_calendar_expr(
-                        column,
-                        format!(
-                            "substr({column},1,10) || 'T' || substr({column},12,2) || ':00:00+00:00'"
-                        ),
-                        format!(
-                            "strftime('%Y-%m-%dT%H:00:00+00:00', {})",
-                            super::filter::utc_second_sql(column)
-                        ),
-                    )
-                }
-                timezone::ResolvedZone::Fixed(offset) => format!(
-                    "strftime('%Y-%m-%dT%H:00:00', {}, '{} seconds') || '{}'",
-                    super::filter::utc_second_sql(column),
-                    offset.local_minus_utc(),
-                    offset
-                ),
-            },
+            "day" | "hourly" => hour_key_expr(filter, column),
             "week" | "month" => filter.local_date_expr(column),
             _ => {
-                // Probe the indexed wall-time endpoints, then resolve the UTC extrema
-                // within their offset envelopes. Only the reporting years affect scale.
-                let sql_filter = filter.event_filter(None);
-                let second = super::filter::utc_second_sql("event_at");
-                let sql = format!(
-                    "WITH matched AS NOT MATERIALIZED (SELECT event_at FROM usage_event {})
+                let span = self
+                    .event_extent(filter)?
+                    .map(|extent| extent.map(|t| filter.timezone.date_at(t).year()))
+                    .map_or(1, |[start, end]| end - start + 1);
+                calendar_key_expr(filter, column, span)
+            }
+        })
+    }
+
+    /// The first and last matching event, to the second.
+    pub(super) fn event_extent(
+        &self,
+        filter: &QueryFilter,
+    ) -> Result<Option<[chrono::DateTime<Utc>; 2]>> {
+        // Probe the indexed wall-time endpoints, then resolve the UTC extrema
+        // within their offset envelopes.
+        let sql_filter = filter.event_filter(None);
+        let second = super::filter::utc_second_sql("event_at");
+        let sql = format!(
+            "WITH matched AS NOT MATERIALIZED (SELECT event_at FROM usage_event {})
                     SELECT (SELECT MIN({second}) || 'Z' FROM matched WHERE event_at <
                                 date(substr((SELECT MIN(event_at) FROM matched),1,10), '+3 days')),
                            (SELECT MAX({second}) || 'Z' FROM matched WHERE event_at >=
                                 date(substr((SELECT MAX(event_at) FROM matched),1,10), '-2 days'))",
-                    sql_filter.where_sql()
-                );
-                let (first, last): (Option<String>, Option<String>) = self.conn.query_row(
-                    &sql,
-                    params_from_iter(sql_filter.params().iter()),
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )?;
-                let year = |value: Option<String>| {
-                    value
-                        .and_then(|s| s.parse::<chrono::DateTime<chrono::FixedOffset>>().ok())
-                        .map(|t| filter.timezone.date_at(t.to_utc()).year())
-                };
-                let span = year(last)
-                    .zip(year(first))
-                    .map_or(1, |(end, start)| end - start + 1);
-                if span <= 10 {
-                    filter.local_month_expr(column)
-                } else {
-                    let year = format!(
-                        "CAST(substr({},1,4) AS INTEGER)",
-                        filter.local_date_expr(column)
-                    );
-                    if span <= 120 {
-                        format!("printf('%04d',{year})")
-                    } else {
-                        let stride = (span + 118) / 119;
-                        let first = format!("(({year}) / {stride} * {stride})");
-                        format!("printf('%04d–%04d',{first},{first}+{stride}-1)")
-                    }
-                }
-            }
-        })
+            sql_filter.where_sql()
+        );
+        let (first, last): (Option<String>, Option<String>) =
+            self.conn
+                .query_row(&sql, params_from_iter(sql_filter.params().iter()), |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?;
+        let instant = |value: Option<String>| {
+            value
+                .and_then(|s| s.parse::<chrono::DateTime<chrono::FixedOffset>>().ok())
+                .map(|t| t.to_utc())
+        };
+        Ok(instant(first).zip(instant(last)).map(|(a, b)| [a, b]))
     }
 
     /// Loads aggregated trend points for the requested window (`day`, `week`, `month`, or `all`).
