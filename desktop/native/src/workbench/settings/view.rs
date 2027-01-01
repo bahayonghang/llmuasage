@@ -4,7 +4,7 @@ use gpui::{
 };
 
 use super::{
-    Category, Field, Pane, Preferences, Row, Save, Sky, Workbench,
+    Category, Field, Form, Pane, Preferences, Row, Save, Sky, Workbench,
     catalog::{self, DetailSlot},
     controls::{FocusScroll, SegmentedSpec, segmented_control, setting_card},
     flow::{Aim, Flow, Follow, INSET},
@@ -294,10 +294,8 @@ impl Workbench {
             self.category_entries(pane.category, appearance, chrome, flow.columns, stacked, cx)
         };
         // 控件随回执或冲突消失时，只接替仍停在它上面的焦点。
-        if let Some(row) = pane.stops.lost(window.focused(cx).as_ref())
-            && let Some(fallback) = self.form_fallback(pane, row, cx)
-        {
-            window.focus(&fallback, cx);
+        if let Some(form) = pane.stops.lost(window.focused(cx).as_ref()) {
+            window.focus(&self.form_fallback(pane, form, cx), cx);
             // 绘制途中改焦点不会自动补一帧，定位要等下一帧。
             window.on_next_frame(|window, _| window.refresh());
         }
@@ -476,10 +474,9 @@ impl Workbench {
         }
         category.groups().map(|rows| {
             let rows = rows.iter().map(|&row| {
-                let card = if row.form() {
-                    self.form_card(row, chrome, stack, cx)
-                } else {
-                    self.setting_row(row, chrome, stack, cx)
+                let card = match row.form() {
+                    Some(form) => self.form_card(row, form, chrome, stack, cx),
+                    None => self.setting_row(row, chrome, stack, cx),
                 };
                 (DetailSlot::Row(row), card.into_any_element())
             });
@@ -641,7 +638,14 @@ impl Workbench {
     }
 
     /// 业务表单直接显示。表单自成一个 Tab 分组，主机和目录再多也不会与其他表单交错。
-    fn form_card(&self, row: Row, chrome: Chrome, stack: bool, cx: &Context<Self>) -> Div {
+    fn form_card(
+        &self,
+        row: Row,
+        form: Form,
+        chrome: Chrome,
+        stack: bool,
+        cx: &Context<Self>,
+    ) -> Div {
         let sky = chrome.sky;
         let pane = self.settings.as_ref().unwrap();
         let p = self.prefs;
@@ -678,13 +682,12 @@ impl Workbench {
                     )
                     .child(text!(summary)),
             );
-        let body = match row {
-            Row::Sources => self.source_list(pane, sky, stack, cx),
-            Row::Ssh => self.ssh_list(pane, sky, stack, cx),
-            Row::Sync => self.sync_form(pane, sky, cx),
-            Row::Schedule => self.schedule_form(pane, sky, cx),
-            Row::Quota => self.quota_settings(pane, sky, cx),
-            _ => div(),
+        let body = match form {
+            Form::Sources => self.source_list(pane, sky, stack, cx),
+            Form::Ssh => self.ssh_list(pane, sky, stack, cx),
+            Form::Sync => self.sync_form(pane, sky, cx),
+            Form::Schedule => self.schedule_form(pane, sky, cx),
+            Form::Quota => self.quota_settings(pane, sky, cx),
         };
         setting_card(chrome, highlighted)
             .tab_index(row.order())
@@ -718,7 +721,7 @@ impl Workbench {
         let description = row.description(p);
         let summary = self.setting_summary(row);
         let value = row.category().label(p);
-        let below = stack || row.form() || FontKind::of(row).is_some();
+        let below = stack || row.form().is_some() || FontKind::of(row).is_some();
         let header = div()
             .id(id)
             .accessibility_id(id)

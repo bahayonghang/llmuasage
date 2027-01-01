@@ -25,14 +25,14 @@ use gpui::{
 use super::{
     Control, Edit, Page, Preferences, Report, Save, Sky, Workbench, field::Field, live_status,
 };
-use catalog::{AppearanceSection, Category, DetailSlot, MaterialCard, Row};
+use catalog::{AppearanceSection, Category, DetailSlot, Form, MaterialCard, Row};
 
 pub(super) const RECOVER_ORDER: isize = 8 + Category::ALL.len() as isize;
 
 /// 各业务表单逐帧画出的控件，用来发现随回执或冲突一起消失的焦点。
 struct FormStops<T = FocusHandle> {
-    drawn: RefCell<Vec<(Row, T)>>,
-    previous: RefCell<Vec<(Row, T)>>,
+    drawn: RefCell<Vec<(Form, T)>>,
+    previous: RefCell<Vec<(Form, T)>>,
 }
 
 impl<T> Default for FormStops<T> {
@@ -45,8 +45,8 @@ impl<T> Default for FormStops<T> {
 }
 
 impl<T: PartialEq> FormStops<T> {
-    fn draw(&self, row: Row, control: T) {
-        self.drawn.borrow_mut().push((row, control));
+    fn draw(&self, form: Form, control: T) {
+        self.drawn.borrow_mut().push((form, control));
     }
 
     fn shows(&self, control: &T) -> bool {
@@ -55,11 +55,11 @@ impl<T: PartialEq> FormStops<T> {
     }
 
     /// 焦点停在上一帧有、本帧没有的控件上时，返回原来的表单。用户已移走的焦点不在此列。
-    fn lost(&self, focused: Option<&T>) -> Option<Row> {
+    fn lost(&self, focused: Option<&T>) -> Option<Form> {
         let focused = focused.filter(|focus| !self.shows(focus))?;
         let previous = self.previous.borrow();
-        let (row, _) = previous.iter().find(|(_, stop)| stop == focused)?;
-        Some(*row)
+        let (form, _) = previous.iter().find(|(_, stop)| stop == focused)?;
+        Some(*form)
     }
 
     fn finish(&self) {
@@ -140,13 +140,13 @@ impl Pane {
     /// 表单控件共用固定顺序，在所属表单内按排列先后接受 Tab。
     fn form_stop(
         &self,
-        row: Row,
+        form: Form,
         id: impl Into<gpui::ElementId>,
         order: isize,
         cx: &gpui::App,
     ) -> FocusHandle {
         let handle = self.actions.focus(id, order, cx);
-        self.stops.draw(row, handle.clone());
+        self.stops.draw(form, handle.clone());
         handle
     }
 
@@ -302,15 +302,14 @@ impl Workbench {
     }
 
     /// 各表单始终保留的重新读取或重试按钮，用来接替随回执或冲突消失的焦点。
-    fn form_fallback(&self, pane: &Pane, row: Row, cx: &Context<Self>) -> Option<FocusHandle> {
-        Some(match row {
-            Row::Sources => pane.actions.focus("source-reload", 0, cx),
-            Row::Ssh => pane.ssh.fallback(pane, cx),
-            Row::Sync => pane.actions.focus("sync-reload", 0, cx),
-            Row::Schedule => self.schedule_fallback(pane, cx),
-            Row::Quota => pane.actions.focus("quota-reload", 0, cx),
-            _ => return None,
-        })
+    fn form_fallback(&self, pane: &Pane, form: Form, cx: &Context<Self>) -> FocusHandle {
+        match form {
+            Form::Sources => pane.actions.focus("source-reload", 0, cx),
+            Form::Ssh => pane.ssh.fallback(pane, cx),
+            Form::Sync => pane.actions.focus("sync-reload", 0, cx),
+            Form::Schedule => self.schedule_fallback(pane, cx),
+            Form::Quota => pane.actions.focus("quota-reload", 0, cx),
+        }
     }
 
     fn jump_to_setting(&mut self, row: Row, window: &mut Window, cx: &mut Context<Self>) {
@@ -573,14 +572,14 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::{FormStops, Row};
+    use super::{Form, FormStops};
 
     #[test]
     fn only_focus_left_on_a_removed_control_needs_a_replacement() {
         let stops = FormStops::default();
         let frame = |controls: &[&'static str], focused: Option<&'static str>| {
             for control in controls {
-                stops.draw(Row::Quota, *control);
+                stops.draw(Form::Quota, *control);
             }
             let lost = stops.lost(focused.as_ref());
             stops.finish();
@@ -589,7 +588,7 @@ mod tests {
         // 表单刚出现时没有旧控件可以接替。
         assert_eq!(frame(&["reload", "toggle"], Some("search")), None);
         assert_eq!(frame(&["reload", "toggle"], Some("toggle")), None);
-        assert_eq!(frame(&["reload"], Some("toggle")), Some(Row::Quota));
+        assert_eq!(frame(&["reload"], Some("toggle")), Some(Form::Quota));
         // 控件消失前后，用户已经把焦点移到别处。
         for elsewhere in [Some("reload"), Some("search"), None] {
             frame(&["reload", "toggle"], Some("toggle"));
@@ -597,6 +596,6 @@ mod tests {
         }
         // 计划冲突时整组控件都会撤下。
         frame(&["interval"], Some("interval"));
-        assert_eq!(frame(&[], Some("interval")), Some(Row::Quota));
+        assert_eq!(frame(&[], Some("interval")), Some(Form::Quota));
     }
 }

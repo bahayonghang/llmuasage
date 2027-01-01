@@ -2,7 +2,7 @@
 use gpui::{Context, Div, FocusHandle, Role, Window, div, prelude::*, px, rgb};
 
 use super::{
-    Pane, Preferences, Row, Sky, Workbench,
+    Form, Pane, Preferences, Row, Sky, Workbench,
     controls::{FocusScroll, SegmentedSpec, segmented_control},
     live_status,
 };
@@ -102,7 +102,7 @@ impl Workbench {
         let (id, _) = Row::Schedule.identity();
         let choices = Row::Schedule.choices(self.prefs);
         for index in 0..choices.len() {
-            pane.form_stop(Row::Schedule, (id, index), index as isize, cx);
+            pane.form_stop(Form::Schedule, (id, index), index as isize, cx);
         }
         let intervals = segmented_control(
             SegmentedSpec {
@@ -208,7 +208,7 @@ impl Workbench {
                     .accessibility_id(id)
                     .min_h(px(45.))
             };
-            let handle = pane.form_stop(Row::Schedule, id, order, cx);
+            let handle = pane.form_stop(Form::Schedule, id, order, cx);
             if self.reveal.targets(&handle) {
                 focused = Some(index);
             }
