@@ -9,7 +9,7 @@ use crate::workbench::{
 };
 
 // After the range controls and before the chart.
-const ORDER: isize = 39;
+pub(super) const ORDER: isize = 39;
 
 fn identity(choice: TrendGranularity, p: Preferences) -> (&'static str, &'static str) {
     match choice {
@@ -189,6 +189,7 @@ impl Workbench {
                         .max_w_full()
                         .child(Reveal::child(row, focused, &state.scroll)),
                 )
+                .child(self.basis_control(sky, cx))
                 .child(
                     live_status("granularity-note", note)
                         .accessibility_id("granularity-note")
@@ -202,7 +203,10 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{model::LoadError, workbench::insights::State};
+    use crate::{
+        model::{LoadError, insights::Basis},
+        workbench::insights::State,
+    };
 
     const LONG: TrendLimit = TrendLimit::TooLong { max_days: 7 };
     const SHORT: TrendLimit = TrendLimit::TooShort { min_days: 8 };
@@ -217,7 +221,6 @@ mod tests {
                 limit: limits.next().unwrap(),
             }),
             bands: Vec::new(),
-            peak: 0,
             sources: Vec::new(),
             models: Vec::new(),
         }
@@ -259,6 +262,11 @@ mod tests {
         assert!(!state.finish(&weekly, Err(LoadError::Cancelled)));
         assert!(state.complete());
         assert_eq!(note(&state, false), "按月显示 · 小时：最多 7 天");
+        // Another bar height reads from the same result, also after a range change.
+        state.view.basis = Basis::InputOutput;
+        assert!(state.complete() && !state.pending());
+        state.clear();
+        assert_eq!(state.view.basis, Basis::InputOutput);
     }
 
     #[test]
