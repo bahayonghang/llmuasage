@@ -20,6 +20,7 @@ mod startup;
 pub(crate) mod status;
 mod usage;
 
+pub(crate) use controls::Hint;
 use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
@@ -772,7 +773,7 @@ impl Render for Workbench {
                                     .child(self.applied_scope(sky, cx)),
                             )
                         } else {
-                            body.child(ranges)
+                            body.child(self.overview_ranges(ranges, sky, window))
                         }
                     })
                     .when_some(self.export_notice(sky, cx), |body, message| {
@@ -794,11 +795,13 @@ impl Render for Workbench {
                         })
                         .child(panel);
                 }
-                let notice = self.refresh_notice();
+                let notice = self
+                    .refresh_notice()
+                    .filter(|_| !self.scope_beside(sky, window));
                 body.when_some(notice, |body, msg| {
                     body.child(live_status("refresh-status", msg).text_color(rgb(sky.secondary)))
                 })
-                .child(self.render_insights(sky, compact, window, cx))
+                .child(self.render_insights(sky, window, cx))
             });
         root.child(
             div()

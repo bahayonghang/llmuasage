@@ -166,14 +166,20 @@ class ReadbackTests(unittest.TestCase):
                     self.assertFalse(trend_ready(incorrect, db))
             # Two days of records are hourly, with one band for the gap between them.
             db.execute("INSERT INTO usage_event VALUES('2026-11-15T06:30:00Z', 'codex', 'alpha', 50, 7, 0)")
-            hours = ["2026-11-14 00:00 +00:00", "2026-11-15 07:00 +00:00",
-                     "2026-11-14 00:00 +00:00", "2026-11-14 01:00 +00:00"]
+            # A wide chart reads the selected hour between the two ends of its axis.
+            hours = ["2026-11-14 00:00 +00:00", "1 / 3", "2026-11-14 00:00 +00:00",
+                     "2026-11-14 01:00 +00:00", "2026-11-15 07:00 +00:00"]
             stacked = ["Token 趋势", "自下而上", "缓存及其他", "非缓存输入", "输出", "短横线：无记录",
-                       "50 Token", "1 / 3", *hours,
+                       "50 Token", *hours,
                        "Token · 33   缓存及其他 · 0   非缓存输入 · 23   输出 · 10", *labels[11:]]
             stacked[16] = stacked[20] = "83"
             self.assertTrue(trend_ready(stacked, db, current=True))
             self.assertFalse(trend_ready(stacked, db))
+            self.assertFalse(trend_ready(stacked, db, current=True, narrow=True))
+            narrow = stacked.copy()
+            narrow[7:12] = [hours[0], hours[4], *hours[1:4]]
+            self.assertTrue(trend_ready(narrow, db, current=True, narrow=True))
+            self.assertFalse(trend_ready(narrow, db, current=True))
             # Parts above the recorded total raise the axis and are explained. The total stays.
             db.execute("UPDATE usage_event SET input_tokens=60 WHERE total_tokens=33")
             excess = stacked.copy()
