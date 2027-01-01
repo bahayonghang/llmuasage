@@ -220,11 +220,14 @@ fn row_heading(
     shortcut: Option<&'static str>,
     description: &'static str,
     note: Option<String>,
+    stack: bool,
     sky: Sky,
 ) -> Div {
     div()
         .flex_1()
         .min_w_0()
+        // 堆叠时主轴是竖直的，宽度要另行限定，长说明才会换行。
+        .when(stack, |el| el.w_full().flex_none())
         .flex()
         .items_center()
         .gap(px(12.))
@@ -384,6 +387,7 @@ impl Workbench {
                     Some("Ctrl+T"),
                     description,
                     None,
+                    stack,
                     sky,
                 ))
                 .child(picker),
@@ -457,7 +461,15 @@ impl Workbench {
                 .border_2()
                 .border_color(gpui::transparent_black())
                 .focus(move |s| sky.focus_outline(s))
-                .child(row_heading(icon, title, None, description, os_note, sky))
+                .child(row_heading(
+                    icon,
+                    title,
+                    None,
+                    description,
+                    os_note,
+                    stack,
+                    sky,
+                ))
                 .child(picker),
         )
     }
@@ -518,6 +530,7 @@ impl Workbench {
                     None,
                     description,
                     note,
+                    stack,
                     sky,
                 ))
                 .child(slider),
@@ -574,6 +587,7 @@ impl Workbench {
                     None,
                     description,
                     None,
+                    stack,
                     sky,
                 ))
                 .child(
@@ -638,6 +652,7 @@ impl Workbench {
                     None,
                     description,
                     None,
+                    stack,
                     sky,
                 ))
                 .child(
