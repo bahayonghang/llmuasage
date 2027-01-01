@@ -619,7 +619,7 @@ overrides) while keeping chart plots, menus, tooltips, and dialogs opaque
 (`alpha == 1.0`). Label
 the metric and grouping separately. Match series numbers to rank numbers.
 Show local offsets on hourly marks and test for gaps between actual instants.
-Keep empty intervals distinct from zero readings. Mark the current keyboard
+Keep empty periods distinct from zero readings. Mark the current keyboard
 point with text and an outline. Wrap the calendar before targets shrink.
 
 Keep the global applied scope visible above temporary drill-downs. Undo
