@@ -410,7 +410,7 @@ impl Workbench {
                             let trigger = view.range_focus.0[idx].clone();
                             view.open_calendar(&trigger, window, cx);
                         }));
-                        return self.calendar_trigger(trigger, sky, cx);
+                        return self.calendar_trigger(trigger, &self.range_focus.0[idx], sky, cx);
                     }
                     button
                         .on_click(cx.listener(move |view, _, _, cx| {

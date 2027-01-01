@@ -21,7 +21,7 @@ from time import sleep
 import win32con as wc
 import win32gui as gui
 
-from popover_window import PopoverWindow, box, by_id, check_placement
+from popover_window import PopoverWindow, box, by_id, check_placement, rest_at, shown_part, whole
 from reading_window import saved_document
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
                           private_desktop, require, save, until)
@@ -424,6 +424,66 @@ def large(args, env, receipt, db):
                 require(ids[TRIGGER]["value"] == label, f"Applied {ids[TRIGGER]['value']}")
 
 
+def edges(args, env, receipt, db):
+    """Custom at the edge of a scrolled page, or cut off by it, stays there from opening to closing."""
+    # A new range replaces the report and its height, so Apply keeps the one in use.
+    profile = dict(PROFILE, text_size=20, ui_scale=150, range_preset="custom",
+                   filter=dict(timezone="UTC", since="2026-11-01", until=""))
+    view = "reading-sheet"
+    moves = receipt["moves"] = []
+    with opened(args, env, receipt, profile, 720, 800) as win:
+        # Records keeps its rows readable by scrolling the page, with the time range bar.
+        win.press_id("nav-records")
+        sleep(.6)
+
+        def rest(gap):
+            return rest_at(win, TRIGGER, view, gap, line=24 * 20 / 14 * 1.5)
+
+        for gap in (0, 1, 2, 3, -6, -30, -52):
+            for step in ("Esc", "outside", "Cancel", "Apply"):
+                # The press also moves the focus here, from another control.
+                win.press_id("nav-records")
+                ids = rest(gap)
+                start = box(ids[TRIGGER])[1]
+
+                def unmoved(what, ids):
+                    shift = box(ids[TRIGGER])[1] - start
+                    if shift:
+                        moves.append(dict(at=f"{gap} px from the top", step=what, shift=shift))
+                    return start + shift
+
+                win.press_at(*shown_part(ids, TRIGGER, view))
+                ids, _ = win.opened(f"{gap} px: open for {step}")
+                start = unmoved("press", ids)
+                if step == "Esc":
+                    win.key(wc.VK_ESCAPE)
+                elif step == "outside":
+                    # At this size the calendar covers Custom and leaves only a strip of the window.
+                    win.press_at(box(ids[PANEL])[0] - 8, ids[PANEL]["y"])
+                else:
+                    for _ in range(5):
+                        win.key(wc.VK_TAB)
+                    if step == "Apply":
+                        win.key(wc.VK_TAB)
+                    win.key(wc.VK_RETURN)
+                unmoved(step, win.closed(f"{gap} px: {step}"))
+
+        # A window that changed while the calendar was open still shows the focus afterwards.
+        win.press_id("nav-records")
+        win.press_at(*shown_part(rest(-52), TRIGGER, view))
+        win.opened("open before the resize")
+        win.layout(668, 480)
+        win.opened("resized while open")
+        win.key(wc.VK_ESCAPE)
+        require(whole(win.closed("closed after the resize"), TRIGGER, view), "Focus is out of view")
+        # Tab brings a range that is cut off back into view.
+        win.back_tab()
+        rest(-30)
+        win.key(wc.VK_TAB)
+        require(whole(win.closed("Tab to Custom"), TRIGGER, view), "Tab left Custom cut off")
+    require(not moves, f"The page moved {len(moves)} times, first {moves[:1]}")
+
+
 def composition(args, env, receipt, db):
     """Enter and Esc belong to the input method until the composition ends."""
     receipt["simulated_composition"] = True
@@ -547,7 +607,7 @@ def reads(args, env, receipt, db):
         win.tell("log", log.read_text("utf8").splitlines())
 
 
-CASES = dict(basic=basic, keyboard=keyboard, pages=pages, large=large, themes=themes, reads=reads,
+CASES = dict(basic=basic, edges=edges, keyboard=keyboard, pages=pages, large=large, themes=themes, reads=reads,
              composition=composition, contrast=contrast)
 
 

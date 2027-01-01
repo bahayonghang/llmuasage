@@ -77,9 +77,34 @@ fn place(target: Bounds<Pixels>, window: Size<Pixels>, preferred: Size<Pixels>) 
     }
 }
 
+/// 触发按钮被滚动区域裁掉的高度，以及当时的窗口尺寸。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Clipped {
+    hidden: Pixels,
+    window: Size<Pixels>,
+}
+
+impl Clipped {
+    fn new(target: Bounds<Pixels>, clip: Bounds<Pixels>, window: Size<Pixels>) -> Self {
+        let shown = target.bottom().min(clip.bottom()) - target.top().max(clip.top());
+        Self {
+            hidden: target.size.height - shown.max(px(0.)),
+            window,
+        }
+    }
+
+    /// 打开期间布局没有让按钮比 `opened` 时更难看到，关闭后页面就留在原处。
+    fn stays(self, opened: Self) -> bool {
+        let slack = px(0.5);
+        self.hidden <= slack || self.window == opened.window && self.hidden <= opened.hidden + slack
+    }
+}
+
 pub(super) struct Popover {
     id: &'static str,
     trigger: FocusHandle,
+    /// 触发按钮在第一帧和最近一帧里的样子。
+    clipped: Option<(Clipped, Clipped)>,
     scope: FocusHandle,
     fields: Vec<Entity<Field>>,
     _leave: Subscription,
@@ -124,6 +149,7 @@ impl Workbench {
         self.popover = Some(Popover {
             id,
             trigger: trigger.clone(),
+            clipped: None,
             scope,
             fields,
             _leave: leave,
@@ -137,10 +163,14 @@ impl Workbench {
     }
 
     /// 关闭浮层并把焦点还给触发按钮。没有打开的浮层时返回 `false`。
+    /// 页面留在原处，除非打开期间的布局变化遮住了按钮。
     pub(super) fn close_popover(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(open) = self.popover.take() else {
             return false;
         };
+        if open.clipped.is_none_or(|(first, last)| last.stays(first)) {
+            self.reveal.keep(&open.trigger);
+        }
         window.focus(&open.trigger, cx);
         cx.notify();
         true
@@ -158,9 +188,11 @@ impl Workbench {
     }
 
     /// 给触发按钮接上浮层。`draw` 只在打开时调用，收到的是内容实际可用的尺寸。
+    /// `focus` 是按钮自己的焦点。用鼠标按下露不全的按钮时，页面不随焦点滚动。
     pub(super) fn with_popover(
         &self,
         trigger: Stateful<Div>,
+        focus: &FocusHandle,
         surface: Surface,
         sky: Sky,
         cx: &Context<Self>,
@@ -171,10 +203,11 @@ impl Workbench {
             .as_ref()
             .filter(|open| open.id == surface.id)
             .map(|open| (open.scope.clone(), open.trigger.tab_index));
-        let host = div()
-            .relative()
-            .min_w_0()
-            .child(trigger.aria_expanded(open.is_some()));
+        let focus = focus.clone();
+        let trigger = trigger
+            .aria_expanded(open.is_some())
+            .on_any_mouse_down(cx.listener(move |view, _, _, _| view.reveal.keep(&focus)));
+        let host = div().relative().min_w_0().child(trigger);
         let Some((scope, order)) = open else {
             return host;
         };
@@ -185,6 +218,7 @@ impl Workbench {
                     let padding = sky.metrics.gap(12.);
                     let frame = (padding + px(1.)) * 2.;
                     let viewport = window.viewport_size();
+                    let clipped = Clipped::new(target, window.content_mask().bounds, viewport);
                     let placed = place(
                         target,
                         viewport,
@@ -198,6 +232,10 @@ impl Workbench {
                         (placed.size.height - frame).max(px(0.)),
                     );
                     let mut layer = view.update(cx, |view, cx| {
+                        if let Some(open) = &mut view.popover {
+                            let first = open.clipped.map_or(clipped, |(first, _)| first);
+                            open.clipped = Some((first, clipped));
+                        }
                         let panel = div()
                             .id(surface.id)
                             .accessibility_id(surface.id)
@@ -306,6 +344,34 @@ mod tests {
     fn covers_the_trigger_rather_than_squash_the_content_to_a_sliver() {
         let bounds = panel(240., 200., (668., 480.), (420., 600.));
         assert_eq!(bounds, rect(20., 48., 420., 424.));
+    }
+
+    #[test]
+    fn closing_keeps_the_page_unless_the_layout_hid_more_of_the_trigger() {
+        let window = size(px(1280.), px(800.));
+        let list = rect(240., 100., 1000., 600.);
+        let at = |y: f32| Clipped::new(rect(900., y, 200., 44.), list, window);
+        // 贴着上下沿，或被裁掉一部分甚至全部，只要还在原处就不滚动。
+        for y in [100., 103., 656., 78., 678., 40., 900.] {
+            assert!(at(y).stays(at(y)), "{y}");
+        }
+        assert_eq!(at(78.).hidden, px(22.));
+        assert_eq!(at(678.).hidden, px(22.));
+        assert_eq!(at(900.).hidden, px(44.));
+        // 内容变化把按钮推出去，或窗口变化后它仍露不全，都要重新露出。
+        assert!(!at(690.).stays(at(656.)));
+        let short = Clipped {
+            window: size(px(1280.), px(480.)),
+            ..at(678.)
+        };
+        assert!(!short.stays(at(678.)));
+        // 露全了就不必再动。
+        assert!(at(300.).stays(at(678.)));
+        let whole = Clipped {
+            window: short.window,
+            ..at(300.)
+        };
+        assert!(whole.stays(at(678.)));
     }
 
     #[test]

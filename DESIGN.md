@@ -398,8 +398,11 @@ Flip it above when the space below is too small and the space above is larger,
 and never cover the caption buttons. Decide the side from the preferred size,
 not from the current content, so filtering cannot make it jump. When neither
 side can hold two thirds of the content, let it cover the trigger. Follow the
-trigger when the window is resized. Opening, filtering and closing must not
-change the page height or its scroll position.
+trigger when the window is resized. Opening, filtering, choosing and closing
+must not change the page height or its scroll position, even when the trigger
+touches the edge of the page or is partly cut off by it. Scroll after closing
+only when the layout changed meanwhile and left the trigger cut off. Moving the
+focus to the trigger with Tab still brings all of it into view.
 
 While it is open, a press anywhere outside only closes it, including a press
 on the caption buttons or on the trigger. Nothing below reacts, and the page

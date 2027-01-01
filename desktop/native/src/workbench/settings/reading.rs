@@ -311,10 +311,10 @@ impl Workbench {
             label,
             content: font_picker_size(sky.metrics),
         };
-        let host = self.with_popover(button, surface, sky, cx, move |view, room, cx| {
+        let host = self.with_popover(button, focus, surface, sky, cx, move |view, room, cx| {
             view.render_font_picker(kind, room, sky, cx)
         });
-        // 只在按钮本身露不全时滚动。关闭浮层、焦点回来时页面因此不动。
+        // 用键盘移到露不全的按钮时才滚动。
         Reveal::child(
             div().min_w_0().max_w_full().child(host),
             self.reveal.targets(focus).then_some(0),

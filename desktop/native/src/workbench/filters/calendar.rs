@@ -212,6 +212,7 @@ impl Workbench {
     pub(super) fn calendar_trigger(
         &self,
         trigger: Stateful<gpui::Div>,
+        focus: &FocusHandle,
         sky: Sky,
         cx: &Context<Self>,
     ) -> AnyElement {
@@ -224,7 +225,7 @@ impl Workbench {
         let trigger = trigger.when(self.scope.preset == "custom", |el| {
             el.aria_value(self.scope.period_label(p))
         });
-        self.with_popover(trigger, surface, sky, cx, move |view, room, cx| {
+        self.with_popover(trigger, focus, surface, sky, cx, move |view, room, cx| {
             view.render_calendar(room, sky, cx)
         })
         .into_any_element()

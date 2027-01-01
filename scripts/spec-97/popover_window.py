@@ -168,6 +168,45 @@ def bring(win, key, low=False):
     raise RuntimeError("Could not place " + key)
 
 
+def rest_at(win, key, view, gap, low=False, line=24):
+    """Scroll until the control's edge is `gap` logical pixels inside the same edge of `view`.
+
+    A negative gap hides part of the control. One notch scrolls three lines of text."""
+    rate = 3 * line * win.dpi / 96
+    for _ in range(40):
+        ids = by_id(win.snapshot())
+        top, bottom = box(ids[key])[1::2]
+        edge = box(ids[view])
+        off = (edge[3] - bottom if low else top - edge[1]) - gap * win.dpi / 96
+        if abs(off) <= 1.6:
+            return ids
+        # Hold the wheel over the row itself. Something below it may scroll on its own.
+        x, y = shown_part(ids, key, view) if edge[1] < bottom and top < edge[3] else (ids[view]["x"], ids[view]["y"])
+        if abs(off) > rate:
+            off = rate if off > 0 else -rate
+        # A whole notch is 120. Anything less scrolls by the same share of it.
+        delta = round(off / rate * 120) * (1 if low else -1)
+        where = gui.ScreenToClient(win.hwnd, (round(x), round(y)))
+        gui.PostMessage(win.hwnd, wc.WM_MOUSEMOVE, 0, win32api.MAKELONG(*where))
+        gui.PostMessage(win.hwnd, wc.WM_MOUSEWHEEL, win32api.MAKELONG(0, delta & 65535),
+                        win32api.MAKELONG(round(x), round(y)))
+        sleep(.25)
+    raise RuntimeError(f"Could not rest {key} {gap} px inside {view}")
+
+
+def shown_part(ids, key, view):
+    """The middle of what a clipped control still shows."""
+    left, top, right, bottom = box(ids[key])
+    edge = box(ids[view])
+    return (left + right) / 2, (max(top, edge[1]) + min(bottom, edge[3])) / 2
+
+
+def whole(ids, key, view):
+    top, bottom = box(ids[key])[1::2]
+    edge = box(ids[view])
+    return edge[1] - 1 <= top and bottom <= edge[3] + 1
+
+
 def options(ids, prefix):
     return [n for key, n in ids.items() if key.startswith(prefix + "-") and n["role"] == "ControlType.ListItem"]
 
@@ -381,6 +420,82 @@ def large(args, env, receipt, file):
                     require(win.page(win.closed("closed", key)) == before, "Closing moved the page")
 
 
+def edges(args, env, receipt, file):
+    """A trigger at the edge of the list, or cut off by it, stays there from opening to closing."""
+    save(file, dict(locale="zh", theme="dark", backdrop="solid", filter={"timezone": "America/New_York"}))
+    key, view = "font-family", "settings-list"
+    moves = receipt["moves"] = []
+    with opened(args, env, receipt, "dark", 1280, 560) as win:
+        for gap, low in [(gap, low) for low in (False, True) for gap in (0, 1, 2, 3, -6, -22, -36)]:
+            where = f"{gap} px from the {'bottom' if low else 'top'}"
+            seen = {}
+
+            def rest():
+                ids = rest_at(win, key, view, gap, low)
+                seen.update(win.page(ids.values()))
+                return ids
+
+            def unmoved(step, nodes):
+                page = win.page(nodes)
+                shift = page[key + "-row"][0] - seen[key + "-row"][0]
+                if page != seen:
+                    moves.append(dict(at=where, step=step, shift=shift))
+                seen.update(page)
+
+            # The press also moves the focus here, from the control before.
+            with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+                win.key(wc.VK_TAB)
+            win.press_at(*shown_part(rest(), key, view))
+            unmoved("press", win.opened(f"{where}: press", key)[0].values())
+            win.enter("consol")
+            unmoved("search", win.opened(f"{where}: search", key)[0].values())
+            win.key(wc.VK_ESCAPE)
+            unmoved("Esc", win.closed(f"{where}: Esc", key))
+            for name, target in (("outside", "general"), ("the trigger", key)):
+                rest()
+                win.key(wc.VK_RETURN)
+                ids = win.opened(f"{where}: Enter", key)[0]
+                unmoved("Enter", ids.values())
+                win.press_at(*(shown_part(ids, key, view) if target == key else (ids[target]["x"], ids[target]["y"])))
+                unmoved("press " + name, win.closed(f"{where}: press {name}", key))
+            rest()
+            win.key(wc.VK_RETURN)
+            win.opened(f"{where}: open to choose", key)
+            win.key(wc.VK_DOWN)
+            win.key(wc.VK_DOWN)
+            win.key(wc.VK_RETURN)
+            unmoved("choose", win.opened(f"{where}: choose", key)[0].values())
+            win.key(wc.VK_ESCAPE)
+            unmoved("Esc after choosing", win.closed(f"{where}: Esc after choosing", key))
+
+        # Moving the focus by keyboard still brings a control that is cut off into view.
+        for low in (False, True):
+            win.focus("on the trigger", key)
+            with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
+                win.key(wc.VK_TAB)
+            rest_at(win, key, view, -22, low)
+            win.key(wc.VK_TAB)
+            require(whole(by_id(win.focus("Tab to the trigger", key)), key, view), "Tab left the trigger cut off")
+
+        # So does closing once the window no longer shows a trigger that it did show.
+        for width, height, smaller in ((1280, 800, (1280, 480)), (1600, 800, (720, 480))):
+            win.layout(width, height)
+            if width == 1280:
+                rest_at(win, key, view, 8, low=True)
+            else:
+                # Two columns become one. The right column starts with this section.
+                bring(win, key)
+            win.key(wc.VK_RETURN)
+            win.opened(f"open at {width}x{height}", key)
+            win.layout(*smaller)
+            ids = win.opened("resized while open", key)[0]
+            win.tell(f"{width}x{height} to {smaller}: still in view while open", whole(ids, key, view))
+            win.key(wc.VK_ESCAPE)
+            ids = by_id(win.closed("closed after the resize", key))
+            require(whole(ids, key, view), f"Focus is out of view after {smaller}")
+    require(not moves, f"The page moved {len(moves)} times, first {moves[:1]}")
+
+
 def failure(args, env, receipt, file):
     """A choice that cannot be saved still applies, and the popover says so."""
     import win32file
@@ -494,7 +609,7 @@ def loading(args, env, receipt, file):
         win.closed("closed", "font-family")
 
 
-CASES = dict(basic=basic, large=large, failure=failure, composition=composition, contrast=contrast,
+CASES = dict(basic=basic, edges=edges, large=large, failure=failure, composition=composition, contrast=contrast,
              loading=loading)
 
 
