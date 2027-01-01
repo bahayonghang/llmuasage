@@ -15,7 +15,6 @@ pub(crate) struct Insights {
     pub unit: Option<TrendUnit>,
     pub options: [TrendOption; 4],
     pub bands: Vec<Band>,
-    pub peak: u64,
     pub sources: Vec<StatisticsRank>,
     pub models: Vec<StatisticsRank>,
 }
@@ -34,6 +33,35 @@ pub(crate) struct Reading {
     pub total: u64,
     pub input: u64,
     pub output: u64,
+}
+
+/// What the height of a bar stands for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Basis {
+    #[default]
+    Composition,
+    InputOutput,
+}
+
+impl Reading {
+    /// Cache and other. Zero when the parts already exceed the recorded total.
+    pub fn other(self) -> u64 {
+        self.total.saturating_sub(self.input + self.output)
+    }
+
+    /// Input and output beyond the recorded total of this whole period.
+    pub fn excess(self) -> u64 {
+        (self.input + self.output).saturating_sub(self.total)
+    }
+
+    /// The stack from the baseline up. Its sum is the height of the bar.
+    pub fn parts(self, basis: Basis) -> [u64; 3] {
+        let other = match basis {
+            Basis::Composition => self.other(),
+            Basis::InputOutput => 0,
+        };
+        [other, self.input, self.output]
+    }
 }
 
 impl Reader {
@@ -78,6 +106,16 @@ impl Reader {
 }
 
 impl Insights {
+    /// The top of the value axis.
+    pub fn peak(&self, basis: Basis) -> u64 {
+        self.bands
+            .iter()
+            .filter_map(|band| band.reading)
+            .map(|reading| reading.parts(basis).iter().sum())
+            .max()
+            .unwrap_or(0)
+    }
+
     fn from_trend(trend: StatisticsTrend, zone: ReportTimezone) -> Result<Self, LoadError> {
         let (unit, options, data) = (trend.unit, trend.options, trend.distribution);
         let periods = data.periods;
@@ -86,7 +124,6 @@ impl Insights {
                 unit,
                 options,
                 bands: Vec::new(),
-                peak: 0,
                 sources: data.sources,
                 models: data.models,
             });
@@ -108,7 +145,6 @@ impl Insights {
                 reading,
             });
         };
-        let mut peak = 0;
         let count = |n| u64::try_from(n).map_err(|_| LoadError::Failed);
         let mut cursor = first;
         for period in periods {
@@ -120,10 +156,6 @@ impl Insights {
                 input: count(period.input_tokens)?,
                 output: count(period.output_tokens)?,
             };
-            peak = peak
-                .max(reading.total)
-                .max(reading.input)
-                .max(reading.output);
             push(period.start_at, period.end_at, Some(reading));
             cursor = period.end_at;
         }
@@ -131,7 +163,6 @@ impl Insights {
             unit,
             options,
             bands,
-            peak,
             sources: data.sources,
             models: data.models,
         })

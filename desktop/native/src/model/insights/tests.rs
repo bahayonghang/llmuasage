@@ -330,7 +330,7 @@ fn rolling_partial_hours_keep_all_dimensions_and_the_web_price_basis() -> anyhow
             &cancel,
         )
         .unwrap();
-    assert_eq!(data.peak, 3);
+    assert_eq!(data.peak(Basis::Composition), 3);
     assert_eq!(
         data.bands[0].start.to_rfc3339(),
         "2026-10-31T02:30:00-04:00"
@@ -569,5 +569,73 @@ fn an_empty_selection_is_a_normal_result_but_missing_periods_are_a_change() -> a
         };
         assert_eq!(read(nonempty).unwrap_err(), LoadError::Changed);
     }
+    Ok(())
+}
+
+/// One hour of records, read by the hour.
+fn hour(events: &[(u64, u64, u64)]) -> anyhow::Result<(Summary, Insights)> {
+    let fixture = Fixture::new()?;
+    for (index, &(total, input, output)) in events.iter().enumerate() {
+        fixture.seed_event(SeedEvent {
+            event_key: &format!("event-{index}"),
+            event_at: "2026-11-01T01:30:00-05:00",
+            input_tokens: input as i64,
+            output_tokens: output as i64,
+            total_tokens: total as i64,
+            ..Default::default()
+        })?;
+    }
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let summary = reader
+        .summary(fixture.paths(), &day(), cutoff(), &cancel)
+        .unwrap();
+    let data = reader
+        .insights(
+            fixture.paths(),
+            day(),
+            cutoff(),
+            TrendGranularity::Auto,
+            summary.clone(),
+            &cancel,
+        )
+        .unwrap();
+    assert_eq!(data.bands.len(), 1);
+    Ok((summary, data))
+}
+
+#[test]
+fn opposite_record_gaps_cancel_in_a_period_but_stay_in_the_diagnostics() -> anyhow::Result<()> {
+    // One record is missing 3 Tokens from its parts, the other has 3 too many.
+    let (summary, data) = hour(&[(10, 0, 7), (4, 0, 7)])?;
+    let reading = data.bands[0].reading.unwrap();
+    assert_eq!(reading.total, 14);
+    assert_eq!(reading.parts(Basis::Composition), [0, 0, 14]);
+    assert_eq!(reading.excess(), 0);
+    assert_eq!(data.peak(Basis::Composition), 14);
+    assert_eq!((summary.unclassified, summary.excess), (3, 3));
+    Ok(())
+}
+
+#[test]
+fn parts_above_the_recorded_total_set_the_height_without_changing_the_total() -> anyhow::Result<()>
+{
+    let (_, data) = hour(&[(20, 15, 12)])?;
+    let reading = data.bands[0].reading.unwrap();
+    assert_eq!(reading.parts(Basis::Composition), [0, 15, 12]);
+    assert_eq!((reading.total, reading.excess()), (20, 7));
+    assert_eq!(data.peak(Basis::Composition), 27);
+    assert_eq!(data.peak(Basis::InputOutput), 27);
+    Ok(())
+}
+
+#[test]
+fn excluding_the_cache_rescales_to_input_and_output() -> anyhow::Result<()> {
+    let (_, data) = hour(&[(1_000, 30, 12)])?;
+    let reading = data.bands[0].reading.unwrap();
+    assert_eq!(reading.parts(Basis::Composition), [958, 30, 12]);
+    assert_eq!(reading.parts(Basis::InputOutput), [0, 30, 12]);
+    assert_eq!(data.peak(Basis::Composition), 1_000);
+    assert_eq!(data.peak(Basis::InputOutput), 42);
     Ok(())
 }

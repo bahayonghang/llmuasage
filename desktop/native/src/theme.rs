@@ -28,6 +28,8 @@ pub struct Sky {
     pub input_wash: u32,
     pub output: u32,
     pub output_wash: u32,
+    /// Cache and other in a chart. It has no wash and never colours text.
+    pub cache: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -199,18 +201,13 @@ impl Sky {
         }
     }
 
-    /// The overview key and plot share all three shapes, even in colour.
-    pub(crate) fn overview_marks(self) -> [ChartMark; 3] {
+    /// Cache and other, input and output, from the baseline up. The key and
+    /// the plot share them.
+    pub(crate) fn stack_marks(self) -> [ChartMark; 3] {
         [
-            ChartMark::solid(self.ink),
-            ChartMark {
-                ink: self.input_mark().ink,
-                pattern: Pattern::Stripes,
-            },
-            ChartMark {
-                ink: self.output_mark().ink,
-                pattern: Pattern::Checks,
-            },
+            ChartMark::solid(self.cache),
+            self.input_mark(),
+            self.output_mark(),
         ]
     }
 
@@ -261,6 +258,7 @@ impl Sky {
                 input_wash: c.highlight,
                 output: c.text,
                 output_wash: c.background,
+                cache: c.text,
             };
         }
         if oled {
@@ -284,6 +282,7 @@ impl Sky {
                 input_wash: 0x162433,
                 output: 0x7cd18f,
                 output_wash: 0x14291a,
+                cache: 0x71859a,
             };
         }
         if light {
@@ -307,6 +306,7 @@ impl Sky {
                 input_wash: 0xebf5ff,
                 output: 0x317a45,
                 output_wash: 0xebf8ec,
+                cache: 0x768a9d,
             }
         } else {
             Self {
@@ -329,6 +329,7 @@ impl Sky {
                 input_wash: 0x233242,
                 output: 0x7cd18f,
                 output_wash: 0x233527,
+                cache: 0x71859a,
             }
         }
     }
@@ -428,6 +429,38 @@ mod tests {
                 assert_ne!(mark.fill(), gpui::solid_background(rgb(sky.ink)));
             }
             assert_ne!(input.fill(), output.fill());
+        }
+    }
+
+    #[test]
+    fn stacked_marks_are_solid_colours_and_keep_patterns_only_in_high_contrast() {
+        for (light, oled, cache) in [
+            (true, false, 0x768a9d),
+            (false, false, 0x71859a),
+            (false, true, 0x71859a),
+        ] {
+            let sky = Sky::new(light, oled, None);
+            let marks = sky.stack_marks();
+            assert_eq!(marks[0].ink, cache);
+            for mark in marks {
+                assert_eq!(mark.fill(), gpui::solid_background(rgb(mark.ink)));
+                assert_ne!(mark.ink, sky.ink);
+                // The selected period sits on the rail colour.
+                for surface in [sky.sheet, sky.rail] {
+                    let actual = ratio(rgb(mark.ink), surface);
+                    assert!(actual >= 3., "{:06x} on {surface:06x}: {actual}", mark.ink);
+                }
+            }
+        }
+        for (background, text) in [(0, 0xffffff), (0xffffff, 0)] {
+            let marks = two_colour_palette(background, text).stack_marks();
+            for mark in marks {
+                assert!(ratio(rgb(mark.ink), background) >= 3.);
+            }
+            assert_eq!(marks[0].fill(), gpui::solid_background(rgb(text)));
+            assert_ne!(marks[0].fill(), marks[1].fill());
+            assert_ne!(marks[1].fill(), marks[2].fill());
+            assert_ne!(marks[0].fill(), marks[2].fill());
         }
     }
 
