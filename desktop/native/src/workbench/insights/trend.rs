@@ -113,15 +113,28 @@ fn column(
         .child(mark)
 }
 
+/// The plot is never shorter than this, and may take as much again.
+const PLOT: f32 = 180.;
+
+pub(super) fn spare(sky: Sky) -> Pixels {
+    sky.metrics.px(PLOT)
+}
+
+/// The chart takes the height it is given and passes it on to the plot. Every
+/// line around the plot is one the first screen has to hold, so a wide chart
+/// puts short texts side by side.
+#[expect(clippy::too_many_arguments)]
 pub(super) fn chart(
     data: &Insights,
     index: usize,
     basis: Basis,
+    cutoff: Option<String>,
+    narrow: bool,
     target: &Target,
     p: Preferences,
     sky: Sky,
     cx: &Context<Workbench>,
-) -> Div {
+) -> gpui::Stateful<Div> {
     let peak = data.peak(basis);
     let title = p.tr("Token 趋势", "Token trend");
     let band = &data.bands[index];
@@ -131,11 +144,28 @@ pub(super) fn chart(
     let values = describe(band.reading, basis, p);
     let hint = p.tr("方向键查看时段", "Arrow keys: inspect periods");
     let reveal = target.anchor.clone();
-    let plot = div()
+    let line = || {
+        div()
+            .flex()
+            .flex_shrink_0()
+            .flex_wrap()
+            .items_center()
+            .gap_x(sky.metrics.gap(12.))
+    };
+    let selected = || {
+        line()
+            .gap_x(sky.metrics.gap(8.))
+            .child(text!(format!("{} / {n}", index + 1)))
+            .child(text!(start.clone()))
+            .child("→")
+            .child(text!(end.clone()))
+    };
+    div()
         .id("overview-trend")
         .accessibility_id("overview-trend")
         .track_focus(&target.focus)
-        .anchor_scroll(Some(target.anchor.clone()))
+        .relative()
+        .child(target.anchor.mark())
         .role(Role::Button)
         .aria_label(title)
         .aria_keyshortcuts("ArrowLeft ArrowRight Home End")
@@ -143,7 +173,9 @@ pub(super) fn chart(
         .aria_value(format!("{start} → {end} · {values}"))
         .flex()
         .flex_col()
-        .gap(sky.metrics.gap(8.))
+        .flex_grow(1.)
+        .flex_shrink_0()
+        .gap(sky.metrics.gap(4.))
         .p(sky.metrics.gap(8.))
         .rounded(px(8.))
         .border_2()
@@ -162,10 +194,8 @@ pub(super) fn chart(
                     _ => return,
                 };
                 cx.stop_propagation();
-                // ScrollAnchor writes the offset on the next frame. Key-up can
-                // consume an earlier redraw even when the cursor stays put.
-                reveal.scroll_to(window, cx);
-                window.on_next_frame(|window, _| window.refresh());
+                // The wheel may have moved the chart away since the last key.
+                reveal.reveal(window);
                 probe(view, next, cx);
             }),
         )
@@ -177,24 +207,13 @@ pub(super) fn chart(
             }
         }))
         .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .justify_between()
-                .gap(sky.metrics.gap(8.))
+            line()
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(crate::theme::type_size(16.))
                         .child(title),
                 )
-                .child(div().text_color(rgb(sky.secondary)).child(hint)),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(sky.metrics.gap(12.))
                 .child(text!(p.tr("自下而上", "Bottom to top")))
                 .children(
                     part_names(p)
@@ -221,23 +240,23 @@ pub(super) fn chart(
                     legend.child(text!(p.tr("短横线：无记录", "Dash: no records")))
                 }),
         )
-        .children(
-            excess_note(data, basis, p)
-                .map(|note| div().text_color(rgb(sky.secondary)).child(text!(note))),
-        )
         .child(
-            div()
-                .flex()
-                .justify_between()
+            line()
                 .text_color(rgb(sky.secondary))
                 .child(text!(format!("{} Token", grouped(peak))))
-                .child(text!(format!("{} / {n}", index + 1))),
+                .children(
+                    excess_note(data, basis, p).map(|note| div().min_w_0().child(text!(note))),
+                )
+                .children(cutoff.map(|cutoff| text!(cutoff)))
+                .child(div().ml_auto().child(hint)),
         )
         .child(
             div()
                 .w_full()
-                .h(sky.metrics.px(112.))
                 .flex()
+                .flex_grow(1.)
+                .flex_shrink_0()
+                .flex_basis(sky.metrics.px(PLOT))
                 .border_b_1()
                 .border_color(rgb(sky.secondary))
                 .children(
@@ -248,15 +267,16 @@ pub(super) fn chart(
                 ),
         )
         .child(
-            div()
-                .flex()
-                .flex_wrap()
+            line()
                 .justify_between()
-                .gap(sky.metrics.gap(8.))
                 .text_color(rgb(sky.secondary))
                 .child(text!(
                     data.bands[0].start.format("%Y-%m-%d %H:%M %:z").to_string()
                 ))
+                // Between the ends of the axis it cannot be taken for either.
+                .when(!narrow, |axis| {
+                    axis.child(selected().text_color(rgb(sky.ink)))
+                })
                 .child(text!(
                     data.bands[n - 1]
                         .end
@@ -264,22 +284,14 @@ pub(super) fn chart(
                         .to_string()
                 )),
         )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(sky.metrics.gap(8.))
-                .child(text!(start))
-                .child("→")
-                .child(text!(end)),
-        )
+        .when(narrow, |chart| chart.child(selected()))
         .child(
             div()
                 .id("trend-readout")
                 .accessibility_id("overview-reading")
                 .role(Role::Status)
                 .aria_label(values.clone())
+                .flex_shrink_0()
                 .child(text!(values)),
-        );
-    div().child(plot)
+        )
 }

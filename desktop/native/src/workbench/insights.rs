@@ -8,15 +8,19 @@ pub(super) use update::Update;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, Div, FocusHandle, Role, ScrollAnchor, ScrollHandle, Subscription, Window,
-    div, prelude::*, px, rgb, text,
+    AnyElement, Context, Div, FocusHandle, Role, ScrollHandle, Subscription, Window, div,
+    prelude::*, px, rgb, text,
 };
 use llmusage::{
     SourceKind,
     query::{StatisticsRank, TrendGranularity, TrendOption, TrendUnit},
 };
 
-use super::{Control, Workbench};
+use super::{
+    Control, Page, Workbench,
+    controls::{Anchor, first_screen},
+    live_status,
+};
 use crate::{
     model::{
         Cancel, LoadError,
@@ -134,7 +138,7 @@ impl State {
 // keyboard targets stable across language, theme and data refreshes.
 struct Target {
     focus: FocusHandle,
-    anchor: ScrollAnchor,
+    anchor: Anchor,
     name_scroll: ScrollHandle,
     _reveal: Subscription,
 }
@@ -150,15 +154,14 @@ impl Target {
             .focus_handle()
             .tab_index(40 + index as isize)
             .tab_stop(true);
-        let anchor = ScrollAnchor::for_handle(scroll.clone());
+        let anchor = Anchor::new(scroll);
         let reveal = anchor.clone();
         let name_scroll = ScrollHandle::new();
         let reset = name_scroll.clone();
-        let subscription = cx.on_focus(&focus, window, move |_, window, cx| {
+        let subscription = cx.on_focus(&focus, window, move |_, window, _| {
             reset.set_offset(Default::default());
             if window.last_input_was_keyboard() {
-                reveal.scroll_to(window, cx);
-                window.on_next_frame(|window, _| window.refresh());
+                reveal.reveal(window);
             }
         });
         Self {
@@ -256,35 +259,76 @@ impl Workbench {
         }
     }
 
+    /// The window has no room for two columns, in the rankings or anywhere else.
+    fn stacks(sky: Sky, window: &Window) -> bool {
+        window.viewport_size().width < sky.metrics.text(1060.).max(px(1060.))
+    }
+
+    /// The applied scope sits beside the ranges, where it costs the page no height.
+    pub(super) fn scope_beside(&self, sky: Sky, window: &Window) -> bool {
+        self.page == Page::Overview && !self.export.previewing() && !Self::stacks(sky, window)
+    }
+
+    pub(super) fn overview_ranges(&self, ranges: Div, sky: Sky, window: &Window) -> Div {
+        if !self.scope_beside(sky, window) {
+            return ranges;
+        }
+        let data = self.summary.as_ref().and_then(|data| data.as_ref().ok());
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(sky.metrics.gap(16.))
+            .child(ranges)
+            .child(
+                data.map_or_else(div, |data| overview::applied_scope(data, self.prefs, sky))
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(rgb(sky.secondary))
+                    .children(
+                        self.refresh_notice()
+                            .map(|notice| live_status("refresh-status", notice).min_w_0()),
+                    ),
+            )
+    }
+
     pub(super) fn render_insights(
         &mut self,
         sky: Sky,
-        compact: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.prefs;
-        let stack =
-            compact || window.viewport_size().width < sky.metrics.text(1060.).max(px(1060.));
-        let summary = overview::render(
+        let stack = Self::stacks(sky, window);
+        let page = div()
+            .id("overview")
+            .accessibility_id("overview-viewport")
+            .role(Role::Group)
+            .aria_label(p.tr("总览内容", "Overview content"))
+            .track_scroll(&self.insights.scroll);
+        // The sheet has a border on one side and the same padding on both.
+        let rail = sky.metrics.rail(self.collapsed(window));
+        let width = window.viewport_size().width - rail - sky.metrics.gap(20.) * 2. - px(1.);
+        let summary = overview::summary(
             self.summary.as_ref(),
             p,
             sky,
-            stack,
-            !self.export.previewing(),
-        )
-        .accessibility_id("overview-viewport")
-        .role(Role::Group)
-        .aria_label(p.tr("总览内容", "Overview content"))
-        .track_scroll(&self.insights.scroll);
+            &self.font,
+            width,
+            !self.export.previewing() && !self.scope_beside(sky, window),
+        );
+        let scrolling = |page: gpui::Stateful<Div>, content: Div| {
+            page.flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(content)
+                .into_any_element()
+        };
         let content = div()
-            .mt(sky.metrics.gap(20.))
-            .pt(sky.metrics.gap(16.))
-            .border_t_1()
-            .border_color(rgb(sky.divider))
             .flex()
             .flex_col()
-            .gap(sky.metrics.gap(12.))
+            .pt(sky.metrics.gap(12.))
+            .gap(sky.metrics.gap(8.))
             .children(self.granularity_bar(sky, cx));
         let section =
             match &self.insights.data {
@@ -304,7 +348,7 @@ impl Workbench {
                         "Sync in progress. Committed records shown. Overview and rankings refresh when sync ends."
                     )))
                 }
-                None => return summary.into_any_element(),
+                None => return scrolling(page, summary),
                 Some(Err(error)) => self.retry_prompt(content, *error, sky, cx),
                 Some(Ok(data)) => {
                     let targets = self.insights.controls.get_or_insert_with(|| {
@@ -333,33 +377,35 @@ impl Workbench {
                         data,
                         self.insights.cursor,
                         self.insights.view.basis,
+                        anchor,
+                        stack,
                         &targets[0],
                         p,
                         sky,
                         cx,
-                    )
-                        .when_some(anchor, |chart, label| {
-                            chart.child(div().text_color(rgb(sky.secondary)).child(text!(label)))
-                        });
+                    );
                     let rankings = div()
                         .flex()
+                        .when(stack, |list| list.flex_col())
+                        .pt(sky.metrics.gap(16.))
+                        .gap(sky.metrics.gap(if stack { 16. } else { 24. }))
+                        .children(
+                            [
+                                self.ranking(Dimension::Source, &data.sources, sky, window, cx),
+                                self.ranking(Dimension::Model, &data.models, sky, window, cx),
+                            ]
+                            .map(|list| list.min_w_0().when(!stack, |list| list.flex_1())),
+                        );
+                    let first = div()
+                        .flex()
                         .flex_col()
-                        .gap(sky.metrics.gap(16.))
-                        .min_w_0()
-                        .when(!stack, |col| col.w(gpui::relative(0.4)))
-                        .child(self.ranking(Dimension::Source, &data.sources, sky, window, cx))
-                        .child(self.ranking(Dimension::Model, &data.models, sky, window, cx));
-                    content.child(
-                        div()
-                            .flex()
-                            .gap(sky.metrics.gap(24.))
-                            .when(stack, |row| row.flex_col())
-                            .child(div().min_w_0().when(!stack, |col| col.flex_1()).child(plot))
-                            .child(rankings),
-                    )
+                        .child(summary.flex_shrink_0())
+                        .child(content.flex_grow(1.).flex_shrink_0().child(plot));
+                    return first_screen(page, first, rankings, trend::spare(sky))
+                        .into_any_element();
                 }
             };
-        summary.child(section).into_any_element()
+        scrolling(page, summary.child(section))
     }
 
     fn retry_prompt(&self, content: Div, error: LoadError, sky: Sky, cx: &Context<Self>) -> Div {
@@ -473,7 +519,8 @@ impl Workbench {
             let line = line
                 .accessibility_id(id)
                 .track_focus(&target.focus)
-                .anchor_scroll(Some(target.anchor.clone()))
+                .relative()
+                .child(target.anchor.mark())
                 .aria_keyshortcuts("ArrowLeft ArrowRight Home End")
                 .aria_description(p.tr(
                     "左右方向键滚动名称，Home 和 End 查看首尾",
