@@ -218,19 +218,17 @@ def basic(args, env, receipt, file):
         win.see("still in settings", "外观与排版", contains=["字号 ·"])
 
         # The press over another control closes the popover and does nothing else.
-        for target in ("general", "number-font", "typography-reset", "font-family"):
+        for target in ("general", "density-2", "typography-reset", "font-family"):
             win.key(wc.VK_RETURN)
             ids, _ = win.opened("open for outside click", "font-family")
             left, top, right, bottom = box(ids["font-picker"])
             node = ids.get(target)
-            if node is None or node["offscreen"] or (left <= node["x"] <= right and top <= node["y"] <= bottom):
-                win.tell("outside target not exposed", target)
-                win.key(wc.VK_ESCAPE)
-                continue
+            require(node and not node["offscreen"] and not (left <= node["x"] <= right and top <= node["y"] <= bottom),
+                    f"{target} is not outside the popover")
             win.press_at(node["x"], node["y"])
             unmoved("outside", win.closed(f"outside click on {target}", "font-family"))
             win.see("same category", contains=["字号 ·", "密度 ·"])
-        require(saved_document(file).get("text_size", 14) == 14, "An outside click reached the page")
+        require("density" not in saved_document(file), "An outside click reached the page")
 
         win.key(wc.VK_RETURN)
         ids, _ = win.opened("open for wheel", "font-family")
