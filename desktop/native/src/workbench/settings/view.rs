@@ -534,6 +534,8 @@ impl Workbench {
                         div()
                             .flex_1()
                             .min_w_0()
+                            // 堆叠时主轴是竖直的，宽度要另行限定，长说明才会换行。
+                            .when(stack_inline, |el| el.w_full().flex_none())
                             .flex()
                             .items_center()
                             .gap(px(12.))
