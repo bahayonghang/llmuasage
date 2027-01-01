@@ -1,3 +1,7 @@
+mod basis;
+mod choices;
+mod granularity;
+mod stack;
 mod trend;
 mod update;
 pub(super) use update::Update;
@@ -5,14 +9,24 @@ pub(super) use update::Update;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, Div, FocusHandle, Role, ScrollAnchor, ScrollHandle, Subscription, Window,
-    div, prelude::*, px, rgb, text,
+    AnyElement, Context, Div, FocusHandle, Role, ScrollHandle, Subscription, Window, div,
+    prelude::*, px, rgb, text,
 };
-use llmusage::{SourceKind, query::StatisticsRank};
+use llmusage::{
+    SourceKind,
+    query::{StatisticsRank, TrendGranularity, TrendOption, TrendUnit},
+};
 
-use super::{Control, Workbench};
+use super::{
+    Control, Page, Workbench,
+    controls::{Anchor, first_screen},
+    live_status,
+};
 use crate::{
-    model::{Cancel, LoadError, insights::Insights},
+    model::{
+        Cancel, LoadError,
+        insights::{Basis, Insights},
+    },
     overview,
     prefs::Preferences,
     readings::grouped,
@@ -20,11 +34,25 @@ use crate::{
     theme::Sky,
 };
 
+/// How this run displays the trend. These choices outlive a range or page
+/// change, and are never written to preferences.
+#[derive(Default)]
+struct View {
+    granularity: TrendGranularity,
+    /// A choice that the range could not honour, until the next choice or range.
+    rejected: Option<TrendOption>,
+    basis: Basis,
+}
+
 #[derive(Default)]
 pub(super) struct State {
     pending: Option<Arc<Cancel>>,
     data: Option<Result<Insights, LoadError>>,
     resume: bool,
+    view: View,
+    // The selection and unit of the last accepted result, and what its range allows.
+    shown: Option<(TrendGranularity, Option<TrendUnit>)>,
+    options: Option<[TrendOption; 4]>,
     cursor: usize,
     scroll: ScrollHandle,
     controls: Option<Box<[Target; 11]>>,
@@ -48,8 +76,57 @@ impl State {
         self.pending.is_some()
     }
 
+    /// The chart on screen already answers the current selection.
     pub(super) fn complete(&self) -> bool {
         matches!(self.data, Some(Ok(_)))
+            && self
+                .shown
+                .is_some_and(|(granularity, _)| granularity == self.view.granularity)
+    }
+
+    /// The chart on screen still answers an earlier selection.
+    pub(super) fn outdated(&self) -> bool {
+        matches!(self.data, Some(Ok(_))) && !self.complete()
+    }
+
+    fn begin(&mut self) -> Arc<Cancel> {
+        self.stop();
+        let ticket = Arc::new(Cancel::default());
+        self.pending = Some(ticket.clone());
+        ticket
+    }
+
+    /// Accepts the newest read only. A range that cannot honour the selection
+    /// returns it to automatic, so the next refresh does not ask again.
+    fn finish(&mut self, ticket: &Arc<Cancel>, result: Result<Insights, LoadError>) -> bool {
+        if !self
+            .pending
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, ticket))
+        {
+            return false;
+        }
+        self.pending = None;
+        if let Ok(data) = &result {
+            self.view.settle(data);
+            if self.shown.is_none_or(|(_, unit)| unit != data.unit) {
+                self.cursor = 0;
+            }
+            self.cursor = self.cursor.min(data.bands.len().saturating_sub(1));
+            self.shown = Some((self.view.granularity, data.unit));
+            self.options = Some(data.options);
+        }
+        self.data = Some(result);
+        true
+    }
+
+    /// Drops everything that belongs to one range, and keeps the display choices.
+    fn clear(&mut self) {
+        self.restore = None;
+        self.resume = false;
+        self.options = None;
+        self.view.rejected = None;
+        self.reset_distribution();
     }
 
     pub(super) fn reset_distribution(&mut self) {
@@ -62,7 +139,7 @@ impl State {
 // keyboard targets stable across language, theme and data refreshes.
 struct Target {
     focus: FocusHandle,
-    anchor: ScrollAnchor,
+    anchor: Anchor,
     name_scroll: ScrollHandle,
     _reveal: Subscription,
 }
@@ -78,15 +155,14 @@ impl Target {
             .focus_handle()
             .tab_index(40 + index as isize)
             .tab_stop(true);
-        let anchor = ScrollAnchor::for_handle(scroll.clone());
+        let anchor = Anchor::new(scroll);
         let reveal = anchor.clone();
         let name_scroll = ScrollHandle::new();
         let reset = name_scroll.clone();
-        let subscription = cx.on_focus(&focus, window, move |_, window, cx| {
+        let subscription = cx.on_focus(&focus, window, move |_, window, _| {
             reset.set_offset(Default::default());
             if window.last_input_was_keyboard() {
-                reveal.scroll_to(window, cx);
-                window.on_next_frame(|window, _| window.refresh());
+                reveal.reveal(window);
             }
         });
         Self {
@@ -124,9 +200,7 @@ impl Dimension {
 
 impl Workbench {
     pub(super) fn leave_insights(&mut self) {
-        self.insights.restore = None;
-        self.insights.resume = false;
-        self.insights.reset_distribution();
+        self.insights.clear();
     }
 
     pub(super) fn suspend_overview(&mut self) {
@@ -145,8 +219,8 @@ impl Workbench {
             if self.pending.is_some() || self.stale.is_some() {
                 return;
             }
-            self.timer = None;
-            self.leave_insights();
+            self.insights.restore = None;
+            self.insights.reset_distribution();
         }
         let Some(Ok(summary)) = &self.summary else {
             return;
@@ -158,33 +232,24 @@ impl Workbench {
         let paths = self.paths.clone();
         let scope = self.scope.clone();
         let cutoff = self.cutoff;
-        let cancel = Arc::new(Cancel::default());
-        self.insights.pending = Some(cancel.clone());
-        let task = cancel.clone();
         let summary = summary.clone();
-        let read =
-            cx.background_spawn(
-                async move { reader.insights(&paths, scope, cutoff, summary, &task) },
-            );
+        self.timer = None;
+        let ticket = self.insights.begin();
+        let task = ticket.clone();
+        let granularity = self.insights.view.granularity;
+        let read = cx.background_spawn(async move {
+            reader.insights(&paths, scope, cutoff, granularity, summary, &task)
+        });
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |view, cx| {
-                let state = &mut view.insights;
-                if !state
-                    .pending
-                    .as_ref()
-                    .is_some_and(|current| Arc::ptr_eq(current, &cancel))
-                {
+                let changed = matches!(result, Err(LoadError::Changed));
+                if !view.insights.finish(&ticket, result) {
                     return;
                 }
-                state.pending = None;
-                if let Ok(data) = &result {
-                    state.cursor = state.cursor.min(data.bands.len() - 1);
-                }
-                if matches!(result, Err(LoadError::Changed)) {
+                if changed {
                     view.stale = Some(LoadError::Changed);
                 }
-                state.data = Some(result);
                 view.schedule(cx);
                 cx.notify();
             });
@@ -195,32 +260,77 @@ impl Workbench {
         }
     }
 
+    /// The window has no room for two columns, in the rankings or anywhere else.
+    fn stacks(sky: Sky, window: &Window) -> bool {
+        window.viewport_size().width < sky.metrics.text(1060.).max(px(1060.))
+    }
+
+    /// The applied scope sits beside the ranges, where it costs the page no height.
+    pub(super) fn scope_beside(&self, sky: Sky, window: &Window) -> bool {
+        self.page == Page::Overview && !self.export.previewing() && !Self::stacks(sky, window)
+    }
+
+    pub(super) fn overview_ranges(&self, ranges: Div, sky: Sky, window: &Window) -> Div {
+        if !self.scope_beside(sky, window) {
+            return ranges;
+        }
+        let data = self.summary.as_ref().and_then(|data| data.as_ref().ok());
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(sky.metrics.gap(16.))
+            .child(ranges)
+            .child(
+                data.map_or_else(div, |data| overview::applied_scope(data, self.prefs, sky))
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(rgb(sky.secondary))
+                    .children(
+                        self.refresh_notice()
+                            .map(|notice| live_status("refresh-status", notice).min_w_0()),
+                    ),
+            )
+    }
+
     pub(super) fn render_insights(
         &mut self,
         sky: Sky,
-        compact: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.prefs;
-        let stack =
-            compact || window.viewport_size().width < sky.metrics.text(1060.).max(px(1060.));
-        let summary = overview::render(
+        let stack = Self::stacks(sky, window);
+        let page = div()
+            .id("overview")
+            .accessibility_id("overview-viewport")
+            .role(Role::Group)
+            .aria_label(p.tr("总览内容", "Overview content"))
+            .track_scroll(&self.insights.scroll);
+        // The sheet has a border on one side and the same padding on both.
+        let rail = sky.metrics.rail(self.collapsed(window));
+        let width = window.viewport_size().width - rail - sky.metrics.gap(20.) * 2. - px(1.);
+        let summary = overview::summary(
             self.summary.as_ref(),
             p,
             sky,
-            stack,
-            !self.export.previewing(),
-        )
-        .accessibility_id("overview-viewport")
-        .role(Role::Group)
-        .aria_label(p.tr("总览内容", "Overview content"))
-        .track_scroll(&self.insights.scroll);
+            &self.font,
+            width,
+            !self.export.previewing() && !self.scope_beside(sky, window),
+        );
+        let scrolling = |page: gpui::Stateful<Div>, content: Div| {
+            page.flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(content)
+                .into_any_element()
+        };
         let content = div()
-            .mt(sky.metrics.gap(20.))
-            .pt(sky.metrics.gap(16.))
-            .border_t_1()
-            .border_color(rgb(sky.divider));
+            .flex()
+            .flex_col()
+            .pt(sky.metrics.gap(12.))
+            .gap(sky.metrics.gap(8.))
+            .children(self.granularity_bar(sky, cx));
         let section =
             match &self.insights.data {
                 None if self.insights.pending.is_some() => {
@@ -239,7 +349,7 @@ impl Workbench {
                         "Sync in progress. Committed records shown. Overview and rankings refresh when sync ends."
                     )))
                 }
-                None => return summary.into_any_element(),
+                None => return scrolling(page, summary),
                 Some(Err(error)) => self.retry_prompt(content, *error, sky, cx),
                 Some(Ok(data)) => {
                     let targets = self.insights.controls.get_or_insert_with(|| {
@@ -264,27 +374,41 @@ impl Workbench {
                     }
                     let anchor = self.summary.as_ref()
                         .and_then(|s| overview::rolling_anchor(s.as_ref().ok()?, p));
-                    let plot = trend::chart(data, self.insights.cursor, &targets[0], p, sky, cx)
-                        .when_some(anchor, |chart, label| {
-                            chart.child(div().text_color(rgb(sky.secondary)).child(text!(label)))
-                        });
+                    let plot = trend::chart(
+                        trend::Chart {
+                            data,
+                            index: self.insights.cursor,
+                            basis: self.insights.view.basis,
+                            cutoff: anchor,
+                            narrow: stack,
+                            target: &targets[0],
+                        },
+                        p,
+                        sky,
+                        cx,
+                    );
                     let rankings = div()
                         .flex()
-                        .flex_col()
-                        .gap(sky.metrics.gap(16.))
-                        .min_w_0()
-                        .when(!stack, |col| col.w(gpui::relative(0.4)))
-                        .child(self.ranking(Dimension::Source, &data.sources, sky, window, cx))
-                        .child(self.ranking(Dimension::Model, &data.models, sky, window, cx));
-                    content
+                        .when(stack, |list| list.flex_col())
+                        .pt(sky.metrics.gap(16.))
+                        .gap(sky.metrics.gap(if stack { 16. } else { 24. }))
+                        .children(
+                            [
+                                self.ranking(Dimension::Source, &data.sources, sky, window, cx),
+                                self.ranking(Dimension::Model, &data.models, sky, window, cx),
+                            ]
+                            .map(|list| list.min_w_0().when(!stack, |list| list.flex_1())),
+                        );
+                    let first = div()
                         .flex()
-                        .gap(sky.metrics.gap(24.))
-                        .when(stack, |row| row.flex_col())
-                        .child(div().min_w_0().when(!stack, |col| col.flex_1()).child(plot))
-                        .child(rankings)
+                        .flex_col()
+                        .child(summary.flex_shrink_0())
+                        .child(content.flex_grow(1.).flex_shrink_0().child(plot));
+                    return first_screen(page, first, rankings, trend::spare(sky))
+                        .into_any_element();
                 }
             };
-        summary.child(section).into_any_element()
+        scrolling(page, summary.child(section))
     }
 
     fn retry_prompt(&self, content: Div, error: LoadError, sky: Sky, cx: &Context<Self>) -> Div {
@@ -314,19 +438,21 @@ impl Workbench {
                     view.load_insights(true, cx);
                 }
             }));
-        content
-            .flex()
-            .flex_wrap()
-            .gap(sky.metrics.gap(12.))
-            .items_center()
-            .child(
-                div()
-                    .id("trend-error")
-                    .role(Role::Status)
-                    .aria_label(reason.clone())
-                    .child(text!(reason)),
-            )
-            .child(button)
+        content.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(sky.metrics.gap(12.))
+                .items_center()
+                .child(
+                    div()
+                        .id("trend-error")
+                        .role(Role::Status)
+                        .aria_label(reason.clone())
+                        .child(text!(reason)),
+                )
+                .child(button),
+        )
     }
 
     fn ranking(
@@ -396,7 +522,8 @@ impl Workbench {
             let line = line
                 .accessibility_id(id)
                 .track_focus(&target.focus)
-                .anchor_scroll(Some(target.anchor.clone()))
+                .relative()
+                .child(target.anchor.mark())
                 .aria_keyshortcuts("ArrowLeft ArrowRight Home End")
                 .aria_description(p.tr(
                     "左右方向键滚动名称，Home 和 End 查看首尾",

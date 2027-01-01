@@ -11,7 +11,7 @@ use llmusage::{
     },
 };
 
-use super::{Category, Pane, Preferences, Row, Sky, Workbench, live_status};
+use super::{Form, Pane, Preferences, Row, Sky, Workbench, live_status};
 use crate::workbench::controls::{Reveal, Unavailable};
 
 #[derive(Default)]
@@ -22,6 +22,12 @@ pub(super) struct SourcePane {
     busy: bool,
     conflict: bool,
     saved: bool,
+}
+
+impl SourcePane {
+    pub(super) fn loading(&self) -> bool {
+        self.busy
+    }
 }
 
 #[derive(Clone)]
@@ -325,7 +331,6 @@ impl Workbench {
     ) -> Div {
         let p = self.prefs;
         let state = &pane.sources;
-        let mut order = Row::Sources.order();
         let mut focused = None;
         let mut folder_focus = None;
         let mut button = |index: usize,
@@ -334,9 +339,8 @@ impl Workbench {
                           label: &str,
                           selected: bool,
                           command: Command| {
-            order += 1;
             let key = SharedString::from(id);
-            let focus = pane.actions.focus(key.clone(), order, cx);
+            let focus = pane.form_stop(Form::Sources, key.clone(), 0, cx);
             if matches!(command, Command::Browse(_, false)) {
                 folder_focus = Some(focus.clone());
             }
@@ -355,7 +359,7 @@ impl Workbench {
                 format!("{name} · {label}")
             };
             let control =
-                super::super::filters::action(key.clone(), label.to_owned(), order, selected, sky)
+                super::super::filters::action(key.clone(), label.to_owned(), 0, selected, sky)
                     .min_h(sky.metrics.target().max(px(45.)))
                     .min_w(sky.metrics.target().max(px(45.)))
                     .track_focus(&focus)
@@ -428,7 +432,6 @@ impl Workbench {
             )
         };
         let mut list = div()
-            .px(sky.metrics.gap(8.))
             .flex()
             .flex_col()
             .gap(sky.metrics.gap(8.))
@@ -438,7 +441,8 @@ impl Workbench {
             return list;
         };
         let raw = pane.search.read(cx).value.trim().to_lowercase();
-        let filter_name = matches_source(&raw);
+        // 只有按来源名搜索并跳转到这里时才筛选。其他跳转仍保留搜索词。
+        let filter_name = pane.jump == Some(Row::Sources) && matches_source(&raw);
         let needle = if filter_name { raw.as_str() } else { "" };
         let count = policy.enabled_sources().len();
         let label = if p.english {
@@ -571,7 +575,11 @@ impl Workbench {
                         .child(text!(monitors.join(" · "))),
                 );
         }
-        Reveal::child(list, focused, &pane.scroll[Category::Sources as usize])
+        Reveal::child(
+            list,
+            focused,
+            &pane.scroll[Row::Sources.category() as usize],
+        )
     }
 }
 

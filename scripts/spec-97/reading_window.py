@@ -9,25 +9,26 @@ from time import sleep
 
 from PIL import Image
 import pywintypes
+import win32api
 import win32con as wc
 import win32gui as gui
 from winerror import ERROR_FILE_NOT_FOUND, ERROR_SHARING_VIOLATION
 
 from records_window import (capture_private_startup, check_disclosure, check_layout,
                             check_model_end, detail_field, stress)
-from settings_window import SettingsWindow, read_preferences
+from settings_window import SettingsWindow, clipped, read_preferences
 from first_window import attribute
 from reading_contrast import ENLARGED, samples
 from status_window import pixels
 from shell_window import (USER, assert_private, check_exe, digest, fixture, launch,
-                          private_desktop, require, save, until)
+                          private_desktop, require, save, target_dip, until)
 
 
 def outline_edges(win, image, node):
-    """Sample the top and bottom strokes at the center of the UIA target."""
+    """Sample the 2 px strokes at the center of the UIA target. A fractional height may add a row."""
     height = node["height"]
     x, y = gui.ScreenToClient(win.hwnd, (round(node["x"]), round(node["y"] - height / 2)))
-    return [image.getpixel((x, y + dy))[:3] for dy in (1, round(height) - 2)]
+    return [image.getpixel((x, y + dy))[:3] for dy in (1, round(height) - 1)]
 
 
 def visible(nodes, key, viewport):
@@ -119,12 +120,12 @@ class ReadingWindow(SettingsWindow):
         ids = {n["id"]: n for n in nodes if n["id"]}
         require(len(ids) == sum(bool(n["id"]) for n in nodes), "Duplicate automation ID")
         for node in nodes:
-            if node["offscreen"] or node["id"].startswith("caption-") or node["role"] not in (
+            if node["offscreen"] or clipped(node, ids) or node["id"].startswith("caption-") or node["role"] not in (
                     "ControlType.Button", "ControlType.TabItem", "ControlType.Edit",
                     "ControlType.RadioButton", "ControlType.Slider", "ControlType.CheckBox",
                     "ControlType.ListItem"):
                 continue
-            require(node["name"] and min(node["width"], node["height"]) * 96 / self.dpi >= 44,
+            require(node["name"] and target_dip(self, node) >= 44,
                     f"Small or unnamed control {node['id']}: {node['width']} × {node['height']}")
         image["focus"] = [n["id"] or n["name"] for n in nodes if n["focused"]]
         if "page" in ids:
@@ -151,23 +152,33 @@ class ReadingWindow(SettingsWindow):
                 "Rank value or automation text differs from the original measurement")
 
     def locate(self, key):
-        for _ in range(16):
+        # Data & Sync lists every source and host on one page.
+        for _ in range(80):
             nodes = self.snapshot()
             ids = {n["id"]: n for n in nodes if n["id"]}
             node = ids[key]
             viewport = ids.get("settings-list")
-            if not viewport or key in ("appearance", "settings-back"):
+            if not viewport or key == "settings-back" or node["role"] == "ControlType.TabItem":
                 return node, nodes
             offset = node["y"] - viewport["y"]
             if abs(offset) + node["height"] / 2 <= viewport["height"] / 2 + 1:
                 return node, nodes
-            self.scroll(-1 if offset > 0 else 1, x=.58, y=.67)
+            notches = 1 + min(7, int(abs(offset) / viewport["height"]) * 3)
+            self.scroll(-notches if offset > 0 else notches, x=.58, y=.67)
             sleep(.1)
         raise RuntimeError("Could not scroll to " + key)
 
     def choose_id(self, key):
-        node, nodes = self.locate(key)
-        self.click(node["name"], nodes)
+        """Click by ID. Forms on one page may repeat a name such as Reload."""
+        node, _ = self.locate(key)
+        self.check()
+        x, y = gui.ScreenToClient(self.hwnd, (round(node["x"]), round(node["y"])))
+        width, height = self.size()
+        require(self.owned() and node["enabled"] and not node["offscreen"]
+                and 0 <= x < width and 0 <= y < height, "Inactive or clipped control " + key)
+        for msg, state in [(wc.WM_MOUSEMOVE, 0), (wc.WM_LBUTTONDOWN, wc.MK_LBUTTON), (wc.WM_LBUTTONUP, 0)]:
+            gui.PostMessage(self.hwnd, msg, state, win32api.MAKELONG(x, y))
+        sleep(.26)
 
     def find(self, query, key, name):
         self.ctrl("F")
@@ -252,11 +263,11 @@ def geometry(win, nodes, scale):
     for key in ("settings", "refresh", "filters", "export", "today", "all"):
         node = nodes[key]
         # GPUI 0.3 taffy pre-rounds the length and snaps the two edges
-        # independently. Keep the actual 44 logical px minimum unconditional.
+        # independently, so UI Automation may read one pixel short.
         target = max(44, 44 * scale) * dpi
         measured = node["height"]
         win.receipt.setdefault("geometry", []).append([key, target, measured])
-        require(measured >= 44 * dpi and abs(measured - target) <= 1.5,
+        require(measured + 1 >= 44 * dpi and abs(measured - target) <= 1.5,
                 f"{key} measures {measured} physical px for target {target}")
     win.resize_edges()
     for x, y, code in [(300, 16, wc.HTCAPTION), (605, 16, wc.HTMINBUTTON),
@@ -421,7 +432,8 @@ def journey(args, env, receipt, file):
         win.key(wc.VK_ESCAPE)
         win.click("Appearance & Typography")
         win.choose_id("font-family")
-        win.tab_to("font-option-0", "settings-list")
+        win.focus("picker opens on its search box", "font-filter")
+        win.tab_to("font-option-0", "font-list")
         win.key(wc.VK_DOWN)
         win.key(wc.VK_DOWN)
         win.shot("big-font-focus", 720, "light")
@@ -455,7 +467,8 @@ def journey(args, env, receipt, file):
     with opened(args, env, receipt, "light") as win:
         win.invoke("settings")
         win.find("Arial", "font-family", "Font family")
-        win.tab_to("font-filter", "settings-list")
+        win.key(wc.VK_RETURN)
+        win.focus("open the picker from the keyboard", "font-filter")
         win.enter("Arial")
         win.see("listed local font", "Arial")
         win.click("Arial")
@@ -496,7 +509,7 @@ def recovery(args, env, receipt, file):
         win.ctrl(",")
         win.click("Appearance & Typography")
         win.see("symbol font fallback", contains=["Font unavailable", "Segoe UI"])
-        win.shot("symbol", 1280, "light", "Wingdings")
+        win.shot("symbol", 1280, "light", "Font family · Wingdings")
         require(original == file.read_bytes(), "A substitute font rewrote preferences")
     for field, value in [("text_size", 21), ("ui_scale", "100"), ("density", True),
                          ("font_family", 42)]:

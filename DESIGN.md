@@ -124,7 +124,7 @@ The browser and Windows app open **Overview / 总览** on a fresh launch. Keep t
 | Sessions · 会话 | Compact session, Token, known-cost and cache-read totals above activity. The browser shows daily activity and distributions before the Top 10 and weekly activity. On Windows, pair the Top 10 with a daily or weekly chart on wide screens. Each chart is a single target at least 44 × 44 logical px. Click to advance and use arrow keys to browse. Project and model distributions share a two-column row on wide screens. Stack them on narrow screens and allow keyboard scrolling through enlarged rows. `#sessions`, `#top-sessions` and `#hour-of-week` enter here. Choosing a ranked session opens its filtered records. Recent activity (Recent sessions on Windows) includes every session in the selection. Returning from its records restores the page and focused row. |
 | Analysis and operations | Behavior analysis, multidimensional Usage analysis and the sync center with diagnostics have separate links. CSV export stays in the toolbar and reads its missing sections when selected. Windows Quota opens its cache and providers only on demand. |
 
-Three layout properties come from [Magpie Usage at 93c365b](https://github.com/yetone/magpie/tree/93c365b828eb5e866c633c6f5703dd54d2093e64/internal/gui/assets/plugins/usage). Group the primary measurements in a compact row. Pair a chart with its ranking on a wide surface and stack them on a narrow one. Let a reader follow a peak or a session into the underlying records. Keep text, labels, query scope and color tokens specific to llmusage.
+Three layout properties come from [Magpie Usage at 93c365b](https://github.com/yetone/magpie/tree/93c365b828eb5e866c633c6f5703dd54d2093e64/internal/gui/assets/plugins/usage). Group the primary measurements in a compact row. Pair a chart with its ranking on a wide surface and stack them on a narrow one. The Windows Overview instead gives its trend the full width, as described under [Reading the Windows overview](#reading-the-windows-overview). Let a reader follow a peak or a session into the underlying records. Keep text, labels, query scope and color tokens specific to llmusage.
 
 ## Colourway
 
@@ -200,7 +200,7 @@ Sky roles with the browser, not its stylesheet. Use one Rust palette in
 `desktop/native/src/theme.rs`. The window field, opaque content sheet and
 flat inset wells separate depth; do not frame each row. Keep one emphasis per
 page: on Overview it is the normal-weight Token total. Show the applied scope
-and priced fraction beside the readings. Label both series, not just their
+and priced fraction beside the readings. Label every series, not just their
 colours. Use the following opaque light / dark pairs:
 
 | Role | Light ink on surface | Dark ink on surface |
@@ -209,6 +209,11 @@ colours. Use the following opaque light / dark pairs:
 | Secondary | `#52616B` on `#FFFFFF` (darkened from `#5C6B76` for native glass-wash contrast) | `#A3AFBD` on `#242424` |
 | Input / focus | `#1F6CB0` on `#EBF5FF` | `#82C0FF` on `#233242` |
 | Output | `#317A45` on `#EBF8EC` | `#7CD18F` on `#233527` |
+| Cache and other, chart fills only | `#768A9D` on `#FFFFFF` and `#F3F3F3` | `#71859A` on `#242424` and `#202020` |
+
+OLED uses the dark chart fills on `#000000`. Keep every chart fill at 3:1 or
+more, unrounded, on both the sheet and the rail colour behind a selected
+period.
 
 Use Segoe UI with Microsoft YaHei UI and symbol fallbacks, and tabular
 readings. Body is 14 px on 24 px. Section and page headings are 16 and 24 px
@@ -227,6 +232,18 @@ and Snap Layouts. Give each caption action one native pointer handler, a
 localized accessible name and keyboard activation. Distinguish inactive
 chrome and restore/maximize. Keep business commands in the page header
 below. Start at 1280 × 800, clamping initial and minimum sizes to the work area.
+
+Use `desktop/native/packaging/icon.ico` as the only source of the application
+icon. `desktop/native/build.rs` embeds all six sizes (16, 24, 32, 48, 64 and
+256 px) as icon group 1, the resource GPUI loads for the window, in both
+development and release builds. Packaging writes version information only and
+must reject an executable whose icon group is missing, renumbered, duplicated
+or drawn from another file. The installer uses the same file. Show the same
+icon at 24 logical px before the product name in the title bar, choosing the
+embedded size that covers the display scale. It keeps its own opaque plate and
+colours in every theme, including high contrast, so do not tint it or add a
+backing patch. The icon is decorative: the adjacent product name carries the
+meaning, and the icon stays part of the drag area.
 
 On Windows 11 desktop build 22621 or later, adopt the `style:native-glass`
 layered surface stack using upstream `gpui = "=0.3.0"` without forking the
@@ -291,25 +308,73 @@ filters and export accessible wherever applicable as layouts change. Pin
 Settings in the footer. Keep language and appearance in Settings and expose
 Ctrl+L and Ctrl+T on the respective rows (`Ctrl+T` toggles Light and Dark;
 when OLED Pure Black is active, it switches to Light). Settings replaces
-business navigation with a searchable 232 px category rail covering 7
-categories in order: General, Appearance & Typography, Data sources, SSH,
-Sync, Schedule and Quota (merging the former Reading category into Appearance
-& Typography with three clear sections: Theme & colors, Glass & window
-material, and Typography). The detail surface fills the right pane
-flush `0 px` to the right and bottom edges with zero exposed wide-screen gap,
-while constraining its inner card stream to at most 980 px wide. At 760 px and
-below keep a 56 px rail with a search trigger. All 7 categories use standard
-64 px min-height, 8 px radius, bordered setting cards. General (Language and
-Statistics refresh) and Appearance & Typography use inline direct controls
-(segmented selectors, switches, sliders, steppers, and searchable scrollable
-font lists), with independent Reset actions for Glass/Appearance and
-Typography. Data sources, SSH, Sync, Schedule and Quota keep their existing
-expandable business forms inside the unified card frame. Search includes
-collapsed choices and bilingual `Reading` / `阅读` aliases across all
-typography rows; aliases for hidden or OS-unsupported material controls route
-to the visible material parent row and explain why they are unavailable.
-Return one level at a time, preserving report state and clearing quota identity
-on exit. Statistics refresh belongs to General and pauses in Settings.
+business navigation with a searchable 232 px category rail covering 3
+categories in order: General (Language, Statistics refresh, Quota providers
+and cache), Appearance & Typography (Theme & colors, Glass & window material,
+and Typography) and Data & Sync (Local sync sources, SSH hosts, Sync window
+and concurrency, Scheduled sync). This replaces the 7-category decision of
+Spec #117. The material, typography and card contracts of #117 still apply.
+The detail surface fills the right pane
+flush `0 px` to the right and bottom edges with zero exposed wide-screen gap.
+Its card stream follows the column rules below. At 760 px and
+below keep a 56 px rail with a search trigger. All 3 categories use standard
+64 px min-height, 8 px radius, bordered setting cards. Language, Statistics
+refresh and Appearance & Typography use inline direct controls
+(segmented selectors, switches, sliders and steppers). The two font rows show
+the current face on a button that opens the shared popover. Glass/Appearance
+and Typography keep independent Reset actions.
+
+The quota, source, SSH, sync and schedule forms are always shown inside their
+card. They have no disclosure header. Opening Settings or changing category
+reads local configuration only. It never contacts an SSH host, reads quota
+credentials, requests quota or starts a sync. Saving, validation, conflict
+recovery and network consent work as before. Each form is one Tab group, so
+the number of hosts or folders cannot interleave two forms.
+
+Each category lists its settings in a left and a right group:
+
+| Category | Left | Right |
+| --- | --- | --- |
+| General | Language, Statistics refresh | Quota providers and cache |
+| Appearance & Typography | Theme & colors, Glass & window material | Typography and its preview |
+| Data & Sync | Local sync sources, SSH hosts | Sync window and concurrency, Scheduled sync |
+
+Show the groups side by side when the available width is at least 1120 px. The
+available width is the window width minus the rail and the left and right page
+padding. With default reading settings the change happens between a 1360 px and
+a 1440 px window. Two columns take at most 1440 px in total, including their
+gap. Below the threshold show one column of at most 980 px. Convert the
+threshold by app scale and by text size, and use the larger result. The two
+maximum widths follow app scale only. Align both columns at the top and keep
+each card at the height of its content. Search results always use one column.
+
+Visual, Tab and accessibility order all go through the left group first and
+then the right group. Each Reset button belongs to its own section, so
+Reset typography follows the last control of the left group. Scroll the focused
+control into view. When a resize changes the number of columns, keep the
+category, drafts and focus. Keep the setting the reader was looking at in
+place, and return to the same position when the width changes back. An open
+font list stays with its button. The preferences warning lines up with the
+cards below it.
+
+Search covers every choice, source names, the bilingual `Reading` / `阅读`
+aliases across all typography rows and the former category names in both
+languages. An exact former category name lists its form first. A source name
+lists the source form before the quota provider of the same name. Tab, Shift+Tab
+and assistive technology follow the order shown, including results whose form
+was already visited. Opening a result scrolls to the setting and highlights it
+briefly. Aliases for hidden or OS-unsupported material controls route to the
+visible material parent row and explain why they are unavailable.
+
+Esc and Alt+Left close one layer at a time, in this order: input method
+composition, popover, search results, an SSH removal confirmation or a running
+SSH test or registration, the jump back to the search results, then Settings.
+Edits to other settings in Data & Sync keep a running SSH test or registration
+and a passed test. Leaving the category or Settings cancels the operation and
+clears the result. When a reply or a conflict removes the focused control, focus moves
+to the reload or retry button of that form. Focus that the user has already
+moved stays where it is. Exit preserves report state and clears quota identity.
+Statistics refresh pauses in Settings.
 
 In SSH settings, **Test connection** checks the current draft. **Save host**
 rechecks and registers it. Report each completed change in the existing
@@ -321,12 +386,76 @@ records were kept. Refresh the report and reopen the scope review. During
 settings or editing, preserve the current task and show the warning on
 **Retry sync**. Only a fresh confirmation can start another import.
 
+### Shared popover
+
+Use one popover component for choices that do not fit in a setting row. Draw
+it with GPUI's deferred drawing and anchoring, on the opaque sheet colour with
+a 1 px control-edge border, an 8 px radius and no outer shadow. Show at most
+one at a time.
+
+Open it 4 px below its trigger and keep it at least 8 px inside the window.
+Flip it above when the space below is too small and the space above is larger,
+and never cover the caption buttons. Decide the side from the preferred size,
+not from the current content, so filtering cannot make it jump. When neither
+side can hold two thirds of the content, let it cover the trigger. Follow the
+trigger when the window is resized. Opening, filtering, choosing and closing
+must not change the page height or its scroll position, even when the trigger
+touches the edge of the page or is partly cut off by it. Scroll after closing
+only when the layout changed meanwhile and left the trigger cut off. Moving the
+focus to the trigger with Tab still brings all of it into view.
+
+While it is open, a press anywhere outside only closes it, including a press
+on the caption buttons or on the trigger. Nothing below reacts, and the page
+does not scroll. Escape and Alt+Left close this layer first and return focus to
+the trigger. An active input method composition keeps Escape until it ends.
+Tab order continues from the trigger into the popover, and tabbing out of it
+closes it. Switching to another window leaves it open.
+
+Expose the setting name, the current value and the expanded state on the
+trigger, and the setting name on the popover.
+
+### Choosing a custom time range
+
+**Custom** in the time range bar opens the shared popover on every page that has
+the bar, which is every page except Quota. The report stays visible behind it.
+The popover holds the start and end fields, a month calendar, **Cancel** and
+**Apply**. Start from the applied custom dates, otherwise from empty fields and
+the current month. Mark today by the report time zone, and begin the week on
+Monday. Keep six calendar rows so that turning months cannot move the controls.
+
+The first day chosen is the start and the second is the end, whichever comes
+first. With both ends present, the next day starts again. A day also completes a
+range that has one end typed. Both ends are included, and a blank end is open.
+Fill the ends, tint the days between and mark today with a short bar. Under high
+contrast outline the days between instead of tinting them.
+
+Only **Apply** changes the scope, saves it and reads the report, once. Choosing
+days, turning months and pressing Enter in a field never do. Enter in a field
+checks that date alone and shows its month. Cancel, Escape and a press outside
+drop the draft and keep the applied range. An invalid or reversed range stays
+open with the message under the fields and focus on the field to correct. After
+Apply, focus returns to **Custom**, which carries the applied range as its value.
+
+The calendar is one Tab stop between the month buttons and Cancel. Arrow keys
+move by day and week, Page Up and Page Down by month, Home and End to Monday and
+Sunday. Enter or Space chooses the day. An active composition keeps Enter and
+Escape. Days are at least 44 × 44 logical px. When the window is too small for
+the calendar, scroll inside the popover and reveal whatever has focus.
+
+The complete filter form keeps its own date fields and draft. Opening it closes
+the calendar.
+
 ### Reading preferences
 
 Keep the default 14/24 type rhythm, 100% app scale and standard density.
-Offer local text families through a searchable scrollable list (single Tab
-stop with arrow-key roaming, no 4-per-page pagination) with a Segoe UI
-fallback, including CJK and symbols on custom faces. Add an optional
+Offer local text and number families in the shared popover, each with a search
+box, a count and a virtual list of fixed height (single Tab stop with arrow-key
+roaming). Arrow keys only move the highlight. A click or Enter applies the
+family at once and keeps the popover open, and closing it does not undo the
+choice. Start at the current family. Say in place when fonts are still loading,
+when nothing matches, when the saved family is missing and when the choice
+could not be saved. Keep a Segoe UI fallback, including CJK and symbols on
+custom faces. Add an optional
 DirectWrite-verified monospace `number_font` (default Auto) wired dynamically
 to numeric columns and live preview across all report pages. Keep numeric
 columns on a tabular face even when the chosen text family has proportional
@@ -404,6 +533,89 @@ on the same row. Count only rows entirely between the header and the bottom
 of the scroll viewport. Six must fit at 1280 × 800 with an expanded rail
 and a full 20-event page at default settings in either language.
 
+### Reading the Windows overview
+
+Set the readings in three rows, on the sheet itself and without tinted blocks.
+The first holds the Token total, the known cost with its priced fraction, the
+cache read share, and the record and session counts. The second holds
+non-cached input, output, cache reads and cache writes as equals. The third
+holds the diagnostics, followed by the note about earlier accounting when it
+applies. Line up the columns of the first two rows. Use two columns when the
+page is narrow and one when the text is enlarged, and wrap a long diagnostic
+instead of clipping it.
+
+Show the known cost with separators and two decimal places. A priced zero
+reads `$0.00`, a smaller positive amount reads `<$0.01`, and a selection
+without prices reads Unpriced. Keep Partial beside the amount when some
+records have no price. Give the whole amount in a tooltip and in the
+accessible name. Other pages keep their exact amounts.
+
+Give the trend the full width of the page. Its plot is 180 to 360 logical px
+high, multiplied by the app scale. As the window grows, let the plot reach its
+limit before the rankings come into view. Put the rankings below the chart,
+side by side on a wide window and stacked on a narrow one.
+
+At 1280 × 800 with default settings, show the three rows, the legend, the
+plot, its time axis and the current reading without scrolling, in either
+language. To make room on a wide window, put the applied scope and any refresh
+notice beside the date ranges, and the selected period between the two ends of
+the time axis. A narrow window or enlarged text may scroll, but must not
+overlap or lose a reading. Keep every target at least 44 × 44 logical px.
+
+### Choosing the trend's granularity
+
+Offer Auto, Hour, Day, Week and Month above the Overview trend. The shared
+query decides what Auto means for a range and which choices it allows: hours
+for 2 days or less, days to 180, weeks to 1096, then months, years or groups
+of years. Never work that out again in the interface. Name the period length
+in use beside the control, and never draw more than 180 periods.
+
+Show why a choice is unavailable as text in the same row. Keep the choice
+focusable and give assistive technology the same reason. When a new range
+rules out the current choice, return to Auto and say so. Wrap a long text
+beside the controls, where two lines are no taller than they are. Move it
+below them only when too little width is left. Keep a choice until the app
+closes, across ranges, pages and empty results. Do not write it to
+preferences.
+
+Changing granularity reads the chart only. Keep the summary, range, filters,
+scroll position and keyboard focus. Discard a result that arrives after a
+newer choice. Keep the control in place while the chart loads or fails. With
+no matching records show the page's empty state without the control.
+
+### Reading the trend's composition
+
+Draw each period as one stacked bar. From the baseline up it shows cache and
+other, non-cached input, and output. Cache and other is the total less the
+two other parts. The height is the period's total. Offer **Input and output
+only** beside the granularity choices: it removes the first part and rescales
+the axis, legend and reading together. Never use a second axis. Changing this
+choice reads nothing and lasts until the app closes. Do not write it to
+preferences.
+
+When a period's input and output exceed its recorded total, set cache and
+other to zero and draw their sum. Say so beside the chart, and keep the
+recorded total and the excess in the reading. Judge this by the period's sums
+only. The per-record diagnostics in the summary can differ and stay visible.
+
+Use plain colours, without patterns or an ink bar for the total. Separate the
+parts with a one-pixel gap and list them in the legend from the bottom up, so
+input and output never depend on colour alone. High contrast draws the parts
+solid, striped and checked in the system text colour, each with a solid top
+edge. Bars stay apart at 180 periods, where the patterns may be too narrow to
+tell, so the legend and the reading must still name every part.
+
+Lay bars out in whole device pixels, whatever the size of the plot. A nonzero
+bar is at least one pixel. So is each nonzero part, and the largest part gives
+up the pixels so that the bar keeps its height. When they do not fit, remove
+the gaps first, then keep the largest parts that fit. Mark a measured zero
+with a short line on the baseline and a period without records with a dash
+halfway up. Explain either mark in the legend when it appears.
+
+Give the period, the total and all three amounts as text under the chart, and
+the same text as the chart's accessible value. Include parts too small to
+draw.
+
 ### Exploring usage and exporting CSV
 
 Keep Events, Trend and ranks, and Calendar on the same flush reading surface
@@ -412,7 +624,7 @@ overrides) while keeping chart plots, menus, tooltips, and dialogs opaque
 (`alpha == 1.0`). Label
 the metric and grouping separately. Match series numbers to rank numbers.
 Show local offsets on hourly marks and test for gaps between actual instants.
-Keep empty intervals distinct from zero readings. Mark the current keyboard
+Keep empty periods distinct from zero readings. Mark the current keyboard
 point with text and an outline. Wrap the calendar before targets shrink.
 
 Keep the global applied scope visible above temporary drill-downs. Undo

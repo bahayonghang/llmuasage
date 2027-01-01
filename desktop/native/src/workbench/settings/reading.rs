@@ -1,23 +1,37 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, Context, Div, Entity, FocusHandle, FontWeight, KeyDownEvent, Role, ScrollStrategy,
-    SharedString, Subscription, UniformListScrollHandle, Window, div, prelude::*, px, rgb, text,
-    uniform_list,
+    AnyElement, Context, Div, Entity, FocusHandle, FontWeight, KeyDownEvent, Pixels, Role,
+    ScrollStrategy, SharedString, Size, Subscription, UniformListScrollHandle, Window, div,
+    prelude::*, px, rgb, size, text, uniform_list,
 };
 
 use super::{
     Field, Pane, Preferences, Row, Sky, Workbench,
     catalog::{AppearanceSection, DetailSlot},
-    controls::{section_header, setting_card},
+    controls::{reset_height, section_header, setting_card, value_button, value_hover_style},
 };
-use crate::{platform::Appearance, prefs::Reading, theme, theme::Chrome, workbench::icon::Icon};
+use crate::{
+    prefs::Reading,
+    theme,
+    theme::{Chrome, Metrics},
+    workbench::{controls::Reveal, icon::Icon, live_status, popover::Surface},
+};
 
 const MAX_LIST_HEIGHT: f32 = 264.;
 
-pub(super) fn font_list_visible_rows(count: usize, row_h: gpui::Pixels) -> usize {
-    let max_rows = (MAX_LIST_HEIGHT / f32::from(row_h).max(1.)).floor() as usize;
-    count.min(max_rows.clamp(3, 6))
+fn font_list_visible_rows(row_h: Pixels) -> usize {
+    ((MAX_LIST_HEIGHT / f32::from(row_h).max(1.)).floor() as usize).clamp(3, 6)
+}
+
+/// 浮层内容的期望尺寸。与匹配数量无关，搜索和加载都不会让浮层变高变矮。
+fn font_picker_size(metrics: Metrics) -> Size<Pixels> {
+    let row_h = metrics.target();
+    size(
+        metrics.text(360.).max(px(360.)),
+        // 搜索框占一行，列表另有上下各 1 px 的边框。
+        row_h * (font_list_visible_rows(row_h) + 1) as f32 + metrics.gap(8.) + px(2.),
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +41,28 @@ pub(super) enum FontKind {
 }
 
 impl FontKind {
+    pub(super) fn of(row: Row) -> Option<Self> {
+        match row {
+            Row::Family => Some(Self::Body),
+            Row::NumberFont => Some(Self::Number),
+            _ => None,
+        }
+    }
+
+    fn row(self) -> Row {
+        match self {
+            Self::Body => Row::Family,
+            Self::Number => Row::NumberFont,
+        }
+    }
+
+    fn popover(self) -> &'static str {
+        match self {
+            Self::Body => "font-picker",
+            Self::Number => "number-font-picker",
+        }
+    }
+
     fn picker_mut(self, pane: &mut Pane) -> &mut FontPicker {
         match self {
             Self::Body => &mut pane.font_picker,
@@ -113,15 +149,13 @@ pub(super) struct FontPicker {
 
 impl FontPicker {
     pub(super) fn new(kind: FontKind, p: Preferences, cx: &mut Context<Workbench>) -> Self {
-        let (filter_id, list_order) = match kind {
-            FontKind::Body => ("font-filter", Row::Family.order() + 2),
-            FontKind::Number => ("number-font-filter", Row::NumberFont.order() + 2),
+        let filter_id = match kind {
+            FontKind::Body => "font-filter",
+            FontKind::Number => "number-font-filter",
         };
-        let filter_order = list_order - 1;
         let (label, hint) = kind.filter_labels(p);
-        let filter = cx.new(|cx| {
-            Field::new(String::new(), label, hint, filter_order, cx).named(filter_id, false)
-        });
+        let filter =
+            cx.new(|cx| Field::new(String::new(), label, hint, 0, cx).named(filter_id, false));
         let observe = cx.observe(&filter, move |view, field, cx| {
             let query = field.read(cx).value.clone();
             if let Some(pane) = &mut view.settings {
@@ -137,7 +171,7 @@ impl FontPicker {
         Self {
             filter,
             _observe: observe,
-            list: cx.focus_handle().tab_index(list_order).tab_stop(true),
+            list: cx.focus_handle().tab_index(1).tab_stop(true),
             scroll: UniformListScrollHandle::new(),
             active: 0,
             last_query: String::new(),
@@ -168,13 +202,6 @@ fn typography_reset_reading(reading: &mut Reading) {
     *reading = Reading::default();
 }
 
-impl Pane {
-    pub(super) fn font_filter_composing(&self, cx: &Context<Workbench>) -> bool {
-        self.font_picker.filter.read(cx).composing()
-            || self.number_picker.filter.read(cx).composing()
-    }
-}
-
 impl Workbench {
     pub(super) fn load_families(&mut self, cx: &mut Context<Self>) {
         if self.families.is_some() && self.number_families.is_some() {
@@ -201,6 +228,10 @@ impl Workbench {
                 view.families = Some(names);
                 view.number_families = Some(mono_names);
                 if view.settings.is_some() {
+                    // 列表可能在读完之前就已打开，这时才知道当前字体排在第几。
+                    for kind in [FontKind::Body, FontKind::Number] {
+                        view.aim_font_picker(kind, cx);
+                    }
                     cx.notify();
                 }
             });
@@ -217,46 +248,78 @@ impl Workbench {
             theme::resolve_number_family(cx.text_system(), self.reading.number_font.as_deref());
     }
 
-    pub(super) fn prepare_font_picker(
-        &mut self,
-        row: Row,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        let kind = match row {
-            Row::Family => FontKind::Body,
-            Row::NumberFont => FontKind::Number,
-            _ => return,
-        };
-        let active_idx = match kind {
+    /// 没有筛选词时，把高亮移到当前字体并滚动到可见处。
+    fn aim_font_picker(&mut self, kind: FontKind, cx: &Context<Self>) {
+        let active = match kind {
             FontKind::Body => self
                 .matching_families("")
                 .iter()
-                .position(|name| name.eq_ignore_ascii_case(&self.reading.family))
-                .unwrap_or(0),
-            FontKind::Number => match self.reading.number_font.as_deref() {
-                None => 0,
-                Some(saved) => self
-                    .matching_number_choices("")
+                .position(|name| name.eq_ignore_ascii_case(&self.reading.family)),
+            FontKind::Number => self.reading.number_font.as_deref().and_then(|saved| {
+                self.matching_number_choices("")
                     .iter()
                     .position(|choice| match choice {
                         NumberFontChoice::Auto => false,
                         NumberFontChoice::Family(name) => name.eq_ignore_ascii_case(saved),
                     })
-                    .unwrap_or(0),
-            },
-        };
+            }),
+        }
+        .unwrap_or(0);
         if let Some(pane) = &mut self.settings {
             let picker = kind.picker_mut(pane);
-            picker.last_query.clear();
-            picker
-                .filter
-                .update(cx, |field, cx| field.clear(window, cx));
-            picker.active = active_idx;
-            picker
-                .scroll
-                .scroll_to_item(active_idx, ScrollStrategy::Nearest);
+            if picker.filter.read(cx).value.trim().is_empty() {
+                picker.active = active;
+                picker.scroll.scroll_to_item(active, ScrollStrategy::Center);
+            }
         }
+    }
+
+    fn open_font_picker(&mut self, kind: FontKind, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = &mut self.settings else {
+            return;
+        };
+        let trigger = pane.rows[kind.row() as usize].clone();
+        let picker = kind.picker_mut(pane);
+        picker.reset(window, cx);
+        let filter = picker.filter.clone();
+        self.aim_font_picker(kind, cx);
+        let first = filter.read(cx).focus.clone();
+        self.open_popover(kind.popover(), &trigger, &first, vec![filter], window, cx);
+    }
+
+    pub(super) fn font_picker_open(&self, row: Row) -> bool {
+        FontKind::of(row).is_some_and(|kind| self.popover_open(kind.popover()))
+    }
+
+    /// 设置行右侧的当前字体按钮，点开后在浮层里搜索和试用字体。
+    pub(super) fn font_button(&self, kind: FontKind, sky: Sky, cx: &Context<Self>) -> Div {
+        let pane = self.settings.as_ref().unwrap();
+        let row = kind.row();
+        let label = row.title(self.prefs);
+        let focus = &pane.rows[row as usize];
+        let button = value_button(
+            row.identity().0,
+            label,
+            self.setting_summary(row),
+            self.popover_open(kind.popover()),
+            focus,
+            sky,
+        )
+        .on_click(cx.listener(move |view, _, window, cx| view.open_font_picker(kind, window, cx)));
+        let surface = Surface {
+            id: kind.popover(),
+            label,
+            content: font_picker_size(sky.metrics),
+        };
+        let host = self.with_popover(button, focus, surface, sky, cx, move |view, room, cx| {
+            view.render_font_picker(kind, room, sky, cx)
+        });
+        // 用键盘移到露不全的按钮时才滚动。
+        Reveal::child(
+            div().min_w_0().max_w_full().child(host),
+            self.reveal.targets(focus).then_some(0),
+            &pane.scroll[row.category() as usize],
+        )
     }
 
     pub(super) fn reset_typography(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -275,7 +338,6 @@ impl Workbench {
     pub(super) fn typography_entries(
         &self,
         chrome: Chrome,
-        appearance: Appearance,
         stack: bool,
         cx: &Context<Self>,
     ) -> Vec<(DetailSlot, AnyElement)> {
@@ -290,7 +352,7 @@ impl Workbench {
                 false,
             )
             .accessibility_id("typography-reset")
-            .h(sky.metrics.target().max(px(45.)))
+            .h(reset_height(sky))
             .track_focus(&pane.reset_typography)
             .on_click(cx.listener(|view, _, window, cx| view.reset_typography(window, cx)))
             .into_any_element();
@@ -313,8 +375,7 @@ impl Workbench {
         ] {
             entries.push((
                 DetailSlot::Row(row),
-                self.setting_row(row, appearance, chrome, stack, cx)
-                    .into_any_element(),
+                self.setting_row(row, chrome, stack, cx).into_any_element(),
             ));
         }
         entries.push((
@@ -542,24 +603,20 @@ impl Workbench {
         }
     }
 
-    pub(super) fn font_picker_panel(&self, pane: &Pane, sky: Sky, cx: &Context<Self>) -> Div {
-        self.render_font_picker(FontKind::Body, pane, sky, cx)
-    }
-
-    pub(super) fn number_font_picker_panel(
+    fn render_font_picker(
         &self,
-        pane: &Pane,
+        kind: FontKind,
+        room: Size<Pixels>,
         sky: Sky,
         cx: &Context<Self>,
-    ) -> Div {
-        self.render_font_picker(FontKind::Number, pane, sky, cx)
-    }
-
-    fn render_font_picker(&self, kind: FontKind, pane: &Pane, sky: Sky, cx: &Context<Self>) -> Div {
+    ) -> AnyElement {
         let p = self.prefs;
+        let Some(pane) = &self.settings else {
+            return div().into_any_element();
+        };
         let picker = kind.picker(pane);
         let query = picker.filter.read(cx).value.clone();
-        let (list_id, item_prefix, count_num, count_unit, notice, loaded) = match kind {
+        let (list_id, item_prefix, count_num, count_unit, loaded) = match kind {
             FontKind::Body => {
                 let names = self.matching_families(&query);
                 let count = names.len();
@@ -569,7 +626,6 @@ impl Workbench {
                     "font-option",
                     count.to_string(),
                     unit,
-                    self.fallback_notice(),
                     self.families.is_some(),
                 )
             }
@@ -582,7 +638,6 @@ impl Workbench {
                     "number-font-option",
                     count.to_string(),
                     unit,
-                    self.number_fallback_notice(),
                     self.number_families.is_some(),
                 )
             }
@@ -614,7 +669,18 @@ impl Workbench {
         let auto_name = self.auto_number_font_name().to_owned();
         let auto_label = p.tr("自动", "Auto");
 
-        let list_content = if count == 0 {
+        // 空列表与有内容时占同样的位置，高度由浮层决定。
+        let list_frame = div()
+            .id(list_id)
+            .w_full()
+            .flex_1()
+            .min_h(row_h * 2.)
+            .flex()
+            .flex_col()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(rgb(sky.divider));
+        let list = if count == 0 {
             let empty_text = if !loaded {
                 match kind {
                     FontKind::Body => p.tr("正在读取本机字体…", "Reading local fonts…"),
@@ -630,17 +696,12 @@ impl Workbench {
             } else {
                 p.tr("没有匹配的字体。", "No matching fonts.")
             };
-            div()
-                .w_full()
-                .h(row_h)
-                .px(px(12.))
-                .flex()
-                .items_center()
-                .text_color(rgb(sky.secondary))
-                .child(empty_text)
-                .into_any_element()
+            list_frame.p(px(12.)).child(
+                live_status("font-list-status", empty_text)
+                    .accessibility_id("font-list-status")
+                    .text_color(rgb(sky.secondary)),
+            )
         } else {
-            let list_height = row_h * font_list_visible_rows(count, row_h) as f32;
             let focus_for_rows = list_focus.clone();
             let uniform = uniform_list(
                 (list_id, 1usize),
@@ -717,10 +778,15 @@ impl Workbench {
                                         .font_weight(FontWeight::SEMIBOLD)
                                 })
                                 .when(!is_applied, |el| el.text_color(rgb(sky.ink)))
-                                .when(is_active && focused, |el| sky.focus_outline(el))
-                                .hover(move |s| {
-                                    s.bg(rgb(sky.input_wash)).text_color(rgb(sky.input))
+                                // 焦点在搜索框时也标出高亮项，回车应用的就是它。
+                                .when(is_active, |el| {
+                                    if focused {
+                                        sky.focus_outline(el)
+                                    } else {
+                                        el.border_color(rgb(sky.control_edge))
+                                    }
                                 })
+                                .hover(move |s| value_hover_style(sky, s))
                                 .child(
                                     div()
                                         .flex_1()
@@ -756,36 +822,34 @@ impl Workbench {
                 }),
             )
             .track_scroll(&scroll)
-            .size_full();
-            div()
-                .id(list_id)
+            .w_full()
+            .flex_1()
+            .min_h_0();
+            list_frame
                 .accessibility_id(list_id)
                 .role(Role::ListBox)
                 .aria_label(kind.list_label(p))
                 .track_focus(&list_focus)
-                .w_full()
-                .h(list_height)
-                .rounded(px(6.))
-                .border_1()
-                .border_color(rgb(sky.divider))
-                .bg(rgb(sky.sheet))
                 .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
                     view.handle_font_list_key(kind, event, window, cx);
                 }))
                 .child(uniform)
-                .into_any_element()
         };
+        let notices = self
+            .font_notice(kind)
+            .into_iter()
+            .chain((kind == FontKind::Number && !loaded && count > 0).then(|| {
+                p.tr("正在读取等宽数字字体…", "Reading monospace fonts…")
+                    .to_owned()
+            }))
+            .chain(self.unsaved_notice().map(str::to_owned));
 
         div()
+            .w_full()
+            .min_h(room.height)
             .flex()
             .flex_col()
             .gap(sky.metrics.gap(8.))
-            .pt(px(8.))
-            .border_t_1()
-            .border_color(rgb(sky.divider))
-            .when_some(notice, |el, message| {
-                el.child(div().text_color(rgb(sky.secondary)).child(text!(message)))
-            })
             .child(
                 div()
                     .flex()
@@ -804,6 +868,10 @@ impl Workbench {
                     )
                     .child(
                         div()
+                            .id("font-count")
+                            .accessibility_id("font-count")
+                            .role(Role::Status)
+                            .aria_label(format!("{count_num} {count_unit}"))
                             .flex_shrink_0()
                             .flex()
                             .items_baseline()
@@ -813,17 +881,41 @@ impl Workbench {
                             .child(count_unit),
                     ),
             )
-            .child(list_content)
-            .when(kind == FontKind::Number && !loaded && count > 0, |el| {
-                el.child(
-                    div()
-                        .text_color(rgb(sky.secondary))
-                        .child(p.tr("正在读取等宽数字字体…", "Reading monospace fonts…")),
-                )
-            })
+            .child(list)
+            .children(notices.map(|message| {
+                div()
+                    .flex_shrink_0()
+                    .text_color(rgb(sky.secondary))
+                    .child(text!(message))
+            }))
+            .into_any_element()
     }
 
-    pub(super) fn fallback_notice(&self) -> Option<String> {
+    pub(super) fn font_notice(&self, kind: FontKind) -> Option<String> {
+        match kind {
+            FontKind::Body => self.fallback_notice(),
+            FontKind::Number => self.number_fallback_notice(),
+        }
+    }
+
+    /// 选择已经生效却没有存下来时，就在浮层里说明，不必先关掉它去看页面顶部。
+    fn unsaved_notice(&self) -> Option<&'static str> {
+        if self.prefs.damaged {
+            Some(self.prefs.tr(
+                "偏好只读，更改仅本次生效。",
+                "Preferences are read-only. Changes apply to this session only.",
+            ))
+        } else if self.save_failed {
+            Some(self.prefs.tr(
+                "保存失败，更改仅本次生效。",
+                "Not saved. Changes apply to this session only.",
+            ))
+        } else {
+            None
+        }
+    }
+
+    fn fallback_notice(&self) -> Option<String> {
         let active = &self.font.family;
         (!active.as_ref().eq_ignore_ascii_case(&self.reading.family)).then(|| {
             format!(
@@ -833,7 +925,7 @@ impl Workbench {
         })
     }
 
-    pub(super) fn number_fallback_notice(&self) -> Option<String> {
+    fn number_fallback_notice(&self) -> Option<String> {
         let saved = self.reading.number_font.as_deref()?;
         let active = self.numbers;
         (!active.eq_ignore_ascii_case(saved)).then(|| {
@@ -983,12 +1075,19 @@ mod tests {
     }
 
     #[test]
-    fn font_list_visible_rows_scales_to_whole_rows() {
-        assert_eq!(font_list_visible_rows(100, px(44.)), 6);
-        assert_eq!(font_list_visible_rows(100, px(55.)), 4);
-        assert_eq!(font_list_visible_rows(100, px(66.)), 4);
-        assert_eq!(font_list_visible_rows(100, px(88.)), 3);
-        assert_eq!(font_list_visible_rows(2, px(44.)), 2);
-        assert_eq!(font_list_visible_rows(0, px(44.)), 0);
+    fn font_picker_keeps_whole_rows_at_every_reading_size() {
+        for (text_size, ui_scale, rows) in [(14, 100, 6), (14, 125, 4), (20, 150, 4)] {
+            let metrics = Reading {
+                text_size,
+                ui_scale,
+                ..Reading::default()
+            }
+            .metrics();
+            let row_h = metrics.target();
+            let list = font_picker_size(metrics).height - row_h - metrics.gap(8.) - px(2.);
+            assert_eq!(list, row_h * rows as f32, "{text_size} px at {ui_scale}%");
+        }
+        // 行再高也留三行，能看出这是一个列表。
+        assert_eq!(font_list_visible_rows(px(120.)), 3);
     }
 }

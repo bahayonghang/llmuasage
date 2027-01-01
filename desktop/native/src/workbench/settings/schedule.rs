@@ -1,7 +1,11 @@
 //! 定时同步只保存桌面偏好。执行结果来自窗口调度器，不跟随报表刷新。
-use gpui::{Context, Div, Role, Window, div, prelude::*, px, rgb};
+use gpui::{Context, Div, FocusHandle, Role, Window, div, prelude::*, px, rgb};
 
-use super::{Category, Pane, Preferences, Row, Sky, Workbench, live_status};
+use super::{
+    Form, Pane, Preferences, Row, Sky, Workbench,
+    controls::{FocusScroll, SegmentedSpec, segmented_control},
+    live_status,
+};
 use crate::{
     prefs::Schedule,
     workbench::{
@@ -52,23 +56,9 @@ pub(super) fn actions(p: Preferences) -> [(&'static str, &'static str, Change); 
     ]
 }
 
-impl Pane {
-    pub(super) fn schedule_has_focus(
-        &self,
-        p: Preferences,
-        window: &Window,
-        cx: &Context<Workbench>,
-    ) -> bool {
-        let (row, _) = Row::Schedule.identity();
-        let intervals = (0..Schedule::INTERVALS.len()).map(|i| gpui::ElementId::from((row, i)));
-        let buttons = actions(p)
-            .into_iter()
-            .map(|(id, ..)| gpui::ElementId::from(id));
-        intervals.chain(buttons).enumerate().any(|(i, id)| {
-            let order = Row::Schedule.order() + i as isize + 1;
-            self.actions.focus(id, order, cx).is_focused(window)
-        })
-    }
+fn interval_index(schedule: Schedule) -> usize {
+    let same = |minutes: &Option<u16>| *minutes == schedule.minutes;
+    Schedule::INTERVALS.iter().position(same).unwrap_or(0)
 }
 
 impl Workbench {
@@ -79,7 +69,7 @@ impl Workbench {
     }
 
     pub(super) fn change_schedule(&mut self, change: Change, cx: &mut Context<Self>) {
-        if self.prefs.damaged || self.schedule_conflict {
+        if self.schedule_paused() {
             return;
         }
         let expected = self.selected_schedule();
@@ -89,7 +79,61 @@ impl Workbench {
         cx.notify();
     }
 
-    pub(super) fn schedule_status(&self) -> Div {
+    pub(super) fn schedule_paused(&self) -> bool {
+        self.prefs.damaged || self.schedule_conflict
+    }
+
+    /// 计划控件消失后接替焦点的按钮。暂停时只剩重新读取，否则回到选中的间隔。
+    pub(super) fn schedule_fallback(&self, pane: &Pane, cx: &Context<Self>) -> FocusHandle {
+        if self.schedule_paused() {
+            return pane
+                .actions
+                .focus("recover-preferences", super::RECOVER_ORDER, cx);
+        }
+        let index = interval_index(self.selected_schedule());
+        let (id, _) = Row::Schedule.identity();
+        pane.actions.focus((id, index), index as isize, cx)
+    }
+
+    pub(super) fn schedule_form(&self, pane: &Pane, sky: Sky, cx: &Context<Self>) -> Div {
+        if self.schedule_paused() {
+            return self.schedule_status();
+        }
+        let (id, _) = Row::Schedule.identity();
+        let choices = Row::Schedule.choices(self.prefs);
+        for index in 0..choices.len() {
+            pane.form_stop(Form::Schedule, (id, index), index as isize, cx);
+        }
+        let intervals = segmented_control(
+            SegmentedSpec {
+                id,
+                labels: &choices,
+                selected: interval_index(self.selected_schedule()),
+                base_order: 0,
+            },
+            &pane.actions,
+            FocusScroll {
+                reveal: &self.reveal,
+                scroll: &pane.scroll[Row::Schedule.category() as usize],
+            },
+            sky,
+            cx,
+            move |view, index, window, cx| {
+                if let Some(pane) = &view.settings {
+                    window.focus(&pane.actions.focus((id, index), index as isize, cx), cx);
+                }
+                view.change_schedule(Change::Interval(Schedule::INTERVALS[index]), cx);
+            },
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(sky.metrics.gap(8.))
+            .child(intervals)
+            .child(self.schedule_permissions(pane, sky, cx))
+    }
+
+    fn schedule_status(&self) -> Div {
         let p = self.prefs;
         let next = if p.damaged {
             p.tr(
@@ -123,12 +167,12 @@ impl Workbench {
             .child(live_status("schedule-last", last).accessibility_id("schedule-last"))
     }
 
-    pub(super) fn schedule_permissions(&self, pane: &Pane, sky: Sky, cx: &Context<Self>) -> Div {
+    fn schedule_permissions(&self, pane: &Pane, sky: Sky, cx: &Context<Self>) -> Div {
         let p = self.prefs;
         let schedule = self.selected_schedule();
         let mut focused = None;
         let mut buttons = div().flex().flex_wrap().gap(sky.metrics.gap(8.));
-        let first = Row::Schedule.order() + Schedule::INTERVALS.len() as isize + 1;
+        let first = Schedule::INTERVALS.len() as isize;
         for (index, (id, label, change)) in actions(p).into_iter().enumerate() {
             let order = first + index as isize;
             let permission = match change {
@@ -164,7 +208,7 @@ impl Workbench {
                     .accessibility_id(id)
                     .min_h(px(45.))
             };
-            let handle = pane.actions.focus(id, order, cx);
+            let handle = pane.form_stop(Form::Schedule, id, order, cx);
             if self.reveal.targets(&handle) {
                 focused = Some(index);
             }
@@ -191,7 +235,7 @@ impl Workbench {
             .child(Reveal::child(
                 buttons,
                 focused,
-                &pane.scroll[Category::Schedule as usize],
+                &pane.scroll[Row::Schedule.category() as usize],
             ))
     }
 }

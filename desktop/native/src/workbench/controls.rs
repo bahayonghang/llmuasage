@@ -1,8 +1,8 @@
 //! Controls on the opaque reading sheet. They share the shell's Sky roles.
 use gpui::{
-    App, Bounds, Div, Element, ElementId, FocusHandle, FontWeight, GlobalElementId,
-    InspectorElementId, LayoutId, Pixels, Role, Stateful, Window, accesskit, canvas, div, fill,
-    prelude::*, px, rgb,
+    App, AppContext, AvailableSpace, Bounds, Div, Element, ElementId, FocusHandle, FontWeight,
+    GlobalElementId, InspectorElementId, LayoutId, Pixels, Role, Stateful, Window, accesskit,
+    canvas, div, fill, prelude::*, px, rgb, size,
 };
 
 use super::Sky;
@@ -27,6 +27,7 @@ pub(super) fn scroll_identifier(scroll: &gpui::ScrollHandle, key: &str) -> bool 
 #[derive(Default)]
 pub(super) struct Reveal {
     last: Option<(FocusHandle, gpui::Size<Pixels>, crate::theme::Metrics)>,
+    kept: Option<FocusHandle>,
     changed: bool,
 }
 
@@ -35,8 +36,19 @@ impl Reveal {
         let focus = window
             .focused(cx)
             .map(|f| (f, window.viewport_size(), metrics));
-        self.changed = self.last != focus;
+        let kept = self.kept.take().is_some_and(|f| f.is_focused(window));
+        self.changed = self.last != focus && !kept;
         self.last = focus;
+    }
+
+    /// `focus` is about to take the focus without moving the page.
+    pub(super) fn keep(&mut self, focus: &FocusHandle) {
+        self.kept = Some(focus.clone());
+    }
+
+    /// 布局改变了滚动位置，下一帧重新核对焦点是否可见。
+    pub(super) fn again(&mut self) {
+        self.last = None;
     }
 
     pub(super) fn targets(&self, focus: &FocusHandle) -> bool {
@@ -54,27 +66,161 @@ impl Reveal {
             let Some(bounds) = children.get(index) else {
                 return;
             };
-            let viewport = scroll.bounds();
-            // Keep the two-pixel ring clear of fractional DPI rounding at
-            // either edge of the nested scroll viewport.
-            let margin = px(4.);
-            let delta = if bounds.top() < viewport.top() + margin
-                || bounds.size.height > viewport.size.height
-            {
-                viewport.top() + margin - bounds.top()
-            } else if bounds.bottom() > viewport.bottom() - margin {
-                viewport.bottom() - margin - bounds.bottom()
-            } else {
-                return;
-            };
-            let scroll = scroll.clone();
-            let mut offset = scroll.offset();
-            offset.y += delta;
-            window.on_next_frame(move |window, _| {
-                scroll.set_offset(offset);
-                window.refresh();
-            });
+            bring(&scroll, *bounds, window);
         })
+    }
+}
+
+/// Scrolls just far enough to show the whole of `bounds` after this frame.
+fn bring(scroll: &gpui::ScrollHandle, bounds: Bounds<Pixels>, window: &Window) {
+    let viewport = scroll.bounds();
+    // Keep the two-pixel ring clear of fractional DPI rounding at
+    // either edge of the nested scroll viewport.
+    let margin = px(4.);
+    let delta =
+        if bounds.top() < viewport.top() + margin || bounds.size.height > viewport.size.height {
+            viewport.top() + margin - bounds.top()
+        } else if bounds.bottom() > viewport.bottom() - margin {
+            viewport.bottom() - margin - bounds.bottom()
+        } else {
+            return;
+        };
+    let scroll = scroll.clone();
+    let mut offset = scroll.offset();
+    offset.y += delta;
+    window.on_next_frame(move |window, _| {
+        scroll.set_offset(offset);
+        window.refresh();
+    });
+}
+
+/// Brings one control back into view on request, for example on each key it
+/// handles. Unlike GPUI's `ScrollAnchor` it also works inside [`first_screen`],
+/// and it leaves the page alone while the control is already visible.
+#[derive(Clone)]
+pub(super) struct Anchor {
+    scroll: gpui::ScrollHandle,
+    wanted: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl Anchor {
+    pub(super) fn new(scroll: &gpui::ScrollHandle) -> Self {
+        Self {
+            scroll: scroll.clone(),
+            wanted: Default::default(),
+        }
+    }
+
+    pub(super) fn reveal(&self, window: &Window) {
+        self.wanted.set(true);
+        // A focus notification arrives while drawing, too late for that frame.
+        window.on_next_frame(|window, _| window.refresh());
+    }
+
+    /// Place this inside the control, which must be positioned relatively.
+    pub(super) fn mark(&self) -> impl IntoElement + use<> {
+        let anchor = self.clone();
+        canvas(
+            move |bounds, window, _| {
+                if anchor.wanted.take() {
+                    bring(&anchor.scroll, bounds, window);
+                }
+            },
+            |_, _, _, _| (),
+        )
+        .absolute()
+        .inset_0()
+    }
+}
+
+/// A scrolling page whose first screen shares its spare height with one block.
+///
+/// `first` fills the height of `page`, but never grows by more than `spare`
+/// over its own height, which it keeps when the page is shorter. `rest` follows
+/// it. The part of `first` with `flex_grow` takes the extra height. Everything
+/// is settled in one frame, because the height of `page` decides its content.
+pub(super) fn first_screen(
+    page: Stateful<Div>,
+    first: Div,
+    rest: Div,
+    spare: Pixels,
+) -> impl IntoElement {
+    // GPUI identifies elements by their path, so measure as if inside the page.
+    let id = Element::id(&page).expect("a scrolling page has an ID");
+    canvas(
+        move |bounds, window, cx| {
+            let width = bounds.size.width.into();
+            let mut first = first.size_full().into_any_element();
+            let least = window
+                .with_id(id, |window| {
+                    first.layout_as_root(size(width, AvailableSpace::MinContent), window, cx)
+                })
+                .height;
+            let height = bounds.size.height.clamp(least, least + spare);
+            let slot = canvas(
+                move |slot, window, cx| {
+                    first.prepaint_as_root(slot.origin, size(width, height.into()), window, cx);
+                    first
+                },
+                |_, mut first, window, cx| first.paint(window, cx),
+            )
+            .w_full()
+            .h(height);
+            let mut page = page
+                .size_full()
+                .overflow_y_scroll()
+                .child(slot)
+                .child(rest)
+                .into_any_element();
+            page.prepaint_as_root(bounds.origin, bounds.size.map(Into::into), window, cx);
+            page
+        },
+        |_, mut page, window, cx| page.paint(window, cx),
+    )
+    .flex_1()
+    .min_h_0()
+}
+
+/// The text a pointer gets for a value shown in a shorter form. Give the same
+/// text to assistive technology on the value itself.
+pub(crate) struct Hint {
+    text: gpui::SharedString,
+    font: gpui::Font,
+    sky: Sky,
+}
+
+impl Hint {
+    pub(crate) fn tooltip(
+        text: impl Into<gpui::SharedString>,
+        font: gpui::Font,
+        sky: Sky,
+    ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView {
+        let text = text.into();
+        move |_, cx| {
+            let (text, font) = (text.clone(), font.clone());
+            cx.new(|_| Self { text, font, sky }).into()
+        }
+    }
+}
+
+impl gpui::Render for Hint {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        let sky = self.sky;
+        // Keep the pointer and its shadow off the first characters.
+        div().pt(px(16.)).pl(px(8.)).child(
+            div()
+                .font(self.font.clone())
+                .text_size(crate::theme::type_size(14.))
+                .line_height(crate::theme::type_size(24.))
+                .text_color(rgb(sky.ink))
+                .bg(rgb(sky.sheet))
+                .border_1()
+                .border_color(rgb(sky.control_edge))
+                .rounded(px(8.))
+                .px(px(8.))
+                .py(px(4.))
+                .child(self.text.clone()),
+        )
     }
 }
 
@@ -290,19 +436,22 @@ impl Sky {
             .when(self.high_contrast, |el| el.border_color(rgb(self.ink)))
             .hover(move |s| s.bg(rgb(hover)).rounded(px(10.)))
             .active(move |s| s.bg(rgb(fill)).rounded(px(2.)))
-            .focus(move |s| {
-                let outline = self.focus_outline(s);
-                if self.high_contrast {
-                    return outline;
-                }
-                // 常规主题的焦点框和主按钮同色，给 2 px 边框内侧再留 2 px 实色间隔。
-                outline.shadow(vec![
-                    gpui::BoxShadow::new(px(0.), px(0.), rgb(self.sheet).into())
-                        .spread_radius(px(4.))
-                        .inset(),
-                ])
-            })
+            .focus(move |s| self.filled_focus_outline(s))
             .child(label)
+    }
+
+    /// 实色填充控件的焦点框。常规主题的焦点框和填充同色，
+    /// 给 2 px 边框内侧再留 2 px 实色间隔。
+    pub(super) fn filled_focus_outline<S: gpui::Styled>(self, style: S) -> S {
+        let outline = self.focus_outline(style);
+        if self.high_contrast {
+            return outline;
+        }
+        outline.shadow(vec![
+            gpui::BoxShadow::new(px(0.), px(0.), rgb(self.sheet).into())
+                .spread_radius(px(4.))
+                .inset(),
+        ])
     }
 }
 
@@ -447,6 +596,29 @@ impl Element for Unavailable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_filled_control_keeps_its_focus_ring_apart_from_the_fill() {
+        for light in [true, false] {
+            let sky = Sky::new(light, false, None);
+            let style = sky.filled_focus_outline(gpui::StyleRefinement::default());
+            let backing = style.box_shadow.expect("focus separation");
+            assert!(backing.iter().any(|s| s.inset && s.spread_radius >= px(4.)));
+            assert_eq!(style.border_color, Some(rgb(sky.focus).into()));
+            let plain = sky.focus_outline(gpui::StyleRefinement::default());
+            assert!(plain.box_shadow.is_none());
+        }
+        let contrast = crate::platform::Contrast {
+            background: 0,
+            text: 0xffffff,
+            highlight: 0xffffff,
+            selected_text: 0,
+        };
+        let style = Sky::new(false, false, Some(contrast))
+            .filled_focus_outline(gpui::StyleRefinement::default());
+        assert_eq!(style.border_style, Some(gpui::BorderStyle::Dashed));
+        assert_eq!(style.box_shadow.unwrap().len(), 1);
+    }
 
     #[test]
     fn pager_mark_uses_slash_only_for_high_contrast_icon_only_buttons() {

@@ -56,6 +56,114 @@ python -B "$S/compare.py" "$F" "$E/116/measured.json" --windows "$E/116/scenario
 
 候选验收要求在同一客户区依次保存 `cold.overview` 和 `settings.open`，只导出后者，避免重复计入启动样本。总览须先读到夹具的 UTC 全时段数据。点击设置后，返回键应获焦，常规页显示简体中文，统计刷新行显示「关」。核对控件实际位置与设置页右侧实底的深色像素。仍按输入、绘制和实际呈现记录时间，不能用截图时间代替。
 
+## 诊断构建
+
+下列用例要看到普通构建里无法稳定出现的状态，程序须另加诊断改动。仓库不含读取这些变量的代码，改动只留在本机，不提交。
+
+| 脚本 | 用例 | 需要的改动 |
+| --- | --- | --- |
+| `calendar_window.py` | `composition` | F8、F9，文字为 `2026-11` 和 `2026-11-01` |
+| `calendar_window.py` | `contrast` | `CALENDAR_TWO_COLOURS` |
+| `calendar_window.py` | `reads` | `CALENDAR_READS`、`CALENDAR_SLOW_DAY` |
+| `popover_window.py` | `composition` | F8、F9，文字为 `ari` 和 `arial` |
+| `popover_window.py` | `contrast` | `POPOVER_TWO_COLOURS` |
+| `popover_window.py` | `loading` | `POPOVER_SLOW_FONTS` |
+| `settings_forms_window.py` | `composition` | F8、F9，文字为 `ari` 和 `arial` |
+| `overview_window.py` | `contrast` | `CALENDAR_TWO_COLOURS` |
+
+环境变量由脚本自行设置。F8 和 F9 在两组用例里写入的文字不同，所以要构建两份程序，其余改动可以放在一起。路径均相对 `desktop/native/src/`。
+
+1. `workbench/field.rs` 的 `Field::key` 开头。F8 写入一段尚未确定的输入法组字，F9 确定它。下面是日历用的文字，另一份换成 `ari` 和 `arial`。
+
+   ```rust
+   match event.keystroke.key.as_str() {
+       "f8" => return self.replace_and_mark_text_in_range(None, "2026-11", None, window, cx),
+       "f9" => return self.replace_text_in_range(None, "2026-11-01", window, cx),
+       _ => (),
+   }
+   ```
+
+2. `workbench.rs` 里 `let mut sky = Sky::new(prefs.light, prefs.oled, appearance.contrast);` 一行。设置变量后按高对比度绘制，只用黑白两色。
+
+   ```rust
+   let forced = ["CALENDAR_TWO_COLOURS", "POPOVER_TWO_COLOURS"]
+       .iter()
+       .any(|name| std::env::var_os(name).is_some());
+   let contrast = forced.then(|| {
+       let (background, text) = if prefs.light { (0xffffff, 0) } else { (0, 0xffffff) };
+       crate::platform::Contrast { background, text, highlight: text, selected_text: background }
+   });
+   let mut sky = Sky::new(prefs.light, prefs.oled, contrast.or(appearance.contrast));
+   ```
+
+3. `workbench.rs` 的 `load` 中，紧接 `let importing = self.status.importing_overview();`。每次读取总览都向 `CALENDAR_READS` 指向的文件追加一行“预设 开始 结束”。结束日期等于 `CALENDAR_SLOW_DAY` 时，这次读取推迟 6 秒。后面的 `cx.background_spawn(async move {` 里第一句加 `pause.await;`。
+
+   ```rust
+   if let Some(path) = std::env::var_os("CALENDAR_READS") {
+       use std::io::Write;
+       let mut log = std::fs::File::options().create(true).append(true).open(path).unwrap();
+       writeln!(log, "{} {} {}", scope.preset, scope.since, scope.until).unwrap();
+   }
+   let slow = std::env::var("CALENDAR_SLOW_DAY").is_ok_and(|day| day == scope.until);
+   let pause = cx.background_executor().timer(Duration::from_secs(if slow { 6 } else { 0 }));
+   ```
+
+4. `workbench/settings/reading.rs` 里 `let enumerate = cx.background_spawn(async move {` 之前。设置 `POPOVER_SLOW_FONTS` 后，字体清单晚 12 秒读完。同样在异步块里第一句加 `pause.await;`。
+
+   ```rust
+   let pause = cx.background_executor().timer(std::time::Duration::from_secs(
+       if std::env::var_os("POPOVER_SLOW_FONTS").is_some() { 12 } else { 0 },
+   ));
+   ```
+
+在仓库根构建，把程序复制到仓外，随后撤销改动并确认 `git diff` 为空。正式用例仍用未改动的构建。
+
+```bash
+cargo +1.100.1 build --release --locked --manifest-path desktop/native/Cargo.toml
+cp desktop/native/target/release/llmusage-native.exe "$D/calendar.exe"   # F8、F9 换字后另存为 popover.exe
+python -B "$S/calendar_window.py" --exe "$D/calendar.exe" --db "$DB" --out "$D/reads" --case reads
+python -B "$S/popover_window.py" --exe "$D/popover.exe" --db "$DB" --out "$D/loading" --case loading
+python -B "$S/settings_forms_window.py" --exe "$D/popover.exe" --cli target/release/llmusage.exe --ssh "$SSH" --db "$DB" --out "$D/forms" --case composition
+```
+
+`DB` 是 edge 夹具的 `llmusage.db`，先把整个夹具目录复制出来再用，旁边须有 `manifest.json`。`SSH` 是 `fake_ssh.rs` 编译出的替身，可用 `rustc +1.97.0 --edition=2024 "$S/fake_ssh.rs" -o "$D/ssh.exe"` 生成。命令行程序用 `cargo +1.97.0 build --release --locked` 构建。`--out` 每次用新目录。窗口都开在私有桌面上，逐个运行，运行时不要编译。
+
+`ssh_window.py --reload-busy` 和 `settings_forms_window.py` 的 `receipts` 用临时库里的触发器推迟写入回执，不需要诊断构建。触发器无法等待外部信号，只能靠计数拖延，次数按本机速度现算，约 1.5 秒。
+
+## 联合验收的采集
+
+`at_dpi.py` 把窗口放到指定缩放比例的显示器上，再运行任意一个窗口脚本。它不改显示设置，没有这种显示器时直接报错。
+
+```bash
+python -B "$S/at_dpi.py" 144 "$S/overview_window.py" --exe "$EXE" --db "$DB" --out "$D/overview-144" --case matrix
+```
+
+`acceptance_matrix.py` 按语言、主题、字号与缩放、窗口宽度逐一组合，每个组合保存总览、日历、设置三页和字体列表，并核对颜色对比度和横向溢出。文件名依次是语言、主题、字号与缩放、宽度和视图。高对比度用 `--contrast` 和 `CALENDAR_TWO_COLOURS` 诊断构建，只保存截图。
+
+```bash
+python -B "$S/acceptance_matrix.py" --exe "$EXE" --db "$DB" --out "$D/combinations"
+python -B "$S/acceptance_matrix.py" --exe "$D/calendar.exe" --db "$DB" --out "$D/combinations-contrast" --contrast
+```
+
+`trend_feedback.py` 在私有桌面上点击统计粒度和柱高口径，连续读取窗口像素。得到的是从投递点击到读回画面的时间上界，含读取间隔，不是实际呈现时间。`--fixtures` 是整套已校验夹具的目录。
+
+```bash
+python -B "$S/trend_feedback.py" --exe "$EXE" --fixtures "$FIXTURES" --out "$D/trend" --profile stress --days 180
+```
+
+下面两个脚本占用用户的前台，运行前须先征得同意。它们只向自己的窗口投递输入，不改系统设置，原图只写到仓外的 `--out`。
+
+```bash
+python -B "$S/acceptance_foreground.py" --foreground --exe "$EXE" --db "$DB" --out "$D/foreground"
+python -B "$S/taskbar_capture.py" --foreground --exe "$EXE" --db "$DB" --out "$D/taskbar"
+```
+
+- `acceptance_foreground.py` 约需三分钟。先点一次标题为 `llmusage test launcher 1` 的小窗口，把鼠标移到测试窗口以外，然后不要操作。脚本依次打开浅色、深色和 OLED 的材质与实色窗口，采集总览、日历、设置双栏和字体列表的合成像素，核对文字 4.5:1、图形和边界 3:1，再比较同一浮层在两种背景上的像素。中断的一轮会重试一次，已采集的图片会保留。`--only dark-mica dark-solid` 只采集指定的轮次。
+- 同一脚本的 `--dry-run` 在私有桌面走完全部步骤，不占用前台，也不能证明合成像素。`--recheck <目录>` 用保存的图片重新判断。高对比度需要改系统设置，脚本不覆盖。
+- `taskbar_capture.py` 约需一分钟。运行前退出 llmusage 并取消它在任务栏上的固定。脚本只读取自己按钮所在的矩形。倒计时开始后由用户按住 Alt+Tab，看到“已采集”再松开。`--skip-alt-tab` 只采任务栏。切换器里找不到自己的窗口时，可用 `--switcher-region` 保存整个切换器，图中会含其他窗口的标题，文件名带 `private`，不能直接提交。
+
+像素判断由 `python -B -m unittest discover -s scripts/spec-97 -p "*_test.py"` 中的合成图片测试，不打开窗口。
+
 ## 文件关联
 
 - `--windows` 所在目录是证据根。每行对应一次尝试，保留失败和超时。沿用同机 AB／BA 轮次与冻结的 `window` 场景、`oracle` 和 `metrics`。联合比较时两份 JSONL 的 `device` 一致。

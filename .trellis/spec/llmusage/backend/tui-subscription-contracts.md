@@ -18,7 +18,8 @@ UsageFetchReport { outputs, diagnostics }
 
 ## 3. Contracts
 
-- Desktop **Settings → Quota** and TUI **Usage** share the profile's
+- Desktop **Settings → General → Quota providers and cache** and TUI **Usage**
+  share the profile's
   [version 1 runtime policy](../../../../docs/adr/0019-runtime-policy.md#quota-grants-and-cache).
   Claude, Kimi, Grok Build and Codex default to enabled. A damaged policy
   blocks all four. Check the provider's switch and grant revision before

@@ -36,6 +36,41 @@ pub fn cost_parts(
     (label, suffix)
 }
 
+/// Adds thousands separators to an amount such as `$1234.5`.
+fn separated(amount: &str) -> Option<String> {
+    let (whole, rest) = amount.strip_prefix('$')?.split_once('.')?;
+    Some(format!("${}.{rest}", grouped(whole.parse().ok()?)))
+}
+
+/// An amount for a headline, in cents, and the whole of it with its status.
+/// Show the first and keep the second within reach.
+pub struct Headline {
+    pub amount: String,
+    pub status: Option<&'static str>,
+    pub full: String,
+}
+
+pub fn headline(value: Option<f64>, priced: u64, events: u64, english: bool) -> Headline {
+    let (exact, status) = cost_parts(value, priced, events, english);
+    let amount = match value {
+        Some(amount) if !exact.is_empty() => {
+            if amount > 0.0 && amount < 0.01 {
+                "<$0.01".to_owned()
+            } else {
+                let cents = format!("${amount:.2}");
+                separated(&cents).unwrap_or(cents)
+            }
+        }
+        _ => String::new(),
+    };
+    let full = separated(&exact).unwrap_or(exact) + status.unwrap_or_default();
+    Headline {
+        amount,
+        status,
+        full,
+    }
+}
+
 pub fn cost(value: Option<f64>, priced: u64, events: u64, english: bool) -> String {
     let (mut label, suffix) = cost_parts(value, priced, events, english);
     if let Some(text) = suffix {
@@ -63,6 +98,36 @@ mod tests {
         assert_eq!(cost(Some(0.00000001), 1, 1, true), "$0.00000001");
         assert_eq!(cost(Some(0.), 1, 1, true), "$0.00");
         assert_eq!(cost(Some(0.), 0, 1, true), "Unpriced");
+    }
+
+    #[test]
+    fn overview_costs_read_in_cents_and_keep_the_whole_amount() {
+        let check = |value, priced, shown: &str, full: &str| {
+            let cost = headline(value, priced, 9, false);
+            assert_eq!(cost.amount + cost.status.unwrap_or_default(), shown);
+            assert_eq!(cost.full, full);
+        };
+        check(Some(1_234_567.891), 9, "$1,234,567.89", "$1,234,567.891");
+        check(Some(999.999), 9, "$1,000.00", "$999.999");
+        check(Some(12.3), 9, "$12.30", "$12.30");
+        check(Some(0.), 9, "$0.00", "$0.00");
+        // Anything above zero stays apart from a free total, even once rounded.
+        check(Some(0.009_999), 9, "<$0.01", "$0.009999");
+        check(Some(0.005), 9, "<$0.01", "$0.005");
+        check(Some(0.000_000_001), 9, "<$0.01", "<$0.00000001");
+        check(Some(0.01), 9, "$0.01", "$0.01");
+        check(Some(0.004), 1, "<$0.01 · 部分计价", "$0.004 · 部分计价");
+        check(Some(0.), 1, "$0.00 · 部分计价", "$0.00 · 部分计价");
+        check(
+            Some(1_500.062_5),
+            3,
+            "$1,500.06 · 部分计价",
+            "$1,500.0625 · 部分计价",
+        );
+        check(None, 0, "未计价", "未计价");
+        check(Some(0.), 0, "未计价", "未计价");
+        assert_eq!(headline(Some(2.5), 1, 2, true).full, "$2.50 · Partial");
+        assert_eq!(headline(None, 0, 2, true).full, "Unpriced");
     }
 
     #[test]

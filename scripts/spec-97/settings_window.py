@@ -21,6 +21,20 @@ from insights_window import reveal
 from quota_window import QuotaWindow, seed
 
 
+RAIL = {"settings-back", "search-settings", "general", "appearance", "data"}
+
+
+def clipped(node, ids):
+    """Scrolled-out controls stay in the UIA tree, with the bounds of their last visible part."""
+    view = ids.get("settings-list")
+    if not view or node["id"] in RAIL:
+        return False
+    if node["left"] < view["left"]:  # Bounds from before the window moved or changed size.
+        return True
+    reach = (view["height"] - node["height"]) / 2 - 1
+    return abs(node["y"] - view["y"]) >= reach
+
+
 class SettingsWindow(ShellWindow, QuotaWindow):
     def click(self, name, nodes=None):
         # The persistent UIA observer is faster than a GPUI frame.
@@ -77,7 +91,7 @@ class SettingsWindow(ShellWindow, QuotaWindow):
                 continue
             require(node["name"] and (node["role"] == "ControlType.List" or node["focusable"]),
                     f"Missing accessible name or focus: {node}")
-            if node["role"] not in ("ControlType.List", "ControlType.ListItem"):
+            if node["role"] not in ("ControlType.List", "ControlType.ListItem") and not clipped(node, by_id):
                 require(min(node["width"], node["height"]) * 96 / self.dpi >= 44,
                         f"Small target: {node}")
             if node["id"] in ("language", "theme", "backdrop", "statistics-refresh",
@@ -343,14 +357,13 @@ def exercise(args, env, db, receipt):
         win.capture(1280, "dark", "settings")
         win.focus("Back on entry", "settings-back", "界面语言 · Ctrl+L · 简体中文")
         categories = [node["id"] for node in nodes if node["role"] == "ControlType.TabItem"]
-        require(categories == ["general", "appearance", "sources", "ssh", "sync", "schedule", "quota-settings"],
-                f"Unexpected 7-category order: {categories}")
+        require(categories == ["general", "appearance", "data"], f"Unexpected category order: {categories}")
         for target in ("edit-value", *categories, "language"):
             win.key(wc.VK_TAB)
             win.focus(f"Tab to {target}", target)
         with win.hold(wc.VK_SHIFT, wc.VK_LSHIFT):
             win.key(wc.VK_TAB)
-        win.focus("Reverse Tab", "quota-settings")
+        win.focus("Reverse Tab", "data")
         win.click("English")
         win.see("inline language change", "Language · Ctrl+L · English", "English", "Statistics refresh · Off")
         win.click("Appearance & Typography")
@@ -358,6 +371,8 @@ def exercise(args, env, db, receipt):
                 "Mica", "Mica Alt", "Acrylic", "Solid", "OLED Pure Black")
         win.layout(1600)
         win.inspect_settings("wide", narrow=False, wide=True, english=True)
+        cards = {n["id"]: n for n in win.snapshot() if n["id"]}
+        require(cards["theme"]["right"] < cards["typography-preview"]["left"], "No second column at 1600 px")
         win.capture(1600, "dark", "appearance-wide")
         win.layout(1280)
         win.click("System")

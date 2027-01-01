@@ -1,4 +1,5 @@
 mod behavior;
+mod brand;
 mod caption;
 mod controls;
 mod export;
@@ -7,6 +8,7 @@ mod filters;
 mod icon;
 mod insights;
 mod navigation;
+mod popover;
 mod quota;
 mod records;
 mod schedule;
@@ -18,6 +20,7 @@ mod startup;
 pub(crate) mod status;
 mod usage;
 
+pub(crate) use controls::Hint;
 use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
@@ -175,6 +178,7 @@ pub struct Workbench {
     schedule_conflict: bool,
     schedule_draft: ScheduleDraft,
     settings: Option<settings::Pane>,
+    popover: Option<popover::Popover>,
     validation: Option<Task<()>>,
     expired: bool,
     reload_focus: controls::TabStop,
@@ -185,6 +189,7 @@ pub struct Workbench {
     timer: Option<Task<()>>,
     schedule_state: schedule::State,
     editor: Option<Editor>,
+    calendar: Option<filters::Calendar>,
     reader: Reader,
     startup: startup::Startup,
     generation: u64,
@@ -274,6 +279,7 @@ impl Workbench {
             schedule_conflict: false,
             schedule_draft: ScheduleDraft::default(),
             settings: None,
+            popover: None,
             validation: None,
             expired: false,
             reload_focus: Default::default(),
@@ -284,6 +290,7 @@ impl Workbench {
             timer: None,
             schedule_state: schedule::State::default(),
             editor: None,
+            calendar: None,
             reader: Reader::default(),
             startup: startup::Startup::Ready,
             generation: 0,
@@ -442,6 +449,11 @@ impl Workbench {
                 if let Update::Stale(error) = update {
                     if matches!(view.summary, Some(Ok(_))) {
                         view.stale = Some(error);
+                        // A granularity chosen during this refresh still applies
+                        // to the readings that stay on screen.
+                        if view.insights.outdated() {
+                            view.load_insights(false, cx);
+                        }
                     } else {
                         view.summary = Some(Err(error));
                     }
@@ -575,7 +587,9 @@ impl Workbench {
                 view.activate(Control::Settings, window, cx)
             }))
             .on_action(cx.listener(|view, _: &Back, window, cx| {
-                if view.reviewing_sync() {
+                if view.back_popover(window, cx) {
+                    // 浮层是最上层，关掉它之后不再往下退。
+                } else if view.reviewing_sync() {
                     view.exit_sync_review(window, cx);
                 } else if view.settings.is_some() {
                     view.back_settings(window, cx);
@@ -584,7 +598,9 @@ impl Workbench {
                 }
             }))
             .on_action(cx.listener(|view, _: &Dismiss, window, cx| {
-                if view.reviewing_sync() {
+                if view.back_popover(window, cx) {
+                    // 浮层是最上层，关掉它之后不再往下退。
+                } else if view.reviewing_sync() {
                     view.exit_sync_review(window, cx);
                 } else if view.settings.is_some() {
                     view.back_settings(window, cx);
@@ -603,28 +619,13 @@ impl Workbench {
             .child(self.caption(chrome, window))
     }
 
-    fn identity(&self, sky: Sky) -> Div {
+    fn identity(&self) -> Div {
         div()
             .flex()
             .items_center()
             .gap(px(8.))
             .h(px(44.))
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap(px(4.))
-                    .rounded(px(6.))
-                    .p(px(4.))
-                    .child(
-                        div()
-                            .w(px(6.))
-                            .h(px(20.))
-                            .bg(rgb(sky.focus))
-                            .rounded(px(2.)),
-                    )
-                    .child(div().w(px(6.)).h(px(12.)).bg(rgb(sky.ink)).rounded(px(2.))),
-            )
+            .child(brand::mark())
             .child(
                 div()
                     .text_size(px(16.))
@@ -772,7 +773,7 @@ impl Render for Workbench {
                                     .child(self.applied_scope(sky, cx)),
                             )
                         } else {
-                            body.child(ranges)
+                            body.child(self.overview_ranges(ranges, sky, window))
                         }
                     })
                     .when_some(self.export_notice(sky, cx), |body, message| {
@@ -794,11 +795,13 @@ impl Render for Workbench {
                         })
                         .child(panel);
                 }
-                let notice = self.refresh_notice();
+                let notice = self
+                    .refresh_notice()
+                    .filter(|_| !self.scope_beside(sky, window));
                 body.when_some(notice, |body, msg| {
                     body.child(live_status("refresh-status", msg).text_color(rgb(sky.secondary)))
                 })
-                .child(self.render_insights(sky, compact, window, cx))
+                .child(self.render_insights(sky, window, cx))
             });
         root.child(
             div()

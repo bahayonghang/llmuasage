@@ -1,7 +1,7 @@
 """Replay SSH settings with a real GPUI window on a non-input desktop."""
 import argparse
 from hashlib import sha256
-from time import sleep, monotonic
+from time import monotonic, perf_counter, sleep
 import win32api
 from contextlib import closing, contextmanager
 import json
@@ -22,7 +22,7 @@ from uuid import uuid4
 import win32process
 
 from PIL import Image
-from reading_window import ReadingWindow
+from reading_window import ReadingWindow, clipped
 from reading_contrast import BLUE, INK, local_sample
 from shell_window import (USER, assert_private, check_exe, digest, fixture, private_desktop,
                           require, save, until)
@@ -121,13 +121,15 @@ def verify_panel(out, receipt, name, ink, accent, focus):
         image = raw.convert("RGB")
     require(image.size == (pane["width"], pane["height"]), "UIA/client mismatch")
     control = {}
+    ids = {node["id"]: node for node in nodes if node["id"]}
     for node in nodes:
-        if not node["id"].startswith("ssh-"):
+        # Sources share this page, so hosts may start below the visible part.
+        if not node["id"].startswith("ssh-") or clipped(node, ids):
             continue
         left = node["left"] - pane["left"]
         top = round(node["y"] - node["height"] / 2 - pane["y"] + image.height / 2)
         box = left, top, left + node["width"], top + node["height"]
-        require(not node["offscreen"] and min(node["width"], node["height"]) * 96 / receipt["dpi"] >= 44
+        require(min(node["width"], node["height"]) * 96 / receipt["dpi"] >= 44
                 and left >= 0 and top >= 0 and box[2] <= image.width and box[3] <= image.height,
                 "Clipped or undersized control " + node["id"])
         control[node["id"]] = box
@@ -155,6 +157,28 @@ def exclusive_policy(home):
             msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
 
 
+@contextmanager
+def slow_release(db, seconds=1.5):
+    """Widen the interval between COMMIT and the worker's reply, in this disposable copy only.
+
+    A trigger cannot wait for a signal: it runs inside the worker's transaction and does not
+    see later commits. It counts instead, and the count is timed here first, so the delay
+    stays about the same on any machine.
+    """
+    count = """SELECT sum(n) FROM (
+        WITH RECURSIVE ticks(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM ticks WHERE n<%d)
+        SELECT n FROM ticks
+    )"""
+    with closing(sqlite3.connect(db, isolation_level=None)) as con:
+        sample = 1_000_000
+        start = perf_counter()
+        con.execute(count % sample).fetchone()
+        ticks = round(sample * seconds / (perf_counter() - start))
+        con.execute(f"CREATE TRIGGER slow_release BEFORE DELETE ON worker_lock BEGIN {count % ticks}; END")
+        yield con
+        con.execute("DROP TRIGGER slow_release")
+
+
 def run(args, env, receipt, db):
     mode = Path(env["SSH_FIXTURE"]) / "mode"
     policy = db.parent / "sync-policy.json"
@@ -180,7 +204,7 @@ def run(args, env, receipt, db):
     save(prefs, dict(locale="en", theme="light", filter={"timezone": "America/New_York"}))
     with opened(args, env, receipt, "light") as win:
         win.ctrl(",")
-        win.see("entry", "Data sources")
+        win.see("entry", "Data & Sync")
         win.ctrl("F")
         win.focus("search box", "edit-value")
         win.enter("Disabled")
@@ -204,18 +228,7 @@ def run(args, env, receipt, db):
         require(calls(env) == ["llmusage --version", "llmusage remote handshake"], "Extra commands")
         tested = win.shot("ssh-tested", 1280, "light")
         if args.reload_busy:
-            # Widen the interval after COMMIT and before the worker returns
-            # to Settings. Only this disposable copy contains the delay.
-            with closing(sqlite3.connect(db, isolation_level=None)) as con:
-                con.execute("""
-                    CREATE TRIGGER slow_release BEFORE DELETE ON worker_lock BEGIN
-                        SELECT sum(n) FROM (
-                            WITH RECURSIVE ticks(n) AS (
-                                VALUES(0) UNION ALL SELECT n+1 FROM ticks WHERE n<800000
-                            ) SELECT n FROM ticks
-                        );
-                    END
-                """)
+            with slow_release(db) as con:
                 win.choose_id("ssh-save")
                 until("Registration did not commit", lambda: con.execute(
                     "SELECT 1 FROM host WHERE host_id='deskprobe'").fetchone())
@@ -227,7 +240,6 @@ def run(args, env, receipt, db):
                     require(not any(n["id"] == "ssh-0-toggle"
                                     or "Enabled for sync" in (n["name"] or "")
                                     for n in win.snapshot()), "Stale host list still visible")
-                con.execute("DROP TRIGGER slow_release")
             click_control(win, "ssh-reload")
             visible(win, "refresh recovered", "deskprobe · Enabled")
             win.shot("ssh-saved", 1280, "light", "deskprobe · Enabled")
@@ -350,6 +362,7 @@ def run(args, env, receipt, db):
         visible(win, "retest after race", "Test passed")
         win.choose_id("ssh-save")
         visible(win, "saved", "Registered and enabled")
+        win.locate("ssh-0-remove")
         win.shot("ssh-saved", 1280, "light", "deskprobe · Enabled")
         require("deskprobe" in invoke(env, "remote", "list"), "CLI missing host")
         before = calls(env)
@@ -405,7 +418,7 @@ def run(args, env, receipt, db):
     save(prefs, dict(locale="zh", theme="dark", filter={"timezone": "America/New_York"}))
     with opened(args, env, receipt, "dark") as win:
         win.ctrl(",")
-        win.see("reopen", "数据来源")
+        win.see("reopen", "数据与同步")
         win.ctrl("F")
         win.enter("已停用")
         win.see("find 已停用", "SSH 主机")
@@ -413,7 +426,8 @@ def run(args, env, receipt, db):
         win.see("restored by search", "deskprobe · 已启用")
         win.key(wc.VK_ESCAPE)
         win.focus("return to search", "edit-value")
-        click_control(win, "ssh")
+        click_control(win, "data")
+        win.locate("ssh-0-toggle")
         win.see("restored", "deskprobe · 已启用")
         win.layout(720)
         win.shot("ssh-narrow", 720, "dark", "测试连接")
@@ -427,7 +441,7 @@ def run(args, env, receipt, db):
         require(calls(env) == before, "Removal or browsing contacted SSH")
         require(snapshot(db)["events"] == receipt["initial"]["events"], "History changed")
         win.key(wc.VK_ESCAPE)
-        win.focus("return to expander", "remote-hosts")
+        win.see("leave settings in one step", "总览", absent=["数据与同步"])
     for private in ("secret.invalid", "racing.invalid", "PRIVATE_STDERR", "/private/key"):
         require(private not in json.dumps(receipt), "Target leaked into UIA")
     for log in (db.parent / "logs").glob("*"):

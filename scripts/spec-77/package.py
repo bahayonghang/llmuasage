@@ -59,30 +59,80 @@ def version_resource(value):
                 node('VarFileInfo', children=[translation])], text=False)
 
 
-def stamp(path, icon, value):
-    # Modify only our private copy. Keep the GPUI manifest and existing resources.
+def icon_images(data):
+    """Return (width, image bytes) for each image in an .ico file; 0 in the file means 256."""
+    count, = struct.unpack_from('<H', data, 4)
+    images = []
+    for pos in range(6, 6 + count * 16, 16):
+        size, offset = struct.unpack_from('<II', data, pos + 8)
+        images.append((data[pos] or 256, data[offset:offset + size]))
+    return images
+
+
+def icon_groups(path):
+    """Read icon groups by ID from a PE file without running it."""
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    visit = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+    for name, result, arguments in [
+        ('LoadLibraryExW', ctypes.c_void_p, (ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_uint)),
+        ('FreeLibrary', ctypes.c_int, (ctypes.c_void_p,)),
+        ('EnumResourceNamesW', ctypes.c_int, (ctypes.c_void_p, ctypes.c_void_p, visit, ctypes.c_void_p)),
+        ('FindResourceW', ctypes.c_void_p, (ctypes.c_void_p,) * 3),
+        ('LoadResource', ctypes.c_void_p, (ctypes.c_void_p,) * 2),
+        ('LockResource', ctypes.c_void_p, (ctypes.c_void_p,)),
+        ('SizeofResource', ctypes.c_uint, (ctypes.c_void_p,) * 2),
+    ]:
+        function = getattr(kernel, name)
+        function.restype, function.argtypes = result, arguments
+
+    # AS_DATAFILE | AS_IMAGE_RESOURCE maps the file without executing any of it.
+    module = kernel.LoadLibraryExW(str(path), None, 0x22)
+    if not module:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    def read(kind, name):
+        found = kernel.FindResourceW(module, name, kind)
+        require(found, f'missing icon resource {name}')
+        data = kernel.LockResource(kernel.LoadResource(module, found))
+        return ctypes.string_at(data, kernel.SizeofResource(module, found))
+
+    try:
+        names = []
+        # No group at all is an error to Windows and an empty result here.
+        kernel.EnumResourceNamesW(module, 14, visit(lambda _m, _k, name, _p: names.append(name) or 1), None)
+        groups = {}
+        for name in names:
+            group = read(14, name)
+            count, = struct.unpack_from('<H', group, 4)
+            groups[name] = [(group[pos] or 256, read(3, struct.unpack_from('<H', group, pos + 12)[0]))
+                            for pos in range(6, 6 + count * 14, 14)]
+        return groups
+    finally:
+        kernel.FreeLibrary(module)
+
+
+def check_icon(path, icon):
+    """GPUI loads group 1 for the window. Another group would be a second source."""
+    images = icon_images(icon)
+    require(sorted(width for width, _ in images) == [16, 24, 32, 48, 64, 256], 'Unexpected source icon sizes')
+    groups = icon_groups(path)
+    require(list(groups) == [1], f'{path.name}: expected only icon group 1, got {list(groups)}')
+    require(groups[1] == images, f'{path.name}: icon group 1 differs from packaging/icon.ico')
+
+
+def stamp(path, value):
+    # Modify only our private copy. Keep the embedded icon and GPUI manifest.
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     kernel.BeginUpdateResourceW.restype = ctypes.c_void_p
     handle = ctypes.c_void_p(kernel.BeginUpdateResourceW(str(path), False))
     if not handle:
         raise ctypes.WinError(ctypes.get_last_error())
 
-    def put(kind, name, data):
-        if not kernel.UpdateResourceW(handle, ctypes.c_void_p(kind), ctypes.c_void_p(name),
-                                      1033, data, len(data)):
-            raise ctypes.WinError(ctypes.get_last_error())
-
     success = False
     try:
-        put(16, 1, version_resource(value))
-        group = bytearray(icon[:6])
-        count, = struct.unpack_from('<H', icon, 4)
-        for i in range(count):
-            pos = 6 + i * 16
-            size, offset = struct.unpack_from('<II', icon, pos + 8)
-            put(3, i + 1, icon[offset:offset + size])
-            group.extend(icon[pos:pos + 12] + struct.pack('<H', i + 1))
-        put(14, 32512, bytes(group))
+        data = version_resource(value)
+        if not kernel.UpdateResourceW(handle, ctypes.c_void_p(16), ctypes.c_void_p(1), 1033, data, len(data)):
+            raise ctypes.WinError(ctypes.get_last_error())
         success = True
     finally:
         if not kernel.EndUpdateResourceW(handle, not success):
@@ -111,7 +161,8 @@ def build(exe, compiler, out):
         original = digest(app)
         icon = NATIVE / 'packaging/icon.ico'
         shutil.copyfile(icon, stage / 'icon.ico')
-        stamp(app, icon.read_bytes(), value)
+        stamp(app, value)
+        check_icon(app, icon.read_bytes())
         script = NATIVE / 'packaging/installer.nsi'
         nsis = subprocess.check_output([compiler, '/VERSION']).decode().strip()
         subprocess.run([compiler, '/NOCONFIG', '/NOCD', '/V2', '/WX', '/DVERSION=' + value,

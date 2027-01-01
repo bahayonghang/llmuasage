@@ -1,14 +1,16 @@
 use chrono::{DateTime, FixedOffset};
 use gpui::{
-    ClickEvent, Context, Div, FontWeight, MouseButton, Role, Window, div, prelude::*, px, relative,
-    rgb, text,
+    Bounds, ClickEvent, Context, Div, FontWeight, MouseButton, Pixels, Role, Window, canvas, div,
+    fill, point, prelude::*, px, relative, rgb, text,
 };
 
-use super::{Insights, Preferences, Sky, Target, Workbench, grouped};
-use crate::{
-    model::insights::{Band, Reading},
-    theme::ChartMark,
+use super::{
+    Insights, Preferences, Sky, Target, Workbench,
+    basis::{describe, excess_note, part_names},
+    grouped,
+    stack::{Segment, stack},
 };
+use crate::model::insights::{Band, Basis};
 
 fn period(instant: DateTime<FixedOffset>) -> String {
     if instant.timestamp() % 60 == 0 && instant.timestamp_subsec_nanos() == 0 {
@@ -25,57 +27,65 @@ fn probe(view: &mut Workbench, next: usize, cx: &mut Context<Workbench>) {
     }
 }
 
-fn bar(height: f32, mark: ChartMark) -> Div {
+/// Draws one stacked bar on whole device pixels, whatever size it is given.
+fn bar(parts: [u64; 3], peak: u64, sky: Sky) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let scale = window.scale_factor();
+            let device = |length: Pixels| (f32::from(length) * scale).round();
+            let hair = device(px(1.)).max(1.);
+            let (left, bottom) = (device(bounds.left()), device(bounds.bottom()));
+            // Even a hundred narrow periods keep a clear line between them.
+            let cell = device(bounds.right()) - left;
+            let space = (cell * 0.16).round().max(hair);
+            let width = (cell - space).min(device(px(88.))).max(hair);
+            let left = left + ((cell - width) / 2.).floor().max(0.);
+            let right = left + width;
+            let plot = (bottom - device(bounds.top())).max(0.);
+            let area = |base: f32, height: f32| {
+                let at = |x: f32, y: f32| point(px(x / scale), px(y / scale));
+                Bounds::from_corners(at(left, bottom - base - height), at(right, bottom - base))
+            };
+            let placed = stack(parts, peak, plot as u32, hair as u32);
+            for (segment, mark) in placed.into_iter().zip(sky.stack_marks()) {
+                let Some(Segment { base, height }) = segment else {
+                    continue;
+                };
+                let (base, height) = (base as f32, height as f32);
+                window.paint_quad(fill(area(base, height), mark.fill()));
+                if sky.high_contrast {
+                    // A thin part must not fall into a gap of its pattern.
+                    window.paint_quad(fill(area(base + height - hair, hair), rgb(mark.ink)));
+                }
+            }
+        },
+    )
+    .size_full()
+}
+
+/// A short line, not a bar: on the baseline for zero, halfway up for a gap.
+fn tick(ink: u32) -> Div {
     div()
-        .flex_1()
-        .h(relative(height))
-        .when(height > 0., |bar| {
-            // Keep a one-pixel nonzero value visible across a pattern gap.
-            bar.min_h(px(1.)).border_t_1().border_color(rgb(mark.ink))
-        })
-        .bg(mark.fill())
+        .w(relative(0.84))
+        .max_w(px(16.))
+        .h(px(2.))
+        .bg(rgb(ink))
 }
 
 fn column(
     index: usize,
     band: &Band,
     selected: bool,
-    max: f32,
+    (basis, peak): (Basis, u64),
     sky: Sky,
     cx: &Context<Workbench>,
 ) -> Div {
-    let mut marks = div()
-        .flex()
-        .items_end()
-        .justify_center()
-        .w(relative(0.84))
-        .max_w(px(88.))
-        .h_full();
-    if let Some(Reading {
-        total,
-        input,
-        output,
-    }) = band.reading
-    {
-        if total == 0 && input == 0 && output == 0 {
-            marks = marks.child(div().w_full().h(px(2.)).bg(rgb(sky.ink)));
-        } else {
-            let series = |value: u64, mark| bar(value as f32 / max, mark);
-            let [all, incoming, outgoing] = sky.overview_marks();
-            marks = marks
-                .child(series(total, all))
-                .child(series(input, incoming))
-                .child(series(output, outgoing));
-        }
-    } else {
-        marks = marks.items_center().child(
-            div()
-                .h(px(2.))
-                .w_full()
-                .max_w(px(16.))
-                .bg(rgb(sky.secondary)),
-        );
-    }
+    let mark = match band.reading.map(|reading| reading.parts(basis)) {
+        None => tick(sky.secondary).self_center().into_any_element(),
+        Some([0, 0, 0]) => tick(sky.ink).self_end().into_any_element(),
+        Some(parts) => bar(parts, peak, sky).into_any_element(),
+    };
     div()
         .w(relative(band.width))
         .h_full()
@@ -83,7 +93,8 @@ fn column(
         .flex()
         .justify_center()
         .relative()
-        .when(sky.high_contrast, |col| col.pt(px(8.)))
+        // The tallest bar stays clear of the selection marker.
+        .pt(px(if sky.high_contrast { 8. } else { 4. }))
         .when(selected, |col| {
             col.bg(rgb(sky.rail)).child(
                 div()
@@ -99,42 +110,75 @@ fn column(
             MouseButton::Left,
             cx.listener(move |view, _, _, cx| probe(view, index, cx)),
         )
-        .child(marks)
+        .child(mark)
 }
 
+/// The plot is never shorter than this, and may take as much again.
+const PLOT: f32 = 180.;
+
+pub(super) fn spare(sky: Sky) -> Pixels {
+    sky.metrics.px(PLOT)
+}
+
+/// What one frame of the chart shows.
+pub(super) struct Chart<'a> {
+    pub data: &'a Insights,
+    /// The period under the marker.
+    pub index: usize,
+    pub basis: Basis,
+    pub cutoff: Option<String>,
+    pub narrow: bool,
+    pub target: &'a Target,
+}
+
+/// The chart takes the height it is given and passes it on to the plot. Every
+/// line around the plot is one the first screen has to hold, so a wide chart
+/// puts short texts side by side.
 pub(super) fn chart(
-    data: &Insights,
-    index: usize,
-    target: &Target,
+    view: Chart,
     p: Preferences,
     sky: Sky,
     cx: &Context<Workbench>,
-) -> Div {
-    let [all, incoming, outgoing] = sky.overview_marks();
+) -> gpui::Stateful<Div> {
+    let Chart {
+        data,
+        index,
+        basis,
+        cutoff,
+        narrow,
+        target,
+    } = view;
+    let peak = data.peak(basis);
     let title = p.tr("Token 趋势", "Token trend");
     let band = &data.bands[index];
     let n = data.bands.len();
     let start = period(band.start);
     let end = period(band.end);
-    let values = match band.reading {
-        Some(r) => format!(
-            "{} · {}   {} · {}   {} · {}",
-            p.tr("Token", "Tokens"),
-            grouped(r.total),
-            p.tr("非缓存输入", "Non-cached input"),
-            grouped(r.input),
-            p.tr("输出", "Output"),
-            grouped(r.output)
-        ),
-        None => p.tr("缺口 · 无记录", "Gap · No records").to_owned(),
-    };
+    let values = describe(band.reading, basis, p);
     let hint = p.tr("方向键查看时段", "Arrow keys: inspect periods");
     let reveal = target.anchor.clone();
-    let plot = div()
+    let line = || {
+        div()
+            .flex()
+            .flex_shrink_0()
+            .flex_wrap()
+            .items_center()
+            .gap_x(sky.metrics.gap(12.))
+    };
+    let selected = || {
+        line()
+            .gap_x(sky.metrics.gap(8.))
+            .child(text!(format!("{} / {n}", index + 1)))
+            .child(text!(start.clone()))
+            .child("→")
+            .child(text!(end.clone()))
+    };
+    div()
         .id("overview-trend")
         .accessibility_id("overview-trend")
         .track_focus(&target.focus)
-        .anchor_scroll(Some(target.anchor.clone()))
+        .relative()
+        .child(target.anchor.mark())
         .role(Role::Button)
         .aria_label(title)
         .aria_keyshortcuts("ArrowLeft ArrowRight Home End")
@@ -142,7 +186,9 @@ pub(super) fn chart(
         .aria_value(format!("{start} → {end} · {values}"))
         .flex()
         .flex_col()
-        .gap(sky.metrics.gap(8.))
+        .flex_grow(1.)
+        .flex_shrink_0()
+        .gap(sky.metrics.gap(4.))
         .p(sky.metrics.gap(8.))
         .rounded(px(8.))
         .border_2()
@@ -161,10 +207,8 @@ pub(super) fn chart(
                     _ => return,
                 };
                 cx.stop_propagation();
-                // ScrollAnchor writes the offset on the next frame. Key-up can
-                // consume an earlier redraw even when the cursor stays put.
-                reveal.scroll_to(window, cx);
-                window.on_next_frame(|window, _| window.refresh());
+                // The wheel may have moved the chart away since the last key.
+                reveal.reveal(window);
                 probe(view, next, cx);
             }),
         )
@@ -176,86 +220,76 @@ pub(super) fn chart(
             }
         }))
         .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .justify_between()
-                .gap(sky.metrics.gap(8.))
+            line()
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(crate::theme::type_size(16.))
                         .child(title),
                 )
-                .child(div().text_color(rgb(sky.secondary)).child(hint)),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(sky.metrics.gap(12.))
+                .child(text!(p.tr("自下而上", "Bottom to top")))
                 .children(
-                    [
-                        (p.tr("总量", "Total"), all, sky.ink, sky.sheet),
-                        (
-                            p.tr("非缓存输入", "Non-cached input"),
-                            incoming,
-                            sky.input,
-                            sky.input_wash,
-                        ),
-                        (
-                            p.tr("输出", "Output"),
-                            outgoing,
-                            sky.output,
-                            sky.output_wash,
-                        ),
-                    ]
-                    .map(|(label, mark, ink, wash)| {
-                        div()
-                            .id(label)
-                            .flex()
-                            .items_center()
-                            .gap(sky.metrics.gap(4.))
-                            .child(div().size(sky.metrics.px(12.)).bg(mark.fill()))
-                            .child(div().text_color(rgb(ink)).bg(rgb(wash)).child(text!(label)))
-                    }),
+                    part_names(p)
+                        .into_iter()
+                        .zip(sky.stack_marks())
+                        .skip(if basis == Basis::Composition { 0 } else { 1 })
+                        .map(|(label, mark)| {
+                            div()
+                                .id(label)
+                                .flex()
+                                .items_center()
+                                .gap(sky.metrics.gap(4.))
+                                .child(div().size(sky.metrics.px(12.)).bg(mark.fill()))
+                                .child(text!(label))
+                        }),
+                )
+                .when(
+                    data.bands
+                        .iter()
+                        .any(|b| b.reading.is_some_and(|r| r.parts(basis) == [0; 3])),
+                    |legend| legend.child(text!(p.tr("底部短横：0", "Dash on the baseline: 0"))),
                 )
                 .when(data.bands.iter().any(|b| b.reading.is_none()), |legend| {
                     legend.child(text!(p.tr("短横线：无记录", "Dash: no records")))
                 }),
         )
         .child(
-            div()
-                .flex()
-                .justify_between()
+            line()
                 .text_color(rgb(sky.secondary))
-                .child(text!(format!("{} Token", grouped(data.peak))))
-                .child(text!(format!("{} / {n}", index + 1))),
+                .child(text!(format!("{} Token", grouped(peak))))
+                .children(
+                    excess_note(data, basis, p).map(|note| div().min_w_0().child(text!(note))),
+                )
+                .children(cutoff.map(|cutoff| text!(cutoff)))
+                .child(div().ml_auto().child(hint)),
         )
         .child(
             div()
                 .w_full()
-                .h(sky.metrics.px(112.))
                 .flex()
+                .flex_grow(1.)
+                .flex_shrink_0()
+                .flex_basis(sky.metrics.px(PLOT))
                 .border_b_1()
                 .border_color(rgb(sky.secondary))
                 .children(
                     data.bands
                         .iter()
                         .enumerate()
-                        .map(|(i, b)| column(i, b, i == index, data.peak.max(1) as f32, sky, cx)),
+                        .map(|(i, b)| column(i, b, i == index, (basis, peak), sky, cx)),
                 ),
         )
         .child(
-            div()
-                .flex()
-                .flex_wrap()
+            line()
                 .justify_between()
-                .gap(sky.metrics.gap(8.))
                 .text_color(rgb(sky.secondary))
                 .child(text!(
                     data.bands[0].start.format("%Y-%m-%d %H:%M %:z").to_string()
                 ))
+                // Between the ends of the axis it cannot be taken for either.
+                .when(!narrow, |axis| {
+                    axis.child(selected().text_color(rgb(sky.ink)))
+                })
                 .child(text!(
                     data.bands[n - 1]
                         .end
@@ -263,22 +297,14 @@ pub(super) fn chart(
                         .to_string()
                 )),
         )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(sky.metrics.gap(8.))
-                .child(text!(start))
-                .child("→")
-                .child(text!(end)),
-        )
+        .when(narrow, |chart| chart.child(selected()))
         .child(
             div()
                 .id("trend-readout")
                 .accessibility_id("overview-reading")
                 .role(Role::Status)
                 .aria_label(values.clone())
+                .flex_shrink_0()
                 .child(text!(values)),
-        );
-    div().child(plot)
+        )
 }

@@ -1,5 +1,8 @@
 use super::*;
-use llmusage::{Dashboard, Fixture, QueryFilter, SeedEvent, SourceKind, query::StatisticsWindow};
+use llmusage::{
+    Dashboard, Fixture, QueryFilter, SeedEvent, SourceKind,
+    query::{StatisticsWindow, TrendLimit},
+};
 
 fn cutoff() -> DateTime<Utc> {
     "2026-11-02T05:00:00Z".parse().unwrap()
@@ -150,7 +153,14 @@ fn repeated_hour_gap_and_remainder_are_distinct_from_measured_zero() -> anyhow::
         .unwrap();
     assert_eq!(summary.tokens, 86);
     let data = reader
-        .insights(fixture.paths(), day(), cutoff(), summary.clone(), &cancel)
+        .insights(
+            fixture.paths(),
+            day(),
+            cutoff(),
+            TrendGranularity::Auto,
+            summary.clone(),
+            &cancel,
+        )
         .unwrap();
     let points: Vec<_> = data
         .bands
@@ -214,7 +224,14 @@ fn repeated_hour_gap_and_remainder_are_distinct_from_measured_zero() -> anyhow::
     })?;
     assert_eq!(
         reader
-            .insights(fixture.paths(), day(), cutoff(), summary, &cancel)
+            .insights(
+                fixture.paths(),
+                day(),
+                cutoff(),
+                TrendGranularity::Auto,
+                summary,
+                &cancel
+            )
             .unwrap_err(),
         LoadError::Changed
     );
@@ -222,7 +239,14 @@ fn repeated_hour_gap_and_remainder_are_distinct_from_measured_zero() -> anyhow::
         .summary(fixture.paths(), &day(), cutoff(), &cancel)
         .unwrap();
     let updated = reader
-        .insights(fixture.paths(), day(), cutoff(), refreshed, &cancel)
+        .insights(
+            fixture.paths(),
+            day(),
+            cutoff(),
+            TrendGranularity::Auto,
+            refreshed,
+            &cancel,
+        )
         .unwrap();
     assert_eq!(updated.bands[3].reading.unwrap().total, 1);
     Ok(())
@@ -297,9 +321,16 @@ fn rolling_partial_hours_keep_all_dimensions_and_the_web_price_basis() -> anyhow
     assert_eq!((summary.events, summary.priced, summary.tokens), (2, 2, 6));
     assert_eq!((summary.cost, summary.cache_read_share), (Some(0.0), None));
     let data = reader
-        .insights(fixture.paths(), scope, clock.parse()?, summary, &cancel)
+        .insights(
+            fixture.paths(),
+            scope,
+            clock.parse()?,
+            TrendGranularity::Auto,
+            summary,
+            &cancel,
+        )
         .unwrap();
-    assert_eq!(data.peak, 3);
+    assert_eq!(data.peak(Basis::Composition), 3);
     assert_eq!(
         data.bands[0].start.to_rfc3339(),
         "2026-10-31T02:30:00-04:00"
@@ -369,13 +400,27 @@ fn overview_rejects_the_right_revision_for_the_wrong_scope_or_anchor() -> anyhow
     ] {
         assert_eq!(
             reader
-                .insights(paths, selection, at, summary.clone(), &cancel)
+                .insights(
+                    paths,
+                    selection,
+                    at,
+                    TrendGranularity::Auto,
+                    summary.clone(),
+                    &cancel
+                )
                 .unwrap_err(),
             LoadError::Changed
         );
     }
     let valid = reader
-        .insights(paths, scope, anchor, summary, &cancel)
+        .insights(
+            paths,
+            scope,
+            anchor,
+            TrendGranularity::Auto,
+            summary,
+            &cancel,
+        )
         .unwrap();
     assert_eq!(valid.bands[0].reading.unwrap().total, 1);
     Ok(())
@@ -398,8 +443,199 @@ fn overview_retry_never_bootstraps_a_missing_store() -> anyhow::Result<()> {
     // An old chart retry cannot authorize a second writer in that directory.
     let empty = tempfile::tempdir()?;
     let moved = AppPaths::with_root(empty.path().to_path_buf())?;
-    let result = reader.insights(&moved, day(), cutoff(), summary, &cancel);
+    let result = reader.insights(
+        &moved,
+        day(),
+        cutoff(),
+        TrendGranularity::Auto,
+        summary,
+        &cancel,
+    );
     assert!(!moved.db_path.exists(), "retry created a new database");
     assert_eq!(result.unwrap_err(), LoadError::Changed);
+    Ok(())
+}
+
+#[test]
+fn a_quarter_of_history_is_daily_and_other_granularities_keep_its_totals() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    for (key, at, total) in [
+        ("first", "2026-08-03T12:00:00Z", 5),
+        ("middle", "2026-09-06T12:00:00Z", 7),
+        ("last", "2026-10-31T12:00:00Z", 11),
+    ] {
+        fixture.seed_event(SeedEvent {
+            event_key: key,
+            event_at: at,
+            input_tokens: total,
+            total_tokens: total,
+            ..Default::default()
+        })?;
+    }
+    let scope = Scope {
+        timezone: "UTC".into(),
+        ..Scope::default()
+    };
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let summary = reader
+        .summary(fixture.paths(), &scope, cutoff(), &cancel)
+        .unwrap();
+    for (granularity, unit, first) in [
+        (TrendGranularity::Auto, TrendUnit::Day, "2026-08-04"),
+        (TrendGranularity::Week, TrendUnit::Week, "2026-08-10"),
+        (TrendGranularity::Month, TrendUnit::Month, "2026-09-01"),
+        // 90 days cannot be read by the hour.
+        (TrendGranularity::Hour, TrendUnit::Day, "2026-08-04"),
+    ] {
+        let data = reader
+            .insights(
+                fixture.paths(),
+                scope.clone(),
+                cutoff(),
+                granularity,
+                summary.clone(),
+                &cancel,
+            )
+            .unwrap();
+        assert_eq!(data.unit, Some(unit));
+        assert_eq!(
+            data.bands[0].end.date_naive().to_string(),
+            first,
+            "{granularity:?}"
+        );
+        let total: u64 = data
+            .bands
+            .iter()
+            .filter_map(|b| b.reading)
+            .map(|r| r.total)
+            .sum();
+        assert_eq!(total, summary.tokens);
+        assert_eq!(
+            data.options[0].limit,
+            Some(TrendLimit::TooLong { max_days: 7 })
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_empty_selection_is_a_normal_result_but_missing_periods_are_a_change() -> anyhow::Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.seed_event(SeedEvent {
+        event_at: "2026-11-01T09:30:00Z",
+        ..Default::default()
+    })?;
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    for (since, until, unit) in [
+        ("", "", None),
+        ("2026-11-01", "", None),
+        ("", "2026-11-01", None),
+        ("2026-11-01", "2026-11-02", Some(TrendUnit::Hour)),
+    ] {
+        let scope = Scope {
+            preset: "custom".into(),
+            since: since.into(),
+            until: until.into(),
+            model: "missing".into(),
+            timezone: "UTC".into(),
+            ..Scope::default()
+        };
+        let read = |summary| {
+            reader.insights(
+                fixture.paths(),
+                scope.clone(),
+                cutoff(),
+                TrendGranularity::Auto,
+                summary,
+                &cancel,
+            )
+        };
+        let summary = reader
+            .summary(fixture.paths(), &scope, cutoff(), &cancel)
+            .unwrap();
+        assert_eq!(summary.events, 0);
+        let data = read(summary.clone()).unwrap();
+        assert!(data.bands.is_empty());
+        assert_eq!(data.unit, unit, "{since} to {until}");
+        assert_eq!(
+            data.options[0].limit,
+            unit.is_none().then_some(TrendLimit::NoRecords)
+        );
+        let nonempty = Summary {
+            events: 1,
+            ..summary
+        };
+        assert_eq!(read(nonempty).unwrap_err(), LoadError::Changed);
+    }
+    Ok(())
+}
+
+/// One hour of records, read by the hour.
+fn hour(events: &[(u64, u64, u64)]) -> anyhow::Result<(Summary, Insights)> {
+    let fixture = Fixture::new()?;
+    for (index, &(total, input, output)) in events.iter().enumerate() {
+        fixture.seed_event(SeedEvent {
+            event_key: &format!("event-{index}"),
+            event_at: "2026-11-01T01:30:00-05:00",
+            input_tokens: input as i64,
+            output_tokens: output as i64,
+            total_tokens: total as i64,
+            ..Default::default()
+        })?;
+    }
+    let reader = Reader::default();
+    let cancel = Cancel::default();
+    let summary = reader
+        .summary(fixture.paths(), &day(), cutoff(), &cancel)
+        .unwrap();
+    let data = reader
+        .insights(
+            fixture.paths(),
+            day(),
+            cutoff(),
+            TrendGranularity::Auto,
+            summary.clone(),
+            &cancel,
+        )
+        .unwrap();
+    assert_eq!(data.bands.len(), 1);
+    Ok((summary, data))
+}
+
+#[test]
+fn opposite_record_gaps_cancel_in_a_period_but_stay_in_the_diagnostics() -> anyhow::Result<()> {
+    // One record is missing 3 Tokens from its parts, the other has 3 too many.
+    let (summary, data) = hour(&[(10, 0, 7), (4, 0, 7)])?;
+    let reading = data.bands[0].reading.unwrap();
+    assert_eq!(reading.total, 14);
+    assert_eq!(reading.parts(Basis::Composition), [0, 0, 14]);
+    assert_eq!(reading.excess(), 0);
+    assert_eq!(data.peak(Basis::Composition), 14);
+    assert_eq!((summary.unclassified, summary.excess), (3, 3));
+    Ok(())
+}
+
+#[test]
+fn parts_above_the_recorded_total_set_the_height_without_changing_the_total() -> anyhow::Result<()>
+{
+    let (_, data) = hour(&[(20, 15, 12)])?;
+    let reading = data.bands[0].reading.unwrap();
+    assert_eq!(reading.parts(Basis::Composition), [0, 15, 12]);
+    assert_eq!((reading.total, reading.excess()), (20, 7));
+    assert_eq!(data.peak(Basis::Composition), 27);
+    assert_eq!(data.peak(Basis::InputOutput), 27);
+    Ok(())
+}
+
+#[test]
+fn excluding_the_cache_rescales_to_input_and_output() -> anyhow::Result<()> {
+    let (_, data) = hour(&[(1_000, 30, 12)])?;
+    let reading = data.bands[0].reading.unwrap();
+    assert_eq!(reading.parts(Basis::Composition), [958, 30, 12]);
+    assert_eq!(reading.parts(Basis::InputOutput), [0, 30, 12]);
+    assert_eq!(data.peak(Basis::Composition), 1_000);
+    assert_eq!(data.peak(Basis::InputOutput), 42);
     Ok(())
 }

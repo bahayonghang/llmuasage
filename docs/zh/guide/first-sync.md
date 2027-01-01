@@ -119,7 +119,7 @@ llmusage sync --json-events
 llmusage sync --recent-days 1
 ```
 
-`--recent-days` 只导入 UTC 事件时间落在窗口内的记录（合法范围 `1..=3650`）。仅靠文件 metadata 无法安全排除旧记录时，文件型来源仍会读取并按事件时间过滤；OpenCode 会把 cutoff 下推到 SQLite 查询。限时导入不会推进全历史游标。要补回更早的事件，请在**设置 → 同步**中清空最近天数并保存，再运行不带 `--recent-days` 的 `llmusage sync`。可用 `--parallelism 1..32` 设置 parser worker 上限。
+`--recent-days` 只导入 UTC 事件时间落在窗口内的记录（合法范围 `1..=3650`）。仅靠文件 metadata 无法安全排除旧记录时，文件型来源仍会读取并按事件时间过滤；OpenCode 会把 cutoff 下推到 SQLite 查询。限时导入不会推进全历史游标。要补回更早的事件，请在**设置 → 数据与同步 → 同步范围与并发**中清空最近天数并保存，再运行不带 `--recent-days` 的 `llmusage sync`。可用 `--parallelism 1..32` 设置 parser worker 上限。
 
 ## 安全重建
 

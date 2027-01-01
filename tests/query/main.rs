@@ -8,4 +8,5 @@ mod options;
 mod pricing_page;
 mod statistics;
 mod top_sessions;
+mod trend;
 mod usage_analysis;
