@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod calendar;
 mod model;
 mod overview;
 mod platform;

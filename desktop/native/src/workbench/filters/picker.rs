@@ -92,6 +92,14 @@ impl Catalog {
     }
 }
 
+pub(super) fn hint(dim: Dimension, p: Preferences) -> &'static str {
+    match dim {
+        Dimension::Since | Dimension::Until => "YYYY-MM-DD",
+        Dimension::Zone => "local, UTC, America/New_York…",
+        _ => p.tr("搜索或输入精确值", "Search or enter exact value"),
+    }
+}
+
 pub(super) struct Picker {
     actions: CommandStops,
     scroll: UniformListScrollHandle,
@@ -153,14 +161,6 @@ impl Picker {
             .flatten();
         self.scroll
             .scroll_to_item_strict(self.cursor.unwrap_or(0), ScrollStrategy::Top);
-    }
-
-    fn hint(dim: Dimension, p: Preferences) -> &'static str {
-        match dim {
-            Dimension::Since | Dimension::Until => "YYYY-MM-DD",
-            Dimension::Zone => "local, UTC, America/New_York…",
-            _ => p.tr("搜索或输入精确值", "Search or enter exact value"),
-        }
     }
 
     fn rows(&self, sky: Sky, p: Preferences, cx: &Context<Workbench>) -> impl IntoElement + use<> {
@@ -288,9 +288,12 @@ impl Workbench {
             picker.field.update(cx, |field, _| {
                 field.set_labels(
                     picker.dimension.label(self.prefs),
-                    Picker::hint(picker.dimension, self.prefs),
+                    hint(picker.dimension, self.prefs),
                 );
             });
+        }
+        if let Some(calendar) = &self.calendar {
+            calendar.localize(self.prefs, cx);
         }
     }
 
@@ -305,7 +308,7 @@ impl Workbench {
         };
         let value = dimension.key()(&mut editor.draft).clone();
         let label = dimension.label(self.prefs);
-        let hint = Picker::hint(dimension, self.prefs);
+        let hint = hint(dimension, self.prefs);
         let field = cx.new(|cx| Field::new(value, label, hint, first_body(), cx));
         let observe = cx.observe(&field, |view, _, cx| {
             if let Some(editor) = &mut view.editor {

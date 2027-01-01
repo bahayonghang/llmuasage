@@ -76,10 +76,15 @@ impl Field {
     }
 
     pub fn clear(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.set("", window, cx);
+    }
+
+    /// 换掉全部内容，光标停在末尾，未完成的组字一并放弃。
+    pub fn set(&mut self, value: &str, window: &Window, cx: &mut Context<Self>) {
         self.anchor = 0;
         self.cursor = self.value.len();
         self.mark = None;
-        self.replace(None, "", window, cx);
+        self.replace(None, value, window, cx);
     }
 
     pub fn composing(&self) -> bool {

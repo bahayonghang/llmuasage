@@ -290,19 +290,22 @@ impl Sky {
             .when(self.high_contrast, |el| el.border_color(rgb(self.ink)))
             .hover(move |s| s.bg(rgb(hover)).rounded(px(10.)))
             .active(move |s| s.bg(rgb(fill)).rounded(px(2.)))
-            .focus(move |s| {
-                let outline = self.focus_outline(s);
-                if self.high_contrast {
-                    return outline;
-                }
-                // 常规主题的焦点框和主按钮同色，给 2 px 边框内侧再留 2 px 实色间隔。
-                outline.shadow(vec![
-                    gpui::BoxShadow::new(px(0.), px(0.), rgb(self.sheet).into())
-                        .spread_radius(px(4.))
-                        .inset(),
-                ])
-            })
+            .focus(move |s| self.filled_focus_outline(s))
             .child(label)
+    }
+
+    /// 实色填充控件的焦点框。常规主题的焦点框和填充同色，
+    /// 给 2 px 边框内侧再留 2 px 实色间隔。
+    pub(super) fn filled_focus_outline<S: gpui::Styled>(self, style: S) -> S {
+        let outline = self.focus_outline(style);
+        if self.high_contrast {
+            return outline;
+        }
+        outline.shadow(vec![
+            gpui::BoxShadow::new(px(0.), px(0.), rgb(self.sheet).into())
+                .spread_radius(px(4.))
+                .inset(),
+        ])
     }
 }
 
