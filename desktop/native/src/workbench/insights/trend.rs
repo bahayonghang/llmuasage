@@ -120,21 +120,34 @@ pub(super) fn spare(sky: Sky) -> Pixels {
     sky.metrics.px(PLOT)
 }
 
+/// What one frame of the chart shows.
+pub(super) struct Chart<'a> {
+    pub data: &'a Insights,
+    /// The period under the marker.
+    pub index: usize,
+    pub basis: Basis,
+    pub cutoff: Option<String>,
+    pub narrow: bool,
+    pub target: &'a Target,
+}
+
 /// The chart takes the height it is given and passes it on to the plot. Every
 /// line around the plot is one the first screen has to hold, so a wide chart
 /// puts short texts side by side.
-#[expect(clippy::too_many_arguments)]
 pub(super) fn chart(
-    data: &Insights,
-    index: usize,
-    basis: Basis,
-    cutoff: Option<String>,
-    narrow: bool,
-    target: &Target,
+    view: Chart,
     p: Preferences,
     sky: Sky,
     cx: &Context<Workbench>,
 ) -> gpui::Stateful<Div> {
+    let Chart {
+        data,
+        index,
+        basis,
+        cutoff,
+        narrow,
+        target,
+    } = view;
     let peak = data.peak(basis);
     let title = p.tr("Token 趋势", "Token trend");
     let band = &data.bands[index];
