@@ -69,6 +69,7 @@ python -B "$S/compare.py" "$F" "$E/116/measured.json" --windows "$E/116/scenario
 | `popover_window.py` | `contrast` | `POPOVER_TWO_COLOURS` |
 | `popover_window.py` | `loading` | `POPOVER_SLOW_FONTS` |
 | `settings_forms_window.py` | `composition` | F8、F9，文字为 `ari` 和 `arial` |
+| `overview_window.py` | `contrast` | `CALENDAR_TWO_COLOURS` |
 
 环境变量由脚本自行设置。F8 和 F9 在两组用例里写入的文字不同，所以要构建两份程序，其余改动可以放在一起。路径均相对 `desktop/native/src/`。
 
