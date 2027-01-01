@@ -3,6 +3,7 @@
 mod appearance;
 mod catalog;
 mod controls;
+mod flow;
 mod quota;
 mod reading;
 mod schedule;
@@ -24,7 +25,7 @@ use gpui::{
 use super::{
     Control, Edit, Page, Preferences, Report, Save, Sky, Workbench, field::Field, live_status,
 };
-use catalog::{Category, Row};
+use catalog::{AppearanceSection, Category, DetailSlot, MaterialCard, Row};
 
 pub(super) const RECOVER_ORDER: isize = 8 + Category::ALL.len() as isize;
 
@@ -78,6 +79,7 @@ pub(super) struct Pane {
     clear_search: FocusHandle,
     show_search: bool,
     scroll: [ScrollHandle; Category::ALL.len()],
+    places: [flow::Place; Category::ALL.len()],
     results: ScrollHandle,
     rows: [FocusHandle; Row::ALL.len()],
     stops: FormStops,
@@ -116,6 +118,23 @@ impl Pane {
         self.hint = None;
         self.show_search = false;
         self.search.update(cx, |field, cx| field.clear(window, cx));
+    }
+
+    fn material_stop(&self, card: MaterialCard, cx: &gpui::App) -> FocusHandle {
+        self.actions.focus(card.control(), card.order(), cx)
+    }
+
+    /// 这一项里唯一的控件，或整张表单的焦点。
+    fn slot_focus(&self, slot: DetailSlot, cx: &gpui::App) -> Option<FocusHandle> {
+        match slot {
+            DetailSlot::Row(row) => Some(self.rows[row as usize].clone()),
+            DetailSlot::Section(AppearanceSection::Material) => Some(self.reset_appearance.clone()),
+            DetailSlot::Section(AppearanceSection::Typography) => {
+                Some(self.reset_typography.clone())
+            }
+            DetailSlot::Material(card) => Some(self.material_stop(card, cx)),
+            DetailSlot::Section(AppearanceSection::Theme) | DetailSlot::Auxiliary(_) => None,
+        }
     }
 
     /// 表单控件共用固定顺序，在所属表单内按排列先后接受 Tab。
@@ -201,8 +220,8 @@ impl Workbench {
         let back = handle(4);
         let trigger = handle(5);
         let clear_search = handle(7);
-        let reset_appearance = handle(Row::Material.order() - 1);
-        let reset_typography = handle(Row::Family.order() - 1);
+        let reset_appearance = handle(AppearanceSection::Material.reset_order());
+        let reset_typography = handle(AppearanceSection::Typography.reset_order());
         let pane = Pane {
             invoker,
             category: Category::General,
@@ -215,6 +234,7 @@ impl Workbench {
             _observe: observe,
             show_search: false,
             scroll: Default::default(),
+            places: Default::default(),
             results: ScrollHandle::default(),
             rows,
             font_picker: reading::FontPicker::new(reading::FontKind::Body, p, cx),

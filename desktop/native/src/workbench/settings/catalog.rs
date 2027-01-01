@@ -75,13 +75,46 @@ impl AppearanceSection {
             Self::Typography => p.tr("字体与排版", "Typography"),
         }
     }
+
+    /// 本节重置按钮的 Tab 次序，紧接在本节第一行之前，不越到另一列。
+    pub fn reset_order(self) -> isize {
+        let first = match self {
+            Self::Theme => Row::Theme,
+            Self::Material => Row::Material,
+            Self::Typography => Row::Family,
+        };
+        first.order() - 1
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum DetailSlot {
     Section(AppearanceSection),
     Row(Row),
+    Material(MaterialCard),
     Auxiliary(&'static str),
+}
+
+/// “窗口材质”之后的三张卡片，各有一个控件。它们随窗口材质一起被搜到，不占 [`Row`]。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum MaterialCard {
+    SurfaceWash,
+    ReduceTransparency,
+    SolidClearType,
+}
+
+impl MaterialCard {
+    pub(super) fn control(self) -> &'static str {
+        match self {
+            Self::SurfaceWash => "surface-wash-slider",
+            Self::ReduceTransparency => "reduce-transparency-switch",
+            Self::SolidClearType => "solid-cleartype-switch",
+        }
+    }
+
+    pub(super) fn order(self) -> isize {
+        Row::Material.order() + 5 + self as isize
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -552,6 +585,21 @@ mod tests {
             for row in category.groups().concat() {
                 assert_eq!(row.category(), category, "{row:?}");
             }
+        }
+    }
+
+    #[test]
+    fn reset_buttons_take_their_tab_turn_inside_their_own_column() {
+        let [left, right] = Category::Appearance.groups();
+        let material = AppearanceSection::Material.reset_order();
+        let typography = AppearanceSection::Typography.reset_order();
+        assert!(Row::Theme.order() + 32 < material && material < Row::Material.order());
+        for row in left {
+            // 一行内的控件依次占用随后的次序。
+            assert!(row.order() + 32 < typography, "{row:?}");
+        }
+        for row in right {
+            assert!(typography < row.order(), "{row:?}");
         }
     }
 

@@ -9,7 +9,7 @@ use gpui::{
 use super::{
     Field, Pane, Preferences, Row, Sky, Workbench,
     catalog::{AppearanceSection, DetailSlot},
-    controls::{section_header, setting_card, value_button, value_hover_style},
+    controls::{reset_height, section_header, setting_card, value_button, value_hover_style},
 };
 use crate::{
     prefs::Reading,
@@ -287,6 +287,10 @@ impl Workbench {
         self.open_popover(kind.popover(), &trigger, &first, vec![filter], window, cx);
     }
 
+    pub(super) fn font_picker_open(&self, row: Row) -> bool {
+        FontKind::of(row).is_some_and(|kind| self.popover_open(kind.popover()))
+    }
+
     /// 设置行右侧的当前字体按钮，点开后在浮层里搜索和试用字体。
     pub(super) fn font_button(&self, kind: FontKind, sky: Sky, cx: &Context<Self>) -> Div {
         let pane = self.settings.as_ref().unwrap();
@@ -348,7 +352,7 @@ impl Workbench {
                 false,
             )
             .accessibility_id("typography-reset")
-            .h(sky.metrics.target().max(px(45.)))
+            .h(reset_height(sky))
             .track_focus(&pane.reset_typography)
             .on_click(cx.listener(|view, _, window, cx| view.reset_typography(window, cx)))
             .into_any_element();

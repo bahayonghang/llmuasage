@@ -39,6 +39,11 @@ impl Reveal {
         self.last = focus;
     }
 
+    /// 布局改变了滚动位置，下一帧重新核对焦点是否可见。
+    pub(super) fn again(&mut self) {
+        self.last = None;
+    }
+
     pub(super) fn targets(&self, focus: &FocusHandle) -> bool {
         self.changed
             && self

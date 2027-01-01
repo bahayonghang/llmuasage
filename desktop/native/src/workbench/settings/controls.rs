@@ -13,6 +13,16 @@ use crate::{
     workbench::icon::Icon,
 };
 
+/// 分节标题里重置按钮的高度。
+pub(super) fn reset_height(sky: Sky) -> Pixels {
+    sky.metrics.target().max(px(45.))
+}
+
+/// 带重置按钮的分节标题的高度，含上下留白。
+pub(super) fn section_header_height(sky: Sky) -> Pixels {
+    reset_height(sky) + sky.metrics.gap(8.) + sky.metrics.gap(4.)
+}
+
 pub(super) fn section_header(
     id: &'static str,
     title: &'static str,
@@ -22,7 +32,6 @@ pub(super) fn section_header(
     div()
         .id(id)
         .w_full()
-        .max_w(sky.metrics.px(980.))
         .flex()
         .items_center()
         .justify_between()
@@ -47,11 +56,11 @@ pub(super) fn section_header(
 
 pub(super) const CARD_OUTER_GAP: f32 = 16.;
 
+/// 宽度随所在的列，见 [`super::flow`]。
 pub(super) fn setting_card(chrome: Chrome, highlighted: bool) -> Div {
     let sky = chrome.sky;
     div()
         .w_full()
-        .max_w(sky.metrics.px(980.))
         .mb(sky.metrics.gap(CARD_OUTER_GAP))
         .bg(chrome.card)
         .rounded(px(8.))
