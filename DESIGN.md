@@ -245,7 +245,7 @@ reading surface (all 7 business pages, startup/sync review, and Settings
 detail pane) flush `0 px` against the right and bottom window edges, separated
 from chrome by `1 px` hairlines with an `8 px` top-left inner corner. Keep
 chart plots, filters, menus, tooltips, dialogs, and popups opaque
-(`alpha == 1.0`) with `1 px` borders and zero outer halo shadow.
+(`alpha == 1.0`) with `1 px` borders (constant `2 px` on text inputs to avoid focus jitter) and zero outer halo shadow.
 
 Evaluate the fail-closed R1 precedence order at startup and on every system
 or setting change, preserving saved user preferences across overrides and

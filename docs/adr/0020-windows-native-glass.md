@@ -67,8 +67,8 @@ documented Windows 11 `DWMSBT_TRANSIENTWINDOW`.
      `surface_wash` (`0..=100`, default `50`), enforcing an Acrylic chrome
      readability floor.
    - Keep chart plots, filter editors, menus, tooltips, popups, dialogs, and
-     all Solid/override modes at `alpha == 1.0` with `1 px` borders and zero
-     outer halo shadow.
+     all Solid/override modes at `alpha == 1.0` with `1 px` borders (constant
+     `2 px` on text inputs to avoid focus jitter) and zero outer halo shadow.
    - Enforce unrounded composited contrast across black/white extremes and
      slider endpoints: `>= 4.5:1` for text, `>= 3.0:1` for focus outlines and
      control edges.
