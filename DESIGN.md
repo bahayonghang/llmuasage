@@ -362,9 +362,9 @@ aliases across all typography rows and the former category names in both
 languages. An exact former category name lists its form first. A source name
 lists the source form before the quota provider of the same name. Tab, Shift+Tab
 and assistive technology follow the order shown, including results whose form
-was already visited. Opening a result scrolls to the setting and highlights it briefly. Aliases for hidden or
-OS-unsupported material controls route to the visible material parent row and
-explain why they are unavailable.
+was already visited. Opening a result scrolls to the setting and highlights it
+briefly. Aliases for hidden or OS-unsupported material controls route to the
+visible material parent row and explain why they are unavailable.
 
 Esc and Alt+Left close one layer at a time, in this order: input method
 composition, popover, search results, an SSH removal confirmation or a running
