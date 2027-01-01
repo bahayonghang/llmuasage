@@ -130,6 +130,40 @@ python -B "$S/settings_forms_window.py" --exe "$D/popover.exe" --cli target/rele
 
 `ssh_window.py --reload-busy` 和 `settings_forms_window.py` 的 `receipts` 用临时库里的触发器推迟写入回执，不需要诊断构建。触发器无法等待外部信号，只能靠计数拖延，次数按本机速度现算，约 1.5 秒。
 
+## 联合验收的采集
+
+`at_dpi.py` 把窗口放到指定缩放比例的显示器上，再运行任意一个窗口脚本。它不改显示设置，没有这种显示器时直接报错。
+
+```bash
+python -B "$S/at_dpi.py" 144 "$S/overview_window.py" --exe "$EXE" --db "$DB" --out "$D/overview-144" --case matrix
+```
+
+`acceptance_matrix.py` 按语言、主题、字号与缩放、窗口宽度逐一组合，每个组合保存总览、日历、设置三页和字体列表，并核对颜色对比度和横向溢出。文件名依次是语言、主题、字号与缩放、宽度和视图。高对比度用 `--contrast` 和 `CALENDAR_TWO_COLOURS` 诊断构建，只保存截图。
+
+```bash
+python -B "$S/acceptance_matrix.py" --exe "$EXE" --db "$DB" --out "$D/combinations"
+python -B "$S/acceptance_matrix.py" --exe "$D/calendar.exe" --db "$DB" --out "$D/combinations-contrast" --contrast
+```
+
+`trend_feedback.py` 在私有桌面上点击统计粒度和柱高口径，连续读取窗口像素。得到的是从投递点击到读回画面的时间上界，含读取间隔，不是实际呈现时间。`--fixtures` 是整套已校验夹具的目录。
+
+```bash
+python -B "$S/trend_feedback.py" --exe "$EXE" --fixtures "$FIXTURES" --out "$D/trend" --profile stress --days 180
+```
+
+下面两个脚本占用用户的前台，运行前须先征得同意。它们只向自己的窗口投递输入，不改系统设置，原图只写到仓外的 `--out`。
+
+```bash
+python -B "$S/acceptance_foreground.py" --foreground --exe "$EXE" --db "$DB" --out "$D/foreground"
+python -B "$S/taskbar_capture.py" --foreground --exe "$EXE" --db "$DB" --out "$D/taskbar"
+```
+
+- `acceptance_foreground.py` 约需三分钟。先点一次标题为 `llmusage test launcher 1` 的小窗口，把鼠标移到测试窗口以外，然后不要操作。脚本依次打开浅色、深色和 OLED 的材质与实色窗口，采集总览、日历、设置双栏和字体列表的合成像素，核对文字 4.5:1、图形和边界 3:1，再比较同一浮层在两种背景上的像素。中断的一轮会重试一次，已采集的图片会保留。`--only dark-mica dark-solid` 只采集指定的轮次。
+- 同一脚本的 `--dry-run` 在私有桌面走完全部步骤，不占用前台，也不能证明合成像素。`--recheck <目录>` 用保存的图片重新判断。高对比度需要改系统设置，脚本不覆盖。
+- `taskbar_capture.py` 约需一分钟。运行前退出 llmusage 并取消它在任务栏上的固定。脚本只读取自己按钮所在的矩形。倒计时开始后由用户按住 Alt+Tab，看到“已采集”再松开。`--skip-alt-tab` 只采任务栏。切换器里找不到自己的窗口时，可用 `--switcher-region` 保存整个切换器，图中会含其他窗口的标题，文件名带 `private`，不能直接提交。
+
+像素判断由 `python -B -m unittest discover -s scripts/spec-97 -p "*_test.py"` 中的合成图片测试，不打开窗口。
+
 ## 文件关联
 
 - `--windows` 所在目录是证据根。每行对应一次尝试，保留失败和超时。沿用同机 AB／BA 轮次与冻结的 `window` 场景、`oracle` 和 `metrics`。联合比较时两份 JSONL 的 `device` 一致。
