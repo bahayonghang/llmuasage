@@ -572,8 +572,10 @@ in use beside the control, and never draw more than 180 periods.
 
 Show why a choice is unavailable as text in the same row. Keep the choice
 focusable and give assistive technology the same reason. When a new range
-rules out the current choice, return to Auto and say so. Keep a choice until
-the app closes, across ranges, pages and empty results. Do not write it to
+rules out the current choice, return to Auto and say so. Wrap a long text
+beside the controls, where two lines are no taller than they are. Move it
+below them only when too little width is left. Keep a choice until the app
+closes, across ranges, pages and empty results. Do not write it to
 preferences.
 
 Changing granularity reads the chart only. Keep the summary, range, filters,
