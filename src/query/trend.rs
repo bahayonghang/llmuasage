@@ -38,6 +38,20 @@ pub enum TrendUnit {
     Years,
 }
 
+impl TrendUnit {
+    /// The unit of a range that is too long for days, or that nobody chose a granularity
+    /// for: months through 10 calendar years, years through 120, then groups of years.
+    pub(super) fn calendar(years: i32) -> Self {
+        if years <= i32::from(MONTH_YEARS) {
+            Self::Month
+        } else if years <= 120 {
+            Self::Year
+        } else {
+            Self::Years
+        }
+    }
+}
+
 /// Why a granularity cannot be used for the selected range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "reason", rename_all = "snake_case")]
@@ -125,12 +139,8 @@ impl Span {
         ];
         if let Some((_, unit)) = LADDER.iter().find(|(most, _)| self.days <= *most) {
             *unit
-        } else if self.years <= i32::from(MONTH_YEARS) {
-            TrendUnit::Month
-        } else if self.years <= 120 {
-            TrendUnit::Year
         } else {
-            TrendUnit::Years
+            TrendUnit::calendar(self.years)
         }
     }
 
