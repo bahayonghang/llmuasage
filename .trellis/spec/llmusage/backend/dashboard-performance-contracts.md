@@ -72,7 +72,7 @@ TimeWindow::query_filter(&QueryFilter)
   the previous generation, and accepts results only when both generation and
   stable filters still match.
 - Local statistics load the usage projection and sections belonging to the
-  active page. Local Overview loads its event-level statistics summary, then at most 120 time buckets and the Top 5 sources and models plus their remainders. The local clients use the canonical session key and sum unclassified and excess Token counts independently per event. Certified v3 native Antigravity reasoning is a separate known component. Other reasoning remains diagnostic. On an empty time selection the summary may include the latest event matching the non-date filters. Source evidence and diagnostics belong to runtime status.
+  active page. Local Overview loads its event-level statistics summary, then its trend (at most 120 periods on the web and 180 on Windows) and the Top 5 sources and models plus their remainders. The local clients use the canonical session key and sum unclassified and excess Token counts independently per event. Certified v3 native Antigravity reasoning is a separate known component. Other reasoning remains diagnostic. On an empty time selection the summary may include the latest event matching the non-date filters. Source evidence and diagnostics belong to runtime status.
   Records loads logs and the applicable calendar. Source options use the selected
   bucket projection without computing the most recent event for each source.
   Sessions loads its range summary, up to 120 recent active reporting dates,
@@ -80,12 +80,35 @@ TimeWindow::query_filter(&QueryFilter)
   weekly activity. Whole-range and daily distinct counts use the report session
   identity independently. Behavior, Explorer and runtime status have their own
   destinations. Old fragments resolve to the page containing their panel.
-- Overview and Records share `Dashboard::record_distribution` in
+- Web Overview and Records on both clients share `Dashboard::record_distribution` in
   `src/query/statistics.rs`. In one read snapshot, scan matching `usage_event`
   rows once for the trend, rankings and optional split series. The all-time
   scale may also probe the first and last timestamps. Stream seven columns:
   reporting period, model, source, input, output, stored total tokens and
   nullable priced cost. SQLite must not sort or group the event rows.
+- `Dashboard::statistics_trend` in `src/query/trend.rs` shares that reducer and
+  adds a granularity: automatic, hour, day, week or month. Clients never infer
+  the scale. The result names the unit it used and each manual choice with its
+  limit. `record_distribution`, `/api/statistics/distribution` and their
+  serialized form do not change for callers that do not pass a granularity.
+
+  | Inclusive reporting days | Automatic | Manual choices |
+  | --- | --- | --- |
+  | 1–2, and every rolling 24 hours | hour | hour, day |
+  | 3–7 | day | hour, day |
+  | 8–180 | day | day, week, month |
+  | 181–1096 | week | week, month |
+  | longer, through 10 calendar years | month | month |
+  | more than 10 calendar years | year, or groups of years past 120 | none |
+
+  Measure an open end to the first or last record matching every filter. An
+  unavailable request returns the automatic unit. With an open end and no
+  matching record there is no unit and all four choices report `no_records`. A
+  closed range keeps its unit when it is empty. Weeks start on the reporting
+  Monday and cross New Year. Clip every period to the selected range. Seven
+  hourly days can have 169 periods across a clock change, and no result exceeds
+  180. Tokens, record counts, priced counts and Token ranks are identical at
+  every granularity. Costs may differ by floating-point rounding only.
 - Keep one accumulator per distinct `(period, model, source)` in a Rust
   `BTreeMap`, never a buffer of events. For G distinct triples the reducer
   retains O(G) entries plus the bytes of their keys, not a fixed Top 5 budget.
@@ -115,7 +138,7 @@ TimeWindow::query_filter(&QueryFilter)
 - Background sections, local retries, and interactive session sorting share
   two request slots. A superseded generation aborts its queued and active
   work. Late replies cannot overwrite current data or a newer manual sort.
-- Local Overview bootstrap requests `scope=statistics` followed by `/api/statistics/distribution`. Native uses `statistics_summary` followed by `statistics_distribution`. Runtime status uses `scope=interactive`. Both disable legacy fan-out. A failed core request
+- Local Overview bootstrap requests `scope=statistics` followed by `/api/statistics/distribution`. Native uses `statistics_summary` followed by `statistics_trend`. Changing the granularity repeats only the second read against the same revision. Runtime status uses `scope=interactive`. Both disable legacy fan-out. A failed core request
   issues no overview/trends/models endpoint fallback; full and legacy APIs remain available to
   explicit compatibility callers, and static snapshots still load their complete payload.
 - Core loading renders before its first await, becomes slow after 2 seconds, and aborts at 6
