@@ -23,7 +23,6 @@ use crate::{
 };
 
 const POPOVER: &str = "range-calendar";
-const ENDS: [Dimension; 2] = [Dimension::Since, Dimension::Until];
 
 /// 浮层内的 Tab 次序。两个输入框在最前，打开后可以直接键入。
 const PREVIOUS: isize = 2;
@@ -31,6 +30,55 @@ const NEXT: isize = 3;
 const DAYS: isize = 4;
 const CANCEL: isize = 5;
 const APPLY: isize = 6;
+
+/// 范围的两端，依次对应两个输入框。
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum End {
+    Since,
+    Until,
+}
+
+impl End {
+    const ALL: [Self; 2] = [Self::Since, Self::Until];
+
+    fn dimension(self) -> Dimension {
+        match self {
+            Self::Since => Dimension::Since,
+            Self::Until => Dimension::Until,
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Since => "range-since",
+            Self::Until => "range-until",
+        }
+    }
+
+    /// 这一端的日期读不出时报的错。
+    fn error(self) -> InvalidFilter {
+        match self {
+            Self::Since => InvalidFilter::Since,
+            Self::Until => InvalidFilter::Until,
+        }
+    }
+
+    /// 出错后要回到的输入框。起止颠倒时改结束日期。
+    fn invalid(error: InvalidFilter) -> Option<Self> {
+        let dimension = Dimension::invalid(error)?;
+        Self::ALL
+            .into_iter()
+            .find(|end| end.dimension() == dimension)
+    }
+
+    fn label(self, p: Preferences) -> &'static str {
+        self.dimension().label(p)
+    }
+
+    fn hint(self, p: Preferences) -> &'static str {
+        picker::hint(self.dimension(), p)
+    }
+}
 
 /// 每次打开都重新建立，关闭后的草稿不再使用。
 pub(in crate::workbench) struct Calendar {
@@ -54,15 +102,11 @@ impl Calendar {
         } else {
             Default::default()
         };
-        let mut saved = saved.into_iter().enumerate();
-        let fields = ENDS.map(|end| {
-            let (order, value) = saved.next().unwrap_or_default();
-            let (label, hint) = (end.label(p), picker::hint(end, p));
-            let id = match end {
-                Dimension::Since => "range-since",
-                _ => "range-until",
-            };
-            cx.new(|cx| Field::new(value, label, hint, order as isize, cx).named(id, false))
+        let mut saved = saved.into_iter();
+        let fields = End::ALL.map(|end| {
+            let value = saved.next().unwrap_or_default();
+            let (label, hint, order) = (end.label(p), end.hint(p), end as isize);
+            cx.new(|cx| Field::new(value, label, hint, order, cx).named(end.id(), false))
         });
         let observe = fields
             .each_ref()
@@ -87,12 +131,11 @@ impl Calendar {
 
     /// 输入框里能读出的日期。写错或空白的一端按没有处理。
     fn range(&self, cx: &App) -> Range {
-        let [since, until] = self.fields.each_ref().map(|field| {
-            scope::date(&field.read(cx).value, InvalidFilter::Since)
-                .ok()
-                .flatten()
-        });
-        (since, until)
+        let read = |end: End| {
+            let text = &self.fields[end as usize].read(cx).value;
+            scope::date(text, end.error()).ok().flatten()
+        };
+        (read(End::Since), read(End::Until))
     }
 
     fn versions(&self, cx: &App) -> [u64; 2] {
@@ -101,10 +144,8 @@ impl Calendar {
 
     fn reject(&mut self, error: InvalidFilter, window: &mut Window, cx: &mut App) {
         self.invalid = Some((error, self.versions(cx)));
-        if let Some(end) = Dimension::invalid(error)
-            && let Some(index) = ENDS.iter().position(|own| *own == end)
-        {
-            window.focus(&self.fields[index].read(cx).focus.clone(), cx);
+        if let Some(end) = End::invalid(error) {
+            window.focus(&self.fields[end as usize].read(cx).focus.clone(), cx);
         }
     }
 
@@ -113,9 +154,9 @@ impl Calendar {
     }
 
     pub(super) fn localize(&self, p: Preferences, cx: &mut App) {
-        for (end, field) in ENDS.into_iter().zip(&self.fields) {
+        for (end, field) in End::ALL.into_iter().zip(&self.fields) {
             field.update(cx, |field, _| {
-                field.set_labels(end.label(p), picker::hint(end, p));
+                field.set_labels(end.label(p), end.hint(p));
             });
         }
     }
@@ -205,7 +246,7 @@ impl Workbench {
     /// 输入框里的 Enter 只核对这一个日期，并让月历显示它所在的月份。
     fn check_date(
         &mut self,
-        index: usize,
+        end: End,
         event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -213,18 +254,14 @@ impl Workbench {
         let Some(calendar) = &mut self.calendar else {
             return;
         };
-        let field = calendar.fields[index].read(cx);
+        let field = calendar.fields[end as usize].read(cx);
         if event.keystroke.key != "enter"
             || event.keystroke.modifiers.modified()
             || field.composing()
         {
             return;
         }
-        let error = match ENDS[index] {
-            Dimension::Since => InvalidFilter::Since,
-            _ => InvalidFilter::Until,
-        };
-        match scope::date(&field.value, error) {
+        match scope::date(&field.value, end.error()) {
             Ok(day) => {
                 calendar.invalid = None;
                 if let Some(day) = day {
@@ -299,10 +336,10 @@ impl Workbench {
             .each_ref()
             .map(|field| field.read(cx).focus.clone());
         let fields = div().flex().gap(sky.metrics.gap(8.)).children(
-            ENDS.into_iter()
+            End::ALL
+                .into_iter()
                 .zip(&calendar.fields)
-                .enumerate()
-                .map(|(index, (end, field))| {
+                .map(|(end, field)| {
                     div()
                         .flex_1()
                         .min_w_0()
@@ -310,9 +347,9 @@ impl Workbench {
                         .flex_col()
                         .gap(sky.metrics.gap(4.))
                         .on_key_down(cx.listener(move |view, event, window, cx| {
-                            view.check_date(index, event, window, cx)
+                            view.check_date(end, event, window, cx)
                         }))
-                        .child(text!(id = ("range-label", index), end.label(p)))
+                        .child(text!(id = ("range-label", end as usize), end.label(p)))
                         .child(Field::view(field, sky))
                 }),
         );
@@ -561,6 +598,20 @@ mod tests {
         };
         let day = "2024-02-29".parse().unwrap();
         (month_name(day, p), day_name(day, notes, p))
+    }
+
+    #[test]
+    fn an_unreadable_date_returns_to_its_own_field() {
+        for end in End::ALL {
+            let error = scope::date("2026-02-30", end.error()).unwrap_err();
+            assert_eq!(End::invalid(error), Some(end));
+        }
+        // 两端都读得出但颠倒时，改的是结束日期。
+        let error = Scope::default()
+            .with_dates("2026-03-02", "2026-03-01")
+            .unwrap_err();
+        assert_eq!(End::invalid(error), Some(End::Until));
+        assert_eq!(End::invalid(InvalidFilter::Source), None);
     }
 
     #[test]
