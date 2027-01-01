@@ -7,7 +7,9 @@ use super::{
     Category, Field, Pane, Preferences, Row, Save, Sky, Workbench,
     catalog::DetailSlot,
     controls::{FocusScroll, SegmentedSpec, segmented_control, setting_card},
-    live_status, search_label,
+    live_status,
+    reading::FontKind,
+    search_label,
 };
 use crate::workbench::controls::Reveal;
 use crate::{platform::Appearance, theme::Chrome, workbench::icon::Icon};
@@ -308,9 +310,9 @@ impl Workbench {
             if let DetailSlot::Row(row) = slot
                 && self.reveal.targets(&pane.rows[row as usize])
             {
-                if !searching && (pane.expanded == Some(row) || pane.jump == Some(row)) {
+                if !searching && (pane.expanded == Some(row) || pane.landing.take()) {
                     scroll.scroll_to_top_of_item(index);
-                } else {
+                } else if searching || FontKind::of(row).is_none() {
                     scroll.scroll_to_item(index);
                 }
             }
@@ -409,6 +411,22 @@ impl Workbench {
             .child(detail)
     }
 
+    pub(super) fn setting_summary(&self, row: Row) -> String {
+        let p = self.prefs;
+        if row == Row::Schedule && self.schedule_conflict {
+            return p.tr("已暂停", "Paused").to_owned();
+        }
+        if row == Row::NumberFont && self.reading.number_font.is_none() {
+            return format!("{} · {}", p.tr("自动", "Auto"), self.numbers);
+        }
+        row.summary(
+            p,
+            self.auto_refresh_ms,
+            &self.reading,
+            self.selected_schedule(),
+        )
+    }
+
     pub(super) fn setting_row(
         &self,
         row: Row,
@@ -424,7 +442,13 @@ impl Workbench {
         let inline_row = !searching
             && matches!(
                 row,
-                Row::Language | Row::Refresh | Row::Size | Row::Scale | Row::Density
+                Row::Language
+                    | Row::Refresh
+                    | Row::Family
+                    | Row::NumberFont
+                    | Row::Size
+                    | Row::Scale
+                    | Row::Density
             );
         let highlighted = pane.jump == Some(row) && pane.highlight.is_some();
         let (id, icon) = row.identity();
@@ -432,13 +456,11 @@ impl Workbench {
         let description = row.description(p);
         if inline_row {
             let stack_inline = stack || row == Row::Scale;
-            let summary = row.summary(
-                p,
-                self.auto_refresh_ms,
-                &self.reading,
-                self.selected_schedule(),
-            );
-            let picker = if row == Row::Size {
+            let summary = self.setting_summary(row);
+            let font = FontKind::of(row);
+            let picker = if let Some(kind) = font {
+                self.font_button(kind, sky, cx).into_any_element()
+            } else if row == Row::Size {
                 super::controls::stepper_control(
                     super::controls::StepperSpec {
                         id: "text-size-stepper",
@@ -511,14 +533,22 @@ impl Workbench {
             };
             return setting_card(chrome, highlighted).child(
                 div()
-                    .id(id)
-                    .accessibility_id(id)
+                    .id((id, 0usize))
+                    .accessibility_id(if font.is_some() {
+                        format!("{id}-row")
+                    } else {
+                        id.to_owned()
+                    })
                     .role(Role::Group)
                     .aria_label(match row.shortcut() {
                         Some((key, _)) => format!("{title} · {key} · {summary}"),
                         None => format!("{title} · {summary}"),
                     })
-                    .track_focus(&pane.rows[row as usize])
+                    // 字体行只有按钮一个焦点，搜索跳转和关闭浮层都落在它上面。
+                    .when(font.is_none(), |el| {
+                        el.track_focus(&pane.rows[row as usize])
+                            .focus(move |s| sky.focus_outline(s))
+                    })
                     .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
                     .flex()
                     .when(stack_inline, |el| el.flex_col().items_start())
@@ -529,11 +559,12 @@ impl Workbench {
                     .rounded(px(6.))
                     .border_2()
                     .border_color(gpui::transparent_black())
-                    .focus(move |s| sky.focus_outline(s))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
+                            // 堆叠时主轴是竖直的，宽度要另行限定，长说明才会换行。
+                            .when(stack_inline, |el| el.w_full().flex_none())
                             .flex()
                             .items_center()
                             .gap(px(12.))
@@ -559,30 +590,19 @@ impl Workbench {
                                                 el.child(key)
                                             }),
                                     )
-                                    .child(div().text_color(rgb(sky.secondary)).child(description)),
+                                    .child(div().text_color(rgb(sky.secondary)).child(description))
+                                    .when_some(
+                                        font.and_then(|kind| self.font_notice(kind)),
+                                        |el, message| el.child(text!(message)),
+                                    ),
                             ),
                     )
                     .child(picker),
             );
         }
         let expanded = !searching && pane.expanded == Some(row);
-        let choices = if !expanded || matches!(row, Row::Family | Row::NumberFont) {
-            Vec::new()
-        } else {
-            row.choices(p)
-        };
-        let summary = if row == Row::Schedule && self.schedule_conflict {
-            p.tr("已暂停", "Paused").to_owned()
-        } else if row == Row::NumberFont && self.reading.number_font.is_none() {
-            format!("{} · {}", p.tr("自动", "Auto"), self.numbers)
-        } else {
-            row.summary(
-                p,
-                self.auto_refresh_ms,
-                &self.reading,
-                self.selected_schedule(),
-            )
-        };
+        let choices = if expanded { row.choices(p) } else { Vec::new() };
+        let summary = self.setting_summary(row);
         let value = if searching {
             row.category().label(p).to_owned()
         } else {
@@ -593,16 +613,6 @@ impl Workbench {
                 row,
                 Row::Family | Row::NumberFont | Row::Sources | Row::Ssh | Row::Sync | Row::Quota
             );
-        let is_inline_target = matches!(
-            row,
-            Row::Language
-                | Row::Refresh
-                | Row::Theme
-                | Row::Material
-                | Row::Size
-                | Row::Scale
-                | Row::Density
-        );
         let header = div()
             .id(id)
             .accessibility_id(id)
@@ -613,7 +623,7 @@ impl Workbench {
                 Some((key, _)) => format!("{title} · {key} · {summary}"),
                 None => title.to_owned(),
             })
-            .when(!is_inline_target, |el| el.aria_expanded(expanded))
+            .when(row.disclosed(), |el| el.aria_expanded(expanded))
             .aria_value(summary.clone())
             .aria_description(format!(
                 "{description} {summary} {}",
@@ -650,16 +660,10 @@ impl Workbench {
                     )
                     .child(div().text_color(rgb(sky.secondary)).child(description))
                     .when(below, |el| el.child(div().child(text!(value.clone()))))
-                    .when(row == Row::Family && (searching || !expanded), |el| {
-                        el.when_some(self.fallback_notice(), |el, message| {
-                            el.child(text!(message))
-                        })
-                    })
-                    .when(row == Row::NumberFont && (searching || !expanded), |el| {
-                        el.when_some(self.number_fallback_notice(), |el, message| {
-                            el.child(text!(message))
-                        })
-                    })
+                    .when_some(
+                        FontKind::of(row).and_then(|kind| self.font_notice(kind)),
+                        |el, message| el.child(text!(message)),
+                    )
                     .when(row == Row::Material, |el| {
                         el.child(text!(super::appearance::material_status_summary(p, actual)))
                     }),
@@ -667,7 +671,7 @@ impl Workbench {
             .when_some(row.shortcut(), |el, (_, keys)| el.aria_keyshortcuts(keys))
             .when(!below, |el| el.child(text!(value)))
             .child(
-                if is_inline_target {
+                if !row.disclosed() {
                     Icon::Next
                 } else if expanded {
                     Icon::Up
@@ -679,24 +683,6 @@ impl Workbench {
         setting_card(chrome, highlighted)
             .child(header)
             .when(expanded, |el| {
-                if row == Row::Family {
-                    return el.child(
-                        div()
-                            .px(px(12.))
-                            .pb(px(12.))
-                            .when(!stack, |el| el.pl(sky.metrics.target()))
-                            .child(self.font_picker_panel(pane, sky, cx)),
-                    );
-                }
-                if row == Row::NumberFont {
-                    return el.child(
-                        div()
-                            .px(px(12.))
-                            .pb(px(12.))
-                            .when(!stack, |el| el.pl(sky.metrics.target()))
-                            .child(self.number_font_picker_panel(pane, sky, cx)),
-                    );
-                }
                 if row == Row::Ssh {
                     return el.child(self.ssh_list(pane, sky, stack, cx));
                 }

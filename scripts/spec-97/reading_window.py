@@ -421,7 +421,8 @@ def journey(args, env, receipt, file):
         win.key(wc.VK_ESCAPE)
         win.click("Appearance & Typography")
         win.choose_id("font-family")
-        win.tab_to("font-option-0", "settings-list")
+        win.focus("picker opens on its search box", "font-filter")
+        win.tab_to("font-option-0", "font-list")
         win.key(wc.VK_DOWN)
         win.key(wc.VK_DOWN)
         win.shot("big-font-focus", 720, "light")
@@ -455,7 +456,8 @@ def journey(args, env, receipt, file):
     with opened(args, env, receipt, "light") as win:
         win.invoke("settings")
         win.find("Arial", "font-family", "Font family")
-        win.tab_to("font-filter", "settings-list")
+        win.key(wc.VK_RETURN)
+        win.focus("open the picker from the keyboard", "font-filter")
         win.enter("Arial")
         win.see("listed local font", "Arial")
         win.click("Arial")
@@ -496,7 +498,7 @@ def recovery(args, env, receipt, file):
         win.ctrl(",")
         win.click("Appearance & Typography")
         win.see("symbol font fallback", contains=["Font unavailable", "Segoe UI"])
-        win.shot("symbol", 1280, "light", "Wingdings")
+        win.shot("symbol", 1280, "light", "Font family · Wingdings")
         require(original == file.read_bytes(), "A substitute font rewrote preferences")
     for field, value in [("text_size", 21), ("ui_scale", "100"), ("density", True),
                          ("font_family", 42)]:
